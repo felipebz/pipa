@@ -57,6 +57,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	cmd.Dir = opts.Cwd
 	cmd.Env = append(os.Environ(), opts.Env...)
 	cmd.Stderr = &stderrTail{}
+	HideConsole(cmd)
 
 	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()

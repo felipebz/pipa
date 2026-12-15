@@ -83,7 +83,9 @@ func (s *OmpService) Info() AppInfo {
 	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
 	info := AppInfo{AgentDir: agent.AgentDir(), Home: home, Cwd: cwd, Locale: systemLocale()}
-	out, err := exec.Command(ompExecutable(), "--version").Output()
+	cmd := exec.Command(ompExecutable(), "--version")
+	agent.HideConsole(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		info.OmpError = "omp not found in PATH (" + err.Error() + ")"
 	} else {
