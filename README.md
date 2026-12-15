@@ -25,15 +25,15 @@ Platforms: currently tested only on Linux. Windows support is planned.
 ## Requirements
 
 - `omp` on your `PATH`. If not found, the app also looks in `~/.bun/bin`, `~/.local/bin` and `~/.omp/bin`; or set `PIPA_OMP=/path/to/omp`.
-- To build: Go 1.26+, Node 20+, and the GTK 4 and WebKitGTK 6 libraries:
+- To build: Go 1.27+, Node 22.12+, a C compiler with `pkg-config` (Wails uses cgo), and the GTK 4 and WebKitGTK 6 development libraries:
 
 ```sh
-# Ubuntu 24.04 / Debian testing
+# Ubuntu 24.04+ / Debian 13+
 sudo apt install build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
 # Fedora
-sudo dnf install gtk4-devel webkitgtk6.0-devel
+sudo dnf install gcc pkgconf-pkg-config gtk4-devel webkitgtk6.0-devel
 # Arch
-sudo pacman -S gtk4 webkitgtk-6.0
+sudo pacman -S --needed base-devel gtk4 webkitgtk-6.0
 ```
 
 - The Wails CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
