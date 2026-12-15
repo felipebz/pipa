@@ -1,0 +1,241 @@
+<script lang="ts">
+  import type { ToolRun } from '../lib/transcript'
+  import type { Subagent } from '../lib/tab.svelte'
+  import { diffStats, parseArgs, parseDiff, resultText, toolLabel, toolSummary } from '../lib/tools'
+  import { duration } from '../lib/format'
+  import { highlight } from '../lib/markdown'
+
+  let {
+    run,
+    block,
+    subagents = [],
+    onOpenSubagent,
+  }: {
+    run?: ToolRun
+    block?: any
+    subagents?: Subagent[]
+    onOpenSubagent?: (id: string) => void
+  } = $props()
+
+  const name = $derived(run?.name ?? block?.name ?? 'tool')
+  const args = $derived(parseArgs(run, block))
+  const status = $derived(run?.status ?? 'pending')
+  const summary = $derived(toolSummary(name, args, status))
+  const output = $derived(resultText(run?.result ?? run?.partial))
+  const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
+  const stats = $derived(diff ? diffStats(diff) : null)
+  const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
+  const elapsed = $derived(run?.startedAt && run?.endedAt ? duration(run.endedAt - run.startedAt) : '')
+
+  // Edits and running shells start open; the rest stay compact.
+  let manual = $state<boolean | null>(null)
+  const open = $derived(manual ?? (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))
+</script>
+
+<div class="tool" class:error={status === 'error'}>
+  <button class="head" onclick={() => (manual = !open)}>
+    <span class="st">
+      {#if status === 'running' || status === 'pending'}
+        <span class="spinner"></span>
+      {:else if status === 'error'}
+        <span class="ico err">✕</span>
+      {:else}
+        <span class="ico ok">✓</span>
+      {/if}
+    </span>
+    <span class="name">{toolLabel(name)}</span>
+    {#if run?.intent}<span class="intent ellipsis">{run.intent}</span>{/if}
+    <span class="sum mono ellipsis">{summary}</span>
+    {#if stats}
+      <span class="mono add">+{stats.add}</span><span class="mono del">−{stats.del}</span>
+    {/if}
+    <span class="faint time">{elapsed}</span>
+    <span class="chev" class:open>›</span>
+  </button>
+
+  {#if open}
+    <div class="body selectable">
+      {#if name === 'task'}
+        <div class="tasks">
+          {#each (args.tasks ?? []) as t, i (i)}
+            {@const s = children.find((c) => c.id === t.name) ?? children[i]}
+            <button class="task-row" onclick={() => s && onOpenSubagent?.(s.id)} disabled={!s}>
+              <span class="dot" class:busy={s && (s.status === 'started' || s.status === 'running')} class:ok={s?.status === 'completed'} class:err={s?.status === 'failed' || s?.status === 'aborted'}></span>
+              <span class="tname">{t.name ?? s?.id ?? `#${i + 1}`}</span>
+              <span class="dim ellipsis">{t.task ?? t.assignment ?? ''}</span>
+            </button>
+          {/each}
+        </div>
+        {#if output}<pre class="out mono">{output}</pre>{/if}
+      {:else if diff}
+        <div class="diff mono">
+          {#each diff as l, i (i)}
+            <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
+              <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx">{l.text}</span>
+            </div>
+          {/each}
+        </div>
+      {:else if name === 'write' && args.content}
+        <pre class="out mono"><code class="hljs">{@html highlight(args.content, (args.path ?? '').split('.').pop())}</code></pre>
+        {#if status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
+      {:else if name === 'bash'}
+        <pre class="out mono cmd">$ {args.command}</pre>
+        {#if output}<pre class="out mono">{output}</pre>{/if}
+      {:else}
+        {#if Object.keys(args).length}
+          <pre class="out mono args">{JSON.stringify(args, null, 2)}</pre>
+        {/if}
+        {#if output}<pre class="out mono" class:err-out={status === 'error'}>{output}</pre>{/if}
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .tool {
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    margin: 6px 0;
+    overflow: hidden;
+  }
+  .tool.error {
+    border-color: rgba(240, 113, 120, 0.35);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    text-align: left;
+  }
+  .head:hover {
+    background: var(--bg-hover);
+  }
+  .st {
+    width: 14px;
+    display: flex;
+    justify-content: center;
+  }
+  .ico {
+    font-size: 11px;
+  }
+  .ico.ok {
+    color: var(--ok);
+  }
+  .ico.err {
+    color: var(--err);
+  }
+  .name {
+    font-weight: 600;
+    font-size: 12.5px;
+    flex: none;
+  }
+  .intent {
+    color: var(--text-dim);
+    font-size: 12px;
+    max-width: 30%;
+    flex: none;
+  }
+  .sum {
+    color: var(--text-dim);
+    flex: 1;
+    min-width: 0;
+  }
+  .add {
+    color: var(--ok);
+  }
+  .del {
+    color: var(--err);
+  }
+  .time {
+    font-size: 11px;
+  }
+  .chev {
+    color: var(--text-faint);
+    transition: transform 0.12s;
+  }
+  .chev.open {
+    transform: rotate(90deg);
+  }
+  .body {
+    border-top: 1px solid var(--border-soft);
+    max-height: 420px;
+    overflow: auto;
+  }
+  pre.out {
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text-dim);
+  }
+  pre.cmd {
+    color: var(--text);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  pre.args {
+    color: var(--text-faint);
+  }
+  .err-out {
+    color: var(--err) !important;
+  }
+  .diff {
+    padding: 6px 0;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .dl {
+    display: flex;
+    white-space: pre;
+  }
+  .dl.a {
+    background: var(--add);
+  }
+  .dl.d {
+    background: var(--del);
+  }
+  .ln {
+    width: 44px;
+    text-align: right;
+    padding-right: 8px;
+    color: var(--text-faint);
+    flex: none;
+  }
+  .sg {
+    width: 14px;
+    flex: none;
+    color: var(--text-faint);
+  }
+  .dl.a .sg {
+    color: var(--ok);
+  }
+  .dl.d .sg {
+    color: var(--err);
+  }
+  .tx {
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding-right: 10px;
+  }
+  .tasks {
+    padding: 4px;
+  }
+  .task-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .task-row:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .tname {
+    font-weight: 600;
+    font-size: 12.5px;
+    flex: none;
+  }
+</style>

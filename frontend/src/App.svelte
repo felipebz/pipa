@@ -1,0 +1,358 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { t, useSystemLocale } from './lib/i18n.svelte'
+  import { svc, onFrames, onClosed, errorText } from './lib/bridge'
+  import { TabState } from './lib/tab.svelte'
+  import { addNote } from './lib/transcript'
+  import { shortPath } from './lib/format'
+  import Sidebar from './components/Sidebar.svelte'
+  import Chat from './components/Chat.svelte'
+  import Composer from './components/Composer.svelte'
+  import Dialogs from './components/Dialogs.svelte'
+  import SubagentPanel from './components/SubagentPanel.svelte'
+  import Welcome from './components/Welcome.svelte'
+
+  let tabs = $state<TabState[]>([])
+  let activeId = $state<string | null>(null)
+  let sessions = $state<any[]>([])
+  let recent = $state<string[]>([])
+  let info = $state<any>({})
+  let opening = $state(false)
+  let globalError = $state('')
+  let panelOpen = $state(true)
+  let selectedSub = $state<string | null>(null)
+  let sidebarOpen = $state(true)
+
+  const active = $derived(tabs.find((t) => t.id === activeId))
+
+  // Frames for tabs that are still opening are held until the tab exists.
+  const pending = new Map<string, any[]>()
+
+  async function refreshLists() {
+    try {
+      sessions = (await svc.Sessions(200)) ?? []
+    } catch {
+      sessions = []
+    }
+    try {
+      recent = (await svc.RecentProjects()) ?? []
+    } catch {
+      recent = []
+    }
+  }
+
+  onMount(() => {
+    void refreshLists()
+    void svc.Info().then((i) => {
+      info = i
+      useSystemLocale(i.locale)
+      if (i.ompError) globalError = i.ompError
+    })
+    void (async () => {
+      for (const dir of (await svc.StartupFolders()) ?? []) await openTab(dir)
+    })()
+    const offFrames = onFrames((id, frames) => {
+      const tab = tabs.find((t) => t.id === id)
+      if (!tab) {
+        pending.set(id, [...(pending.get(id) ?? []), ...frames])
+        return
+      }
+      for (const f of frames) tab.handle(f)
+    })
+    const offClosed = onClosed((id, reason) => {
+      const tab = tabs.find((t) => t.id === id)
+      if (!tab) return
+      tab.closed = reason || t('app.exited')
+      tab.busy = false
+      addNote(tab.transcript, 'error', reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+    })
+    const timer = setInterval(refreshLists, 30_000)
+    return () => {
+      offFrames()
+      offClosed()
+      clearInterval(timer)
+    }
+  })
+
+  async function openTab(cwd: string, sessionFile = '') {
+    if (opening) return
+    const existing = sessionFile && tabs.find((t) => t.state?.sessionFile === sessionFile)
+    if (existing) {
+      activeId = existing.id
+      return
+    }
+    opening = true
+    globalError = ''
+    try {
+      const r = await svc.OpenTab(cwd, sessionFile)
+      const tab = new TabState(r.id, r.cwd, r.state)
+      tabs.push(tab)
+      activeId = tab.id
+      selectedSub = null
+      for (const f of pending.get(r.id) ?? []) tab.handle(f)
+      pending.delete(r.id)
+      if (sessionFile) await tab.loadHistory()
+      else void tab.refresh()
+    } catch (e) {
+      globalError = errorText(e)
+      if (active) active.toast('error', globalError)
+    } finally {
+      opening = false
+      void refreshLists()
+    }
+  }
+
+  async function openFolder() {
+    try {
+      const dir = await svc.PickFolder(t('app.pickFolder'))
+      if (dir) await openTab(dir)
+    } catch (e) {
+      globalError = errorText(e)
+    }
+  }
+
+  function newConversation() {
+    if (active) void openTab(active.cwd)
+    else void openFolder()
+  }
+
+  async function closeTab(id: string) {
+    const i = tabs.findIndex((t) => t.id === id)
+    if (i < 0) return
+    tabs.splice(i, 1)
+    if (activeId === id) activeId = tabs[Math.min(i, tabs.length - 1)]?.id ?? null
+    await svc.CloseTab(id)
+    void refreshLists()
+  }
+
+  function openSubagent(id: string) {
+    panelOpen = true
+    selectedSub = id
+  }
+
+  function keydown(e: KeyboardEvent) {
+    const mod = e.ctrlKey || e.metaKey
+    if (!mod) return
+    const k = e.key.toLowerCase()
+    if (k === 't') {
+      newConversation()
+    } else if (k === 'o') {
+      void openFolder()
+    } else if (k === 'w' && activeId) {
+      void closeTab(activeId)
+    } else if (k === 'b') {
+      sidebarOpen = !sidebarOpen
+    } else if (k === 'j') {
+      panelOpen = !panelOpen
+    } else if (/^[1-9]$/.test(k) && tabs[Number(k) - 1]) {
+      activeId = tabs[Number(k) - 1].id
+    } else {
+      return
+    }
+    e.preventDefault()
+  }
+
+  // A tab whose first subagent appears opens the panel once.
+  let seenSubs = new Set<string>()
+  $effect(() => {
+    if (active && active.subagentList.length && !seenSubs.has(active.id)) {
+      seenSubs.add(active.id)
+      panelOpen = true
+    }
+  })
+</script>
+
+<svelte:window onkeydown={keydown} />
+
+<div class="app">
+  {#if sidebarOpen}
+    <Sidebar
+      {tabs}
+      active={activeId}
+      {sessions}
+      folder={active?.cwd ?? ''}
+      bucket={(active?.state?.sessionFile ?? '').replace(/\/[^/]*$/, '')}
+      home={info.home ?? ''}
+      version={info.ompVersion ?? ''}
+      onSelect={(id) => {
+        activeId = id
+        selectedSub = null
+      }}
+      onClose={closeTab}
+      onNew={newConversation}
+      onOpenFolder={openFolder}
+      onOpenSession={(s) => openTab(s.cwd, s.file)}
+    />
+  {/if}
+
+  <main>
+    {#if active}
+      <header class="head">
+        <div class="titles">
+          <div class="title ellipsis">{active.title}</div>
+          <div class="path faint mono ellipsis">{shortPath(active.cwd, info.home ?? '')}</div>
+        </div>
+        <span class="spacer"></span>
+        {#each Object.entries(active.statuses) as [k, v] (k)}
+          <span class="status faint ellipsis" title={k}>{v}</span>
+        {/each}
+        <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
+        <button class="chip" class:on={panelOpen} onclick={() => (panelOpen = !panelOpen)} title={t('app.subagentsHint')}>
+          {t('app.subagents')}
+          {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
+        </button>
+      </header>
+      <div class="body">
+        <div class="center">
+          {#key active.id}
+            <Chat tab={active} onOpenSubagent={openSubagent} />
+          {/key}
+          <Dialogs tab={active} />
+          {#if active.closed}
+            <div class="closed">
+              <span>{t('app.processExited')}</span>
+              <button class="btn" onclick={() => { const t = active; closeTab(t.id); openTab(t.cwd, t.state?.sessionFile ?? '') }}>{t('app.reopen')}</button>
+            </div>
+          {/if}
+          <Composer tab={active} />
+        </div>
+        {#if panelOpen}
+          <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (panelOpen = false)} />
+        {/if}
+      </div>
+      <div class="toasts">
+        {#each active.toasts as toast (toast.id)}
+          <div class="toast {toast.level}">
+            <span class="selectable">{toast.text}</span>
+            {#if toast.url}<button class="btn" onclick={() => svc.OpenURL(toast.url!)}>{t('app.openLink')}</button>{/if}
+            <button class="x" onclick={() => active.dismiss(toast.id)}>✕</button>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(d) => openTab(d)} />
+    {/if}
+    {#if opening}
+      <div class="opening"><span class="spinner"></span> {t('app.starting')}</div>
+    {/if}
+  </main>
+</div>
+
+<style>
+  .app {
+    display: flex;
+    height: 100%;
+  }
+  main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 10px 0 20px;
+    border-bottom: 1px solid var(--border-soft);
+    flex: none;
+  }
+  .titles {
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .path {
+    font-size: 11px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .status {
+    font-size: 11.5px;
+    max-width: 220px;
+  }
+  .chip.on {
+    color: var(--text);
+    background: var(--bg-hover);
+  }
+  .count {
+    font-size: 10.5px;
+    color: #0d0f1a;
+    background: var(--accent);
+    border-radius: 8px;
+    padding: 0 5px;
+    font-weight: 700;
+  }
+  .body {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+  .center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .closed {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--err);
+    padding: 6px;
+    font-size: 12.5px;
+  }
+  .toasts {
+    position: absolute;
+    top: 52px;
+    right: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 50;
+    max-width: 420px;
+  }
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 8px;
+    padding: 8px 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    font-size: 12.5px;
+  }
+  .toast.error {
+    border-left-color: var(--err);
+  }
+  .toast.warning {
+    border-left-color: var(--warn);
+  }
+  .toast .x {
+    color: var(--text-faint);
+    margin-left: auto;
+  }
+  .opening {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    z-index: 60;
+  }
+</style>

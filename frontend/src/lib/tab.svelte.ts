@@ -1,0 +1,330 @@
+import { call, errorText, svc } from './bridge'
+import { t } from './i18n.svelte'
+import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
+import { contentText, truncate } from './format'
+
+export interface UiRequest {
+  id: string
+  method: string
+  [k: string]: any
+}
+
+export interface Subagent {
+  id: string
+  agent: string
+  index: number
+  status: string
+  description?: string
+  task?: string
+  assignment?: string
+  parentToolCallId?: string
+  sessionFile?: string
+  progress?: any
+  detached?: boolean
+  transcript: Transcript
+  startedAt: number
+  endedAt?: number
+}
+
+export interface Toast {
+  id: number
+  level: string
+  text: string
+  url?: string
+}
+
+let toastSeq = 0
+
+export class TabState {
+  id: string
+  cwd: string
+  state = $state<any>({})
+  stats = $state<any>(null)
+  transcript = $state<Transcript>(newTranscript())
+  busy = $state(false)
+  queue = $state<{ steering: string[]; followUp: string[] }>({ steering: [], followUp: [] })
+  ui = $state<UiRequest[]>([])
+  statuses = $state<Record<string, string>>({})
+  toasts = $state<Toast[]>([])
+  subagents = $state<Record<string, Subagent>>({})
+  commands = $state<any[]>([])
+  closed = $state<string | null>(null)
+  activity = $state<string>('')
+  /** set by the composer to receive set_editor_text */
+  editorText = $state<string | null>(null)
+  loading = $state(false)
+
+  constructor(id: string, cwd: string, state: any) {
+    this.id = id
+    this.cwd = cwd
+    this.state = state ?? {}
+  }
+
+  get title(): string {
+    if (this.state?.sessionName) return this.state.sessionName
+    const first = this.transcript.messages.find((m) => m.role === 'user')
+    if (first) return truncate(contentText(first.content).split('\n')[0], 48)
+    return t('tab.newConversation')
+  }
+
+  get subagentList(): Subagent[] {
+    return Object.values(this.subagents).sort((a, b) => b.startedAt - a.startedAt || a.index - b.index)
+  }
+
+  get runningSubagents(): number {
+    return Object.values(this.subagents).filter((s) => s.status === 'started' || s.status === 'running').length
+  }
+
+  async loadHistory() {
+    this.loading = true
+    try {
+      const msgs = (await svc.Messages(this.id)) as any[]
+      this.transcript = fromHistory(msgs ?? [])
+      const list = (await call(this.id, 'get_subagents')) as any
+      for (const s of list?.subagents ?? list ?? []) this.upsertSubagent(s)
+    } catch (e) {
+      this.toast('error', t('tab.historyFailed', { error: errorText(e) }))
+    } finally {
+      this.loading = false
+    }
+    void this.refresh()
+  }
+
+  async refresh() {
+    try {
+      this.state = await call(this.id, 'get_state')
+      this.queue = {
+        steering: this.state?.queuedMessages?.steering ?? [],
+        followUp: this.state?.queuedMessages?.followUp ?? [],
+      }
+      this.busy = !!this.state?.isStreaming || this.state?.isSettled === false
+    } catch {
+      /* tab may be closing */
+    }
+    try {
+      this.stats = await call(this.id, 'get_session_stats')
+    } catch {
+      /* optional */
+    }
+  }
+
+  toast(level: string, text: string, url?: string) {
+    const t = { id: ++toastSeq, level, text, url }
+    this.toasts.push(t)
+    setTimeout(() => this.dismiss(t.id), level === 'error' ? 9000 : 5000)
+  }
+
+  dismiss(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id)
+  }
+
+  private upsertSubagent(p: any) {
+    const prev = this.subagents[p.id]
+    const s: Subagent = prev ?? {
+      id: p.id,
+      agent: p.agent,
+      index: p.index ?? 0,
+      status: p.status ?? 'started',
+      transcript: newTranscript(),
+      startedAt: Date.now(),
+    }
+    s.agent = p.agent ?? s.agent
+    s.index = p.index ?? s.index
+    if (p.status) s.status = p.status
+    s.description = p.description ?? s.description
+    s.task = p.task ?? s.task
+    s.assignment = p.assignment ?? s.assignment
+    s.parentToolCallId = p.parentToolCallId ?? s.parentToolCallId
+    s.sessionFile = p.sessionFile ?? s.sessionFile
+    s.detached = p.detached ?? s.detached
+    if (p.progress) s.progress = p.progress
+    if (s.status !== 'started' && s.status !== 'running' && !s.endedAt) s.endedAt = Date.now()
+    this.subagents[p.id] = s
+  }
+
+  /** Loads a finished subagent's transcript from disk when no live events were seen. */
+  async loadSubagentTranscript(id: string) {
+    const s = this.subagents[id]
+    if (!s || s.transcript.messages.length > 0) return
+    try {
+      const r = (await call(this.id, 'get_subagent_messages', { subagentId: id })) as any
+      if (r?.messages?.length) s.transcript = fromHistory(r.messages)
+    } catch {
+      /* not available */
+    }
+  }
+
+  handle(frame: any) {
+    if (applyEvent(this.transcript, frame)) {
+      if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
+        addNote(this.transcript, 'error', frame.message.errorMessage || t('tab.modelError'))
+      }
+      return
+    }
+    switch (frame.type) {
+      case 'agent_start':
+        this.busy = true
+        this.activity = ''
+        break
+      case 'agent_end':
+        if (frame.isTerminal !== false || frame.yielded) settle(this.transcript)
+        void this.refresh()
+        break
+      case 'prompt_result':
+        if (frame.status === 'error' && frame.error?.message) {
+          addNote(this.transcript, 'error', frame.error.message)
+        }
+        if (frame.sessionSettled) this.busy = false
+        void this.refresh()
+        break
+      case 'session_settled':
+        this.busy = false
+        this.activity = ''
+        void this.refresh()
+        break
+      case 'queue_update':
+        this.queue = { steering: frame.steering ?? [], followUp: frame.followUp ?? [] }
+        break
+      case 'model_changed':
+      case 'thinking_level_changed':
+      case 'session_info_update':
+      case 'goal_updated':
+        void this.refresh()
+        break
+      case 'available_commands_update':
+        this.commands = frame.commands ?? []
+        break
+      case 'command_output':
+        addNote(this.transcript, 'command', frame.text ?? '')
+        break
+      case 'notice':
+        this.toast(frame.level ?? 'info', frame.message ?? '')
+        break
+      case 'extension_error':
+        this.toast('error', t('tab.extensionError', { path: frame.extensionPath, error: frame.error }))
+        break
+      case 'rpc_frame_error':
+        this.toast('warning', t('tab.eventDropped'))
+        break
+      case 'auto_compaction_start':
+      case 'manual_compaction_start':
+        this.activity = t('tab.compacting')
+        break
+      case 'auto_compaction_end':
+      case 'manual_compaction_end':
+        this.activity = ''
+        void this.refresh()
+        break
+      case 'auto_retry_start':
+        this.activity = t('tab.retrying', { attempt: frame.attempt ?? '', max: frame.maxAttempts ?? '' })
+        break
+      case 'auto_retry_end':
+        this.activity = ''
+        break
+      case 'extension_ui_request':
+        this.handleUi(frame)
+        break
+      case 'subagent_lifecycle':
+        this.upsertSubagent(frame.payload)
+        break
+      case 'subagent_progress': {
+        const p = frame.payload
+        const id = p?.progress?.id
+        if (id) this.upsertSubagent({ ...p, id, status: this.subagents[id]?.status ?? 'running' })
+        break
+      }
+      case 'subagent_event': {
+        const p = frame.payload
+        let s = this.subagents[p.id]
+        if (!s) {
+          this.upsertSubagent({ id: p.id, agent: '', status: 'running' })
+          s = this.subagents[p.id]
+        }
+        applyEvent(s.transcript, p.event, true)
+        break
+      }
+    }
+  }
+
+  private handleUi(req: any) {
+    switch (req.method) {
+      case 'notify':
+        this.toast(req.notifyType ?? 'info', req.message ?? '')
+        return
+      case 'setStatus':
+        if (req.statusText) this.statuses[req.statusKey] = req.statusText
+        else delete this.statuses[req.statusKey]
+        return
+      case 'setWidget':
+      case 'setTitle':
+        return
+      case 'set_editor_text':
+        this.editorText = req.text ?? ''
+        return
+      case 'open_url':
+        this.toast('info', req.instructions || t('tab.loginLink'), req.url)
+        return
+      case 'cancel':
+        this.ui = this.ui.filter((u) => u.id !== req.targetId)
+        return
+    }
+    this.ui.push(req)
+  }
+
+  async answer(id: string, response: Record<string, any>) {
+    try {
+      await svc.Respond(this.id, { id, ...response })
+      this.ui = this.ui.filter((u) => u.id !== id)
+    } catch (e) {
+      this.toast('error', errorText(e))
+    }
+  }
+
+  async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
+    try {
+      if (mode === 'prompt' && this.busy) mode = 'steer'
+      if (mode === 'prompt') {
+        this.busy = true
+        await call(this.id, 'prompt', { message: text })
+      } else if (mode === 'steer') {
+        await call(this.id, 'prompt', { message: text, streamingBehavior: 'steer' })
+      } else {
+        await call(this.id, 'prompt', { message: text, streamingBehavior: 'followUp' })
+      }
+    } catch (e) {
+      addNote(this.transcript, 'error', errorText(e))
+      void this.refresh()
+    }
+  }
+
+  async abort() {
+    try {
+      const r = (await call(this.id, 'abort_and_restore_queue')) as any
+      const back = [...(r?.steering ?? []), ...(r?.followUp ?? [])].map((m: any) => m.text).filter(Boolean)
+      if (back.length) this.editorText = back.join('\n\n')
+    } catch (e) {
+      this.toast('error', errorText(e))
+    }
+    settle(this.transcript)
+    void this.refresh()
+  }
+
+  async command(command: string, params: Record<string, any> = {}) {
+    try {
+      const r = await call(this.id, command, params)
+      void this.refresh()
+      return r
+    } catch (e) {
+      this.toast('error', errorText(e))
+      return undefined
+    }
+  }
+
+  async newSession() {
+    const r = (await this.command('new_session')) as any
+    if (r && !r.cancelled) {
+      this.transcript = newTranscript()
+      this.subagents = {}
+    }
+  }
+}

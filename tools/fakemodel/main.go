@@ -1,0 +1,253 @@
+// Command fakemodel is a scripted OpenAI-compatible chat completions server
+// for developing pipa without a real model or API key.
+//
+//	go run ./tools/fakemodel -agent-dir /tmp/omp-dev
+//	PI_CODING_AGENT_DIR=/tmp/omp-dev omp --model fake/fake-model
+//
+// It writes <agent-dir>/models.yml declaring provider "fake" and replies by
+// the conversation's last message:
+//   - a tool result: a short streamed summary of it
+//   - "subagents" or "paralelo": a `task` call that fans out two subagents
+//   - a message starting with "run <cmd>": a `bash` call running <cmd>
+//   - "write <path>" (at the start): a `write` call creating <path>
+//   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
+//   - "ask" (at the start): an `ask` call with a question
+//   - anything else: a streamed Markdown answer
+//
+// "devagar" in a message (or in a subagent task) streams slowly, to try
+// steering and cancelling.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type chatMessage struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type chatRequest struct {
+	Messages []chatMessage `json:"messages"`
+	Stream   bool          `json:"stream"`
+	Tools    []struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	} `json:"tools"`
+}
+
+type reply struct {
+	slow bool
+	text string
+	tool string
+	args map[string]any
+}
+
+var (
+	delay   = flag.Duration("delay", 25*time.Millisecond, "pause between streamed chunks")
+	runRe   = regexp.MustCompile(`^run (\S[^\n]*)`)
+	writeRe = regexp.MustCompile(`^write (\S+)`)
+	editRe  = regexp.MustCompile(`^edit (\S+)`)
+)
+
+func contentText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(raw, &parts)
+	var b strings.Builder
+	for _, p := range parts {
+		b.WriteString(p.Text)
+	}
+	return b.String()
+}
+
+const markdownAnswer = "Claro! Aqui vai um resumo rápido.\n\n" +
+	"## O que eu faria\n\n" +
+	"1. Ler o `main.go` para entender a inicialização.\n" +
+	"2. Separar a camada de **transporte** da camada de *apresentação*.\n" +
+	"3. Escrever testes para o parser.\n\n" +
+	"```go\nfunc main() {\n\tfmt.Println(\"olá, omp\")\n}\n```\n\n" +
+	"| Etapa | Status |\n|---|---|\n| Parser | pronto |\n| UI | em andamento |\n\n" +
+	"> Dica: use `Ctrl+K` para abrir a paleta de comandos."
+
+func script(req chatRequest) reply {
+	offered := map[string]bool{}
+	for _, t := range req.Tools {
+		offered[t.Function.Name] = true
+	}
+	if len(req.Messages) == 0 {
+		return reply{text: "pong"}
+	}
+	last := req.Messages[len(req.Messages)-1]
+	text := contentText(last.Content)
+	if last.Role == "tool" {
+		snippet := strings.TrimSpace(text)
+		if len(snippet) > 200 {
+			snippet = snippet[:200] + "…"
+		}
+		return reply{text: "Feito. A ferramenta respondeu:\n\n```\n" + snippet + "\n```"}
+	}
+	if last.Role != "user" {
+		return reply{text: "pong"}
+	}
+	lower := strings.ToLower(text)
+	switch {
+	case (strings.Contains(lower, "subagents") || strings.Contains(lower, "paralelo")) && offered["task"]:
+		rep := reply{tool: "task", args: map[string]any{
+			"context": "Projeto de exemplo para testar a GUI.",
+			"tasks": []map[string]any{
+				{"name": "MapearRotas", "task": "Liste as rotas HTTP do projeto.", "solutionSpace": "Somente leitura do código."},
+				{"name": "RevisarTestes", "task": "Revise a cobertura de testes.", "solutionSpace": "Somente leitura do código."},
+			},
+		}}
+		if strings.Contains(lower, "devagar") {
+			for _, t := range rep.args["tasks"].([]map[string]any) {
+				t["task"] = t["task"].(string) + " (devagar)"
+			}
+		}
+		return rep
+	case runRe.MatchString(text) && offered["bash"]:
+		return reply{tool: "bash", args: map[string]any{"command": runRe.FindStringSubmatch(text)[1]}}
+	case writeRe.MatchString(text) && offered["write"]:
+		return reply{tool: "write", args: map[string]any{
+			"path":    writeRe.FindStringSubmatch(text)[1],
+			"content": "package main\n\nfunc hello() string {\n\treturn \"olá\"\n}\n",
+		}}
+	case editRe.MatchString(text) && offered["edit"]:
+		path := editRe.FindStringSubmatch(text)[1]
+		return reply{tool: "edit", args: map[string]any{
+			"input": "@@:open " + path + "\n@@:find\n\treturn \"olá\"\n@@:rep\n\treturn \"olá, mundo\"\n",
+		}}
+	case strings.HasPrefix(lower, "ask") && offered["ask"]:
+		return reply{tool: "ask", args: map[string]any{"questions": []map[string]any{{
+			"id": "db", "question": "Qual banco de dados usar?",
+			"options": []map[string]any{{"label": "Postgres"}, {"label": "SQLite"}}, "recommended": 1,
+		}}}}
+	}
+	return reply{text: markdownAnswer, slow: strings.Contains(lower, "devagar")}
+}
+
+func chunkText(s string) []string {
+	var out []string
+	words := strings.SplitAfter(s, " ")
+	for i := 0; i < len(words); i += 2 {
+		end := min(i+2, len(words))
+		out = append(out, strings.Join(words[i:end], ""))
+	}
+	return out
+}
+
+var usage = map[string]int{"prompt_tokens": 1200, "completion_tokens": 85, "total_tokens": 1285}
+
+func base() map[string]any {
+	return map[string]any{"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 0, "model": "fake-model"}
+}
+
+func chunk(delta map[string]any, finish any) map[string]any {
+	c := base()
+	c["choices"] = []any{map[string]any{"index": 0, "delta": delta, "finish_reason": finish}}
+	return c
+}
+
+func serve(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/models") {
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": []any{map[string]any{"id": "fake-model", "object": "model"}}})
+		return
+	}
+	if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+		http.NotFound(w, r)
+		return
+	}
+	var req chatRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	rep := script(req)
+	if !req.Stream {
+		msg := map[string]any{"role": "assistant", "content": rep.text}
+		finish := "stop"
+		if rep.tool != "" {
+			args, _ := json.Marshal(rep.args)
+			msg = map[string]any{"role": "assistant", "content": nil, "tool_calls": []any{map[string]any{
+				"id": "call_" + rep.tool, "type": "function", "function": map[string]any{"name": rep.tool, "arguments": string(args)}}}}
+			finish = "tool_calls"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "chatcmpl-fake", "object": "chat.completion", "model": "fake-model",
+			"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}}, "usage": usage})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	flusher, _ := w.(http.Flusher)
+	send := func(v any) {
+		b, _ := json.Marshal(v)
+		fmt.Fprintf(w, "data: %s\n\n", b)
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+	if rep.tool != "" {
+		send(chunk(map[string]any{"role": "assistant", "content": "Vou usar a ferramenta `" + rep.tool + "`."}, nil))
+		args, _ := json.Marshal(rep.args)
+		send(chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%s_%d", rep.tool, time.Now().UnixNano()), "type": "function",
+			"function": map[string]any{"name": rep.tool, "arguments": string(args)}}}}, nil))
+		send(chunk(map[string]any{}, "tool_calls"))
+	} else {
+		for i, part := range chunkText(rep.text) {
+			d := map[string]any{"content": part}
+			if i == 0 {
+				d["role"] = "assistant"
+			}
+			send(chunk(d, nil))
+			if rep.slow {
+				time.Sleep(400 * time.Millisecond)
+			} else {
+				time.Sleep(*delay)
+			}
+		}
+		send(chunk(map[string]any{}, "stop"))
+	}
+	u := base()
+	u["choices"] = []any{}
+	u["usage"] = usage
+	send(u)
+	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+func main() {
+	agentDir := flag.String("agent-dir", "", "omp agent dir (PI_CODING_AGENT_DIR) to write models.yml into")
+	addr := flag.String("addr", "127.0.0.1:0", "listen address")
+	flag.Parse()
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if *agentDir != "" {
+		yml := fmt.Sprintf("providers:\n  fake:\n    baseUrl: http://127.0.0.1:%d/v1\n    auth: none\n    api: openai-completions\n    models:\n      - id: fake-model\n        name: Fake Model\n        reasoning: false\n        input: [text]\n        contextWindow: 200000\n        maxTokens: 8192\n", port)
+		if err := os.MkdirAll(*agentDir, 0o755); err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(*agentDir, "models.yml"), []byte(yml), 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
+	fmt.Printf("READY %d\n", port)
+	log.Fatal(http.Serve(ln, http.HandlerFunc(serve)))
+}

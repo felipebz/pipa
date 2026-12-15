@@ -1,0 +1,350 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/felipebz/pipa/internal/agent"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// FrameBatch carries omp frames for one tab, in order.
+type FrameBatch struct {
+	Tab    string            `json:"tab"`
+	Frames []json.RawMessage `json:"frames"`
+}
+
+// TabClosed reports that a tab's omp process ended.
+type TabClosed struct {
+	Tab    string `json:"tab"`
+	Reason string `json:"reason"`
+}
+
+// TabInfo describes a freshly opened tab.
+type TabInfo struct {
+	ID    string          `json:"id"`
+	Cwd   string          `json:"cwd"`
+	State json.RawMessage `json:"state"`
+}
+
+// AppInfo describes the environment the UI runs in.
+type AppInfo struct {
+	OmpVersion string `json:"ompVersion"`
+	OmpError   string `json:"ompError"`
+	AgentDir   string `json:"agentDir"`
+	Home       string `json:"home"`
+	Cwd        string `json:"cwd"`
+	// Locale is the system language (LC_ALL, LC_MESSAGES or LANG), e.g.
+	// pt_BR.UTF-8. The UI picks its language from it unless the user chose one.
+	Locale string `json:"locale"`
+}
+
+// OmpService is the bridge between the UI and the omp processes.
+type OmpService struct {
+	mu     sync.Mutex
+	tabs   map[string]*agent.Tab
+	nextID atomic.Uint64
+	state  *persisted
+}
+
+func NewOmpService() *OmpService {
+	return &OmpService{tabs: map[string]*agent.Tab{}, state: loadPersisted()}
+}
+
+func (s *OmpService) ServiceShutdown() error {
+	s.mu.Lock()
+	tabs := make([]*agent.Tab, 0, len(s.tabs))
+	for _, t := range s.tabs {
+		tabs = append(tabs, t)
+	}
+	s.tabs = map[string]*agent.Tab{}
+	s.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, t := range tabs {
+		wg.Add(1)
+		go func() { defer wg.Done(); t.Close() }()
+	}
+	wg.Wait()
+	return nil
+}
+
+// Info reports the omp version and useful paths.
+func (s *OmpService) Info() AppInfo {
+	home, _ := os.UserHomeDir()
+	cwd, _ := os.Getwd()
+	info := AppInfo{AgentDir: agent.AgentDir(), Home: home, Cwd: cwd, Locale: systemLocale()}
+	out, err := exec.Command(ompExecutable(), "--version").Output()
+	if err != nil {
+		info.OmpError = "omp not found in PATH (" + err.Error() + ")"
+	} else {
+		info.OmpVersion = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "omp/"))
+	}
+	return info
+}
+
+// StartupFolders returns the folders passed on the command line
+// (`pipa ~/src/project`), so they open as tabs at launch.
+func (s *OmpService) StartupFolders() []string {
+	var out []string
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		abs, err := filepath.Abs(arg)
+		if err != nil {
+			continue
+		}
+		if st, err := os.Stat(abs); err == nil && st.IsDir() {
+			out = append(out, abs)
+		}
+	}
+	return out
+}
+
+// PickFolder asks for a project folder. title is the dialog title, in the
+// UI language.
+func (s *OmpService) PickFolder(title string) (string, error) {
+	return application.Get().Dialog.OpenFile().
+		SetTitle(title).
+		CanChooseDirectories(true).
+		CanChooseFiles(false).
+		PromptForSingleSelection()
+}
+
+// OpenTab starts omp in cwd. With sessionFile it resumes that session.
+func (s *OmpService) OpenTab(cwd, sessionFile string) (TabInfo, error) {
+	if cwd == "" {
+		return TabInfo{}, errors.New("no folder given")
+	}
+	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+		return TabInfo{}, fmt.Errorf("not a folder: %s", cwd)
+	}
+	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
+	ctx := context.Background()
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, eventSink{s})
+	if err != nil {
+		return TabInfo{}, err
+	}
+	if sessionFile != "" {
+		if _, err := tab.Call(ctx, "switch_session", map[string]any{"sessionPath": sessionFile}); err != nil {
+			tab.Close()
+			return TabInfo{}, err
+		}
+	}
+	state, err := tab.Call(ctx, "get_state", nil)
+	if err != nil {
+		tab.Close()
+		return TabInfo{}, err
+	}
+	s.mu.Lock()
+	s.tabs[id] = tab
+	s.mu.Unlock()
+	s.state.addRecent(cwd)
+	return TabInfo{ID: id, Cwd: cwd, State: trimState(state)}, nil
+}
+
+// CloseTab stops a tab's omp process.
+func (s *OmpService) CloseTab(id string) {
+	s.mu.Lock()
+	tab := s.tabs[id]
+	delete(s.tabs, id)
+	s.mu.Unlock()
+	if tab != nil {
+		tab.Close()
+	}
+}
+
+// Call sends any RPC command to a tab and returns its response data.
+func (s *OmpService) Call(id, command string, params map[string]any) (json.RawMessage, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return nil, err
+	}
+	var p any
+	if params != nil {
+		p = params
+	}
+	data, err := tab.Call(context.Background(), command, p)
+	if err != nil {
+		return nil, err
+	}
+	if command == "get_state" {
+		data = trimState(data)
+	}
+	if len(data) == 0 {
+		return json.RawMessage("null"), nil
+	}
+	return data, nil
+}
+
+// Messages returns the active session's transcript.
+func (s *OmpService) Messages(id string) (json.RawMessage, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return nil, err
+	}
+	msgs, err := tab.Messages(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(msgs)
+}
+
+// Respond answers an extension UI request.
+func (s *OmpService) Respond(id string, response map[string]any) error {
+	tab, err := s.tab(id)
+	if err != nil {
+		return err
+	}
+	return tab.Respond(response)
+}
+
+// Sessions lists saved conversations, newest first.
+func (s *OmpService) Sessions(limit int) ([]agent.SessionSummary, error) {
+	return agent.ListSessions(limit)
+}
+
+// RecentProjects lists recently opened folders that still exist.
+func (s *OmpService) RecentProjects() []string {
+	return s.state.recent()
+}
+
+// OpenURL opens a link in the system browser.
+func (s *OmpService) OpenURL(url string) error {
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return errors.New("only http(s) links can be opened")
+	}
+	return application.Get().Browser.OpenURL(url)
+}
+
+func (s *OmpService) tab(id string) (*agent.Tab, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tab := s.tabs[id]
+	if tab == nil {
+		return nil, fmt.Errorf("tab %s is not open", id)
+	}
+	return tab, nil
+}
+
+// eventSink forwards tab output to the UI as Wails events. It is a separate
+// type so these methods are not exposed as bindings.
+type eventSink struct{ s *OmpService }
+
+func (e eventSink) Frames(tabID string, frames []json.RawMessage) {
+	application.Get().Event.Emit("omp:frames", FrameBatch{Tab: tabID, Frames: frames})
+}
+
+func (e eventSink) Closed(tabID string, reason string) {
+	e.s.mu.Lock()
+	delete(e.s.tabs, tabID)
+	e.s.mu.Unlock()
+	application.Get().Event.Emit("omp:closed", TabClosed{Tab: tabID, Reason: reason})
+}
+
+// trimState drops the system prompt and tool dump, which are large and unused.
+func trimState(raw json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return raw
+	}
+	delete(m, "systemPrompt")
+	delete(m, "dumpTools")
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func ompExecutable() string {
+	if exe := os.Getenv("PIPA_OMP"); exe != "" {
+		return exe
+	}
+	if p, err := exec.LookPath("omp"); err == nil {
+		return p
+	}
+	// GUI launchers often start with a minimal PATH.
+	home, _ := os.UserHomeDir()
+	for _, dir := range []string{".bun/bin", ".local/bin", ".npm-global/bin", ".omp/bin"} {
+		p := filepath.Join(home, dir, "omp")
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return "omp"
+}
+
+// persisted is the small amount of state kept between runs.
+type persisted struct {
+	mu     sync.Mutex
+	path   string
+	Recent []string `json:"recent"`
+}
+
+func loadPersisted() *persisted {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return &persisted{}
+	}
+	p := &persisted{path: filepath.Join(dir, "pipa", "state.json")}
+	b, err := os.ReadFile(p.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		// First run after the rename from omp-gui: carry the recent projects over.
+		// The next addRecent writes them to the new path.
+		b, err = os.ReadFile(filepath.Join(dir, "omp-gui", "state.json"))
+	}
+	if err == nil {
+		_ = json.Unmarshal(b, p)
+	}
+	return p
+}
+
+func (p *persisted) addRecent(dir string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Recent = slices.DeleteFunc(p.Recent, func(d string) bool { return d == dir })
+	p.Recent = append([]string{dir}, p.Recent...)
+	if len(p.Recent) > 15 {
+		p.Recent = p.Recent[:15]
+	}
+	if p.path == "" {
+		return
+	}
+	if b, err := json.MarshalIndent(p, "", "  "); err == nil {
+		_ = os.MkdirAll(filepath.Dir(p.path), 0o755)
+		_ = os.WriteFile(p.path, b, 0o644)
+	}
+}
+
+func (p *persisted) recent() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, 0, len(p.Recent))
+	for _, d := range p.Recent {
+		if st, err := os.Stat(d); err == nil && st.IsDir() {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// systemLocale returns the POSIX locale messages are shown in.
+func systemLocale() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
