@@ -14,7 +14,7 @@
 #   docker run --rm -v $(pwd):/app wails-cross windows arm64
 
 # Debian 13 provides the GTK >= 4.14 API baseline used by the default Linux backend.
-FROM golang:1.26-trixie
+FROM golang:1.26-trixie@sha256:d4ca7b1da911392371dfaa6475e733b7a6426da36ab8d28ccc7b0899c8191cf9
 
 ARG TARGETARCH
 ARG GARBLE_VERSION=v0.16.0
