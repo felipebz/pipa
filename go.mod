@@ -1,6 +1,6 @@
 module github.com/felipebz/pipa
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261215014639-4e8171d17f1f

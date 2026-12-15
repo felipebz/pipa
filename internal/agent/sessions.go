@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -284,8 +285,7 @@ func lastReplyModel(f *os.File, size int64) string {
 	if off > 0 && len(lines) > 0 {
 		lines = lines[1:] // partial first line
 	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := lines[i]
+	for _, line := range slices.Backward(lines) {
 		if !bytes.Contains(line, []byte(`"assistant"`)) {
 			continue
 		}

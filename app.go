@@ -71,8 +71,7 @@ func (s *OmpService) ServiceShutdown() error {
 	s.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, t := range tabs {
-		wg.Add(1)
-		go func() { defer wg.Done(); t.Close() }()
+		wg.Go(t.Close)
 	}
 	wg.Wait()
 	return nil

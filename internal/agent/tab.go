@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"sync"
@@ -103,9 +104,7 @@ func (t *Tab) Messages(ctx context.Context) ([]omprpc.AgentMessage, error) {
 // the protocol expects, minus `type`.
 func (t *Tab) Respond(raw map[string]any) error {
 	msg := make(map[string]any, len(raw)+1)
-	for k, v := range raw {
-		msg[k] = v
-	}
+	maps.Copy(msg, raw)
 	msg["type"] = "extension_ui_response"
 	b, err := json.Marshal(msg)
 	if err != nil {
