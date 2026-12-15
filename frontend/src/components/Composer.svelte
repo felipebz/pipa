@@ -1,0 +1,373 @@
+<script lang="ts">
+  import type { TabState } from '../lib/tab.svelte'
+  import { t } from '../lib/i18n.svelte'
+  import { call } from '../lib/bridge'
+  import { money, tokens } from '../lib/format'
+  import ModelPicker from './ModelPicker.svelte'
+
+  let { tab }: { tab: TabState } = $props()
+
+  let text = $state('')
+  let ta: HTMLTextAreaElement
+  let showModels = $state(false)
+  let showThinking = $state(false)
+  let levels = $state<string[]>([])
+  let sel = $state(0)
+  let history: string[] = []
+  let histPos = -1
+
+  // set_editor_text and restored queue land here.
+  $effect(() => {
+    if (tab.editorText != null) {
+      text = tab.editorText
+      tab.editorText = null
+      queueMicrotask(() => {
+        resize()
+        ta?.focus()
+      })
+    }
+  })
+
+  // Back to the composer when switching tabs or after answering a dialog.
+  $effect(() => {
+    void tab.id
+    if (tab.ui.length === 0) queueMicrotask(() => ta?.focus())
+  })
+
+  const slash = $derived.by(() => {
+    const m = /^\/(\S*)$/.exec(text)
+    if (!m) return []
+    const q = m[1].toLowerCase()
+    return tab.commands
+      .filter((c: any) => c.name.toLowerCase().startsWith(q) || (c.aliases ?? []).some((a: string) => a.startsWith(q)))
+      .slice(0, 12)
+  })
+
+  $effect(() => {
+    void slash.length
+    sel = 0
+  })
+
+  function resize() {
+    if (!ta) return
+    ta.style.height = 'auto'
+    ta.style.height = Math.min(ta.scrollHeight, 260) + 'px'
+  }
+
+  function submit(mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
+    const msg = text.trim()
+    if (!msg) return
+    history.unshift(msg)
+    histPos = -1
+    text = ''
+    queueMicrotask(resize)
+    void tab.send(msg, mode)
+  }
+
+  function complete(cmd: any) {
+    text = '/' + cmd.name + ' '
+    ta.focus()
+  }
+
+  function key(e: KeyboardEvent) {
+    if (slash.length) {
+      if (e.key === 'ArrowDown') {
+        sel = (sel + 1) % slash.length
+        e.preventDefault()
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        sel = (sel - 1 + slash.length) % slash.length
+        e.preventDefault()
+        return
+      }
+      if (e.key === 'Tab') {
+        complete(slash[sel])
+        e.preventDefault()
+        return
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault()
+      if (slash.length && text !== '/' + slash[sel].name) {
+        complete(slash[sel])
+        return
+      }
+      submit(e.altKey ? 'followUp' : e.ctrlKey ? 'steer' : 'prompt')
+      return
+    }
+    if (e.key === 'Escape' && tab.busy) {
+      e.preventDefault()
+      void tab.abort()
+      return
+    }
+    if (e.key === 'ArrowUp' && !text.includes('\n') && ta.selectionStart === 0 && history.length) {
+      histPos = Math.min(histPos + 1, history.length - 1)
+      text = history[histPos]
+      e.preventDefault()
+    } else if (e.key === 'ArrowDown' && histPos >= 0 && !text.includes('\n')) {
+      histPos--
+      text = histPos >= 0 ? history[histPos] : ''
+      e.preventDefault()
+    }
+  }
+
+  async function openThinking() {
+    try {
+      const r = (await call(tab.id, 'get_available_thinking_levels')) as any
+      levels = r?.levels ?? []
+    } catch {
+      levels = []
+    }
+    showThinking = true
+  }
+
+  async function setThinking(level: string) {
+    showThinking = false
+    await tab.command('set_thinking_level', { level })
+  }
+
+  const ctx = $derived(tab.state?.contextUsage)
+  const ctxPct = $derived(ctx?.percent ?? 0)
+  const model = $derived(tab.state?.model)
+  const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
+  const cost = $derived(tab.stats?.cost)
+</script>
+
+<div class="wrap">
+  {#if tab.queue.steering.length || tab.queue.followUp.length}
+    <div class="queue">
+      {#each tab.queue.steering as q, i (i + q)}
+        <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {q}
+          <button onclick={() => tab.command('remove_queued_message', { message: q, queue: 'steering' })}>✕</button></span>
+      {/each}
+      {#each tab.queue.followUp as q, i (i + q)}
+        <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {q}
+          <button onclick={() => tab.command('remove_queued_message', { message: q, queue: 'followUp' })}>✕</button></span>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="box" class:busy={tab.busy}>
+    {#if slash.length}
+      <div class="slash">
+        {#each slash as c, i (c.name)}
+          <button class="srow" class:sel={i === sel} onmouseenter={() => (sel = i)} onclick={() => complete(c)}>
+            <span class="mono">/{c.name}</span>
+            {#if c.input?.hint}<span class="faint mono">{c.input.hint}</span>{/if}
+            <span class="dim ellipsis">{c.description ?? ''}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+    <textarea
+      bind:this={ta}
+      bind:value={text}
+      oninput={resize}
+      onkeydown={key}
+      rows="1"
+      placeholder={tab.busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
+      disabled={!!tab.closed}
+    ></textarea>
+    <div class="bar">
+      <div class="pop">
+        <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
+          <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span><span class="faint">▾</span>
+        </button>
+        {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
+      </div>
+      <div class="pop">
+        <button class="chip" onclick={openThinking} title={t('composer.thinkingHint')}>
+          <span>{t('composer.thinking', { level: thinking ?? t('composer.thinkingDefault') })}</span><span class="faint">▾</span>
+        </button>
+        {#if showThinking}
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="backdrop" onclick={() => (showThinking = false)}></div>
+          <div class="menu">
+            {#if levels.length === 0}<div class="faint item">{t('composer.noLevels')}</div>{/if}
+            {#each ['auto', ...levels] as l (l)}
+              <button class="item" class:cur={l === thinking} onclick={() => setThinking(l)}>{l}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <span class="spacer"></span>
+      {#if ctx}
+        <span class="meter" title={t('composer.context', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow) })}>
+          <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
+          <span class="faint">{Math.round(ctxPct)}%</span>
+        </span>
+      {/if}
+      {#if cost}<span class="faint cost">{money(cost)}</span>{/if}
+      {#if tab.busy}
+        <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
+      {:else}
+        <button class="btn primary send" onclick={() => submit()} disabled={!text.trim()} title={t('composer.sendHint')}>↑</button>
+      {/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  .wrap {
+    max-width: 860px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 0 28px 14px;
+  }
+  .queue {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .qchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px 4px 2px 8px;
+    max-width: 100%;
+  }
+  .qchip button {
+    color: var(--text-faint);
+    padding: 0 4px;
+  }
+  .box {
+    position: relative;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    transition: border-color 0.15s;
+  }
+  .box:focus-within {
+    border-color: #3a3e48;
+  }
+  .box.busy {
+    border-color: rgba(139, 156, 255, 0.35);
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    resize: none;
+    border: 0;
+    outline: none;
+    background: transparent;
+    padding: 12px 14px 4px;
+    line-height: 1.5;
+    max-height: 260px;
+    user-select: text;
+  }
+  textarea::placeholder {
+    color: var(--text-faint);
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px 6px 8px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .pop {
+    position: relative;
+  }
+  .send {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: 15px;
+  }
+  .stop {
+    height: 30px;
+    color: var(--text);
+  }
+  .meter {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    margin-right: 6px;
+  }
+  .track {
+    width: 54px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--bg-active);
+    overflow: hidden;
+  }
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .fill.hi {
+    background: var(--warn);
+  }
+  .cost {
+    font-size: 11.5px;
+    margin-right: 6px;
+  }
+  .slash {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 4px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    z-index: 30;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .srow {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    width: 100%;
+    text-align: left;
+    padding: 5px 8px;
+    border-radius: 6px;
+  }
+  .srow.sel {
+    background: var(--bg-active);
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+  }
+  .menu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    min-width: 160px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px;
+    z-index: 41;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  }
+  .item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 5px 10px;
+    border-radius: 5px;
+  }
+  .item:hover {
+    background: var(--bg-active);
+  }
+  .item.cur {
+    color: var(--accent);
+  }
+</style>

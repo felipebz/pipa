@@ -1,0 +1,294 @@
+<script lang="ts">
+  import type { TabState } from '../lib/tab.svelte'
+  import { t as tr, i18n, LOCALES, setLocale, type Locale } from '../lib/i18n.svelte'
+  import { basename, bytes, modelName, relTime, shortPath } from '../lib/format'
+  import Icon from './Icon.svelte'
+
+  let {
+    tabs,
+    active,
+    sessions,
+    folder,
+    bucket,
+    home,
+    version,
+    onSelect,
+    onClose,
+    onNew,
+    onOpenFolder,
+    onOpenSession,
+  }: {
+    tabs: TabState[]
+    active: string | null
+    sessions: any[]
+    folder: string
+    /** The folder omp keeps the active tab's sessions in. */
+    bucket: string
+    home: string
+    version: string
+    onSelect: (id: string) => void
+    onClose: (id: string) => void
+    onNew: () => void
+    onOpenFolder: () => void
+    onOpenSession: (s: any) => void
+  } = $props()
+
+  let filter = $state('')
+  // 'folder' shows only the active tab's folder, like omp --resume; 'all' every project.
+  let scope = $state<'folder' | 'all'>(localStorage.getItem('pipa.scope') === 'all' ? 'all' : 'folder')
+  $effect(() => localStorage.setItem('pipa.scope', scope))
+
+  const norm = (p: string) => (p || '').replace(/\/+$/, '')
+  const byFolder = $derived(scope === 'folder' && !!folder)
+  const openFiles = $derived(new Set(tabs.map((t) => t.state?.sessionFile).filter(Boolean)))
+  const shown = $derived(
+    sessions
+      .filter((s) => !openFiles.has(s.file))
+      .filter((s) => !byFolder || norm(s.cwd) === norm(folder) || (!!bucket && s.file.startsWith(bucket + '/')))
+      .filter((s) => {
+        if (!filter) return true
+        const q = filter.toLowerCase()
+        return (s.title + ' ' + s.preview + ' ' + s.cwd).toLowerCase().includes(q)
+      })
+      .slice(0, 60),
+  )
+</script>
+
+<nav class="side">
+  <div class="top">
+    <span class="brand">omp</span>
+    <span class="spacer"></span>
+    <button class="btn ghost icon" onclick={onOpenFolder} title={tr('sidebar.openFolder')}><Icon name="folder" /></button>
+    <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')}><Icon name="edit" /></button>
+  </div>
+
+  {#if tabs.length}
+    <div class="section">{tr('sidebar.open')}</div>
+    <div class="group">
+      {#each tabs as t (t.id)}
+        <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => e.key === 'Enter' && onSelect(t.id)}>
+          <span class="dot" class:busy={t.busy} class:err={!!t.closed} class:warn={t.ui.length > 0}></span>
+          <div class="txt">
+            <div class="ellipsis">{t.title}</div>
+            <div class="sub faint ellipsis">{basename(t.cwd)}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>
+          </div>
+          <button class="x" onclick={(e) => { e.stopPropagation(); onClose(t.id) }} title={tr('sidebar.close')}>✕</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="section row">
+    <span>{tr('sidebar.conversations')}</span>
+    <span class="spacer"></span>
+    <div class="seg" role="group" aria-label={tr('sidebar.scope')}>
+      <button class:on={scope === 'folder'} disabled={!folder} onclick={() => (scope = 'folder')} title={folder ? shortPath(folder, home) : tr('sidebar.openFolderToFilter')}>{tr('sidebar.folder')}</button>
+      <button class:on={scope === 'all' || !folder} onclick={() => (scope = 'all')}>{tr('sidebar.all')}</button>
+    </div>
+  </div>
+  {#if byFolder}<div class="scope faint ellipsis" title={folder}>{shortPath(folder, home)}</div>{/if}
+  <input class="filter" placeholder={tr('sidebar.filter')} bind:value={filter} />
+  <div class="group scroll">
+    {#each shown as s (s.file)}
+      <button class="item" onclick={() => onOpenSession(s)} title={[shortPath(s.cwd, home), s.model, bytes(s.size)].filter(Boolean).join('\n')}>
+        <div class="txt">
+          <div class="ellipsis">{s.title || s.preview}</div>
+          <div class="sub faint ellipsis">
+            {[
+              byFolder ? '' : basename(s.cwd),
+              s.branches > 1 ? tr('sidebar.branches', { n: s.branches }) : '',
+              relTime(s.modified),
+              modelName(s.model),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+        </div>
+      </button>
+    {/each}
+    {#if shown.length === 0}
+      <div class="faint none">
+        {#if byFolder && !filter}
+          {tr('sidebar.noneInFolder')} <button class="link" onclick={() => (scope = 'all')}>{tr('sidebar.showAll')}</button>
+        {:else}
+          {tr('sidebar.nothing')}
+        {/if}
+      </div>
+    {/if}
+  </div>
+
+  <div class="foot faint">
+    <span>{version ? `omp ${version}` : ''}</span>
+    <span class="spacer"></span>
+    <select class="lang" aria-label={tr('sidebar.language')} title={tr('sidebar.language')} value={i18n.locale} onchange={(e) => setLocale(e.currentTarget.value as Locale)}>
+      {#each LOCALES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+    </select>
+  </div>
+</nav>
+
+<style>
+  .side {
+    width: 256px;
+    flex: none;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border-soft);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    height: 44px;
+    padding: 0 8px 0 16px;
+    flex: none;
+  }
+  .brand {
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    font-size: 14px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .icon {
+    padding: 0 7px;
+    font-size: 13px;
+  }
+  .section {
+    padding: 12px 16px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    flex: none;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    padding-right: 12px;
+  }
+  .seg {
+    display: flex;
+    border: 1px solid var(--border-soft);
+    border-radius: 6px;
+    overflow: hidden;
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 500;
+  }
+  .seg button {
+    padding: 1px 8px;
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+  .seg button.on {
+    background: var(--bg-active);
+    color: var(--text);
+  }
+  .seg button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .scope {
+    padding: 0 16px 4px;
+    font-size: 11px;
+    flex: none;
+  }
+  .link {
+    color: var(--accent, var(--text));
+    text-decoration: underline;
+    font-size: 12px;
+  }
+  .group {
+    padding: 0 8px;
+  }
+  .scroll {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    text-align: left;
+    padding: 6px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .item:hover {
+    background: var(--bg-hover);
+  }
+  .item.active {
+    background: var(--bg-active);
+  }
+  .txt {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+  }
+  .sub {
+    font-size: 11.5px;
+  }
+  .x {
+    opacity: 0;
+    color: var(--text-faint);
+    padding: 2px 4px;
+    font-size: 11px;
+  }
+  .item:hover .x {
+    opacity: 1;
+  }
+  .x:hover {
+    color: var(--text);
+  }
+  .filter {
+    margin: 2px 16px 6px;
+    background: var(--bg);
+    border: 1px solid var(--border-soft);
+    border-radius: 6px;
+    padding: 4px 8px;
+    outline: none;
+    font-size: 12.5px;
+    user-select: text;
+    flex: none;
+  }
+  .none {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .lang {
+    appearance: none;
+    -webkit-appearance: none;
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    color: inherit;
+    font: inherit;
+    font-size: 11px;
+    padding: 2px 6px;
+    cursor: pointer;
+    outline: none;
+    text-align: right;
+  }
+  .lang:hover,
+  .lang:focus-visible {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .lang option {
+    background: var(--bg-elev);
+    color: var(--text);
+  }
+  .foot {
+    display: flex;
+    align-items: center;
+    padding: 6px 10px 6px 16px;
+    font-size: 11px;
+    border-top: 1px solid var(--border-soft);
+    flex: none;
+  }
+</style>

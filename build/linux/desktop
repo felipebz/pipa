@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=pipa
+Comment=Desktop client for oh-my-pi
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/pipa %u
+Terminal=false
+Type=Application
+Icon=pipa
+Categories=Utility;
+StartupWMClass=pipa
+
+ 

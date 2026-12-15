@@ -1,0 +1,46 @@
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func init() {
+	application.RegisterEvent[FrameBatch]("omp:frames")
+	application.RegisterEvent[TabClosed]("omp:closed")
+}
+
+func main() {
+	app := application.New(application.Options{
+		Name:        "pipa",
+		Description: "Desktop client for oh-my-pi",
+		Services: []application.Service{
+			application.NewService(NewOmpService()),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "pipa",
+		Width:            1360,
+		Height:           860,
+		MinWidth:         720,
+		MinHeight:        480,
+		BackgroundColour: application.NewRGB(17, 18, 21),
+		URL:              "/",
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
