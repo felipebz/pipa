@@ -6,5 +6,12 @@
         "schedule:weekly"
     ],
     "mode": "full",
-    "postUpdateOptions": ["gomodTidy"]
+    "postUpdateOptions": ["gomodTidy"],
+    "packageRules": [
+        {
+            "description": "svelte-check supports TypeScript 7 only from 7.1, and still as experimental",
+            "matchPackageNames": ["typescript"],
+            "allowedVersions": "<7"
+        }
+    ]
 }
