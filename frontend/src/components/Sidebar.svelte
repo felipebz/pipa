@@ -56,7 +56,7 @@
 
 <nav class="side">
   <div class="top">
-    <span class="brand">omp</span>
+    <span class="brand">pipa</span>
     <span class="spacer"></span>
     <button class="btn ghost icon" onclick={onOpenFolder} title={tr('sidebar.openFolder')}><Icon name="folder" /></button>
     <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')}><Icon name="edit" /></button>

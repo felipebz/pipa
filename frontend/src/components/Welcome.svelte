@@ -19,7 +19,7 @@
 
 <div class="welcome">
   <div class="card">
-    <h1>omp</h1>
+    <h1>pipa</h1>
     <p class="dim">{t('welcome.lead')}</p>
     {#if error}<p class="err">{error}</p>{/if}
     <button class="btn primary big" onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
