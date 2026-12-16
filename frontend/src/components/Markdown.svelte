@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getContext } from 'svelte'
-  import { renderMarkdown, markdownClick, conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { renderMarkdown, markdownClick, conversationLinks, loadedSvgs, type ConversationLinks } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
@@ -17,6 +17,20 @@
     void drawDiagrams(root, true)
     const timer = setTimeout(() => void drawDiagrams(root), 250)
     return () => clearTimeout(timer)
+  })
+  $effect(() => {
+    if (!html.includes('data-svg')) return
+    for (const block of root.querySelectorAll<HTMLElement>('[data-svg]:not(.drawn)')) {
+      // decode fails for an SVG that does not load, which then stays as code.
+      block.querySelector<HTMLImageElement>('.diagram img')?.decode().then(
+        () => {
+          if (loadedSvgs.size > 200) loadedSvgs.clear()
+          loadedSvgs.add(block.querySelector('code')?.textContent ?? '')
+          block.classList.add('drawn')
+        },
+        () => {},
+      )
+    }
   })
   const links = {
     openUrl: (url: string) => void svc.OpenURL(url),

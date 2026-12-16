@@ -106,6 +106,29 @@ export function highlightLines(code: string, lang?: string): string[] {
   return lines
 }
 
+/**
+ * The SVG document in a code block: one labelled svg, or xml/html whose root
+ * is an svg element. Undefined for any other block.
+ */
+export function svgSource(text: string, lang: string): string | undefined {
+  const l = lang.toLowerCase()
+  if (l === 'svg') return text
+  if ((l === 'xml' || l === 'html') && /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(text)) return text
+  return undefined
+}
+
+/**
+ * An SVG as an image URL. Loaded as an image, the browser runs none of its
+ * scripts and fetches nothing it links to, so an SVG the model wrote is safe
+ * to show.
+ */
+export function svgDataUrl(source: string): string {
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source)
+}
+
+/** SVG sources that loaded as images: a reply re-rendered while streaming shows them at once. */
+export const loadedSvgs = new Set<string>()
+
 const md = new Marked({
   gfm: true,
   breaks: false,
@@ -119,10 +142,21 @@ const md = new Marked({
       // Drawn by drawDiagrams once on screen; until then, or if it does not parse, the source shows.
       if (label.toLowerCase() === 'mermaid') {
         return (
-          `<div class="code" data-mermaid><div class="code-head"><span>mermaid</span><span class="actions">` +
+          `<div class="code drawing" data-mermaid><div class="code-head"><span>mermaid</span><span class="actions">` +
           `<button class="toggle" data-toggle>${t('message.showSource')}</button>` +
           `<button class="copy" data-copy>${t('message.copy')}</button></span></div>` +
           `<pre><code>${escapeHtml(text)}</code></pre><div class="diagram"></div></div>`
+        )
+      }
+      // The source shows until the image loads; one that does not (broken, still streaming) stays code.
+      const svg = svgSource(text, label)
+      if (svg != null) {
+        return (
+          `<div class="code drawing${loadedSvgs.has(svg) ? ' drawn' : ''}" data-svg><div class="code-head"><span>${escapeHtml(label)}</span><span class="actions">` +
+          `<button class="toggle" data-toggle>${t('message.showSource')}</button>` +
+          `<button class="copy" data-copy>${t('message.copy')}</button></span></div>` +
+          `<pre><code class="hljs">${highlight(text, 'xml')}</code></pre>` +
+          `<div class="diagram"><img alt="${escapeHtml(t('message.svgImage'))}" src="${svgDataUrl(svg)}"></div></div>`
         )
       }
       return (
@@ -142,7 +176,7 @@ export function renderMarkdown(src: string): string {
   const hit = cache.get(key)
   if (hit != null) return hit
   const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, {
-    ADD_ATTR: ['data-copy', 'data-mermaid', 'data-toggle'],
+    ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle'],
     ALLOWED_URI_REGEXP: allowedUri,
   })
   if (cache.size > 400) cache.clear()
@@ -187,8 +221,9 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   }
   const toggle = target.closest('[data-toggle]')
   if (toggle) {
-    const showing = toggle.closest('.code')?.classList.toggle('source')
-    toggle.textContent = t(showing ? 'message.showDiagram' : 'message.showSource')
+    const block = toggle.closest('.code')
+    const showing = block?.classList.toggle('source')
+    toggle.textContent = t(showing ? (block?.hasAttribute('data-svg') ? 'message.showImage' : 'message.showDiagram') : 'message.showSource')
     ev.preventDefault()
     return
   }

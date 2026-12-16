@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { highlight, highlightLines, langForPath } from './markdown'
+import { highlight, highlightLines, langForPath, svgDataUrl, svgSource } from './markdown'
 import { highlightDiff, parseDiff, parseNumbered } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
@@ -38,6 +38,28 @@ describe('langForPath', () => {
     expect(langForPath('notes.unknownext')).toBeUndefined()
     expect(langForPath('LICENSE')).toBeUndefined()
     expect(langForPath(undefined)).toBeUndefined()
+  })
+})
+
+describe('svgSource', () => {
+  it('takes svg blocks and xml or html blocks whose root is an svg', () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'
+    expect(svgSource(svg, 'svg')).toBe(svg)
+    expect(svgSource(`<?xml version="1.0"?>\n<!-- icon -->\n${svg}`, 'xml')).toContain('<svg')
+    expect(svgSource(svg, 'HTML')).toBe(svg)
+  })
+
+  it('leaves other documents as code', () => {
+    expect(svgSource('<html><svg></svg></html>', 'html')).toBeUndefined()
+    expect(svgSource('<config><svgPath/></config>', 'xml')).toBeUndefined()
+    expect(svgSource('<svg></svg>', 'js')).toBeUndefined()
+  })
+
+  it('encodes the source so quotes and # survive in the image URL', () => {
+    const url = svgDataUrl('<svg fill="#f00"/>')
+    expect(url.startsWith('data:image/svg+xml;charset=utf-8,')).toBe(true)
+    expect(decodeURIComponent(url.slice(url.indexOf(',') + 1))).toBe('<svg fill="#f00"/>')
+    expect(url).not.toContain('#')
   })
 })
 

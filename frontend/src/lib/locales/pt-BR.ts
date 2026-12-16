@@ -73,6 +73,8 @@ const ptBR: Record<Key, string> = {
   'message.linkFailed': 'Não foi possível abrir o link: {error}',
   'message.showSource': 'código',
   'message.showDiagram': 'diagrama',
+  'message.showImage': 'imagem',
+  'message.svgImage': 'imagem SVG',
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrompido',
   'message.notice': 'Aviso: {type}',

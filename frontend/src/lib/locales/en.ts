@@ -81,6 +81,8 @@ const en = {
   'message.linkFailed': 'Could not open the link: {error}',
   'message.showSource': 'source',
   'message.showDiagram': 'diagram',
+  'message.showImage': 'image',
+  'message.svgImage': 'SVG image',
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrupted',
   'message.notice': 'Notice: {type}',

@@ -350,7 +350,7 @@ kbd {
 .code-head .copy:hover {
   color: var(--text);
 }
-/* mermaid: the diagram replaces the code once drawn; the toggle brings the code back. */
+/* mermaid and svg: the drawing replaces the code once drawn; the toggle brings the code back. */
 .code-head .actions {
   display: flex;
   gap: 12px;
@@ -363,24 +363,31 @@ kbd {
 .code-head .toggle:hover {
   color: var(--text);
 }
-.code[data-mermaid] .diagram,
-.code[data-mermaid].drawn pre,
-.code[data-mermaid].drawn.source .diagram {
+.code.drawing .diagram,
+.code.drawing.drawn pre,
+.code.drawing.drawn.source .diagram {
   display: none;
 }
-.code[data-mermaid].drawn .toggle,
-.code[data-mermaid].drawn.source pre {
+.code.drawing.drawn .toggle,
+.code.drawing.drawn.source pre {
   display: block;
 }
-.code[data-mermaid].drawn .diagram {
+.code.drawing.drawn .diagram {
   display: block;
   padding: 14px 12px;
   overflow-x: auto;
   text-align: center;
 }
-.code[data-mermaid] .diagram svg {
+.code.drawing .diagram svg,
+.code.drawing .diagram img {
   max-width: 100%;
   height: auto;
+}
+/* Most SVGs are drawn for a white page: dark strokes on no background. */
+.code.drawing .diagram img {
+  max-height: 480px;
+  background: #fff;
+  border-radius: var(--radius);
 }
 .code pre,
 pre.out {

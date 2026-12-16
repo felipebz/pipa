@@ -5,7 +5,7 @@
   import { dataUrl } from '../lib/images'
   import ImageViewer from './ImageViewer.svelte'
   import { duration } from '../lib/format'
-  import { highlight, highlightLines, langForPath } from '../lib/markdown'
+  import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
 
@@ -33,8 +33,6 @@
     steps && steps.length > 1 ? `${steps[0].text} ${tn('tool.moreCommands', steps.length - 1)}` : toolSummary(name, args, status),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
-  // Shown even with the card closed: an image is what the tool was for.
-  const images = $derived(resultImages(run?.result ?? run?.partial))
   let viewing = $state<string | null>(null)
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
   const stats = $derived(diff ? diffStats(diff) : null)
@@ -43,6 +41,20 @@
   const diffHtml = $derived(diff ? highlightDiff(diff, lang) : [])
   const numbered = $derived(name === 'read' && status !== 'error' && output ? parseNumbered(output) : null)
   const numberedHtml = $derived(numbered ? highlightLines(numbered.lines.map((l) => l.text).join('\n'), lang) : [])
+  // Shown even with the card closed: an image is what the tool was for. omp
+  // reads an SVG as text; when the whole document came back, it is drawn too.
+  // The text is numbered (`N:line`) or plain, depending on omp's read settings.
+  const svgRead = $derived(
+    name === 'read' && status !== 'error' && /\.svg$/i.test(args.path ?? '')
+      ? (numbered?.lines.map((l) => l.text).join('\n') ?? output).trim()
+      : '',
+  )
+  const shots = $derived([
+    ...resultImages(run?.result ?? run?.partial).map(dataUrl),
+    ...(/<svg[\s>]/i.test(svgRead) && /<\/svg>\s*$/i.test(svgRead) ? [svgDataUrl(svgRead)] : []),
+  ])
+  // An SVG that does not load is left out rather than shown as a broken image.
+  let broken = $state<string[]>([])
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
   const elapsed = $derived(run?.startedAt && run?.endedAt ? duration(run.endedAt - run.startedAt) : '')
 
@@ -79,10 +91,14 @@
     <span class="chev" class:open>›</span>
   </button>
 
-  {#if images.length}
+  {#if shots.some((s) => !broken.includes(s))}
     <div class="shots">
-      {#each images as img, i (i)}
-        <button class="shot" onclick={() => (viewing = dataUrl(img))} title={t('tool.enlarge')}><img alt={t('tool.image')} src={dataUrl(img)} /></button>
+      {#each shots as src, i (i)}
+        {#if !broken.includes(src)}
+          <button class="shot" onclick={() => (viewing = src)} title={t('tool.enlarge')}>
+            <img alt={t('tool.image')} {src} class:svg={src.startsWith('data:image/svg')} onerror={() => (broken = [...broken, src])} />
+          </button>
+        {/if}
       {/each}
     </div>
     <ImageViewer src={viewing} onClose={() => (viewing = null)} />
@@ -322,6 +338,10 @@
     display: block;
     max-width: min(100%, 520px);
     max-height: 300px;
+  }
+  /* Most SVGs are drawn for a white page: dark strokes on no background. */
+  .shot img.svg {
+    background: #fff;
   }
   /* bash: one command per line, with how long it took or how it failed */
   .steps {
