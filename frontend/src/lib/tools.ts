@@ -45,6 +45,11 @@ export function toolSummary(name: string, args: any, status?: string): string {
     }
     case 'web_search':
       return args.query ?? ''
+    case 'eval': {
+      if (typeof args.title === 'string' && args.title) return args.title
+      const first = typeof args.code === 'string' ? args.code.split('\n').find((l: string) => l.trim()) : undefined
+      return first ? truncate(first.trim(), 120) : (args.language ?? '')
+    }
     case 'ask':
       return status === 'running' || status === 'pending' ? t('tool.askWaiting') : t('tool.askAnswered')
   }
@@ -56,6 +61,61 @@ export function resultText(r: any): string {
   if (!r) return ''
   if (typeof r === 'string') return r
   return contentText(r.content)
+}
+
+export interface EvalCell {
+  code: string
+  language: string
+  title?: string
+  output: string
+  failed: boolean
+  running: boolean
+  ms?: number
+}
+
+/** A cell in the details of an eval result. */
+interface EvalResultCell {
+  code?: string
+  language?: string
+  title?: string
+  output?: string
+  /** running, complete, error */
+  status?: string
+  exitCode?: number
+  durationMs?: number
+}
+
+/**
+ * The cells an eval call ran: from its details, with each cell's output,
+ * status and duration, or from its arguments while omp has not reported yet.
+ */
+export function evalCells(
+  args: { code?: unknown; language?: unknown; title?: unknown },
+  details: { cells?: EvalResultCell[] } | undefined,
+  output: string,
+): EvalCell[] {
+  const cells = details?.cells
+  if (Array.isArray(cells) && cells.length) {
+    return cells.map((c) => ({
+      code: c.code ?? '',
+      language: c.language ?? '',
+      title: c.title || undefined,
+      output: c.output ?? '',
+      failed: c.status === 'error' || (typeof c.exitCode === 'number' && c.exitCode !== 0),
+      running: c.status === 'running',
+      ms: c.durationMs,
+    }))
+  }
+  return [
+    {
+      code: typeof args.code === 'string' ? args.code : '',
+      language: typeof args.language === 'string' ? args.language : '',
+      title: typeof args.title === 'string' && args.title ? args.title : undefined,
+      output,
+      failed: false,
+      running: false,
+    },
+  ]
 }
 
 export interface ImageBlock {

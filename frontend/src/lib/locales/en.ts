@@ -170,6 +170,7 @@ const en = {
   'tool.image': 'image from the tool',
   'tool.enlarge': 'Enlarge',
   'tool.exitCode': 'exited {code}',
+  'tool.evalFailed': 'failed',
   'tool.moreCommands.one': '+{n} command',
   'tool.moreCommands.other': '+{n} commands',
   'tool.earlierLines.one': '↑ {n} earlier line',

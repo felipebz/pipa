@@ -398,7 +398,8 @@ pre.out {
   font: var(--fs-sm)/1.6 var(--mono);
 }
 .code pre code,
-.code code.hljs {
+.code code.hljs,
+pre.out code.hljs {
   background: none;
   border: 0;
   padding: 0;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, toolLabel, toolSummary } from '../lib/tools'
   import { dataUrl } from '../lib/images'
   import ImageViewer from './ImageViewer.svelte'
   import { duration } from '../lib/format'
@@ -58,12 +58,17 @@
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
   const elapsed = $derived(run?.startedAt && run?.endedAt ? duration(run.endedAt - run.startedAt) : '')
 
-  // Long shell output shows its end; the rest is one click away.
+  const cells = $derived(name === 'eval' ? evalCells(args, details, output) : [])
+
+  // Long shell and eval output shows its end; the rest is one click away.
   const TAIL = 20
   let fullOutput = $state(false)
-  const outputLines = $derived(output.split('\n'))
-  const hiddenLines = $derived(name === 'bash' && !fullOutput && outputLines.length > TAIL + 5 ? outputLines.length - TAIL : 0)
-  const shownOutput = $derived(hiddenLines ? outputLines.slice(hiddenLines).join('\n') : output)
+  function tail(text: string): { text: string; hidden: number } {
+    const lines = text.split('\n')
+    const hidden = !fullOutput && lines.length > TAIL + 5 ? lines.length - TAIL : 0
+    return { text: hidden ? lines.slice(hidden).join('\n') : text, hidden }
+  }
+  const shellOut = $derived(tail(output))
 
   // Edits and running shells start open; the rest stay compact.
   let manual = $state<boolean | null>(null)
@@ -163,10 +168,25 @@
           <div class="out-head mono">
             <span>{t('tool.shellOutput')}</span>
             {#if exitCode}<span class="bad">{t('tool.exitCode', { code: exitCode })}</span>{/if}
-            {#if hiddenLines}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', hiddenLines)}</button>{/if}
+            {#if shellOut.hidden}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', shellOut.hidden)}</button>{/if}
           </div>
-          {#if output}<pre class="out mono">{shownOutput}</pre>{/if}
+          {#if output}<pre class="out mono">{shellOut.text}</pre>{/if}
         {/if}
+      {:else if name === 'eval'}
+        {#each cells as cell, i (i)}
+          {@const out = tail(cell.output)}
+          {#if cells.length > 1}<div class="out-head mono"><span>{cell.title || `#${i + 1}`}</span></div>{/if}
+          <pre class="out mono cmd"><code class="hljs">{@html highlight(cell.code, cell.language)}</code></pre>
+          {#if cell.output || cell.failed || cell.running}
+            <div class="out-head mono">
+              <span>{t('tool.shellOutput')}</span>
+              {#if cell.failed}<span class="bad">{t('tool.evalFailed')}</span>{/if}
+              {#if cell.running}<Kite size={9} flying />{:else if cell.ms != null}<span>{duration(cell.ms)}</span>{/if}
+              {#if out.hidden}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', out.hidden)}</button>{/if}
+            </div>
+            {#if cell.output}<pre class="out mono" class:err-out={cell.failed}>{out.text}</pre>{/if}
+          {/if}
+        {/each}
       {:else}
         {#if Object.keys(args).length}
           <pre class="out mono args">{JSON.stringify(args, null, 2)}</pre>

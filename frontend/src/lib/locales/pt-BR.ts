@@ -158,6 +158,7 @@ const ptBR: Record<Key, string> = {
   'tool.image': 'imagem da ferramenta',
   'tool.enlarge': 'Ampliar',
   'tool.exitCode': 'saiu com {code}',
+  'tool.evalFailed': 'falhou',
   'tool.moreCommands.one': '+{n} comando',
   'tool.moreCommands.other': '+{n} comandos',
   'tool.earlierLines.one': '↑ {n} linha anterior',

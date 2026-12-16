@@ -13,6 +13,7 @@
 //   - "write <path>" (at the start): a `write` call creating <path>
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
 //   - "read <path>" (at the start): a `read` call, which for an image file returns the image
+//   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
 //   - "ask" (at the start): an `ask` call with a question
 //   - a message with images: "I got N image(s)." and its text
 //   - anything else: a streamed Markdown answer, preceded by streamed
@@ -65,6 +66,7 @@ var (
 	writeRe = regexp.MustCompile(`^write (\S+)`)
 	editRe  = regexp.MustCompile(`^edit (\S+)`)
 	readRe  = regexp.MustCompile(`^read (\S+)`)
+	evalRe  = regexp.MustCompile(`^eval (py|js) (.+)`)
 )
 
 func contentText(raw json.RawMessage) string {
@@ -162,6 +164,9 @@ func script(req chatRequest) reply {
 		return reply{tool: "edit", args: map[string]any{
 			"input": "@@:open " + path + "\n@@:find\n\treturn \"hello\"\n@@:rep\n\treturn \"hello, world\"\n",
 		}}
+	case evalRe.MatchString(text) && offered["eval"]:
+		m := evalRe.FindStringSubmatch(text)
+		return reply{tool: "eval", args: map[string]any{"language": m[1], "code": m[2], "title": "Run a snippet"}}
 	case readRe.MatchString(text) && offered["read"]:
 		return reply{tool: "read", args: map[string]any{"path": readRe.FindStringSubmatch(text)[1]}}
 	case strings.HasPrefix(lower, "ask") && offered["ask"]:
