@@ -52,6 +52,15 @@ wails3 build              # produces bin/pipa (bin\pipa.exe on Windows)
 
 For development with hot reload: `wails3 dev`. On a fresh clone, run `wails3 task common:generate:bindings` so editors and `svelte-check` can find the generated types before the first build.
 
+### Installing for your user
+
+```sh
+wails3 task linux:install:local      # ~/.local/bin/pipa, icon and application menu entry
+wails3 task windows:install:local    # %LOCALAPPDATA%\Programs\pipa\pipa.exe and a Start menu shortcut
+```
+
+Both build pipa first and need no admin rights; run them again to update. On Windows the update works while pipa is open, and the new build starts next time. `linux:uninstall:local` and `windows:uninstall:local` remove what they installed, leaving pipa's settings.
+
 ### Shortcuts
 
 | Shortcut | Action |

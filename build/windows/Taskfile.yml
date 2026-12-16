@@ -160,6 +160,22 @@ tasks:
     cmds:
       - wails3 tool msix-install-tools
 
+  install:local:
+    summary: Installs pipa for the current user (exe and Start menu shortcut)
+    desc: |
+      Builds pipa and installs it under %LOCALAPPDATA%\Programs\pipa, with a
+      Start menu shortcut. No admin rights needed. Run again after changes to
+      update it, even while pipa is open: the new build starts next time.
+    deps:
+      - task: build
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/install.ps1 -Exe "{{.BIN_DIR}}/{{.APP_NAME}}.exe"
+
+  uninstall:local:
+    desc: Removes what install:local installed (exe and Start menu shortcut)
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/install.ps1 -Uninstall
+
   run:
     cmds:
       - '{{.BIN_DIR}}/{{.APP_NAME}}.exe'
