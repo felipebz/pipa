@@ -40,6 +40,7 @@ type Tab struct {
 	ID     string
 	Cwd    string
 	client *omprpc.Client
+	tree   *processTree
 	sink   Sink
 
 	mu     sync.Mutex
@@ -60,16 +61,30 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	cmd.Stderr = &stderrTail{}
 	HideConsole(cmd)
 
+	tree, err := newProcessTree()
+	if err != nil {
+		return nil, fmt.Errorf("omp failed to start: %w", err)
+	}
 	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	client, err := omprpc.Start(startCtx, cmd)
 	if err != nil {
+		tree.close()
 		if tail := cmd.Stderr.(*stderrTail).String(); tail != "" {
 			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, tail)
 		}
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, client: client, sink: sink, done: make(chan struct{})}
+	// omprpc.Start gives no hook between starting omp and its ready frame,
+	// so omp joins the job only now and anything it started before ready
+	// escapes it. Acceptable: shells, subagents and tools only start once a
+	// prompt arrives.
+	if err := tree.add(cmd.Process); err != nil {
+		_ = client.Close()
+		tree.close()
+		return nil, fmt.Errorf("omp failed to start: %w", err)
+	}
+	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, client: client, tree: tree, sink: sink, done: make(chan struct{})}
 	go t.pump()
 
 	// Full subagent events power the live transcript in the subagent panel;
@@ -155,6 +170,7 @@ func (t *Tab) Close() {
 	t.closed = true
 	t.mu.Unlock()
 	_ = t.client.Close()
+	t.tree.close()
 	<-t.done
 }
 
