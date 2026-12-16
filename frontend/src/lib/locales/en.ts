@@ -39,6 +39,8 @@ const en = {
   'composer.stop': '■ Stop',
   'composer.stopHint': 'Stop (Esc)',
   'composer.sendHint': 'Send (Enter)',
+  'composer.subagentsRunning': '{n} subagents running',
+  'composer.cancelSubagents': 'Cancel subagents ({n})',
 
   // Dialogs
   'dialog.permission': 'Permission required',
@@ -141,6 +143,7 @@ const en = {
   'tab.compacting': 'Compacting context…',
   'tab.retrying': 'Retrying ({attempt}/{max})…',
   'tab.loginLink': 'Open the link to continue signing in.',
+  'tab.cancelSubagentsFailed': 'Could not cancel some subagents: {errors}',
 
   // Welcome
   'welcome.lead': 'Open a project to start a conversation with oh-my-pi.',

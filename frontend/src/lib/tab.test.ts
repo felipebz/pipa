@@ -37,12 +37,19 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
   replayer.next = next
 
   const tab = new TabState('tab-1', '/work/proj', next('get_state'))
+  let lastSent = ''
   for (; pos < lines.length; pos++) {
     const l = lines[pos]
     if (!l.pipa) tab.handle(l)
     else if (l.pipa === 'sent') {
       const p = l.params ?? {}
+      const previous = lastSent
+      lastSent = l.command ?? ''
       switch (l.command) {
+        case 'cancel_subagent':
+          // One click on "Cancel subagents" sends one cancel_subagent per subagent.
+          if (previous !== 'cancel_subagent') await tab.cancelSubagents()
+          break
         case 'prompt': {
           const mode = p.streamingBehavior === 'steer' || p.streamingBehavior === 'followUp' ? p.streamingBehavior : 'prompt'
           await tab.send(String(p.message), mode)
@@ -175,13 +182,71 @@ describe('subagents', () => {
     expect(tab.runningSubagents).toBe(0)
   })
 
-  test('abort leaves background subagents running to completion', async () => {
-    let atAbort: { busy: boolean; running: number } | undefined
+  test('after an abort the tab keeps working until background subagents finish', async () => {
+    let atAbort: Record<string, unknown> | undefined
     const tab = await play('subagents-abort', (tab, l) => {
-      if (l.pipa === 'response' && l.command === 'abort_and_restore_queue') atAbort = { busy: tab.busy, running: tab.runningSubagents }
+      if (l.pipa === 'response' && l.command === 'abort_and_restore_queue') {
+        atAbort = { busy: tab.busy, working: tab.working, running: tab.runningSubagents, canCancel: tab.canCancelSubagents }
+      }
     })
-    expect(atAbort).toEqual({ busy: false, running: 2 })
+    // omp's abort stops the main loop only; the subagents run on and the tab shows it.
+    expect(atAbort).toEqual({ busy: false, working: true, running: 2, canCancel: true })
     expect(tab.subagentList.map((s) => s.status)).toEqual(['completed', 'completed'])
+    expect(tab.working).toBe(false)
+    expect(tab.canCancelSubagents).toBe(false)
+  })
+
+  test('the cancel button is offered while the agent waits for its subagents, not while it runs', async () => {
+    const seen = new Set<string>()
+    await play('subagents', (tab, l) => {
+      if (l.type === 'subagent_progress') seen.add(`looping=${tab.looping} canCancel=${tab.canCancelSubagents}`)
+    })
+    // Progress arrives during the task call (loop running) and after the agent yielded to wait.
+    expect([...seen].sort()).toEqual(['looping=false canCancel=true', 'looping=true canCancel=false'])
+  })
+
+  test('a prompt sent after the abort is a new prompt, not a steer', async () => {
+    let sent: Promise<void> | undefined
+    await play('subagents-abort', (tab, l) => {
+      if (l.pipa === 'response' && l.command === 'abort_and_restore_queue') sent = tab.send('what now?')
+    })
+    await sent
+    expect(call).toHaveBeenCalledWith('tab-1', 'prompt', { message: 'what now?' })
+  })
+
+  test('cancelling the subagents left by an abort reports the ones that fail', async () => {
+    let cancelled: Promise<void> | undefined
+    let tabAtAbort: TabState | undefined
+    await play('subagents-abort', (tab, l) => {
+      if (l.pipa !== 'response' || l.command !== 'abort_and_restore_queue') return
+      const next = replayer.next
+      replayer.next = (command, params) => {
+        if (command === 'cancel_subagent' && params?.subagentId === 'ReviewTests') throw new Error('tombstone write failed')
+        return command === 'cancel_subagent' ? { cancelled: true } : next(command, params)
+      }
+      tabAtAbort = tab
+      cancelled = tab.cancelSubagents()
+    })
+    await cancelled
+    expect(call).toHaveBeenCalledWith('tab-1', 'cancel_subagent', { subagentId: 'MapRoutes' })
+    expect(call).toHaveBeenCalledWith('tab-1', 'cancel_subagent', { subagentId: 'ReviewTests' })
+    expect(tabAtAbort?.toasts.map((t) => t.level)).toEqual(['error'])
+  })
+
+  test('cancel subagents left running by an abort', async () => {
+    let offered: boolean | undefined
+    const tab = await play('subagents-cancel', (tab, l) => {
+      if (l.pipa === 'sent' && l.command === 'cancel_subagent' && offered === undefined) offered = tab.canCancelSubagents
+    })
+    expect(offered).toBe(true)
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'cancel_subagent').map((c) => c[2])).toEqual([
+      { subagentId: 'ReviewTests' },
+      { subagentId: 'MapRoutes' },
+    ])
+    expect(tab.subagentList.map((s) => s.status)).toEqual(['aborted', 'aborted'])
+    expect(tab.working).toBe(false)
+    expect(tab.canCancelSubagents).toBe(false)
+    expect(tab.toasts).toEqual([])
   })
 
   test('reopening a conversation with cancelled subagents shows them cancelled', async () => {
@@ -218,6 +283,7 @@ describe('subagents', () => {
       expect(s.endedAt).toBe(s.startedAt + s.progress.durationMs)
     }
     expect(tab.runningSubagents).toBe(0)
+    expect(tab.working).toBe(false)
 
     // The panel opens the transcript omp saved next to the session file.
     const saved = savedTranscript('subagents', 'MapRoutes')

@@ -67,7 +67,7 @@
     <div class="group">
       {#each tabs as t (t.id)}
         <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => e.key === 'Enter' && onSelect(t.id)}>
-          <span class="dot" class:busy={t.busy} class:err={!!t.closed} class:warn={t.ui.length > 0}></span>
+          <span class="dot" class:busy={t.working} class:err={!!t.closed} class:warn={t.ui.length > 0}></span>
           <div class="txt">
             <div class="ellipsis">{t.title}</div>
             <div class="sub faint ellipsis">{basename(t.cwd)}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>

@@ -45,6 +45,8 @@ export class TabState {
   stats = $state<any>(null)
   transcript = $state<Transcript>(newTranscript())
   busy = $state(false)
+  /** the main agent loop runs: between agent_start and agent_end */
+  looping = $state(false)
   queue = $state<{ steering: string[]; followUp: string[] }>({ steering: [], followUp: [] })
   ui = $state<UiRequest[]>([])
   statuses = $state<Record<string, string>>({})
@@ -76,6 +78,16 @@ export class TabState {
 
   get runningSubagents(): number {
     return Object.values(this.subagents).filter((s) => s.status === 'started' || s.status === 'running').length
+  }
+
+  /** Something still works for this tab: the agent, or subagents an abort left running. */
+  get working(): boolean {
+    return this.busy || this.runningSubagents > 0
+  }
+
+  /** Subagents run with nobody to stop them: after an abort, or while the agent waits for them. */
+  get canCancelSubagents(): boolean {
+    return this.runningSubagents > 0 && !this.looping
   }
 
   async loadHistory() {
@@ -175,6 +187,16 @@ export class TabState {
     }
   }
 
+  /** Cancels every running subagent; reports the ones that could not be cancelled. */
+  async cancelSubagents() {
+    const ids = Object.values(this.subagents)
+      .filter((s) => s.status === 'started' || s.status === 'running')
+      .map((s) => s.id)
+    const results = await Promise.allSettled(ids.map((id) => call(this.id, 'cancel_subagent', { subagentId: id })))
+    const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${ids[i]}: ${errorText(r.reason)}`] : []))
+    if (failed.length) this.toast('error', t('tab.cancelSubagentsFailed', { errors: failed.join('; ') }))
+  }
+
   handle(frame: any) {
     if (applyEvent(this.transcript, frame)) {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
@@ -185,9 +207,11 @@ export class TabState {
     switch (frame.type) {
       case 'agent_start':
         this.busy = true
+        this.looping = true
         this.activity = ''
         break
       case 'agent_end':
+        this.looping = false
         if (frame.isTerminal !== false || frame.yielded) settle(this.transcript)
         void this.refresh()
         break
@@ -200,6 +224,7 @@ export class TabState {
         break
       case 'session_settled':
         this.busy = false
+        this.looping = false
         this.activity = ''
         void this.refresh()
         break

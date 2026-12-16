@@ -148,7 +148,17 @@
     </div>
   {/if}
 
-  <div class="box" class:busy={tab.busy}>
+  {#if tab.runningSubagents}
+    <div class="subs">
+      <span class="spinner"></span>
+      <span class="dim">{t('composer.subagentsRunning', { n: tab.runningSubagents })}</span>
+      {#if tab.canCancelSubagents}
+        <button class="btn danger" onclick={() => tab.cancelSubagents()}>{t('composer.cancelSubagents', { n: tab.runningSubagents })}</button>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="box" class:busy={tab.working}>
     {#if slash.length}
       <div class="slash">
         {#each slash as c, i (c.name)}
@@ -235,6 +245,17 @@
   .qchip button {
     color: var(--text-faint);
     padding: 0 4px;
+  }
+  .subs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 12px;
+  }
+  .subs .btn {
+    height: 24px;
+    font-size: 12px;
   }
   .box {
     position: relative;

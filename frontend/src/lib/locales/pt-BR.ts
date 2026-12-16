@@ -33,6 +33,8 @@ const ptBR: Record<Key, string> = {
   'composer.stop': '■ Parar',
   'composer.stopHint': 'Parar (Esc)',
   'composer.sendHint': 'Enviar (Enter)',
+  'composer.subagentsRunning': '{n} subagents rodando',
+  'composer.cancelSubagents': 'Cancelar subagents ({n})',
 
   'dialog.permission': 'Permissão necessária',
   'dialog.choose': 'Escolha uma opção',
@@ -128,6 +130,7 @@ const ptBR: Record<Key, string> = {
   'tab.compacting': 'Compactando contexto…',
   'tab.retrying': 'Tentando de novo ({attempt}/{max})…',
   'tab.loginLink': 'Abra o link para continuar o login.',
+  'tab.cancelSubagentsFailed': 'Não foi possível cancelar alguns subagents: {errors}',
 
   'welcome.lead': 'Abra um projeto para começar uma conversa com o oh-my-pi.',
   'welcome.openFolder': 'Abrir pasta…',
