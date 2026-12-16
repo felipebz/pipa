@@ -1,7 +1,63 @@
 import { describe, expect, it, vi } from 'vitest'
-import { evalCells, resultImages, toolSummary } from './tools'
+import { editPreview, evalCells, parsePartialJson, resultImages, toolSummary } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
+
+describe('parsePartialJson', () => {
+  it('reads arguments the model is still writing', () => {
+    const full = JSON.stringify({ input: '@@:open a.cs\n@@:find\n\tvar s = "x\\"y";\n', i: 2, tasks: [{ name: 'A', task: 'go' }] })
+    // Every prefix parses, to an object that grows towards the whole.
+    let last: unknown = {}
+    for (let n = 1; n <= full.length; n++) {
+      const got = parsePartialJson(full.slice(0, n))
+      expect(got, full.slice(0, n)).toBeTypeOf('object')
+      last = got
+    }
+    expect(last).toEqual(JSON.parse(full))
+  })
+
+  it('drops a member whose value has not begun, and keeps the string written so far', () => {
+    expect(parsePartialJson('{"input":"@@:open a\\n@@:fi')).toEqual({ input: '@@:open a\n@@:fi' })
+    expect(parsePartialJson('{"input":"x","pa')).toEqual({ input: 'x' })
+    expect(parsePartialJson('{"input":"x","path":')).toEqual({ input: 'x' })
+    expect(parsePartialJson('{"input":"a\\')).toEqual({ input: 'a' })
+    expect(parsePartialJson('{"input":"a\\u00')).toEqual({ input: 'a' })
+    expect(parsePartialJson('{"ok":tr')).toEqual({})
+    expect(parsePartialJson('{"tasks":[{"name":"x","ta')).toEqual({ tasks: [{ name: 'x' }] })
+  })
+})
+
+describe('editPreview', () => {
+  it('shows an edit as a diff before omp applies it', () => {
+    const input = [
+      '@@:open src/a.ts',
+      '@@:find',
+      'const a = 1',
+      '@@:rep',
+      'const a = 2',
+      '\\@@:open literal',
+      '@@:find',
+      'anchor()',
+      '@@:before',
+      'first()',
+      '@@:open src/b.ts',
+      '@@:find',
+      'old()',
+      '@@:rep',
+      '',
+    ].join('\n')
+    expect(editPreview(input).map((l) => l.kind + l.text)).toEqual([
+      '@src/a.ts',
+      '-const a = 1',
+      '+const a = 2',
+      '+@@:open literal',
+      '+first()',
+      ' anchor()',
+      '@src/b.ts',
+      '-old()',
+    ])
+  })
+})
 
 describe('evalCells', () => {
   it('takes the cells omp reported, with output, failure and duration', () => {

@@ -20,7 +20,8 @@
 //     reasoning when the message contains "think"
 //
 // "slowly" in a message (or in a subagent task) streams slowly, to try
-// steering and cancelling.
+// steering and cancelling; in a write or edit message, it streams the
+// call's arguments slowly.
 package main
 
 import (
@@ -155,13 +156,13 @@ func script(req chatRequest) reply {
 	case runRe.MatchString(text) && offered["bash"]:
 		return reply{tool: "bash", args: map[string]any{"command": runRe.FindStringSubmatch(text)[1]}}
 	case writeRe.MatchString(text) && offered["write"]:
-		return reply{tool: "write", args: map[string]any{
+		return reply{tool: "write", slow: strings.Contains(lower, "slowly"), args: map[string]any{
 			"path":    writeRe.FindStringSubmatch(text)[1],
 			"content": "package main\n\nfunc hello() string {\n\treturn \"hello\"\n}\n",
 		}}
 	case editRe.MatchString(text) && offered["edit"]:
 		path := editRe.FindStringSubmatch(text)[1]
-		return reply{tool: "edit", args: map[string]any{
+		return reply{tool: "edit", slow: strings.Contains(lower, "slowly"), args: map[string]any{
 			"input": "@@:open " + path + "\n@@:find\n\treturn \"hello\"\n@@:rep\n\treturn \"hello, world\"\n",
 		}}
 	case evalRe.MatchString(text) && offered["eval"]:
@@ -262,8 +263,27 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	if rep.tool != "" {
 		send(chunk(map[string]any{"role": "assistant", "content": "I'll use the `" + rep.tool + "` tool."}, nil))
 		args, _ := json.Marshal(rep.args)
-		send(chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%s_%d", rep.tool, time.Now().UnixNano()), "type": "function",
-			"function": map[string]any{"name": rep.tool, "arguments": string(args)}}}}, nil))
+		// Slowly, the arguments come in pieces, as a model writes them.
+		pieces := []string{string(args)}
+		if rep.slow {
+			pieces = nil
+			for s := string(args); s != ""; {
+				n := min(8, len(s))
+				pieces, s = append(pieces, s[:n]), s[n:]
+			}
+		}
+		for i, piece := range pieces {
+			call := map[string]any{"index": 0, "function": map[string]any{"arguments": piece}}
+			if i == 0 {
+				call["id"] = fmt.Sprintf("call_%s_%d", rep.tool, time.Now().UnixNano())
+				call["type"] = "function"
+				call["function"].(map[string]any)["name"] = rep.tool
+			}
+			send(chunk(map[string]any{"tool_calls": []any{call}}, nil))
+			if rep.slow {
+				time.Sleep(250 * time.Millisecond)
+			}
+		}
 		send(chunk(map[string]any{}, "tool_calls"))
 	} else {
 		if rep.reasoning != "" {

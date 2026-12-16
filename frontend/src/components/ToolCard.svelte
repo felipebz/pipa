@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, editPreview, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
   import { dataUrl } from '../lib/images'
   import ImageViewer from './ImageViewer.svelte'
   import { duration } from '../lib/format'
@@ -41,7 +41,9 @@
   const stats = $derived(diff ? diffStats(diff) : null)
   // The file the tool works on names the language: edit takes it from its input.
   const lang = $derived(langForPath(name === 'edit' ? toolSummary('edit', args) : args.path))
-  const diffHtml = $derived(diff ? highlightDiff(diff, lang) : [])
+  // Until omp applies an edit, its input shows what it will change.
+  const diffLines = $derived(diff ?? (name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null))
+  const diffHtml = $derived(diffLines ? highlightDiff(diffLines, lang) : [])
   const numbered = $derived(name === 'read' && status !== 'error' && output ? parseNumbered(output) : null)
   const numberedHtml = $derived(numbered ? highlightLines(numbered.lines.map((l) => l.text).join('\n'), lang) : [])
   // Shown even with the card closed: an image is what the tool was for. omp
@@ -132,14 +134,15 @@
             <pre class="out mono" class:err-out={status === 'error'}>{output}</pre>
           </details>
         {/if}
-      {:else if diff}
+      {:else if diffLines}
         <div class="diff mono">
-          {#each diff as l, i (i)}
+          {#each diffLines as l, i (i)}
             <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
               <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx hljs">{@html diffHtml[i]}</span>
             </div>
           {/each}
         </div>
+        {#if !diff && status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if numbered}
         <div class="diff mono">
           {#if numbered.header}<div class="dl faint"><span class="ln"></span><span class="sg"></span><span class="tx">{numbered.header}</span></div>{/if}

@@ -12,13 +12,60 @@ export function parseArgs(run: ToolRun | undefined, block?: any): any {
   if (run?.args && typeof run.args === 'object') return run.args
   if (block?.arguments && Object.keys(block.arguments).length) return block.arguments
   if (block?.partialJson) {
-    try {
-      return JSON.parse(block.partialJson)
-    } catch {
-      return { _partial: block.partialJson }
-    }
+    const args = parsePartialJson(block.partialJson)
+    return args && typeof args === 'object' ? args : {}
   }
   return {}
+}
+
+/**
+ * Parses JSON the model is still writing: closes the strings, objects and
+ * arrays it left open and drops an object member whose value has not begun
+ * (or a number or literal cut short). Undefined when even that fails.
+ */
+export function parsePartialJson(text: string): unknown {
+  // Each open container, where its last member began, and for an object
+  // whether that member is at its key, just past it, or at its value.
+  const stack: { close: '}' | ']'; member: number; at: 'key' | 'colon' | 'value' }[] = []
+  let str: 'key' | 'value' | null = null
+  let escape = -1
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    const top = stack.at(-1)
+    if (str) {
+      if (c === '\\') {
+        if (i + 1 >= text.length || (text[i + 1] === 'u' && i + 5 >= text.length)) escape = i
+        i++
+      } else if (c === '"') {
+        if (str === 'key' && top) top.at = 'colon'
+        str = null
+      }
+      continue
+    }
+    if (c === '"') str = top?.close === '}' && top.at === 'key' ? 'key' : 'value'
+    else if (c === '{' || c === '[') stack.push({ close: c === '{' ? '}' : ']', member: i + 1, at: 'key' })
+    else if (c === '}' || c === ']') stack.pop()
+    else if (c === ',' && top) {
+      top.member = i
+      top.at = 'key'
+    } else if (c === ':' && top) top.at = 'value'
+  }
+
+  const closers = stack.map((f) => f.close).reverse().join('')
+  const top = stack.at(-1)
+  const member = top?.close === '}' ? text.slice(0, top.member) + closers : undefined
+  let body = text
+  if (str === 'value') body = text.slice(0, escape >= 0 ? escape : text.length) + '"'
+  const pending = str === 'key' || top?.at === 'colon' || (!str && top?.at === 'value' && /:\s*$/.test(text))
+  for (const candidate of [pending ? member : body.replace(/,\s*$/, '') + closers, member]) {
+    if (candidate === undefined) continue
+    try {
+      return JSON.parse(candidate)
+    } catch {
+      // try the next one
+    }
+  }
+  return undefined
 }
 
 /** The one-line summary shown in a tool card header. */
@@ -138,6 +185,42 @@ export interface DiffLine {
   kind: ' ' | '+' | '-' | '@'
   num: string
   text: string
+}
+
+const EDIT_KINDS: Record<string, DiffLine['kind']> = { find: '-', rep: '+', repn: '+', before: '+', after: '+' }
+
+/**
+ * The lines of an edit omp has not applied yet, read from its input: each
+ * file it opens as a header, what `@@:find` matches as removed and what
+ * replaces it as added. A find that anchors `@@:before`/`@@:after` stays as
+ * context, with the new lines on that side of it.
+ */
+export function editPreview(input: string): DiffLine[] {
+  const out: DiffLine[] = []
+  let kind: DiffLine['kind'] | null = null
+  // The lines of the last find, and where lines go when they go before it.
+  let found: DiffLine[] = []
+  let insert = -1
+  const rows = input.split('\n')
+  if (rows.at(-1) === '') rows.pop()
+  for (const row of rows) {
+    const op = /^@@:(\w+)\s*(.*)$/.exec(row)
+    if (op) {
+      if (op[1] === 'before' || op[1] === 'after') for (const l of found) l.kind = ' '
+      insert = op[1] === 'before' && found.length ? out.indexOf(found[0]) : -1
+      found = []
+      if (op[1] === 'open') out.push({ kind: '@', num: '', text: op[2] })
+      kind = EDIT_KINDS[op[1]] ?? null
+      continue
+    }
+    if (!kind) continue
+    const text = row.replace(/^\\(?=\\*@@:)/, '')
+    const line: DiffLine = { kind: text.trim() === '…' ? ' ' : kind, num: '', text }
+    if (insert >= 0) out.splice(insert++, 0, line)
+    else out.push(line)
+    if (kind === '-') found.push(line)
+  }
+  return out
 }
 
 /** Parses omp's edit diff (` N|text`, `-N|text`, `+N|text`). */
