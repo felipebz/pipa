@@ -77,6 +77,23 @@ func contentText(raw json.RawMessage) string {
 	return b.String()
 }
 
+// userText is the last text part of a user message: omp puts a
+// <system-reminder> part before the first message of a session.
+func userText(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(raw, &parts)
+	if len(parts) == 0 {
+		return ""
+	}
+	return parts[len(parts)-1].Text
+}
+
 const markdownAnswer = "Claro! Aqui vai um resumo rápido.\n\n" +
 	"## O que eu faria\n\n" +
 	"1. Ler o `main.go` para entender a inicialização.\n" +
@@ -106,6 +123,7 @@ func script(req chatRequest) reply {
 	if last.Role != "user" {
 		return reply{text: "pong"}
 	}
+	text = userText(last.Content)
 	lower := strings.ToLower(text)
 	switch {
 	case (strings.Contains(lower, "subagents") || strings.Contains(lower, "paralelo")) && offered["task"]:
