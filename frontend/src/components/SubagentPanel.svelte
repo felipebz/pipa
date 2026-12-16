@@ -93,7 +93,7 @@
   <header>
     {#if current}
       <button class="btn ghost back" onclick={() => (selected = null)}>‹</button>
-      <span class="dot" class:busy={running(current)} class:ok={current.status === 'completed'} class:err={current.status === 'failed' || current.status === 'aborted'}></span>
+      <span class="dot" class:busy={running(current)} class:ok={current.status === 'completed'} class:err={current.status === 'failed'} class:warn={current.status === 'aborted'}></span>
       <span class="ttl ellipsis">{current.id}</span>
       <span class="faint small">{statusLabel(current)}</span>
     {:else}
@@ -128,7 +128,7 @@
           <div class="faint small pad">{running(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
         {/if}
       </div>
-      {#if error}<div class="err small">{error}</div>{/if}
+      {#if error}<div class="load-err small">{error}</div>{/if}
       {#if running(current)}
         <div class="steer">
           <input
@@ -151,7 +151,7 @@
       {#each list as s (s.id)}
         <button class="item" onclick={() => (selected = s.id)}>
           <div class="row1">
-            <span class="dot" class:busy={running(s)} class:ok={s.status === 'completed'} class:err={s.status === 'failed' || s.status === 'aborted'}></span>
+            <span class="dot" class:busy={running(s)} class:ok={s.status === 'completed'} class:err={s.status === 'failed'} class:warn={s.status === 'aborted'}></span>
             <span class="name ellipsis">{s.id}</span>
             <span class="faint small">{s.agent}</span>
             <span class="spacer"></span>
@@ -166,7 +166,7 @@
 
 <style>
   .panel {
-    width: 340px;
+    width: clamp(280px, 23vw, 340px);
     flex: none;
     border-left: 1px solid var(--border-soft);
     background: var(--bg-elev);
@@ -194,7 +194,7 @@
     font-size: 11px;
     color: var(--accent);
     background: var(--accent-soft);
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 0 7px;
   }
   .spacer {
@@ -216,7 +216,7 @@
     width: 100%;
     text-align: left;
     padding: 8px 10px;
-    border-radius: 8px;
+    border-radius: var(--radius);
   }
   .item:hover {
     background: var(--bg-hover);
@@ -284,12 +284,12 @@
     min-width: 0;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius);
     padding: 0 8px;
     outline: none;
     user-select: text;
   }
-  .err {
+  .load-err {
     color: var(--err);
     padding: 4px 12px;
   }

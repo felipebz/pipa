@@ -102,7 +102,7 @@
     max-width: calc(100vw - 40px);
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     z-index: 41;
     overflow: hidden;
@@ -126,7 +126,7 @@
     gap: 8px;
     width: 100%;
     padding: 6px 8px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     text-align: left;
   }
   .row.sel {
@@ -149,7 +149,7 @@
   .role {
     font-size: 10.5px;
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius);
     background: var(--accent-soft);
     color: var(--accent);
   }

@@ -4,6 +4,7 @@
   import { diffStats, parseArgs, parseDiff, resultText, toolLabel, toolSummary } from '../lib/tools'
   import { duration } from '../lib/format'
   import { highlight } from '../lib/markdown'
+  import { t } from '../lib/i18n.svelte'
 
   let {
     run,
@@ -57,16 +58,22 @@
     <div class="body selectable">
       {#if name === 'task'}
         <div class="tasks">
-          {#each (args.tasks ?? []) as t, i (i)}
-            {@const s = children.find((c) => c.id === t.name) ?? children[i]}
+          {#each (args.tasks ?? []) as task, i (i)}
+            {@const s = children.find((c) => c.id === task.name) ?? children[i]}
             <button class="task-row" onclick={() => s && onOpenSubagent?.(s.id)} disabled={!s}>
-              <span class="dot" class:busy={s && (s.status === 'started' || s.status === 'running')} class:ok={s?.status === 'completed'} class:err={s?.status === 'failed' || s?.status === 'aborted'}></span>
-              <span class="tname">{t.name ?? s?.id ?? `#${i + 1}`}</span>
-              <span class="dim ellipsis">{t.task ?? t.assignment ?? ''}</span>
+              <span class="dot" class:busy={s && (s.status === 'started' || s.status === 'running')} class:ok={s?.status === 'completed'} class:err={s?.status === 'failed'} class:warn={s?.status === 'aborted'}></span>
+              <span class="tname">{task.name ?? s?.id ?? `#${i + 1}`}</span>
+              <span class="dim ellipsis">{task.task ?? task.assignment ?? ''}</span>
             </button>
           {/each}
         </div>
-        {#if output}<pre class="out mono">{output}</pre>{/if}
+        <!-- The task result is written for the model (job ids, proc:// tips); keep it one click away. -->
+        {#if output}
+          <details class="raw" open={status === 'error'}>
+            <summary>{t('tool.output')}</summary>
+            <pre class="out mono" class:err-out={status === 'error'}>{output}</pre>
+          </details>
+        {/if}
       {:else if diff}
         <div class="diff mono">
           {#each diff as l, i (i)}
@@ -92,27 +99,27 @@
 </div>
 
 <style>
+  /* One line in the log; the body hangs below it on a thread. */
   .tool {
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius);
-    background: var(--bg-elev);
-    margin: 6px 0;
-    overflow: hidden;
-  }
-  .tool.error {
-    border-color: rgba(240, 113, 120, 0.35);
+    margin: 2px 0 2px -6px;
   }
   .head {
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 32px;
-    padding: 0 10px;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: var(--radius);
     text-align: left;
+    font-family: var(--mono);
+    font-size: 12px;
   }
   .head:hover {
-    background: var(--bg-hover);
+    background: var(--bg-elev);
+  }
+  .tool.error .name {
+    color: var(--err);
   }
   .st {
     width: 14px;
@@ -130,12 +137,12 @@
   }
   .name {
     font-weight: 600;
-    font-size: 12.5px;
     flex: none;
   }
   .intent {
     color: var(--text-dim);
-    font-size: 12px;
+    font-family: var(--font);
+    font-size: 12.5px;
     max-width: 30%;
     flex: none;
   }
@@ -161,9 +168,26 @@
     transform: rotate(90deg);
   }
   .body {
-    border-top: 1px solid var(--border-soft);
+    margin: 2px 0 8px 13px;
+    border-left: 1px solid var(--border);
     max-height: 420px;
     overflow: auto;
+  }
+  .raw summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 2px 12px 4px;
+    font: 11.5px var(--mono);
+    color: var(--text-faint);
+  }
+  .raw summary::before {
+    content: '› ';
+  }
+  .raw[open] summary::before {
+    content: '⌄ ';
+  }
+  .raw summary:hover {
+    color: var(--text-dim);
   }
   pre.out {
     white-space: pre-wrap;
@@ -227,7 +251,7 @@
     gap: 8px;
     width: 100%;
     padding: 5px 8px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     text-align: left;
   }
   .task-row:hover:not(:disabled) {

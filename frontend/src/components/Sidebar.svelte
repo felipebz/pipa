@@ -4,6 +4,7 @@
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
   import Icon from './Icon.svelte'
+  import Kite from './Kite.svelte'
 
   let {
     tabs,
@@ -56,7 +57,7 @@
 
 <nav class="side">
   <div class="top">
-    <span class="brand">pipa</span>
+    <span class="brand"><Kite size={11} />pipa</span>
     <span class="spacer"></span>
     <button class="btn ghost icon" onclick={onOpenFolder} title={tr('sidebar.openFolder')}><Icon name="folder" /></button>
     <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')}><Icon name="edit" /></button>
@@ -144,9 +145,10 @@
     flex: none;
   }
   .brand {
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 600 14px var(--mono);
   }
   .spacer {
     flex: 1;
@@ -172,7 +174,7 @@
   .seg {
     display: flex;
     border: 1px solid var(--border-soft);
-    border-radius: 6px;
+    border-radius: var(--radius);
     overflow: hidden;
     text-transform: none;
     letter-spacing: 0;
@@ -197,7 +199,7 @@
     flex: none;
   }
   .link {
-    color: var(--accent, var(--text));
+    color: var(--accent-2);
     text-decoration: underline;
     font-size: 12px;
   }
@@ -216,7 +218,7 @@
     width: 100%;
     text-align: left;
     padding: 6px 8px;
-    border-radius: 7px;
+    border-radius: var(--radius);
     cursor: pointer;
   }
   .item:hover {
@@ -224,6 +226,7 @@
   }
   .item.active {
     background: var(--bg-active);
+    box-shadow: inset 2px 0 var(--accent);
   }
   .txt {
     flex: 1;
@@ -232,6 +235,13 @@
   }
   .sub {
     font-size: 11.5px;
+  }
+  /* --text-faint drops below 4.5:1 on the hover/active backgrounds */
+  .item:hover .sub,
+  .item.active .sub,
+  .item:hover .x,
+  .item.active .x {
+    color: var(--text-dim);
   }
   .x {
     opacity: 0;
@@ -242,14 +252,14 @@
   .item:hover .x {
     opacity: 1;
   }
-  .x:hover {
+  .item .x:hover {
     color: var(--text);
   }
   .filter {
     margin: 2px 16px 6px;
     background: var(--bg);
     border: 1px solid var(--border-soft);
-    border-radius: 6px;
+    border-radius: var(--radius);
     padding: 4px 8px;
     outline: none;
     font-size: 12.5px;
@@ -265,7 +275,7 @@
     -webkit-appearance: none;
     background: transparent;
     border: none;
-    border-radius: 5px;
+    border-radius: var(--radius);
     color: inherit;
     font: inherit;
     font-size: 11px;

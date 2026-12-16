@@ -103,7 +103,7 @@
       <div class="text selectable">{req.title}</div>
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
-          <button class="opt" class:first={i === 0} onclick={() => answer({ value: opt })}>
+          <button class="opt" onclick={() => answer({ value: opt })}>
             <kbd>{i + 1}</kbd>
             <span>{opt}</span>
             {#if req.optionDetails?.[i]?.description}<span class="faint desc">{req.optionDetails[i].description}</span>{/if}
@@ -182,12 +182,11 @@
     width: calc(100% - 56px);
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     padding: 14px 16px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   }
   .dialog.approval {
-    border-color: rgba(232, 184, 79, 0.45);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   }
   .title {
     font-weight: 600;
@@ -207,7 +206,6 @@
   .options {
     display: flex;
     flex-direction: column;
-    gap: 4px;
   }
   .opt {
     display: flex;
@@ -215,17 +213,20 @@
     gap: 10px;
     text-align: left;
     padding: 7px 10px;
-    border-radius: 8px;
-    border: 1px solid var(--border-soft);
-    background: var(--bg-elev);
+    border-radius: 0;
+    background: transparent;
+  }
+  .opt + .opt {
+    border-top: 1px solid var(--border-soft);
   }
   .opt:hover,
+  .opt:focus-visible,
   .opt.on {
     background: var(--bg-active);
-    border-color: var(--border);
   }
-  .opt.first {
-    border-color: rgba(139, 156, 255, 0.4);
+  .opt:focus-visible {
+    outline: none;
+    box-shadow: inset 2px 0 var(--accent);
   }
   .mark {
     color: var(--accent);
@@ -240,7 +241,7 @@
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 7px 10px;
     outline: none;
     user-select: text;
@@ -260,7 +261,7 @@
   }
   .form :global(fieldset) {
     border: 1px solid var(--border-soft);
-    border-radius: 8px;
+    border-radius: var(--radius);
     margin: 0 0 10px;
     padding: 8px 12px 10px;
   }
@@ -283,7 +284,7 @@
   .form :global(select) {
     background: var(--bg);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius);
     padding: 5px 8px;
     outline: none;
     width: 100%;

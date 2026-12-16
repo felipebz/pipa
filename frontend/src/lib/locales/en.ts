@@ -133,6 +133,7 @@ const en = {
   'tool.agents.other': '{n} agents',
   'tool.askWaiting': 'waiting for your answer',
   'tool.askAnswered': 'answered',
+  'tool.output': 'Tool output',
 
   // Tab state
   'tab.newConversation': 'New conversation',

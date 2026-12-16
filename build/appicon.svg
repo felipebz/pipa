@@ -1,0 +1,11 @@
+<!-- pipa app icon. Source for appicon.png: rsvg-convert -w 1024 -h 1024 appicon.svg -o appicon.png -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#181818"/>
+  <!-- The in-app kite (Kite.svelte, 16x24 units), tilted and scaled up. -->
+  <g transform="translate(512 470) rotate(-18) scale(30) translate(-8 -12)">
+    <path d="M8 1 L14 6.5 L8 15 L2 6.5 Z" fill="#ff7a3d"/>
+    <path d="M8 1 L14 6.5 L8 6.5 Z M8 15 L2 6.5 L8 6.5 Z" fill="#e0612a"/>
+    <path d="M8 1 V15 M2 6.5 H14" stroke="#1c0d05" stroke-width="0.55" fill="none"/>
+    <path d="M8 15 q -3 2 0 4 t 0 4" fill="none" stroke="#3fb8a9" stroke-width="1.3" stroke-linecap="round"/>
+  </g>
+</svg>

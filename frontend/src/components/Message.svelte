@@ -5,6 +5,7 @@
   import { contentText, tokens } from '../lib/format'
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
+  import Tail from './Tail.svelte'
 
   let {
     msg,
@@ -38,7 +39,7 @@
 {:else if msg.role === 'user'}
   {#if userText || images.length}
     <div class="user">
-      <div class="bubble selectable">
+      <div class="prompt selectable">
         {userText}
         {#each images as img, i (i)}
           <img alt={t('message.attachment')} src={`data:${img.mimeType};base64,${img.data}`} />
@@ -61,7 +62,7 @@
       {/if}
     {/each}
     {#if msg.streaming && blocks.length === 0}
-      <div class="typing"><span></span><span></span><span></span></div>
+      <div class="typing"><Tail /></div>
     {/if}
     {#if !msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && contentText(msg.content)}
       <div class="meta">
@@ -91,21 +92,26 @@
   .user {
     display: flex;
     justify-content: flex-end;
-    margin: 18px 0 10px;
+    margin: 22px 0 10px;
   }
-  .bubble {
+  .user:first-child {
+    margin-top: 0;
+  }
+  .prompt {
     max-width: 78%;
+    padding: 8px 13px;
     background: var(--bg-elev2);
     border: 1px solid var(--border-soft);
-    border-radius: 14px 14px 4px 14px;
-    padding: 8px 13px;
+    border-right: 2px solid var(--accent);
+    border-radius: var(--radius);
+    color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .bubble img {
+  .prompt img {
     display: block;
     max-width: 240px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     margin-top: 6px;
   }
   .assistant {
@@ -117,7 +123,7 @@
   }
   .thinking summary {
     cursor: pointer;
-    font-size: 12.5px;
+    font: 11.5px var(--mono);
     color: var(--text-faint);
     list-style: none;
   }
@@ -127,7 +133,8 @@
   .think-body {
     white-space: pre-wrap;
     font-size: 12.5px;
-    border-left: 2px solid var(--border);
+    font-style: italic;
+    border-left: 1px solid var(--border);
     padding: 2px 0 2px 10px;
     margin-top: 4px;
   }
@@ -155,18 +162,21 @@
     word-break: break-word;
   }
   .note.command {
-    background: var(--bg-elev);
-    border: 1px solid var(--border-soft);
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+    padding: 2px 12px;
     color: var(--text-dim);
   }
   .note.error {
-    background: rgba(240, 113, 120, 0.08);
-    border: 1px solid rgba(240, 113, 120, 0.3);
-    color: #f3a3a8;
+    background: color-mix(in srgb, var(--err) 8%, transparent);
+    border-left: 2px solid var(--err);
+    border-radius: 0;
+    color: var(--err);
   }
   .note.info {
     color: var(--text-faint);
     padding: 2px 0;
+    font: 12px/1.5 var(--mono);
   }
   .sys {
     margin: 6px 0;
@@ -176,6 +186,8 @@
   .sys summary {
     cursor: pointer;
     list-style: none;
+    font-family: var(--mono);
+    font-size: 11.5px;
   }
   .sys summary::before {
     content: '› ';
@@ -196,20 +208,6 @@
   }
   .typing {
     display: flex;
-    gap: 4px;
     padding: 6px 0;
-  }
-  .typing span {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--text-faint);
-    animation: pulse 1s infinite;
-  }
-  .typing span:nth-child(2) {
-    animation-delay: 0.15s;
-  }
-  .typing span:nth-child(3) {
-    animation-delay: 0.3s;
   }
 </style>

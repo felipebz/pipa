@@ -282,9 +282,9 @@
   }
   .count {
     font-size: 10.5px;
-    color: #0d0f1a;
+    color: var(--accent-ink);
     background: var(--accent);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 0 5px;
     font-weight: 700;
   }
@@ -326,7 +326,7 @@
     background: var(--bg-elev2);
     border: 1px solid var(--border);
     border-left: 3px solid var(--accent);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 8px 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
     font-size: 12.5px;
@@ -351,7 +351,7 @@
     gap: 8px;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 8px 14px;
     z-index: 60;
   }

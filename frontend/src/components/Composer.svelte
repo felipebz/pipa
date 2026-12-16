@@ -238,7 +238,7 @@
     font-size: 12px;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius);
     padding: 2px 4px 2px 8px;
     max-width: 100%;
   }
@@ -261,14 +261,24 @@
     position: relative;
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     transition: border-color 0.15s;
   }
   .box:focus-within {
-    border-color: #3a3e48;
+    border-color: var(--text-faint);
   }
   .box.busy {
-    border-color: rgba(139, 156, 255, 0.35);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  /* The prompt line of the log. */
+  .box::before {
+    content: '›';
+    position: absolute;
+    left: 13px;
+    top: 10px;
+    font: 600 15px var(--mono);
+    color: var(--accent);
+    pointer-events: none;
   }
   textarea {
     display: block;
@@ -277,7 +287,7 @@
     border: 0;
     outline: none;
     background: transparent;
-    padding: 12px 14px 4px;
+    padding: 12px 14px 4px 30px;
     line-height: 1.5;
     max-height: 260px;
     user-select: text;
@@ -302,7 +312,7 @@
     height: 30px;
     padding: 0;
     justify-content: center;
-    border-radius: 8px;
+    border-radius: var(--radius);
     font-size: 15px;
   }
   .stop {
@@ -319,7 +329,7 @@
   .track {
     width: 54px;
     height: 4px;
-    border-radius: 4px;
+    border-radius: var(--radius);
     background: var(--bg-active);
     overflow: hidden;
   }
@@ -342,7 +352,7 @@
     right: 0;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     padding: 4px;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     z-index: 30;
@@ -356,7 +366,7 @@
     width: 100%;
     text-align: left;
     padding: 5px 8px;
-    border-radius: 6px;
+    border-radius: var(--radius);
   }
   .srow.sel {
     background: var(--bg-active);
@@ -373,7 +383,7 @@
     min-width: 160px;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 4px;
     z-index: 41;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
@@ -383,7 +393,7 @@
     width: 100%;
     text-align: left;
     padding: 5px 10px;
-    border-radius: 5px;
+    border-radius: var(--radius);
   }
   .item:hover {
     background: var(--bg-active);

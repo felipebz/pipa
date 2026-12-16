@@ -2,6 +2,8 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import Message from './Message.svelte'
+  import Kite from './Kite.svelte'
+  import Tail from './Tail.svelte'
 
   let { tab, onOpenSubagent }: { tab: TabState; onOpenSubagent: (id: string) => void } = $props()
 
@@ -60,6 +62,7 @@
       <div class="empty"><span class="spinner"></span></div>
     {:else if visible.length === 0}
       <div class="empty">
+        <Kite size={22} />
         <div class="hello">{t('chat.hello')}</div>
         <div class="faint">{t('chat.hintBefore')} <kbd>/</kbd> {t('chat.hintAfter')}</div>
       </div>
@@ -68,7 +71,7 @@
       <Message {msg} transcript={tab.transcript} subagents={tab.subagentList} {onOpenSubagent} />
     {/each}
     {#if tab.busy && !visible.some((m) => m.streaming)}
-      <div class="working"><span class="spinner"></span><span class="dim">{tab.activity || t('chat.working')}</span></div>
+      <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
     {/if}
   </div>
 </div>
@@ -81,11 +84,14 @@
     flex: 1;
     overflow-y: auto;
     position: relative;
+    /* gutter on both sides keeps the log on the composer's axis */
+    scrollbar-gutter: stable both-edges;
   }
   .inner {
-    max-width: 860px;
+    max-width: 840px;
     margin: 0 auto;
-    padding: 18px 28px 28px;
+    /* composer padding (28px) minus the 10px scrollbar gutter from style.css */
+    padding: 18px 18px 28px;
   }
   .empty {
     display: flex;
@@ -96,15 +102,15 @@
     height: 50vh;
   }
   .hello {
-    font-size: 20px;
-    font-weight: 600;
+    margin-top: 6px;
+    font: 500 17px var(--mono);
   }
   .working {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     margin: 10px 0;
-    font-size: 12.5px;
+    font: 12px var(--mono);
   }
   .jump {
     position: absolute;
