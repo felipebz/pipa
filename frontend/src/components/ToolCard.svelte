@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
   import { dataUrl } from '../lib/images'
   import ImageViewer from './ImageViewer.svelte'
   import { duration } from '../lib/format'
@@ -24,9 +24,12 @@
   const name = $derived(run?.name ?? block?.name ?? 'tool')
   const args = $derived(parseArgs(run, block))
   const status = $derived(run?.status ?? 'pending')
-  // bash: the commands as omp ran them, from the trace it streams while they run.
+  // bash: the commands as omp ran them, from the trace it streams while they run;
+  // without one (a call moved to the background), the command split by hand.
   const details = $derived(run?.result?.details ?? run?.partial?.details)
-  const steps = $derived(name === 'bash' ? shellSteps(details?.trace, status === 'running' || status === 'pending') : null)
+  const steps = $derived(
+    name === 'bash' ? (shellSteps(details?.trace, status === 'running' || status === 'pending') ?? splitCommand(args.command ?? '')) : null,
+  )
   const stepsHtml = $derived(steps?.map((s) => highlight(s.text, 'bash')) ?? [])
   const exitCode = $derived(status === 'done' || status === 'error' ? details?.trace?.status : undefined)
   const summary = $derived(

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { frames } from './__fixtures__/recordings'
 import composite from './__fixtures__/bash-trace.json'
-import { shellSteps, type ShellTrace, type TraceNode } from './tools'
+import { shellSteps, splitCommand, type ShellTrace, type TraceNode } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
 
@@ -74,5 +74,49 @@ describe('shellSteps', () => {
     expect(shellSteps({ script: 'ls', units: [] }, true)).toBeNull()
     // Units outside the script text (a function body) are not commands of it.
     expect(shellSteps({ script: 'f', units: [{ at: null, bytes: 3, nodes: [] }] }, false)).toBeNull()
+  })
+})
+
+describe('splitCommand', () => {
+  const texts = (script: string) => splitCommand(script)?.map((s) => (s.joiner ? `${s.text} ${s.joiner}` : s.text))
+
+  it('splits a long one-liner into its pipelines, not inside quotes or substitutions', () => {
+    const script =
+      ". ./env; dotnet build App.sln 2>&1 | grep -E ' error |ok' | sort -u; pwsh -c 'if (x) { exit 1 }' || exit 1; d=$(ls -td out/*/ | head -1); echo $d; jq -r '.a | \"\\(.b)s; \"' \"$d/r.json\" | sed -n '1,9p'"
+    expect(texts(script)).toEqual([
+      '. ./env',
+      "dotnet build App.sln 2>&1 | grep -E ' error |ok' | sort -u",
+      "pwsh -c 'if (x) { exit 1 }' ||",
+      'exit 1',
+      'd=$(ls -td out/*/ | head -1)',
+      'echo $d',
+      `jq -r '.a | "\\(.b)s; "' "$d/r.json" | sed -n '1,9p'`,
+    ])
+  })
+
+  it('keeps loops, groups and heredocs whole and leaves comments out', () => {
+    const script = [
+      '# build first',
+      'make && echo done',
+      'for f in *.go; do gofmt -l "$f" | wc -l; done',
+      '{ a; b; } > log &',
+      'cat <<-EOF > x.txt',
+      '\tline; with | ops',
+      '\tEOF',
+      'if [ -f x ]; then rm x; fi',
+    ].join('\n')
+    expect(texts(script)).toEqual([
+      'make &&',
+      'echo done',
+      'for f in *.go; do gofmt -l "$f" | wc -l; done',
+      '{ a; b; } > log &',
+      'cat <<-EOF > x.txt\n\tline; with | ops\n\tEOF',
+      'if [ -f x ]; then rm x; fi',
+    ])
+  })
+
+  it('leaves a single command alone', () => {
+    expect(splitCommand('git log --format="%h | %s" -n 3 2>&1')).toBeNull()
+    expect(splitCommand('echo "a; b" # c && d')).toBeNull()
   })
 })

@@ -174,7 +174,7 @@ export function highlightDiff(lines: DiffLine[], lang?: string): string[] {
 export interface ShellStep {
   /** the command as the script wrote it */
   text: string
-  /** `&&`, `||` or `|` joining it to the next one; empty after `;` or a line break */
+  /** `&&`, `||`, `|` or `&` joining it to the next one; empty after `;` or a line break */
   joiner: string
   state: 'ok' | 'fail' | 'skipped' | 'running' | 'pending'
   /** exit status of a failed command */
@@ -278,6 +278,152 @@ export function shellSteps(trace: ShellTrace | undefined, running: boolean): She
     if (timed.length) step.ms = (Math.max(...timed.map((n) => n.end_ns!)) - Math.min(...timed.map((n) => n.at!))) / 1e6
     return step
   })
+}
+
+const OPENERS: Record<string, true> = { if: true, for: true, while: true, until: true, case: true, select: true, '{': true }
+const CLOSERS: Record<string, true> = { fi: true, done: true, esac: true, '}': true }
+/** Reserved words a command follows. */
+const LEADERS: Record<string, true> = { if: true, while: true, until: true, '{': true, then: true, do: true, else: true, elif: true, '!': true, time: true }
+
+/**
+ * The commands of a script split as shellSteps splits a trace, for a call
+ * without one (omp may send none for a call it moved to the background): at
+ * `;`, `&&`, `||`, `&` and line breaks outside quotes, substitutions,
+ * heredocs and compound commands. Pipelines and compound commands stay whole;
+ * comments at the top level are left out. Null when there is only one command.
+ */
+export function splitCommand(script: string): ShellStep[] | null {
+  const steps: ShellStep[] = []
+  const n = script.length
+  // What closes each construct we are in: a quote, `)`, `}` or a backtick.
+  const nest: string[] = []
+  const heredocs: { tag: string; strip: boolean }[] = []
+  let start = 0
+  let depth = 0
+  let cmdStart = true
+  const end = (at: number, joiner: string, next: number) => {
+    if (depth) return
+    const text = script.slice(start, at).trim()
+    if (text) steps.push({ text, joiner, state: 'ok' })
+    start = next
+  }
+
+  for (let i = 0; i < n; ) {
+    const c = script[i]
+    const top = nest.at(-1)
+    if (top === "'") {
+      if (c === "'") nest.pop()
+      i++
+      continue
+    }
+    if (c === '\\') {
+      i += 2
+      continue
+    }
+    if (top === '"') {
+      if (c === '"') nest.pop()
+      else if (c === '`') nest.push('`')
+      else if (c === '$' && (script[i + 1] === '(' || script[i + 1] === '{')) nest.push(script[++i] === '(' ? ')' : '}')
+      i++
+      continue
+    }
+    if (c === "'" || c === '"') {
+      nest.push(c)
+      cmdStart = false
+      i++
+      continue
+    }
+    if (c === '`') {
+      if (top === '`') nest.pop()
+      else nest.push('`')
+      cmdStart = false
+      i++
+      continue
+    }
+    if (c === '$' && (script[i + 1] === '(' || script[i + 1] === '{')) {
+      nest.push(script[i + 1] === '(' ? ')' : '}')
+      cmdStart = false
+      i += 2
+      continue
+    }
+    if (c === '(') {
+      nest.push(')')
+      i++
+      continue
+    }
+    if (top && c === top) {
+      nest.pop()
+      i++
+      continue
+    }
+    if (nest.length) {
+      i++
+      continue
+    }
+
+    if (c === '#' && (i === 0 || /[\s;&|]/.test(script[i - 1]))) {
+      let j = script.indexOf('\n', i)
+      if (j < 0) j = n
+      end(i, '', j)
+      i = j
+      continue
+    }
+    if (c === '\n') {
+      // A heredoc's lines belong to the command that opened it.
+      let j = i + 1
+      for (const doc of heredocs) {
+        while (j < n) {
+          let k = script.indexOf('\n', j)
+          if (k < 0) k = n
+          const line = script.slice(j, k).replace(/\r$/, '')
+          j = k + 1
+          if ((doc.strip ? line.replace(/^\t+/, '') : line) === doc.tag) break
+        }
+      }
+      heredocs.length = 0
+      i = Math.min(j - 1, n)
+      end(i, '', i + 1)
+      cmdStart = true
+      i++
+      continue
+    }
+    if (script.startsWith('<<', i) && script[i + 2] !== '<') {
+      let j = i + 2
+      const strip = script[j] === '-'
+      if (strip) j++
+      while (script[j] === ' ' || script[j] === '\t') j++
+      const word = /^[^\s;&|<>()]+/.exec(script.slice(j))?.[0] ?? ''
+      heredocs.push({ tag: word.replace(/["'\\]/g, ''), strip })
+      i = j + word.length
+      cmdStart = false
+      continue
+    }
+    const op = /^(&&|\|\||\|&|;;|[|;&])/.exec(script.slice(i, i + 2))?.[1]
+    // `&>`, `>&` and `<&` redirect rather than run in the background.
+    if (op && !(op === '&' && (script[i + 1] === '>' || script[i - 1] === '>' || script[i - 1] === '<'))) {
+      if (op === ';') end(i, '', i + 1)
+      else if (op === '&&' || op === '||' || op === '&') end(i, op, i + op.length)
+      cmdStart = true
+      i += op.length
+      continue
+    }
+    if (/\s/.test(c)) {
+      i++
+      continue
+    }
+    const word = /^[^\s;&|<>()'"`$\\]+/.exec(script.slice(i, i + 64))?.[0]
+    if (!word) {
+      cmdStart = false
+      i++
+      continue
+    }
+    if (cmdStart && Object.hasOwn(OPENERS, word)) depth++
+    else if (cmdStart && Object.hasOwn(CLOSERS, word)) depth = Math.max(0, depth - 1)
+    cmdStart = cmdStart && Object.hasOwn(LEADERS, word)
+    i += word.length
+  }
+  end(n, '', n)
+  return steps.length > 1 ? steps : null
 }
 
 export interface NumberedLine {
