@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, highlightDiff, parseArgs, parseDiff, parseNumbered, resultText, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, highlightDiff, parseArgs, parseDiff, parseNumbered, resultText, shellSteps, toolLabel, toolSummary } from '../lib/tools'
   import { duration } from '../lib/format'
   import { highlight, highlightLines, langForPath } from '../lib/markdown'
-  import { t } from '../lib/i18n.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
 
   let {
@@ -22,7 +22,14 @@
   const name = $derived(run?.name ?? block?.name ?? 'tool')
   const args = $derived(parseArgs(run, block))
   const status = $derived(run?.status ?? 'pending')
-  const summary = $derived(toolSummary(name, args, status))
+  // bash: the commands as omp ran them, from the trace it streams while they run.
+  const details = $derived(run?.result?.details ?? run?.partial?.details)
+  const steps = $derived(name === 'bash' ? shellSteps(details?.trace, status === 'running' || status === 'pending') : null)
+  const stepsHtml = $derived(steps?.map((s) => highlight(s.text, 'bash')) ?? [])
+  const exitCode = $derived(status === 'done' || status === 'error' ? details?.trace?.status : undefined)
+  const summary = $derived(
+    steps && steps.length > 1 ? `${steps[0].text} ${tn('tool.moreCommands', steps.length - 1)}` : toolSummary(name, args, status),
+  )
   const output = $derived(resultText(run?.result ?? run?.partial))
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
   const stats = $derived(diff ? diffStats(diff) : null)
@@ -33,6 +40,13 @@
   const numberedHtml = $derived(numbered ? highlightLines(numbered.lines.map((l) => l.text).join('\n'), lang) : [])
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
   const elapsed = $derived(run?.startedAt && run?.endedAt ? duration(run.endedAt - run.startedAt) : '')
+
+  // Long shell output shows its end; the rest is one click away.
+  const TAIL = 20
+  let fullOutput = $state(false)
+  const outputLines = $derived(output.split('\n'))
+  const hiddenLines = $derived(name === 'bash' && !fullOutput && outputLines.length > TAIL + 5 ? outputLines.length - TAIL : 0)
+  const shownOutput = $derived(hiddenLines ? outputLines.slice(hiddenLines).join('\n') : output)
 
   // Edits and running shells start open; the rest stay compact.
   let manual = $state<boolean | null>(null)
@@ -99,8 +113,30 @@
         <pre class="out mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
         {#if status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if name === 'bash'}
-        <pre class="out mono cmd">$ {args.command}</pre>
-        {#if output}<pre class="out mono">{output}</pre>{/if}
+        {#if steps}
+          <div class="steps mono">
+            {#each steps as s, i (i)}
+              <div class="step {s.state}">
+                <span class="sg">{i === 0 ? '$' : ''}</span>
+                <span class="tx hljs">{@html stepsHtml[i]}{#if s.joiner}<span class="joiner">{' ' + s.joiner}</span>{/if}</span>
+                <span class="when">
+                  {#if s.state === 'fail' && s.code != null}<span class="bad">{t('tool.exitCode', { code: s.code })}</span>{/if}
+                  {#if s.state === 'running'}<Kite size={9} flying />{:else if s.ms != null}{duration(s.ms)}{/if}
+                </span>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <pre class="out mono cmd"><code class="hljs">$ {@html highlight(args.command ?? '', 'bash')}</code></pre>
+        {/if}
+        {#if output || exitCode != null}
+          <div class="out-head mono">
+            <span>{t('tool.shellOutput')}</span>
+            {#if exitCode}<span class="bad">{t('tool.exitCode', { code: exitCode })}</span>{/if}
+            {#if hiddenLines}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', hiddenLines)}</button>{/if}
+          </div>
+          {#if output}<pre class="out mono">{shownOutput}</pre>{/if}
+        {/if}
       {:else}
         {#if Object.keys(args).length}
           <pre class="out mono args">{JSON.stringify(args, null, 2)}</pre>
@@ -254,6 +290,56 @@
     white-space: pre-wrap;
     word-break: break-word;
     padding-right: 10px;
+  }
+  /* bash: one command per line, with how long it took or how it failed */
+  .steps {
+    padding: 6px 0 6px 10px;
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .step {
+    display: flex;
+    align-items: baseline;
+  }
+  .step .tx {
+    flex: 1;
+    min-width: 0;
+  }
+  .step.skipped .tx,
+  .step.pending .tx {
+    opacity: 0.45;
+  }
+  .joiner {
+    color: var(--text-faint);
+  }
+  .when {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 0 12px;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  .bad {
+    color: var(--err);
+  }
+  .out-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px 0;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  .more {
+    margin-left: auto;
+    color: var(--accent-2);
+    font: inherit;
+  }
+  .more:hover {
+    text-decoration: underline;
   }
   .tasks {
     padding: 4px;

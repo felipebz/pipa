@@ -162,6 +162,12 @@ const en = {
   'tool.askWaiting': 'waiting for your answer',
   'tool.askAnswered': 'answered',
   'tool.output': 'Tool output',
+  'tool.shellOutput': 'Output',
+  'tool.exitCode': 'exited {code}',
+  'tool.moreCommands.one': '+{n} command',
+  'tool.moreCommands.other': '+{n} commands',
+  'tool.earlierLines.one': '↑ {n} earlier line',
+  'tool.earlierLines.other': '↑ {n} earlier lines',
 
   // Tab state
   'tab.newConversation': 'New conversation',

@@ -150,6 +150,12 @@ const ptBR: Record<Key, string> = {
   'tool.askWaiting': 'aguardando sua resposta',
   'tool.askAnswered': 'respondida',
   'tool.output': 'Saída da ferramenta',
+  'tool.shellOutput': 'Saída',
+  'tool.exitCode': 'saiu com {code}',
+  'tool.moreCommands.one': '+{n} comando',
+  'tool.moreCommands.other': '+{n} comandos',
+  'tool.earlierLines.one': '↑ {n} linha anterior',
+  'tool.earlierLines.other': '↑ {n} linhas anteriores',
 
   'tab.newConversation': 'Nova conversa',
   'tab.historyFailed': 'Falha ao carregar histórico: {error}',

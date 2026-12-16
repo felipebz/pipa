@@ -1,0 +1,222 @@
+{
+  "script": "echo start && sleep 2; git status --short | grep -v \"^??\" ; false && echo never; for i in $(seq 1 40); do echo \"line $i\"; done; python -c \"print('done')\"",
+  "status": 0,
+  "units": [
+    {
+      "at": 0,
+      "bytes": 153,
+      "nodes": [
+        {
+          "k": "and_or",
+          "lo": 0,
+          "hi": 21,
+          "state": "ok"
+        },
+        {
+          "k": "pipeline",
+          "lo": 0,
+          "hi": 10,
+          "state": "ok"
+        },
+        {
+          "k": "simple",
+          "lo": 0,
+          "hi": 10,
+          "state": "ok",
+          "st": 0,
+          "at": 200900,
+          "end_ns": 315300
+        },
+        {
+          "k": "pipeline",
+          "lo": 14,
+          "hi": 21,
+          "state": "ok"
+        },
+        {
+          "k": "simple",
+          "lo": 14,
+          "hi": 21,
+          "state": "ok",
+          "st": 0,
+          "at": 315300,
+          "end_ns": 2009461200
+        },
+        {
+          "k": "and_or",
+          "lo": 23,
+          "hi": 57,
+          "state": "fail"
+        },
+        {
+          "k": "pipeline",
+          "lo": 23,
+          "hi": 57,
+          "state": "fail"
+        },
+        {
+          "k": "simple",
+          "lo": 23,
+          "hi": 41,
+          "state": "fail",
+          "st": 128,
+          "at": 2009590700,
+          "end_ns": 2147111300
+        },
+        {
+          "k": "simple",
+          "lo": 44,
+          "hi": 57,
+          "state": "fail",
+          "st": 1,
+          "at": 2010446300,
+          "end_ns": 2147370100
+        },
+        {
+          "k": "and_or",
+          "lo": 60,
+          "hi": 79,
+          "state": "fail"
+        },
+        {
+          "k": "pipeline",
+          "lo": 60,
+          "hi": 65,
+          "state": "fail"
+        },
+        {
+          "k": "simple",
+          "lo": 60,
+          "hi": 65,
+          "state": "fail",
+          "st": 1,
+          "at": 2147383800,
+          "end_ns": 2147404100
+        },
+        {
+          "k": "pipeline",
+          "lo": 69,
+          "hi": 79,
+          "state": "skipped"
+        },
+        {
+          "k": "simple",
+          "lo": 69,
+          "hi": 79,
+          "state": "skipped"
+        },
+        {
+          "k": "and_or",
+          "lo": 81,
+          "hi": 126,
+          "state": "ok"
+        },
+        {
+          "k": "pipeline",
+          "lo": 81,
+          "hi": 126,
+          "state": "ok"
+        },
+        {
+          "k": "for",
+          "lo": 81,
+          "hi": 126,
+          "state": "ok",
+          "st": 0,
+          "at": 2147404100,
+          "end_ns": 2152136600
+        },
+        {
+          "k": "and_or",
+          "lo": 92,
+          "hi": 100,
+          "state": "ok"
+        },
+        {
+          "k": "pipeline",
+          "lo": 92,
+          "hi": 100,
+          "state": "ok"
+        },
+        {
+          "k": "simple",
+          "lo": 92,
+          "hi": 100,
+          "state": "ok",
+          "st": 0,
+          "at": 2147460800,
+          "end_ns": 2151481400
+        },
+        {
+          "k": "and_or",
+          "lo": 106,
+          "hi": 120,
+          "state": "ok"
+        },
+        {
+          "k": "pipeline",
+          "lo": 106,
+          "hi": 120,
+          "state": "ok"
+        },
+        {
+          "k": "simple",
+          "lo": 106,
+          "hi": 120,
+          "state": "ok",
+          "st": 0,
+          "at": 2152125700,
+          "end_ns": 2152131800
+        },
+        {
+          "k": "and_or",
+          "lo": 128,
+          "hi": 153,
+          "state": "ok"
+        },
+        {
+          "k": "pipeline",
+          "lo": 128,
+          "hi": 153,
+          "state": "ok"
+        },
+        {
+          "k": "simple",
+          "lo": 128,
+          "hi": 153,
+          "state": "ok",
+          "st": 0,
+          "at": 2152136600,
+          "end_ns": 3056315700
+        }
+      ]
+    },
+    {
+      "at": null,
+      "bytes": 4,
+      "nodes": [
+        {
+          "k": "and_or",
+          "lo": 0,
+          "hi": 4,
+          "state": "fail"
+        },
+        {
+          "k": "pipeline",
+          "lo": 0,
+          "hi": 4,
+          "state": "fail"
+        },
+        {
+          "k": "simple",
+          "lo": 0,
+          "hi": 4,
+          "state": "fail",
+          "st": 128,
+          "at": 2015704000,
+          "end_ns": 2146869000
+        }
+      ]
+    }
+  ]
+}

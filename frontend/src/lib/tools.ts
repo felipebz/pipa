@@ -95,6 +95,115 @@ export function highlightDiff(lines: DiffLine[], lang?: string): string[] {
   return lines.map((l, i) => (l.kind === '@' ? highlight(l.text) : ((l.kind === '-' ? before : after).get(i) ?? '')))
 }
 
+export interface ShellStep {
+  /** the command as the script wrote it */
+  text: string
+  /** `&&`, `||` or `|` joining it to the next one; empty after `;` or a line break */
+  joiner: string
+  state: 'ok' | 'fail' | 'skipped' | 'running' | 'pending'
+  /** exit status of a failed command */
+  code?: number
+  ms?: number
+}
+
+/** One node of a unit in omp's bash execution trace: a command, pipeline, word… */
+export interface TraceNode {
+  /** kind: simple, pipeline, and_or, subshell, word… */
+  k: string
+  /** its UTF-8 byte range in the unit */
+  lo?: number
+  hi?: number
+  /** ok, fail, skipped, pending, running */
+  state?: string
+  /** exit status */
+  st?: number | null
+  /** start and end, in ns from the start of the call */
+  at?: number | null
+  end_ns?: number | null
+}
+
+/** A top-level unit of the script; at and bytes locate it in UTF-8 bytes. */
+export interface TraceUnit {
+  at?: number | null
+  bytes?: number
+  nodes?: TraceNode[]
+}
+
+/** details.trace of a bash result: the script and how its units ran. */
+export interface ShellTrace {
+  script?: string
+  status?: number
+  units?: TraceUnit[]
+}
+
+function unitState(nodes: TraceNode[], running: boolean): ShellStep['state'] {
+  if (nodes.some((n) => n.state === 'fail')) return 'fail'
+  if (nodes.length && nodes.every((n) => n.state === 'skipped')) return 'skipped'
+  // A finished call may leave a node marked running; commands it never reached are skipped.
+  if (nodes.some((n) => n.state === 'running')) return running ? 'running' : 'ok'
+  if (nodes.some((n) => n.state === 'pending')) return running ? 'pending' : 'skipped'
+  return 'ok'
+}
+
+type Ranged = TraceNode & { lo: number; hi: number }
+
+/** Whether a lies inside b and is smaller: nested in it rather than the same construct. */
+function within(a: Ranged, b: Ranged): boolean {
+  return b.lo <= a.lo && a.hi <= b.hi && b.hi - b.lo > a.hi - a.lo
+}
+
+/**
+ * The commands of a bash call as omp ran them, from the execution trace in
+ * its details, with how each ended and how long it took. A command is a
+ * pipeline of a top-level list: `a && b; c | d` gives `a`, `b` and `c | d`;
+ * loops and other compound commands stay whole. Null without a trace (older
+ * omp) or before omp parsed the script. `running` says the call has not ended.
+ */
+export function shellSteps(trace: ShellTrace | undefined, running: boolean): ShellStep[] | null {
+  const script = trace?.script
+  if (typeof script !== 'string') return null
+  const bytes = new TextEncoder().encode(script)
+  const decoder = new TextDecoder()
+  const slice = (lo: number, hi: number) => decoder.decode(bytes.subarray(lo, hi))
+
+  // Byte ranges in the script, each with the nodes that ran in it.
+  const parts: { lo: number; hi: number; nodes: Ranged[] }[] = []
+  for (const u of trace?.units ?? []) {
+    // A unit without an offset runs code that is not in the script (a function body, eval).
+    if (typeof u.at !== 'number' || typeof u.bytes !== 'number') continue
+    const at = u.at
+    const nodes = (u.nodes ?? []).filter((n): n is Ranged => n.k !== 'word' && typeof n.lo === 'number' && typeof n.hi === 'number' && n.hi > n.lo)
+    const lists = nodes.filter((n) => n.k === 'and_or' && !nodes.some((o) => within(n, o)))
+    const contains = (a: Ranged, b: Ranged) => a.lo <= b.lo && b.hi <= a.hi
+    // A list's own pipelines, not those of a list nested in it (a loop body).
+    const pipelines = lists.flatMap((list) =>
+      nodes.filter(
+        (p) => p.k === 'pipeline' && contains(list, p) && !nodes.some((a) => a.k === 'and_or' && within(a, list) && contains(a, p)),
+      ),
+    )
+    const ranges = pipelines.length ? pipelines : [{ lo: 0, hi: u.bytes }]
+    for (const r of ranges) {
+      parts.push({ lo: at + r.lo, hi: at + r.hi, nodes: nodes.filter((n) => r.lo <= n.lo && n.hi <= r.hi) })
+    }
+  }
+  if (!parts.length) return null
+  parts.sort((a, b) => a.lo - b.lo)
+
+  return parts.map((part, i) => {
+    const between = slice(part.hi, parts[i + 1]?.lo ?? part.hi).replace(/\\\r?\n/g, ' ').trim()
+    const step: ShellStep = {
+      text: slice(part.lo, part.hi),
+      joiner: ['&&', '||', '|'].includes(between) ? between : '',
+      state: unitState(part.nodes, running),
+    }
+    const code = part.nodes.find((n) => n.state === 'fail' && typeof n.st === 'number')?.st
+    if (typeof code === 'number') step.code = code
+    const timed = part.nodes.filter((n) => typeof n.at === 'number' && typeof n.end_ns === 'number')
+    if (timed.length) step.ms = (Math.max(...timed.map((n) => n.end_ns!)) - Math.min(...timed.map((n) => n.at!))) / 1e6
+    return step
+  })
+}
+
 export interface NumberedLine {
   num: string
   text: string
