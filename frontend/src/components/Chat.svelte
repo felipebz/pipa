@@ -27,6 +27,14 @@
 
   function onKey(e: KeyboardEvent) {
     if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) pinned = false
+    // Typing while the transcript has focus (after a click to select or scroll) writes in the
+    // composer: focused during keydown, it receives the character. Space still scrolls.
+    const field = (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')
+    if (field || e.key.length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+    const composer = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]:not(:disabled)')
+    if (!composer) return
+    composer.focus()
+    composer.setSelectionRange(composer.value.length, composer.value.length)
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -89,6 +97,10 @@
     position: relative;
     /* gutter on both sides keeps the log on the composer's axis */
     scrollbar-gutter: stable both-edges;
+  }
+  /* Focused only to scroll with the keyboard; a ring around the whole pane says nothing. */
+  .scroller:focus-visible {
+    outline: none;
   }
   .inner {
     max-width: 840px;

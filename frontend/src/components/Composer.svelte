@@ -225,6 +225,7 @@
     {/if}
     <div class="input">
       <textarea
+        data-composer
         bind:this={ta}
         bind:value={text}
         oninput={resize}
