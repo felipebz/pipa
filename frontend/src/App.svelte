@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
-  import { svc, onFrames, onClosed, onRestarting, onRestarted, errorText } from './lib/bridge'
+  import { svc, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, errorText, type DroppedImage } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { dirname, shortPath } from './lib/paths'
+  import { dataUrl, imageFiles } from './lib/images'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
   import Composer from './components/Composer.svelte'
@@ -61,12 +62,14 @@
     const offClosed = onClosed((id, reason) => tabs.find((t) => t.id === id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => tabs.find((t) => t.id === id)?.onRestarting(attempt, max, reason))
     const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
+    const offDropped = onFilesDropped((files) => void attachDropped(files))
     const timer = setInterval(refreshLists, 30_000)
     return () => {
       offFrames()
       offClosed()
       offRestarting()
       offRestarted()
+      offDropped()
       clearInterval(timer)
     }
   })
@@ -157,9 +160,64 @@
       panelOpen = true
     }
   })
+
+  // Images dropped on the conversation go to the active tab's draft. WebView2
+  // gives the page the files: the handlers below take them and stop the
+  // event before the Wails runtime's own listeners on <html>. WebKitGTK gives
+  // the page only file URIs, so there Wails takes the drop natively (the
+  // data-file-drop-target on <main>, EnableFileDrop) and the Go side sends
+  // the files' bytes (attachDropped).
+  let dragDepth = 0
+  let dragging = $state(false)
+  const fileDrag = (e: DragEvent) => !!active && !!e.dataTransfer?.types.includes('Files')
+
+  function dragEnter(e: DragEvent) {
+    if (!fileDrag(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    dragDepth++
+    dragging = true
+  }
+  function dragOver(e: DragEvent) {
+    if (!fileDrag(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer!.dropEffect = 'copy'
+  }
+  function dragLeave(e: DragEvent) {
+    if (!fileDrag(e)) return
+    e.stopPropagation()
+    if (--dragDepth <= 0) {
+      dragDepth = 0
+      dragging = false
+    }
+  }
+  function drop(e: DragEvent) {
+    if (!fileDrag(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    dragDepth = 0
+    dragging = false
+    const files = imageFiles(e.dataTransfer)
+    if (files.length) void active!.attach(files)
+    else active!.toast('warning', t('composer.dropImagesOnly'))
+  }
+
+  async function attachDropped(files: DroppedImage[]) {
+    const tab = active
+    if (!tab) return
+    const images: File[] = []
+    for (const f of files) {
+      if (f.error === 'notImage') tab.toast('warning', t('composer.dropImagesOnly'))
+      else if (f.error) tab.toast('error', t(f.error === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: f.name }))
+      else images.push(new File([await (await fetch(dataUrl(f))).blob()], f.name, { type: f.mimeType }))
+    }
+    await tab.attach(images)
+  }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<!-- Nothing dropped may navigate the page away from the app. -->
+<svelte:window onkeydown={keydown} ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
 
 <div class="app">
   {#if sidebarOpen}
@@ -182,7 +240,7 @@
     />
   {/if}
 
-  <main>
+  <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
     {#if active}
       <header class="head">
         <div class="titles">
@@ -247,6 +305,11 @@
     {#if opening}
       <div class="opening"><span class="spinner"></span> {t('app.starting')}</div>
     {/if}
+    {#if active}
+      <div class="dropzone" class:show={dragging}>
+        <span>{active.imagesAllowed ? t('composer.dropHere') : t('composer.imagesUnsupported')}</span>
+      </div>
+    {/if}
   </main>
 </div>
 
@@ -287,6 +350,26 @@
   .status {
     font-size: var(--fs-xs);
     max-width: 220px;
+  }
+  .dropzone {
+    position: absolute;
+    inset: 8px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--accent);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    color: var(--text);
+    font-size: var(--fs-prose);
+    z-index: 70;
+    /* the drop lands on main, not on the overlay */
+    pointer-events: none;
+  }
+  /* show: a drag the page sees; the class: one Wails tracks natively (Linux) */
+  .dropzone.show,
+  main:global(.file-drop-target-active) > .dropzone {
+    display: flex;
   }
   .chip.on {
     color: var(--text);

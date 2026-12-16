@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed all:frontend/dist
@@ -15,6 +16,7 @@ func init() {
 	application.RegisterEvent[TabClosed]("omp:closed")
 	application.RegisterEvent[TabRestarting]("omp:restarting")
 	application.RegisterEvent[TabRestarted]("omp:restarted")
+	application.RegisterEvent[FilesDropped]("pipa:files-dropped")
 }
 
 func main() {
@@ -37,7 +39,7 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "pipa",
 		Width:            1360,
 		Height:           860,
@@ -45,6 +47,13 @@ func main() {
 		MinHeight:        480,
 		BackgroundColour: application.NewRGB(18, 18, 18),
 		URL:              "/",
+		// Files dropped on elements with data-file-drop-target come here. Off,
+		// WebKitGTK would only give the page the file URIs and then navigate
+		// to the dropped file.
+		EnableFileDrop: true,
+	})
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		go emitDroppedFiles(e.Context().DroppedFiles())
 	})
 
 	if err := app.Run(); err != nil {

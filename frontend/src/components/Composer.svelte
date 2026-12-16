@@ -2,7 +2,10 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { call } from '../lib/bridge'
-  import { money, tokens } from '../lib/format'
+  import { bytes, money, tokens } from '../lib/format'
+  import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams } from '../lib/images'
+  import Icon from './Icon.svelte'
+  import ImageViewer from './ImageViewer.svelte'
   import ModelPicker from './ModelPicker.svelte'
 
   let { tab }: { tab: TabState } = $props()
@@ -15,12 +18,26 @@
   let sel = $state(0)
   let history: string[] = []
   let histPos = -1
+  let fileInput: HTMLInputElement
+  let viewing = $state<string | null>(null)
 
-  // set_editor_text and restored queue land here.
+  // set_editor_text lands here and replaces the draft.
   $effect(() => {
     if (tab.editorText != null) {
       text = tab.editorText
       tab.editorText = null
+      queueMicrotask(() => {
+        resize()
+        ta?.focus()
+      })
+    }
+  })
+
+  // Queued input taken back is added to the draft, not put in its place.
+  $effect(() => {
+    if (tab.restoredText != null) {
+      text = text.trim() ? `${text.trimEnd()}\n\n${tab.restoredText}` : tab.restoredText
+      tab.restoredText = null
       queueMicrotask(() => {
         resize()
         ta?.focus()
@@ -56,12 +73,35 @@
 
   function submit(mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
     const msg = text.trim()
-    if (!msg) return
-    history.unshift(msg)
+    const images = tab.attachments
+    if (!msg && !images.length) return
+    if (images.length && !tab.imagesAllowed) {
+      tab.toast('error', t('composer.imagesUnsupported'))
+      return
+    }
+    const size = commandBytes('prompt', promptParams(msg, images, mode))
+    if (size > FRAME_LIMIT) {
+      tab.toast('error', t('composer.messageTooLarge', { size: bytes(size), limit: bytes(FRAME_LIMIT) }))
+      return
+    }
+    if (msg) history.unshift(msg)
     histPos = -1
     text = ''
+    tab.attachments = []
     queueMicrotask(resize)
-    void tab.send(msg, mode)
+    void tab.send(msg, mode, images)
+  }
+
+  function paste(e: ClipboardEvent) {
+    const files = imageFiles(e.clipboardData)
+    if (!files.length) return
+    e.preventDefault()
+    void tab.attach(files)
+  }
+
+  function picked(e: Event & { currentTarget: HTMLInputElement }) {
+    void tab.attach(Array.from(e.currentTarget.files ?? []))
+    e.currentTarget.value = ''
   }
 
   function complete(cmd: any) {
@@ -139,11 +179,11 @@
     <div class="queue">
       {#each tab.queue.steering as q, i (i + q)}
         <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {q}
-          <button onclick={() => tab.command('remove_queued_message', { message: q, queue: 'steering' })}>✕</button></span>
+          <button onclick={() => tab.removeQueued(q, 'steering')}>✕</button></span>
       {/each}
       {#each tab.queue.followUp as q, i (i + q)}
         <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {q}
-          <button onclick={() => tab.command('remove_queued_message', { message: q, queue: 'followUp' })}>✕</button></span>
+          <button onclick={() => tab.removeQueued(q, 'followUp')}>✕</button></span>
       {/each}
     </div>
   {/if}
@@ -170,16 +210,38 @@
         {/each}
       </div>
     {/if}
-    <textarea
-      bind:this={ta}
-      bind:value={text}
-      oninput={resize}
-      onkeydown={key}
-      rows="1"
-      placeholder={tab.busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
-      disabled={tab.blocked}
-    ></textarea>
+    {#if tab.attachments.length}
+      <div class="thumbs">
+        {#each tab.attachments as a, i (i)}
+          <div class="thumb">
+            <button class="open" onclick={() => (viewing = dataUrl(a))} title={a.name || t('message.attachment')}>
+              <img src={dataUrl(a)} alt={a.name || t('message.attachment')} />
+            </button>
+            <button class="rm" onclick={() => tab.attachments.splice(i, 1)} title={t('composer.removeImage')} aria-label={t('composer.removeImage')}>✕</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+    <div class="input">
+      <textarea
+        bind:this={ta}
+        bind:value={text}
+        oninput={resize}
+        onkeydown={key}
+        onpaste={paste}
+        rows="1"
+        placeholder={tab.busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
+        disabled={tab.blocked}
+      ></textarea>
+    </div>
+    <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onchange={picked} />
     <div class="bar">
+      <button
+        class="chip attach"
+        onclick={() => fileInput.click()}
+        disabled={tab.blocked || !tab.imagesAllowed}
+        title={tab.imagesAllowed ? t('composer.attachHint') : t('composer.imagesUnsupported')}
+        aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
       <div class="pop">
         <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
           <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span><span class="faint">▾</span>
@@ -212,11 +274,13 @@
       {#if tab.busy}
         <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
       {:else}
-        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || !text.trim()} title={t('composer.sendHint')}>↑</button>
+        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length)} title={t('composer.sendHint')}>↑</button>
       {/if}
     </div>
   </div>
 </div>
+
+<ImageViewer src={viewing} onClose={() => (viewing = null)} />
 
 <style>
   .wrap {
@@ -271,7 +335,10 @@
     border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   }
   /* The prompt line of the log. */
-  .box::before {
+  .input {
+    position: relative;
+  }
+  .input::before {
     content: '›';
     position: absolute;
     left: 13px;
@@ -301,6 +368,54 @@
     align-items: center;
     gap: 4px;
     padding: 4px 6px 6px 8px;
+  }
+  .attach {
+    padding: 0 7px;
+  }
+  .attach:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px 0 30px;
+  }
+  .thumb {
+    position: relative;
+  }
+  .thumb .open {
+    display: block;
+    cursor: zoom-in;
+  }
+  .thumb img {
+    display: block;
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+  .thumb .rm {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: var(--text);
+    background: var(--bg-active);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+  }
+  .thumb .rm:hover {
+    background: var(--err);
+    color: var(--accent-ink);
   }
   .spacer {
     flex: 1;

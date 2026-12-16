@@ -80,4 +80,19 @@ describe('sanitize', () => {
     expect(out[5].id).not.toContain('1797359995825123')
     expect(out[5].parentId).toBe(out[1].message.id)
   })
+
+  test('image bytes are left alone', () => {
+    const data = 'iVBORw0KGgoFelipeAAANSUhEUg=='
+    const [, frame] = run(
+      [
+        { pipa: 'start', cwd: '/p', agentDir: '/a' },
+        { type: 'message_start', message: { content: [{ type: 'text', text: 'from Felipe' }, { type: 'image', mimeType: 'image/png', data }] } },
+      ],
+      { user: 'felipe' },
+    )
+    expect(frame.message.content).toEqual([
+      { type: 'text', text: 'from user' },
+      { type: 'image', mimeType: 'image/png', data },
+    ])
+  })
 })

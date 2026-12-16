@@ -4,14 +4,16 @@
 //	go run ./tools/fakemodel -agent-dir /tmp/omp-dev
 //	PI_CODING_AGENT_DIR=/tmp/omp-dev omp --model fake/fake-model
 //
-// It writes <agent-dir>/models.yml declaring provider "fake" and replies by
-// the conversation's last message:
+// It writes <agent-dir>/models.yml declaring provider "fake" with two models,
+// fake-model (text and images) and fake-text-model (text only), and replies
+// by the conversation's last message:
 //   - a tool result: a short streamed summary of it
 //   - "subagents" or "parallel": a `task` call that fans out two subagents
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
 //   - "write <path>" (at the start): a `write` call creating <path>
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
 //   - "ask" (at the start): an `ask` call with a question
+//   - a message with images: "I got N image(s)." and its text
 //   - anything else: a streamed Markdown answer, preceded by streamed
 //     reasoning when the message contains "think"
 //
@@ -80,20 +82,24 @@ func contentText(raw json.RawMessage) string {
 }
 
 // userText is the last text part of a user message: omp puts a
-// <system-reminder> part before the first message of a session.
+// <system-reminder> part before the first message of a session, and image
+// parts after the text.
 func userText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
 	var parts []struct {
+		Type string `json:"type"`
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal(raw, &parts)
-	if len(parts) == 0 {
-		return ""
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i].Type == "text" {
+			return parts[i].Text
+		}
 	}
-	return parts[len(parts)-1].Text
+	return ""
 }
 
 const markdownAnswer = "Sure! Here is a quick summary.\n\n" +
@@ -160,11 +166,29 @@ func script(req chatRequest) reply {
 			"options": []map[string]any{{"label": "Postgres"}, {"label": "SQLite"}}, "recommended": 1,
 		}}}}
 	}
+	if n := imageCount(last.Content); n > 0 {
+		return reply{text: strings.TrimSpace(fmt.Sprintf("I got %d image(s). %s", n, text))}
+	}
 	rep := reply{text: markdownAnswer, slow: strings.Contains(lower, "slowly")}
 	if strings.Contains(lower, "think") {
 		rep.reasoning = "The user wants a plan. I should look at the entry point first, then suggest splitting the layers."
 	}
 	return rep
+}
+
+// imageCount counts the image parts of an OpenAI-style message.
+func imageCount(raw json.RawMessage) int {
+	var parts []struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(raw, &parts)
+	n := 0
+	for _, p := range parts {
+		if p.Type == "image_url" {
+			n++
+		}
+	}
+	return n
 }
 
 func chunkText(s string) []string {
@@ -270,7 +294,10 @@ func main() {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	if *agentDir != "" {
-		yml := fmt.Sprintf("providers:\n  fake:\n    baseUrl: http://127.0.0.1:%d/v1\n    auth: none\n    api: openai-completions\n    models:\n      - id: fake-model\n        name: Fake Model\n        reasoning: false\n        input: [text]\n        contextWindow: 200000\n        maxTokens: 8192\n", port)
+		model := "      - id: %s\n        name: %s\n        reasoning: false\n        input: [%s]\n        contextWindow: 200000\n        maxTokens: 8192\n"
+		yml := fmt.Sprintf("providers:\n  fake:\n    baseUrl: http://127.0.0.1:%d/v1\n    auth: none\n    api: openai-completions\n    models:\n", port) +
+			fmt.Sprintf(model, "fake-model", "Fake Model", "text, image") +
+			fmt.Sprintf(model, "fake-text-model", "Fake Text Model", "text")
 		if err := os.MkdirAll(*agentDir, 0o755); err != nil {
 			log.Fatal(err)
 		}

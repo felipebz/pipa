@@ -1,6 +1,6 @@
 // Thin typed layer over the Go service bindings.
 import { Events } from '@wailsio/runtime'
-import { OmpService } from '../../bindings/github.com/felipebz/pipa'
+import { OmpService, type DroppedImage } from '../../bindings/github.com/felipebz/pipa'
 
 export type Json = any
 
@@ -28,6 +28,13 @@ export function onRestarting(fn: (tab: string, attempt: number, max: number, rea
 
 export function onRestarted(fn: (tab: string, state: unknown, newSession: boolean) => void): () => void {
   return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession))
+}
+
+export type { DroppedImage }
+
+/** Files dropped on the window, read by the Go side (WebKitGTK drops). */
+export function onFilesDropped(fn: (files: DroppedImage[]) => void): () => void {
+  return Events.On('pipa:files-dropped', (ev) => fn(ev.data.files ?? []))
 }
 
 export function errorText(e: unknown): string {

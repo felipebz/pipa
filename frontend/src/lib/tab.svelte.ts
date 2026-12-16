@@ -3,6 +3,21 @@ import { t } from './i18n.svelte'
 import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
 import { subagentsFromHistory } from './subagents'
+import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
+
+/** abort_and_restore_queue's result: the queued input taken back. */
+interface RestoredQueue {
+  steering?: { text?: string; images?: ImageContent[] }[]
+  followUp?: { text?: string; images?: ImageContent[] }[]
+  imagesDropped?: boolean
+}
+
+/** remove_queued_message's result. */
+interface RemovedQueued {
+  removed?: boolean
+  images?: ImageContent[]
+  imagesDropped?: boolean
+}
 
 export interface UiRequest {
   id: string
@@ -59,8 +74,12 @@ export class TabState {
   /** a reply was running when omp stopped: the restart note says it was lost */
   private lostReply = false
   activity = $state<string>('')
-  /** set by the composer to receive set_editor_text */
+  /** set by the composer to receive set_editor_text; replaces the draft */
   editorText = $state<string | null>(null)
+  /** queued input taken back (abort, removed chip); the composer appends it to the draft */
+  restoredText = $state<string | null>(null)
+  /** images attached to the next message */
+  attachments = $state<Attachment[]>([])
   loading = $state(false)
 
   constructor(id: string, cwd: string, state: any) {
@@ -74,6 +93,25 @@ export class TabState {
     const first = this.transcript.messages.find((m) => m.role === 'user')
     if (first) return truncate(contentText(first.content).split('\n')[0], 48)
     return t('tab.newConversation')
+  }
+
+  /** Whether the model takes images. Without the model's input list, omp decides. */
+  get imagesAllowed(): boolean {
+    const input = this.state?.model?.input
+    return !Array.isArray(input) || input.includes('image')
+  }
+
+  /** Shrinks pasted, dropped or picked images and adds them to the draft. */
+  async attach(files: Blob[]) {
+    if (!files.length) return
+    if (!this.imagesAllowed) {
+      this.toast('error', t('composer.imagesUnsupported'))
+      return
+    }
+    for (const r of await Promise.all(files.map((f) => prepareImage(f)))) {
+      if (r.ok) this.attachments.push(r.attachment)
+      else this.toast('error', t(r.reason === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: r.name || '—' }))
+    }
   }
 
   get subagentList(): Subagent[] {
@@ -335,17 +373,11 @@ export class TabState {
     }
   }
 
-  async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
+  async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []) {
     try {
       if (mode === 'prompt' && this.busy) mode = 'steer'
-      if (mode === 'prompt') {
-        this.busy = true
-        await call(this.id, 'prompt', { message: text })
-      } else if (mode === 'steer') {
-        await call(this.id, 'prompt', { message: text, streamingBehavior: 'steer' })
-      } else {
-        await call(this.id, 'prompt', { message: text, streamingBehavior: 'followUp' })
-      }
+      if (mode === 'prompt') this.busy = true
+      await call(this.id, 'prompt', promptParams(text, images, mode))
     } catch (e) {
       addNote(this.transcript, 'error', errorText(e))
       void this.refresh()
@@ -354,14 +386,30 @@ export class TabState {
 
   async abort() {
     try {
-      const r = (await call(this.id, 'abort_and_restore_queue')) as any
-      const back = [...(r?.steering ?? []), ...(r?.followUp ?? [])].map((m: any) => m.text).filter(Boolean)
-      if (back.length) this.editorText = back.join('\n\n')
+      const r = (await call(this.id, 'abort_and_restore_queue')) as RestoredQueue | null
+      const back = [...(r?.steering ?? []), ...(r?.followUp ?? [])]
+      this.restore(
+        back.map((m) => m.text).filter((s): s is string => !!s),
+        back.flatMap((m) => fromContent(m.images)),
+        !!r?.imagesDropped,
+      )
     } catch (e) {
       this.toast('error', errorText(e))
     }
     settle(this.transcript)
     void this.refresh()
+  }
+
+  /** Takes a message back from the queue into the draft, with its images. */
+  async removeQueued(message: string, queue: 'steering' | 'followUp') {
+    const r = (await this.command('remove_queued_message', { message, queue })) as RemovedQueued | undefined
+    if (r?.removed) this.restore([message], fromContent(r.images), !!r.imagesDropped)
+  }
+
+  private restore(texts: string[], images: Attachment[], imagesDropped: boolean) {
+    if (texts.length) this.restoredText = texts.join('\n\n')
+    this.attachments.push(...images)
+    if (imagesDropped) this.toast('warning', t('composer.imagesDropped'))
   }
 
   async command(command: string, params: Record<string, any> = {}) {

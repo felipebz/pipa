@@ -3,6 +3,7 @@ import { frames, names, recording, type Line } from './__fixtures__/recordings'
 import { call, svc } from './bridge'
 import { TabState } from './tab.svelte'
 import { newTranscript } from './transcript'
+import { fromContent, type ImageContent } from './images'
 
 // The recording being replayed answers every bridge call.
 const replayer = vi.hoisted(() => ({ next: (_command: string, _params?: Record<string, unknown>): unknown => undefined }))
@@ -53,7 +54,7 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           break
         case 'prompt': {
           const mode = p.streamingBehavior === 'steer' || p.streamingBehavior === 'followUp' ? p.streamingBehavior : 'prompt'
-          await tab.send(String(p.message), mode)
+          await tab.send(String(p.message), mode, fromContent(p.images as ImageContent[] | undefined))
           break
         }
         case 'abort_and_restore_queue':
@@ -304,8 +305,78 @@ describe('queue and abort', () => {
       if (l.type === 'queue_update' && Array.isArray(l.followUp) && l.followUp.length) queued = { ...tab.queue }
     })
     expect(queued).toEqual({ steering: [], followUp: ['then summarize it in one line'] })
-    expect(tab.editorText).toBe('then summarize it in one line')
+    expect(tab.restoredText).toBe('then summarize it in one line')
+    expect(tab.editorText).toBeNull()
     expect(tab.transcript.messages.at(-1)?.stopReason).toBe('aborted')
+  })
+
+  test('images taken back by an abort return to the draft with the text', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.attachments.push({ mimeType: 'image/png', data: 'AAA' })
+    replayer.next = (command) =>
+      command === 'abort_and_restore_queue'
+        ? { steering: [{ text: 'use this', images: [{ type: 'image', mimeType: 'image/webp', data: 'BBB' }] }], followUp: [{ text: 'then this' }] }
+        : undefined
+    await tab.abort()
+    expect(tab.restoredText).toBe('use this\n\nthen this')
+    // Added after what the draft already had.
+    expect(tab.attachments).toEqual([
+      { mimeType: 'image/png', data: 'AAA' },
+      { mimeType: 'image/webp', data: 'BBB' },
+    ])
+    expect(tab.toasts).toEqual([])
+  })
+
+  test('removing a queued message brings back its text and images; dropped images are reported', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = (command) =>
+      command === 'remove_queued_message' ? { removed: true, images: [{ type: 'image', mimeType: 'image/png', data: 'CCC' }] } : undefined
+    await tab.removeQueued('look at this', 'followUp')
+    expect(call).toHaveBeenCalledWith('tab-1', 'remove_queued_message', { message: 'look at this', queue: 'followUp' })
+    expect(tab.restoredText).toBe('look at this')
+    expect(tab.attachments).toEqual([{ mimeType: 'image/png', data: 'CCC' }])
+
+    replayer.next = (command) => (command === 'remove_queued_message' ? { removed: true, imagesDropped: true } : undefined)
+    await tab.removeQueued('and this', 'steering')
+    expect(tab.toasts.map((t) => [t.level, t.text])).toEqual([['warning', 'composer.imagesDropped']])
+
+    // Already delivered: nothing comes back.
+    tab.restoredText = null
+    replayer.next = (command) => (command === 'remove_queued_message' ? { removed: false } : undefined)
+    await tab.removeQueued('gone', 'steering')
+    expect(tab.restoredText).toBeNull()
+  })
+})
+
+describe('sending images', () => {
+  const img = { mimeType: 'image/png', data: 'iVBORw0KGgo=', name: 'shot.png' }
+  const images = [{ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' }]
+
+  test('send carries the images in all three modes, and an image alone', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = () => undefined
+    await tab.send('what is this?', 'prompt', [img])
+    expect(call).toHaveBeenLastCalledWith('tab-1', 'prompt', { message: 'what is this?', images })
+    // A prompt while busy steers.
+    await tab.send('and this?', 'prompt', [img])
+    expect(call).toHaveBeenLastCalledWith('tab-1', 'prompt', { message: 'and this?', images, streamingBehavior: 'steer' })
+    await tab.send('later', 'followUp', [img])
+    expect(call).toHaveBeenLastCalledWith('tab-1', 'prompt', { message: 'later', images, streamingBehavior: 'followUp' })
+    tab.busy = false
+    await tab.send('', 'prompt', [img])
+    expect(call).toHaveBeenLastCalledWith('tab-1', 'prompt', { message: '', images })
+  })
+
+  test('a model without image input refuses attachments', async () => {
+    const tab = new TabState('tab-1', '/work/proj', { model: { id: 'fake-text-model', input: ['text'] } })
+    expect(tab.imagesAllowed).toBe(false)
+    await tab.attach([new Blob(['x'], { type: 'image/png' })])
+    expect(tab.attachments).toEqual([])
+    expect(tab.toasts.map((t) => t.text)).toEqual(['composer.imagesUnsupported'])
+
+    expect(new TabState('tab-1', '/w', { model: { input: ['text', 'image'] } }).imagesAllowed).toBe(true)
+    // No model info: omp decides.
+    expect(new TabState('tab-1', '/w', {}).imagesAllowed).toBe(true)
   })
 })
 
@@ -314,6 +385,25 @@ test('reopen loads the saved transcript', async () => {
   expect(tab.loading).toBe(false)
   expect(tab.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'user', 'assistant', 'toolResult', 'assistant'])
   expect(Object.values(tab.transcript.tools).map((r) => `${r.name}:${r.status}`)).toEqual(['write:done', 'edit:done'])
+})
+
+describe('conversation with images', () => {
+  test('the prompts carry the recorded images, and the tab shows them', async () => {
+    const tab = await play('image')
+    const sent = recording('image').filter((l) => l.pipa === 'sent' && l.command === 'prompt')
+    expect(sent.map((l) => (l.params?.images as unknown[] | undefined)?.length)).toEqual([1, 1])
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => c[2])).toEqual(sent.map((l) => l.params))
+    const users = tab.transcript.messages.filter((m) => m.role === 'user')
+    expect(users.map((m) => (m.content as { type: string }[]).map((b) => b.type))).toEqual([['text', 'image'], ['text', 'image']])
+    expect(tab.attachments).toEqual([])
+  })
+
+  test('reopening it brings the images back from the history', async () => {
+    const tab = await play('reopen-image')
+    const users = tab.transcript.messages.filter((m) => m.role === 'user')
+    expect(users).toHaveLength(2)
+    for (const m of users) expect((m.content as { type: string; mimeType?: string }[]).find((b) => b.type === 'image')?.mimeType).toBe('image/webp')
+  })
 })
 
 describe('restart after omp crashes', () => {

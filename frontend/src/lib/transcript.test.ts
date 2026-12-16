@@ -21,6 +21,8 @@ interface Block {
   name?: string
   arguments?: Record<string, unknown>
   partialJson?: string
+  mimeType?: string
+  data?: string
 }
 
 const blocks = (m: Msg): Block[] => (Array.isArray(m.content) ? m.content : [])
@@ -141,6 +143,23 @@ describe('live replay', () => {
     // The queued message went back to the editor, not into the conversation.
     expect(t.messages.some((m) => textOf(m).includes('then summarize'))).toBe(false)
   })
+
+  test('user messages with images, with and without text', () => {
+    const t = replay('image')
+    expect(roles(t)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    const [withText, , alone] = t.messages
+    expect(blocks(withText).map((b) => b.type)).toEqual(['text', 'image'])
+    expect(textOf(withText)).toBe('what is this?')
+    expect(textOf(alone)).toBe('')
+    for (const m of [withText, alone]) {
+      const img = blocks(m).find((b) => b.type === 'image')
+      // omp normalizes what it gets (here to WebP) and echoes the result.
+      expect(img?.mimeType).toBe('image/webp')
+      expect(img?.data?.length).toBeGreaterThan(100)
+    }
+    expect(textOf(t.messages[1])).toBe('I got 1 image(s). what is this?')
+    expect(textOf(t.messages[3])).toBe('I got 1 image(s).')
+  })
 })
 
 describe('fromHistory', () => {
@@ -162,6 +181,15 @@ describe('fromHistory', () => {
     expect(roles(t)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'custom', 'assistant'])
     expect(tool(t, 'task').status).toBe('done')
     expect(textOf(t.messages[5])).toBe(MARKDOWN)
+  })
+
+  test('reopened conversation with images shows the same images', () => {
+    const live = replay('image')
+    const t = fromHistory(history('reopen-image'))
+    expect(roles(t)).toEqual(roles(live))
+    const images = (tr: Transcript) => tr.messages.flatMap((m) => blocks(m).filter((b) => b.type === 'image'))
+    expect(images(t)).toHaveLength(2)
+    expect(images(t)).toEqual(images(live))
   })
 })
 

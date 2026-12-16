@@ -133,6 +133,11 @@ export function sanitize(lines, o) {
       const out = {}
       for (const [k, x] of Object.entries(v)) {
         if (DROP_KEYS.has(k)) continue
+        // Image bytes are not text: a user or host name could match inside the base64.
+        if (k === 'data' && v.type === 'image' && typeof x === 'string') {
+          out[k] = x
+          continue
+        }
         if (k === 'commands' && Array.isArray(x)) {
           out[k] = x.filter((c) => !c?.source || c.source === 'builtin').map(fix)
           continue

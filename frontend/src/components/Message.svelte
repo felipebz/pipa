@@ -6,6 +6,8 @@
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
   import Tail from './Tail.svelte'
+  import ImageViewer from './ImageViewer.svelte'
+  import { dataUrl } from '../lib/images'
 
   let {
     msg,
@@ -23,6 +25,7 @@
   const userText = $derived(msg.role === 'user' ? contentText(msg.content) : '')
   const images = $derived(Array.isArray(msg.content) ? msg.content.filter((b: any) => b?.type === 'image') : [])
   let copied = $state(false)
+  let viewing = $state<string | null>(null)
 
   function copyAll() {
     void navigator.clipboard.writeText(contentText(msg.content))
@@ -40,12 +43,14 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {userText}
-        {#each images as img, i (i)}
-          <img alt={t('message.attachment')} src={`data:${img.mimeType};base64,${img.data}`} />
-        {/each}
+        {userText}{#if images.length}<div class="shots" class:below={!!userText}>
+            {#each images as img, i (i)}
+              <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
+            {/each}
+          </div>{/if}
       </div>
     </div>
+    {#if viewing}<ImageViewer src={viewing} onClose={() => (viewing = null)} />{/if}
   {/if}
 {:else if msg.role === 'assistant'}
   <div class="assistant">
@@ -109,11 +114,24 @@
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .prompt img {
+  .shots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    white-space: normal;
+  }
+  .shots.below {
+    margin-top: 8px;
+  }
+  .shot {
+    display: block;
+    cursor: zoom-in;
+  }
+  .shot img {
     display: block;
     max-width: 240px;
+    max-height: 180px;
     border-radius: var(--radius);
-    margin-top: 6px;
   }
   .assistant {
     margin: 6px 0 12px;

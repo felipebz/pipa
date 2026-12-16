@@ -44,6 +44,15 @@ const en = {
   'composer.sendHint': 'Send (Enter)',
   'composer.subagentsRunning': '{n} subagents running',
   'composer.cancelSubagents': 'Cancel subagents ({n})',
+  'composer.attachHint': 'Attach images (you can also paste or drop them)',
+  'composer.removeImage': 'Remove image',
+  'composer.imagesUnsupported': 'The current model does not accept images.',
+  'composer.imageTooLarge': '{name}: too large to send, even after shrinking it.',
+  'composer.imageUnreadable': '{name}: not an image pipa can read.',
+  'composer.messageTooLarge': 'The message is too large to send ({size}, the limit is {limit}). Remove an image or two.',
+  'composer.imagesDropped': 'The images of the queued messages were too large to bring back and were lost.',
+  'composer.dropHere': 'Drop images to attach them',
+  'composer.dropImagesOnly': 'Only images can be attached.',
 
   // Dialogs
   'dialog.permission': 'Permission required',
