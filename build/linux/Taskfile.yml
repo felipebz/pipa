@@ -12,6 +12,9 @@ vars:
 
   # Docker image for cross-compiling cgo builds (not needed with -tags purego).
   CROSS_IMAGE: wails-cross
+  # Must match Linux.ApplicationID in main.go: the window's Wayland app_id, which
+  # the compositor uses to find the .desktop file and its icon.
+  APP_ID: io.github.felipebz.pipa
 
   # Per-user install locations for install:local / uninstall:local (XDG defaults).
   LOCAL_BIN:
@@ -19,7 +22,7 @@ vars:
   LOCAL_DATA:
     sh: echo "${XDG_DATA_HOME:-$HOME/.local/share}"
   LOCAL_APPS: '{{.LOCAL_DATA}}/applications'
-  LOCAL_DESKTOP: '{{.LOCAL_APPS}}/{{.APP_NAME}}.desktop'
+  LOCAL_DESKTOP: '{{.LOCAL_APPS}}/{{.APP_ID}}.desktop'
   LOCAL_ICONS: '{{.LOCAL_DATA}}/icons/hicolor'
   LOCAL_ICON: '{{.LOCAL_ICONS}}/scalable/apps/{{.APP_NAME}}.svg'
 
@@ -213,7 +216,7 @@ tasks:
         Icon={{.APP_NAME}}
         Categories=Development;
         Terminal=false
-        StartupWMClass={{.APP_NAME}}
+        StartupWMClass={{.APP_ID}}
         EOF
       - task: refresh:local
       - echo "Installed {{.LOCAL_BIN}}/{{.APP_NAME}}, {{.LOCAL_ICON}} and {{.LOCAL_DESKTOP}}"

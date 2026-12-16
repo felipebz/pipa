@@ -28,6 +28,11 @@ func main() {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+		// Wayland compositors match the window to its .desktop file (and icon)
+		// by this id; without it Wails uses org.wails.pipa.
+		Linux: application.LinuxOptions{
+			ApplicationID: "io.github.felipebz.pipa",
+		},
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
