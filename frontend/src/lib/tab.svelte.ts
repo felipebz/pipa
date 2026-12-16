@@ -82,10 +82,14 @@ export class TabState {
   attachments = $state<Attachment[]>([])
   loading = $state(false)
 
-  constructor(id: string, cwd: string, state: any) {
+  /** the omp profile the tab runs, "" for the default */
+  profile: string
+
+  constructor(id: string, cwd: string, state: any, profile = '') {
     this.id = id
     this.cwd = cwd
     this.state = state ?? {}
+    this.profile = profile
   }
 
   get title(): string {

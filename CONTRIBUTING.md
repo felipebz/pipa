@@ -53,7 +53,9 @@ The frontend tests replay recordings of real omp sessions. To add one:
    node scripts/sanitize-recording.mjs /tmp/pipa-rec/out/tab-1-….ndjson my-scenario
    ```
 
-   This writes `src/lib/__fixtures__/my-scenario.ndjson`, with the project, agent and home folders replaced by `/work/proj`, `/home/user/.omp/agent` and `/home/user`, your user and host names replaced, the system prompt, tool dump, environment fields and your own skills and commands removed, timestamps shifted and random IDs renumbered.
+   This writes `src/lib/__fixtures__/my-scenario.ndjson`, with the project, agent and home folders replaced by `/work/proj`, `/home/user/.omp/agent` and `/home/user`, your user and host names replaced, named omp profiles renamed `profile-1`, `profile-2`… (in their folders and in text), the system prompt, tool dump, environment fields and your own skills and commands removed, timestamps shifted and random IDs renumbered.
+
+   If you have named omp profiles, pick the default profile when pipa asks: `PI_CODING_AGENT_DIR` moves only that one.
 
 5. Check that nothing personal is left before committing, for example:
 

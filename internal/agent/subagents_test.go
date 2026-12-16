@@ -19,6 +19,8 @@ func writeFile(t *testing.T, path, body string) {
 
 func TestSubagentMessages(t *testing.T) {
 	root := t.TempDir()
+	fakeHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
 	session := filepath.Join(root, "sessions", "-work-proj", "2026-01-01T00-00-00-000Z_abc.jsonl")
 	writeFile(t, session, `{"type":"session","id":"abc"}`+"\n")
 	writeFile(t, filepath.Join(root, "sessions", "-work-proj", "2026-01-01T00-00-00-000Z_abc", "MapRoutes.jsonl"),
@@ -44,17 +46,19 @@ func TestSubagentMessages(t *testing.T) {
 
 func TestSubagentMessagesStaysInSessionFolder(t *testing.T) {
 	root := t.TempDir()
-	session := filepath.Join(root, "s", "abc.jsonl")
+	fakeHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	session := filepath.Join(root, "sessions", "abc.jsonl")
 	writeFile(t, session, "")
-	writeFile(t, filepath.Join(root, "s", "secret.jsonl"), `{"type":"message","message":{"role":"user","content":"x"}}`+"\n")
-	writeFile(t, filepath.Join(root, "s", "abc", "nested", "x.jsonl"), "")
+	writeFile(t, filepath.Join(root, "sessions", "secret.jsonl"), `{"type":"message","message":{"role":"user","content":"x"}}`+"\n")
+	writeFile(t, filepath.Join(root, "sessions", "abc", "nested", "x.jsonl"), "")
 
 	for _, id := range []string{"", ".", "..", "../secret", `..\secret`, "nested/x", `nested\x`, "/etc/passwd", `C:\secret`, "C:secret"} {
 		if _, err := SubagentMessages(session, id); err == nil {
 			t.Errorf("id %q: want an error", id)
 		}
 	}
-	for _, s := range []string{"relative/abc.jsonl", filepath.Join(root, "s", "abc.txt")} {
+	for _, s := range []string{"relative/abc.jsonl", filepath.Join(root, "sessions", "abc.txt")} {
 		if _, err := SubagentMessages(s, "MapRoutes"); err == nil {
 			t.Errorf("session %q: want an error", s)
 		}
@@ -63,14 +67,16 @@ func TestSubagentMessagesStaysInSessionFolder(t *testing.T) {
 
 func TestSubagentMessagesRejectsSymlinkOut(t *testing.T) {
 	root := t.TempDir()
-	session := filepath.Join(root, "s", "abc.jsonl")
+	fakeHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	session := filepath.Join(root, "sessions", "abc.jsonl")
 	writeFile(t, session, "")
 	outside := filepath.Join(root, "outside.jsonl")
 	writeFile(t, outside, `{"type":"message","message":{"role":"user","content":"x"}}`+"\n")
-	if err := os.MkdirAll(filepath.Join(root, "s", "abc"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "sessions", "abc"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(root, "s", "abc", "Evil.jsonl")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(root, "sessions", "abc", "Evil.jsonl")); err != nil {
 		if runtime.GOOS == "windows" {
 			t.Skip("creating symlinks needs developer mode on Windows:", err)
 		}

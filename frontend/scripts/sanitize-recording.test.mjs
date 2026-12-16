@@ -48,6 +48,42 @@ describe('sanitize', () => {
     expect(frame).toEqual({ a: '/work/proj/a.go', b: '/home/user/Proj/a.go', c: '/home/user/.omp/agent/sessions/-work-proj/s.jsonl' })
   })
 
+  test('named profiles lose their names, in paths and in text', () => {
+    const [start, frame] = run(
+      [
+        {
+          pipa: 'start',
+          cwd: '/home/ana/proj',
+          agentDir: '/home/ana/.omp/profiles/acme-corp/agent',
+          profile: 'acme-corp',
+          profiles: { '': '/home/ana/.omp/agent', 'acme-corp': '/home/ana/.omp/profiles/acme-corp/agent', personal: '/home/ana/.omp/profiles/personal/agent' },
+        },
+        {
+          a: '/home/ana/.omp/profiles/acme-corp/agent/sessions/-home-ana-proj/s.jsonl',
+          b: '/home/ana/.omp/profiles/personal/cache/x',
+          c: '/home/ana/.omp/agent/models.yml',
+          d: 'π-acme-corp in profile acme-corp; acme-corporate stays',
+          profile: 'personal',
+        },
+      ],
+      { home: '/home/ana', user: 'ana' },
+    )
+    expect(start).toEqual({
+      pipa: 'start',
+      cwd: '/work/proj',
+      agentDir: '/home/user/.omp/profiles/profile-1/agent',
+      profile: 'profile-1',
+      profiles: { '': '/home/user/.omp/agent', 'profile-1': '/home/user/.omp/profiles/profile-1/agent', 'profile-2': '/home/user/.omp/profiles/profile-2/agent' },
+    })
+    expect(frame).toEqual({
+      a: '/home/user/.omp/profiles/profile-1/agent/sessions/-work-proj/s.jsonl',
+      b: '/home/user/.omp/profiles/profile-2/cache/x',
+      c: '/home/user/.omp/agent/models.yml',
+      d: 'π-profile-1 in profile profile-1; acme-corporate stays',
+      profile: 'profile-2',
+    })
+  })
+
   test('drops the system prompt, environment and personal commands', () => {
     const [, resp, cmds] = run([
       { pipa: 'start', cwd: '/p', agentDir: '/a' },

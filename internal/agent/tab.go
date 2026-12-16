@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,6 +60,9 @@ type Options struct {
 	Cwd        string
 	Executable string   // omp binary; "omp" when empty
 	ExtraArgs  []string // passed after the mode flags
+	// Profile is the omp profile, "" for the default. A --profile in
+	// ExtraArgs wins over it.
+	Profile    string
 	Env        []string // added to the process environment
 	RecordDir  string   // when set, the tab's traffic is recorded there
 }
@@ -66,9 +70,11 @@ type Options struct {
 // Tab is one conversation tab and the omp process serving it, which it
 // replaces when it crashes. Its ID and recording outlive the processes.
 type Tab struct {
-	ID   string
-	Cwd  string
-	opts Options
+	ID  string
+	Cwd string
+	// Profile is the omp profile the tab runs, "" for the default.
+	Profile string
+	opts    Options
 	rec  *recorder
 	sink Sink
 	// ctx ends with Close; it cancels restart delays and starts.
@@ -105,9 +111,22 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	if err != nil {
 		return nil, fmt.Errorf("recording: %w", err)
 	}
-	// The sanitizer reads these to replace personal paths.
-	rec.mark("start", map[string]any{"cwd": opts.Cwd, "agentDir": AgentDir()})
-	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
+	profile, fromArgs := ProfileArg(opts.ExtraArgs)
+	if !fromArgs {
+		profile = opts.Profile
+		// Set even when empty: an empty OMP_PROFILE selects the default
+		// profile over an OMP_PROFILE or PI_PROFILE pipa inherited.
+		opts.Env = append(slices.Clip(opts.Env), "OMP_PROFILE="+profile)
+	}
+	if rec != nil {
+		// The sanitizer reads these to replace personal paths and profile names.
+		profiles := map[string]string{}
+		for _, p := range Profiles() {
+			profiles[p.Name] = p.AgentDir
+		}
+		rec.mark("start", map[string]any{"cwd": opts.Cwd, "agentDir": AgentDir(profile), "profile": profile, "profiles": profiles})
+	}
+	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	p, err := t.launch(ctx)
 	if err != nil {

@@ -27,6 +27,8 @@ type SessionSummary struct {
 	// Model is the provider/model of the newest assistant reply, else the
 	// last model the session switched to.
 	Model string `json:"model"`
+	// Profile is the omp profile the session belongs to, "" for the default.
+	Profile string `json:"profile"`
 	// Branches counts the sessions folded into this row: a rewind, edit or
 	// retry forks a new file, and omp --resume shows the family as one row
 	// that resumes the newest branch. 1 for a session with no branches.
@@ -37,48 +39,48 @@ type SessionSummary struct {
 	branchOf      string
 }
 
-// AgentDir is where omp keeps its state: PI_CODING_AGENT_DIR, or ~/.omp/agent.
-func AgentDir() string {
-	if dir := os.Getenv("PI_CODING_AGENT_DIR"); dir != "" {
-		return dir
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".omp", "agent")
-}
-
-// ListSessions returns saved top-level sessions, newest first. Subagent
-// transcripts live in per-session folders and are skipped.
+// ListSessions returns the saved top-level sessions of every profile, newest
+// first. Subagent transcripts live in per-session folders and are skipped.
 func ListSessions(limit int) ([]SessionSummary, error) {
-	root := filepath.Join(AgentDir(), "sessions")
-	projects, err := os.ReadDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
 	type candidate struct {
-		path string
-		mod  time.Time
+		path    string
+		profile string
+		mod     time.Time
 	}
 	var files []candidate
-	for _, p := range projects {
-		if !p.IsDir() {
+	seen := map[string]bool{}
+	for _, prof := range Profiles() {
+		root := filepath.Join(prof.AgentDir, "sessions")
+		// PI_CODING_AGENT_DIR may point the default profile at a named one's folder.
+		if seen[root] {
 			continue
 		}
-		entries, err := os.ReadDir(filepath.Join(root, p.Name()))
+		seen[root] = true
+		projects, err := os.ReadDir(root)
 		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			if os.IsNotExist(err) {
 				continue
 			}
-			info, err := e.Info()
+			return nil, err
+		}
+		for _, p := range projects {
+			if !p.IsDir() {
+				continue
+			}
+			entries, err := os.ReadDir(filepath.Join(root, p.Name()))
 			if err != nil {
 				continue
 			}
-			files = append(files, candidate{filepath.Join(root, p.Name(), e.Name()), info.ModTime()})
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+					continue
+				}
+				info, err := e.Info()
+				if err != nil {
+					continue
+				}
+				files = append(files, candidate{filepath.Join(root, p.Name(), e.Name()), prof.Name, info.ModTime()})
+			}
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
@@ -89,6 +91,7 @@ func ListSessions(limit int) ([]SessionSummary, error) {
 			continue
 		}
 		s.Modified = f.mod
+		s.Profile = f.profile
 		all = append(all, s)
 	}
 	out := foldBranches(all)

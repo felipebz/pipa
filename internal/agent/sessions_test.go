@@ -11,6 +11,7 @@ import (
 
 func TestListSessions(t *testing.T) {
 	dir := t.TempDir()
+	fakeHome(t)
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
 	proj := filepath.Join(dir, "sessions", "-tmp-proj")
 	if err := os.MkdirAll(filepath.Join(proj, "x"), 0o755); err != nil {
@@ -45,6 +46,7 @@ func TestListSessions(t *testing.T) {
 
 func TestListSessionsFoldsBranches(t *testing.T) {
 	dir := t.TempDir()
+	fakeHome(t)
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
 	proj := filepath.Join(dir, "sessions", "-tmp-proj")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
@@ -89,6 +91,7 @@ func TestListSessionsFoldsBranches(t *testing.T) {
 
 func TestListSessionsWindowsHeader(t *testing.T) {
 	dir := t.TempDir()
+	fakeHome(t)
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
 	proj := filepath.Join(dir, "sessions", "--C--proj--")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
@@ -113,6 +116,7 @@ func TestListSessionsWindowsHeader(t *testing.T) {
 
 func TestListSessionsKeepsUnusualStarts(t *testing.T) {
 	dir := t.TempDir()
+	fakeHome(t)
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
 	proj := filepath.Join(dir, "sessions", "-dev-zpa")
 	if err := os.MkdirAll(proj, 0o755); err != nil {

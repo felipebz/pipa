@@ -2,7 +2,9 @@
   import { basename, shortPath } from '../lib/paths'
   import { t } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
+  import ProfileBadge from './ProfileBadge.svelte'
 
+  type Recent = { dir: string; profile: string }
   let {
     recent,
     home,
@@ -10,11 +12,11 @@
     onOpenFolder,
     onOpenProject,
   }: {
-    recent: string[]
+    recent: Recent[]
     home: string
     error: string
     onOpenFolder: () => void
-    onOpenProject: (dir: string) => void
+    onOpenProject: (r: Recent) => void
   } = $props()
 </script>
 
@@ -26,10 +28,11 @@
     <button class="btn primary big" onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
     {#if recent.length}
       <div class="section">{t('welcome.recent')}</div>
-      {#each recent as dir (dir)}
-        <button class="proj" onclick={() => onOpenProject(dir)}>
-          <span class="nm">{basename(dir)}</span>
-          <span class="faint mono ellipsis">{shortPath(dir, home)}</span>
+      {#each recent as r (r.dir)}
+        <button class="proj" onclick={() => onOpenProject(r)}>
+          <span class="nm">{basename(r.dir)}</span>
+          <span class="faint mono ellipsis">{shortPath(r.dir, home)}</span>
+          {#if r.profile}<span class="pb"><ProfileBadge name={r.profile} /></span>{/if}
         </button>
       {/each}
     {/if}
@@ -88,6 +91,10 @@
     font-family: var(--mono);
     font-size: var(--fs-sm);
     flex: none;
+  }
+  .pb {
+    margin-left: auto;
+    align-self: center;
   }
   .err {
     color: var(--err);

@@ -106,6 +106,14 @@ const en = {
   'sidebar.showAll': 'Show all',
   'sidebar.nothing': 'Nothing here.',
   'sidebar.language': 'Language',
+  'sidebar.profileFilter': 'omp profile',
+  'sidebar.allProfiles': 'Profiles',
+
+  // omp profiles
+  'profile.default': 'default',
+  'profile.badgeTitle': 'omp profile: {name}',
+  'profile.pick': 'Open with which omp profile?',
+  'profile.keys': '↑↓ choose · Enter open · Esc cancel',
 
   // Subagents
   'subagents.running': 'running',

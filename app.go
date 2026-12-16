@@ -52,9 +52,17 @@ type TabRestarted struct {
 
 // TabInfo describes a freshly opened tab.
 type TabInfo struct {
-	ID    string          `json:"id"`
-	Cwd   string          `json:"cwd"`
-	State json.RawMessage `json:"state"`
+	ID  string `json:"id"`
+	Cwd string `json:"cwd"`
+	// Profile is the omp profile the tab runs, "" for the default.
+	Profile string          `json:"profile"`
+	State   json.RawMessage `json:"state"`
+}
+
+// RecentProject is a recently opened folder and the profile last used there.
+type RecentProject struct {
+	Dir     string `json:"dir"`
+	Profile string `json:"profile"`
 }
 
 // AppInfo describes the environment the UI runs in.
@@ -101,7 +109,7 @@ func (s *OmpService) ServiceShutdown() error {
 func (s *OmpService) Info() AppInfo {
 	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
-	info := AppInfo{AgentDir: agent.AgentDir(), Home: home, Cwd: cwd, Locale: systemLocale()}
+	info := AppInfo{AgentDir: agent.AgentDir(""), Home: home, Cwd: cwd, Locale: systemLocale()}
 	cmd := exec.Command(ompExecutable(), "--version")
 	agent.HideConsole(cmd)
 	out, err := cmd.Output()
@@ -142,17 +150,31 @@ func (s *OmpService) PickFolder(title string) (string, error) {
 		PromptForSingleSelection()
 }
 
-// OpenTab starts omp in cwd. With sessionFile it resumes that session.
-func (s *OmpService) OpenTab(cwd, sessionFile string) (TabInfo, error) {
+// Profiles lists the omp profiles: the default one ("") first.
+func (s *OmpService) Profiles() []agent.Profile {
+	return agent.Profiles()
+}
+
+// OpenTab starts omp in cwd with profile ("" for the default). With
+// sessionFile it resumes that session, in the profile that saved it.
+func (s *OmpService) OpenTab(cwd, sessionFile, profile string) (TabInfo, error) {
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
 		return TabInfo{}, fmt.Errorf("not a folder: %s", cwd)
 	}
+	if sessionFile != "" {
+		if p, ok := agent.ProfileOf(sessionFile); ok {
+			profile = p.Name
+		}
+	}
+	if profile != "" && !agent.ValidProfile(profile) {
+		return TabInfo{}, fmt.Errorf("invalid omp profile: %q", profile)
+	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx := context.Background()
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), RecordDir: os.Getenv("PIPA_RECORD")}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD")}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
 	}
@@ -170,8 +192,8 @@ func (s *OmpService) OpenTab(cwd, sessionFile string) (TabInfo, error) {
 	s.mu.Lock()
 	s.tabs[id] = tab
 	s.mu.Unlock()
-	s.state.addRecent(cwd)
-	return TabInfo{ID: id, Cwd: cwd, State: trimState(state)}, nil
+	s.state.addRecent(cwd, tab.Profile)
+	return TabInfo{ID: id, Cwd: cwd, Profile: tab.Profile, State: trimState(state)}, nil
 }
 
 // CloseTab stops a tab's omp process.
@@ -255,9 +277,30 @@ func (s *OmpService) Sessions(limit int) ([]agent.SessionSummary, error) {
 	return agent.ListSessions(limit)
 }
 
-// RecentProjects lists recently opened folders that still exist.
-func (s *OmpService) RecentProjects() []string {
-	return s.state.recent()
+// RecentProjects lists recently opened folders that still exist, with the
+// profile last used in each.
+func (s *OmpService) RecentProjects() []RecentProject {
+	dirs := s.state.recent()
+	profiles := agent.Profiles()
+	out := make([]RecentProject, len(dirs))
+	for i, d := range dirs {
+		out[i] = RecentProject{Dir: d, Profile: s.folderProfile(d, profiles)}
+	}
+	return out
+}
+
+// FolderProfile returns the profile last used in dir, "" for the default or
+// when that profile is gone.
+func (s *OmpService) FolderProfile(dir string) string {
+	return s.folderProfile(dir, agent.Profiles())
+}
+
+func (s *OmpService) folderProfile(dir string, profiles []agent.Profile) string {
+	name := s.state.profile(dir)
+	if name != "" && slices.ContainsFunc(profiles, func(p agent.Profile) bool { return p.Name == name }) {
+		return name
+	}
+	return ""
 }
 
 // OpenURL opens a link in the system browser.
@@ -359,6 +402,8 @@ type persisted struct {
 	mu     sync.Mutex
 	path   string
 	Recent []string `json:"recent"`
+	// Profiles maps a folder to the named profile last used there.
+	Profiles map[string]string `json:"profiles,omitempty"`
 }
 
 func loadPersisted() *persisted {
@@ -379,13 +424,21 @@ func loadPersisted() *persisted {
 	return p
 }
 
-func (p *persisted) addRecent(dir string) {
+func (p *persisted) addRecent(dir, profile string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.Recent = slices.DeleteFunc(p.Recent, func(d string) bool { return d == dir })
 	p.Recent = append([]string{dir}, p.Recent...)
 	if len(p.Recent) > 15 {
 		p.Recent = p.Recent[:15]
+	}
+	if profile == "" {
+		delete(p.Profiles, dir)
+	} else {
+		if p.Profiles == nil {
+			p.Profiles = map[string]string{}
+		}
+		p.Profiles[dir] = profile
 	}
 	if p.path == "" {
 		return
@@ -394,6 +447,12 @@ func (p *persisted) addRecent(dir string) {
 		_ = os.MkdirAll(filepath.Dir(p.path), 0o755)
 		_ = os.WriteFile(p.path, b, 0o644)
 	}
+}
+
+func (p *persisted) profile(dir string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.Profiles[dir]
 }
 
 func (p *persisted) recent() []string {

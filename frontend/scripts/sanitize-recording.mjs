@@ -5,7 +5,10 @@
 //
 // writes src/lib/__fixtures__/<name>.ndjson. The project folder, omp's agent
 // folder and the home folder become /work/proj, /home/user/.omp/agent and
-// /home/user; the user and host names become "user" and "host". The system
+// /home/user; the user and host names become "user" and "host". Named omp
+// profiles, which may carry a company or client name, become profile-1,
+// profile-2… in their folders (/home/user/.omp/profiles/profile-1) and
+// wherever else their names appear. The system
 // prompt, the tool dump, environment fields and commands that come from the
 // user's own skills, extensions or files are dropped. Timestamps are shifted
 // to start at 2026-01-01 and random IDs become sequential, so re-recording a
@@ -22,6 +25,9 @@ import { fileURLToPath } from 'node:url'
 const PROJECT = '/work/proj'
 const HOME = '/home/user'
 const AGENT_DIR = '/home/user/.omp/agent'
+const PROFILES = '/home/user/.omp/profiles'
+// Profile names that are words of the placeholders are left alone in text.
+const PLACEHOLDER_WORDS = new Set(['work', 'proj', 'home', 'user', 'host', 'omp', 'agent', 'profiles', 'sessions'])
 const ORIGIN = Date.UTC(2026, 0, 1)
 
 function parseArgs(argv) {
@@ -69,12 +75,25 @@ export function sanitize(lines, o) {
   const host = o.host ?? os.hostname()
   if (!project || !agentDir) throw new Error('no start line: pass --project and --agent-dir')
 
-  // Longest first: the project and agent folders usually live under home.
-  const replacers = [
-    [agentDir, AGENT_DIR],
+  // The start line lists every profile's agent folder; the default one is "".
+  const profileDirs = start.profiles ?? {}
+  const names = Object.keys(profileDirs).filter(Boolean).sort()
+  const placeholder = new Map(names.map((n, i) => [n, `profile-${i + 1}`]))
+  const profileName = (n) => (n ? (placeholder.get(n) ?? n) : n)
+  const dirs = [
     [project, PROJECT],
     [home, HOME],
   ]
+  if (o['agent-dir'] || !start.profiles) dirs.push([agentDir, AGENT_DIR])
+  if (profileDirs['']) dirs.push([profileDirs[''], AGENT_DIR])
+  // A named profile's whole folder, so its cache and logs are covered too.
+  for (const n of names) dirs.push([profileDirs[n].replace(/[\\/]+agent[\\/]*$/, ''), `${PROFILES}/${placeholder.get(n)}`])
+  const nameWords = names.filter((n) => !PLACEHOLDER_WORDS.has(n))
+  // Whole names: omp shows π-<name>, but acme-corporate is not acme-corp.
+  const nameRe = nameWords.length ? new RegExp(`(?<!\\w)(?:${nameWords.map(escape).join('|')})(?!-?\\w)`, 'g') : null
+
+  // Longest first: the project and agent folders usually live under home.
+  const replacers = dirs
     .sort((a, b) => b[0].length - a[0].length)
     .map(([from, to]) => pathReplacer(from, to))
   const words = [user, host].filter((w) => w && w.length > 2)
@@ -116,7 +135,8 @@ export function sanitize(lines, o) {
 
   const fixString = (s) => {
     for (const r of replacers) s = r(s)
-    s = s.replace(/(\/\.omp\/agent\/sessions\/)[^/"\s]+/g, '$1-work-proj')
+    s = s.replace(/(\/\.omp\/(?:profiles\/[^/"\s]+\/)?agent\/sessions\/)[^/"\s]+/g, '$1-work-proj')
+    if (nameRe) s = s.replace(nameRe, (m) => placeholder.get(m))
     s = s.replace(/http:\/\/127\.0\.0\.1:\d+/g, 'http://127.0.0.1:8080')
     if (wordRe) s = s.replace(wordRe, (m) => (m.toLowerCase() === user.toLowerCase() ? 'user' : 'host'))
     s = s.replace(ISO, (_, a, b, c) => iso(Date.parse(`${a}:${b}:${c}Z`)))
@@ -140,6 +160,10 @@ export function sanitize(lines, o) {
         }
         if (k === 'commands' && Array.isArray(x)) {
           out[k] = x.filter((c) => !c?.source || c.source === 'builtin').map(fix)
+          continue
+        }
+        if (k === 'profiles' && v.pipa === 'start' && x && typeof x === 'object') {
+          out[k] = Object.fromEntries(Object.entries(x).map(([n, d]) => [profileName(n), fix(d)]))
           continue
         }
         out[k] = fix(x)

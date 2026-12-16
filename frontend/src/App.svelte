@@ -5,17 +5,24 @@
   import { TabState } from './lib/tab.svelte'
   import { dirname, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
+  import { showProfiles, type Profile } from './lib/profiles'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
   import Composer from './components/Composer.svelte'
   import Dialogs from './components/Dialogs.svelte'
   import SubagentPanel from './components/SubagentPanel.svelte'
   import Welcome from './components/Welcome.svelte'
+  import ProfileBadge from './components/ProfileBadge.svelte'
+  import ProfilePicker from './components/ProfilePicker.svelte'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
   let sessions = $state<any[]>([])
-  let recent = $state<string[]>([])
+  let recent = $state<{ dir: string; profile: string }[]>([])
+  let profiles = $state<Profile[]>([])
+  /** a folder waiting for its profile to be picked */
+  let picking = $state<{ folder: string; initial: string } | null>(null)
+  const multiProfile = $derived(showProfiles(profiles))
   let info = $state<any>({})
   let opening = $state(false)
   let globalError = $state('')
@@ -39,6 +46,15 @@
     } catch {
       recent = []
     }
+    await refreshProfiles()
+  }
+
+  async function refreshProfiles() {
+    try {
+      profiles = (await svc.Profiles()) ?? []
+    } catch {
+      profiles = []
+    }
   }
 
   onMount(() => {
@@ -49,7 +65,7 @@
       if (i.ompError) globalError = i.ompError
     })
     void (async () => {
-      for (const dir of (await svc.StartupFolders()) ?? []) await openTab(dir)
+      for (const dir of (await svc.StartupFolders()) ?? []) await openTab(dir, '', await svc.FolderProfile(dir))
     })()
     const offFrames = onFrames((id, frames) => {
       const tab = tabs.find((t) => t.id === id)
@@ -74,7 +90,7 @@
     }
   })
 
-  async function openTab(cwd: string, sessionFile = '') {
+  async function openTab(cwd: string, sessionFile = '', profile = '') {
     if (opening) return
     const existing = sessionFile && tabs.find((t) => t.state?.sessionFile === sessionFile)
     if (existing) {
@@ -84,8 +100,8 @@
     opening = true
     globalError = ''
     try {
-      const r = await svc.OpenTab(cwd, sessionFile)
-      const tab = new TabState(r.id, r.cwd, r.state)
+      const r = await svc.OpenTab(cwd, sessionFile, profile)
+      const tab = new TabState(r.id, r.cwd, r.state, r.profile)
       tabs.push(tab)
       activeId = tab.id
       selectedSub = null
@@ -105,14 +121,21 @@
   async function openFolder() {
     try {
       const dir = await svc.PickFolder(t('app.pickFolder'))
-      if (dir) await openTab(dir)
+      if (dir) await startProject(dir, await svc.FolderProfile(dir))
     } catch (e) {
       globalError = errorText(e)
     }
   }
 
+  /** Opens a new conversation in dir, asking for the profile when there is a choice. */
+  async function startProject(dir: string, initial: string) {
+    await refreshProfiles()
+    if (showProfiles(profiles)) picking = { folder: dir, initial }
+    else await openTab(dir, '', initial)
+  }
+
   function newConversation() {
-    if (active) void openTab(active.cwd)
+    if (active) void startProject(active.cwd, active.profile)
     else void openFolder()
   }
 
@@ -132,7 +155,7 @@
 
   function keydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey
-    if (!mod) return
+    if (!mod || picking) return
     const k = e.key.toLowerCase()
     if (k === 't') {
       newConversation()
@@ -228,6 +251,7 @@
       folder={active?.cwd ?? ''}
       bucket={dirname(active?.state?.sessionFile ?? '')}
       home={info.home ?? ''}
+      {profiles}
       version={info.ompVersion ?? ''}
       onSelect={(id) => {
         activeId = id
@@ -236,13 +260,14 @@
       onClose={closeTab}
       onNew={newConversation}
       onOpenFolder={openFolder}
-      onOpenSession={(s) => openTab(s.cwd, s.file)}
+      onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
     />
   {/if}
 
   <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
     {#if active}
       <header class="head">
+        {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
         <div class="titles">
           <div class="title ellipsis">{active.title}</div>
           <div class="path faint mono ellipsis">{shortPath(active.cwd, info.home ?? '')}</div>
@@ -300,7 +325,21 @@
         {/each}
       </div>
     {:else}
-      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(d) => openTab(d)} />
+      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(r) => startProject(r.dir, r.profile)} />
+    {/if}
+    {#if picking}
+      <ProfilePicker
+        folder={picking.folder}
+        home={info.home ?? ''}
+        {profiles}
+        initial={picking.initial}
+        onPick={(name) => {
+          const dir = picking!.folder
+          picking = null
+          void openTab(dir, '', name)
+        }}
+        onCancel={() => (picking = null)}
+      />
     {/if}
     {#if opening}
       <div class="opening"><span class="spinner"></span> {t('app.starting')}</div>

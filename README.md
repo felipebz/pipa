@@ -79,13 +79,19 @@ PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_OMP_ARGS="--model fake/fake-model" .
 
 Recognized messages include `subagents`, `run <command>`, `write <file>`, `edit <file>` and `ask`; anything else gets a Markdown reply, with streamed reasoning when the message contains `think`. `slowly` in a message streams slowly.
 
+`PI_CODING_AGENT_DIR` only moves omp's default profile: pipa still lists your named profiles from `~/.omp/profiles` and their conversations. Open the tab with the default profile to stay in `/tmp/omp-dev`.
+
+## omp profiles
+
+Each tab runs one [omp profile](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md#profiles): the default one or a folder in `~/.omp/profiles/<name>/agent`. With more than one profile, opening a folder or starting a new conversation asks which profile to use, suggesting the one last used in that folder (or the current tab's). The tab header, the open tabs and the conversation list show a colored badge with the profile's name, and the list can be filtered by profile. A saved conversation reopens in the profile that saved it.
+
 ## Environment variables
 
 | Variable | Purpose |
 |---|---|
 | `PIPA_OMP` | Path to the omp binary |
-| `PIPA_OMP_ARGS` | Extra arguments for each omp process (e.g. `--model ...`, `--profile ...`) |
-| `PI_CODING_AGENT_DIR` | omp state directory (default `~/.omp/agent`), passed through to omp |
+| `PIPA_OMP_ARGS` | Extra arguments for each omp process (e.g. `--model ...`). A `--profile` here wins over the profile chosen in pipa for every tab |
+| `PI_CODING_AGENT_DIR` | State directory of omp's default profile (default `~/.omp/agent`), passed through to omp; named profiles ignore it |
 | `PIPA_RECORD` | Folder where each tab records its traffic with omp (`<tab>-<time>.ndjson`), for test fixtures; see [CONTRIBUTING](CONTRIBUTING.md#recording-a-test-scenario) |
 
 ## Architecture

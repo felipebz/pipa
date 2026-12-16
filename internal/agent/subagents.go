@@ -15,10 +15,14 @@ import (
 // transcript in <sessionFile without .jsonl>/<id>.jsonl and its messages are
 // the "message" entries. Use it for sessions the running omp did not start,
 // whose subagents it no longer knows. A missing transcript gives no messages.
+// sessionFile must lie in the sessions folder of one of the profiles.
 func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 	dir, ok := strings.CutSuffix(sessionFile, ".jsonl")
 	if !ok || !filepath.IsAbs(sessionFile) {
 		return nil, fmt.Errorf("not a session file: %s", sessionFile)
+	}
+	if _, ok := ProfileOf(sessionFile); !ok {
+		return nil, fmt.Errorf("not in the sessions of any omp profile: %s", sessionFile)
 	}
 	// An id names a file directly inside dir: no separators, no "." or "..".
 	if id == "" || id[0] == '.' || !filepath.IsLocal(id) || strings.ContainsAny(id, `/\:`) {

@@ -96,6 +96,14 @@ const ptBR: Record<Key, string> = {
   'sidebar.showAll': 'Ver todas',
   'sidebar.nothing': 'Nada por aqui.',
   'sidebar.language': 'Idioma',
+  'sidebar.profileFilter': 'Perfil do omp',
+  'sidebar.allProfiles': 'Perfis',
+
+  // Perfis do omp
+  'profile.default': 'padrão',
+  'profile.badgeTitle': 'Perfil do omp: {name}',
+  'profile.pick': 'Abrir com qual perfil do omp?',
+  'profile.keys': '↑↓ escolher · Enter abrir · Esc cancelar',
 
   'subagents.running': 'rodando',
   'subagents.completed': 'concluído',
