@@ -33,3 +33,12 @@ Exact versions are pinned in `go.mod` and `frontend/package-lock.json`.
 | [highlight.js](https://github.com/highlightjs/highlight.js) | BSD-3-Clause |
 
 Build-only tools (Vite, svelte-check, TypeScript) are not shipped in the binary.
+
+### Fonts (bundled into the app)
+
+Installed from [Fontsource](https://fontsource.org) packages; each package ships its license.
+
+| Font | Package | License |
+|---|---|---|
+| [IBM Plex Sans](https://github.com/IBM/plex) (Latin, 400, 400 italic, 500, 600) | `@fontsource/ibm-plex-sans` | OFL-1.1 |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (variable) | `@fontsource-variable/jetbrains-mono` | OFL-1.1 |

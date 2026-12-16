@@ -8,34 +8,6 @@
   font-display: block;
 }
 
-/* IBM Plex Sans and JetBrains Mono, SIL OFL 1.1 (licenses next to the files). */
-@font-face {
-  font-family: 'IBM Plex Sans';
-  src: url('./assets/fonts/IBMPlexSans-400.woff2') format('woff2');
-  font-weight: 400;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  src: url('./assets/fonts/IBMPlexSans-400-italic.woff2') format('woff2');
-  font-weight: 400;
-  font-style: italic;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  src: url('./assets/fonts/IBMPlexSans-500.woff2') format('woff2');
-  font-weight: 500;
-}
-@font-face {
-  font-family: 'IBM Plex Sans';
-  src: url('./assets/fonts/IBMPlexSans-600.woff2') format('woff2');
-  font-weight: 600 700;
-}
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('./assets/fonts/JetBrainsMono.woff2') format('woff2');
-  font-weight: 100 800;
-}
-
 :root {
   --bg: #121212;
   --bg-elev: #181818;
@@ -60,7 +32,7 @@
   --del: rgba(239, 107, 91, 0.12);
   --radius: 3px;
   --font: 'Symbols Nerd Font', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif, 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji';
-  --mono: 'Symbols Nerd Font', 'JetBrains Mono', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, monospace, 'Noto Color Emoji';
+  --mono: 'Symbols Nerd Font', 'JetBrains Mono Variable', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, monospace, 'Noto Color Emoji';
   color-scheme: dark;
 }
 
