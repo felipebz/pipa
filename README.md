@@ -85,6 +85,7 @@ Recognized messages include `subagents`, `run <command>`, `write <file>`, `edit 
 | `PIPA_OMP` | Path to the omp binary |
 | `PIPA_OMP_ARGS` | Extra arguments for each omp process (e.g. `--model ...`, `--profile ...`) |
 | `PI_CODING_AGENT_DIR` | omp state directory (default `~/.omp/agent`), passed through to omp |
+| `PIPA_RECORD` | Folder where each tab records its traffic with omp (`<tab>-<time>.ndjson`), for test fixtures; see [CONTRIBUTING](CONTRIBUTING.md#recording-a-test-scenario) |
 
 ## Architecture
 

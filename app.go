@@ -133,7 +133,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile string) (TabInfo, error) {
 	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx := context.Background()
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), RecordDir: os.Getenv("PIPA_RECORD")}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
 	}

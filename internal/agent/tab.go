@@ -33,6 +33,7 @@ type Options struct {
 	Executable string   // omp binary; "omp" when empty
 	ExtraArgs  []string // passed after the mode flags
 	Env        []string // added to the process environment
+	RecordDir  string   // when set, the tab's traffic is recorded there
 }
 
 // Tab is one live omp process.
@@ -41,6 +42,7 @@ type Tab struct {
 	Cwd    string
 	client *omprpc.Client
 	tree   *processTree
+	rec    *recorder
 	sink   Sink
 
 	mu     sync.Mutex
@@ -61,8 +63,15 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	cmd.Stderr = &stderrTail{}
 	HideConsole(cmd)
 
+	rec, err := newRecorder(opts.RecordDir, opts.ID)
+	if err != nil {
+		return nil, fmt.Errorf("recording: %w", err)
+	}
+	// The sanitizer reads these to replace personal paths.
+	rec.mark("start", map[string]any{"cwd": opts.Cwd, "agentDir": AgentDir()})
 	tree, err := newProcessTree()
 	if err != nil {
+		rec.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
 	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -70,6 +79,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	client, err := omprpc.Start(startCtx, cmd)
 	if err != nil {
 		tree.close()
+		rec.close()
 		if tail := cmd.Stderr.(*stderrTail).String(); tail != "" {
 			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, tail)
 		}
@@ -82,9 +92,10 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	if err := tree.add(cmd.Process); err != nil {
 		_ = client.Close()
 		tree.close()
+		rec.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, client: client, tree: tree, sink: sink, done: make(chan struct{})}
+	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, client: client, tree: tree, rec: rec, sink: sink, done: make(chan struct{})}
 	go t.pump()
 
 	// Full subagent events power the live transcript in the subagent panel;
@@ -107,12 +118,28 @@ func (t *Tab) Call(ctx context.Context, command string, params any) (json.RawMes
 	case "compact", "handoff", "bash", "navigate_tree", "get_available_models", "login":
 		timeout = 10 * time.Minute
 	}
-	return t.client.Call(ctx, command, params, timeout)
+	if t.rec == nil {
+		return t.client.Call(ctx, command, params, timeout)
+	}
+	t.rec.sent(command, params)
+	data, err := t.client.Call(ctx, command, params, timeout)
+	var v any
+	if len(data) > 0 {
+		v = data
+	}
+	t.rec.response(command, v, err)
+	return data, err
 }
 
 // Messages returns the whole transcript of the active session.
 func (t *Tab) Messages(ctx context.Context) ([]omprpc.AgentMessage, error) {
-	return t.client.GetMessages(ctx)
+	if t.rec == nil {
+		return t.client.GetMessages(ctx)
+	}
+	t.rec.sent("get_messages", nil)
+	msgs, err := t.client.GetMessages(ctx)
+	t.rec.response("get_messages", msgs, err)
+	return msgs, err
 }
 
 // Respond answers an extension_ui_request. The response is the JSON object
@@ -157,6 +184,7 @@ func (t *Tab) Respond(raw map[string]any) error {
 	if err != nil {
 		return err
 	}
+	t.rec.sent("extension_ui_response", raw)
 	return t.client.Send(variant)
 }
 
@@ -172,6 +200,7 @@ func (t *Tab) Close() {
 	_ = t.client.Close()
 	t.tree.close()
 	<-t.done
+	t.rec.close()
 }
 
 func (t *Tab) pump() {
@@ -195,6 +224,7 @@ func (t *Tab) pump() {
 				if err := t.client.Err(); err != nil && !errors.Is(err, omprpc.ErrClosed) {
 					reason = err.Error()
 				}
+				t.rec.mark("closed", map[string]any{"reason": reason})
 				t.sink.Closed(t.ID, reason)
 				return
 			}
@@ -202,6 +232,7 @@ func (t *Tab) pump() {
 			if err != nil {
 				continue
 			}
+			t.rec.frame(b)
 			batch = append(batch, b)
 		case <-ticker.C:
 			flush()
