@@ -7,14 +7,15 @@
 // It writes <agent-dir>/models.yml declaring provider "fake" and replies by
 // the conversation's last message:
 //   - a tool result: a short streamed summary of it
-//   - "subagents" or "paralelo": a `task` call that fans out two subagents
+//   - "subagents" or "parallel": a `task` call that fans out two subagents
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
 //   - "write <path>" (at the start): a `write` call creating <path>
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
 //   - "ask" (at the start): an `ask` call with a question
-//   - anything else: a streamed Markdown answer
+//   - anything else: a streamed Markdown answer, preceded by streamed
+//     reasoning when the message contains "think"
 //
-// "devagar" in a message (or in a subagent task) streams slowly, to try
+// "slowly" in a message (or in a subagent task) streams slowly, to try
 // steering and cancelling.
 package main
 
@@ -48,10 +49,11 @@ type chatRequest struct {
 }
 
 type reply struct {
-	slow bool
-	text string
-	tool string
-	args map[string]any
+	slow      bool
+	reasoning string
+	text      string
+	tool      string
+	args      map[string]any
 }
 
 var (
@@ -94,14 +96,14 @@ func userText(raw json.RawMessage) string {
 	return parts[len(parts)-1].Text
 }
 
-const markdownAnswer = "Claro! Aqui vai um resumo rápido.\n\n" +
-	"## O que eu faria\n\n" +
-	"1. Ler o `main.go` para entender a inicialização.\n" +
-	"2. Separar a camada de **transporte** da camada de *apresentação*.\n" +
-	"3. Escrever testes para o parser.\n\n" +
-	"```go\nfunc main() {\n\tfmt.Println(\"olá, omp\")\n}\n```\n\n" +
-	"| Etapa | Status |\n|---|---|\n| Parser | pronto |\n| UI | em andamento |\n\n" +
-	"> Dica: use `Ctrl+K` para abrir a paleta de comandos."
+const markdownAnswer = "Sure! Here is a quick summary.\n\n" +
+	"## What I would do\n\n" +
+	"1. Read `main.go` to understand the startup.\n" +
+	"2. Split the **transport** layer from the *presentation* layer.\n" +
+	"3. Write tests for the parser.\n\n" +
+	"```go\nfunc main() {\n\tfmt.Println(\"hello, omp\")\n}\n```\n\n" +
+	"| Step | Status |\n|---|---|\n| Parser | done |\n| UI | in progress |\n\n" +
+	"> Tip: press `Ctrl+K` to open the command palette."
 
 func script(req chatRequest) reply {
 	offered := map[string]bool{}
@@ -118,7 +120,7 @@ func script(req chatRequest) reply {
 		if len(snippet) > 200 {
 			snippet = snippet[:200] + "…"
 		}
-		return reply{text: "Feito. A ferramenta respondeu:\n\n```\n" + snippet + "\n```"}
+		return reply{text: "Done. The tool replied:\n\n```\n" + snippet + "\n```"}
 	}
 	if last.Role != "user" {
 		return reply{text: "pong"}
@@ -126,17 +128,17 @@ func script(req chatRequest) reply {
 	text = userText(last.Content)
 	lower := strings.ToLower(text)
 	switch {
-	case (strings.Contains(lower, "subagents") || strings.Contains(lower, "paralelo")) && offered["task"]:
+	case (strings.Contains(lower, "subagents") || strings.Contains(lower, "parallel")) && offered["task"]:
 		rep := reply{tool: "task", args: map[string]any{
-			"context": "Projeto de exemplo para testar a GUI.",
+			"context": "Sample project for testing the GUI.",
 			"tasks": []map[string]any{
-				{"name": "MapearRotas", "task": "Liste as rotas HTTP do projeto.", "solutionSpace": "Somente leitura do código."},
-				{"name": "RevisarTestes", "task": "Revise a cobertura de testes.", "solutionSpace": "Somente leitura do código."},
+				{"name": "MapRoutes", "task": "List the project's HTTP routes.", "solutionSpace": "Read the code only."},
+				{"name": "ReviewTests", "task": "Review the test coverage.", "solutionSpace": "Read the code only."},
 			},
 		}}
-		if strings.Contains(lower, "devagar") {
+		if strings.Contains(lower, "slowly") {
 			for _, t := range rep.args["tasks"].([]map[string]any) {
-				t["task"] = t["task"].(string) + " (devagar)"
+				t["task"] = t["task"].(string) + " (slowly)"
 			}
 		}
 		return rep
@@ -145,20 +147,24 @@ func script(req chatRequest) reply {
 	case writeRe.MatchString(text) && offered["write"]:
 		return reply{tool: "write", args: map[string]any{
 			"path":    writeRe.FindStringSubmatch(text)[1],
-			"content": "package main\n\nfunc hello() string {\n\treturn \"olá\"\n}\n",
+			"content": "package main\n\nfunc hello() string {\n\treturn \"hello\"\n}\n",
 		}}
 	case editRe.MatchString(text) && offered["edit"]:
 		path := editRe.FindStringSubmatch(text)[1]
 		return reply{tool: "edit", args: map[string]any{
-			"input": "@@:open " + path + "\n@@:find\n\treturn \"olá\"\n@@:rep\n\treturn \"olá, mundo\"\n",
+			"input": "@@:open " + path + "\n@@:find\n\treturn \"hello\"\n@@:rep\n\treturn \"hello, world\"\n",
 		}}
 	case strings.HasPrefix(lower, "ask") && offered["ask"]:
 		return reply{tool: "ask", args: map[string]any{"questions": []map[string]any{{
-			"id": "db", "question": "Qual banco de dados usar?",
+			"id": "db", "question": "Which database should we use?",
 			"options": []map[string]any{{"label": "Postgres"}, {"label": "SQLite"}}, "recommended": 1,
 		}}}}
 	}
-	return reply{text: markdownAnswer, slow: strings.Contains(lower, "devagar")}
+	rep := reply{text: markdownAnswer, slow: strings.Contains(lower, "slowly")}
+	if strings.Contains(lower, "think") {
+		rep.reasoning = "The user wants a plan. I should look at the entry point first, then suggest splitting the layers."
+	}
+	return rep
 }
 
 func chunkText(s string) []string {
@@ -221,12 +227,18 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if rep.tool != "" {
-		send(chunk(map[string]any{"role": "assistant", "content": "Vou usar a ferramenta `" + rep.tool + "`."}, nil))
+		send(chunk(map[string]any{"role": "assistant", "content": "I'll use the `" + rep.tool + "` tool."}, nil))
 		args, _ := json.Marshal(rep.args)
 		send(chunk(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": fmt.Sprintf("call_%s_%d", rep.tool, time.Now().UnixNano()), "type": "function",
 			"function": map[string]any{"name": rep.tool, "arguments": string(args)}}}}, nil))
 		send(chunk(map[string]any{}, "tool_calls"))
 	} else {
+		if rep.reasoning != "" {
+			for _, part := range chunkText(rep.reasoning) {
+				send(chunk(map[string]any{"role": "assistant", "reasoning_content": part}, nil))
+				time.Sleep(*delay)
+			}
+		}
 		for i, part := range chunkText(rep.text) {
 			d := map[string]any{"content": part}
 			if i == 0 {
