@@ -7,7 +7,7 @@ A desktop GUI for [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`), built
 >
 > pipa is an **unofficial** client. It is not affiliated with or endorsed by the oh-my-pi project.
 
-Platforms: currently tested only on Linux. Windows support is planned.
+Platforms: Linux is the main platform. Windows support is experimental: CI builds and tests it, but it gets less use.
 
 ## Features
 
@@ -24,8 +24,11 @@ Platforms: currently tested only on Linux. Windows support is planned.
 
 ## Requirements
 
-- `omp` on your `PATH`. If not found, the app also looks in `~/.bun/bin`, `~/.local/bin` and `~/.omp/bin`; or set `PIPA_OMP=/path/to/omp`.
-- To build: Go 1.27+, Node 22.12+, a C compiler with `pkg-config` (Wails uses cgo), and the GTK 4 and WebKitGTK 6 development libraries:
+- `omp` on your `PATH`, or set `PIPA_OMP=/path/to/omp`. If it isn't on the `PATH`, the app also looks in the usual install locations:
+  - Linux: `~/.bun/bin`, `~/.local/bin`, `~/.npm-global/bin` and `~/.omp/bin`.
+  - Windows: the `install.ps1` location (`%PI_INSTALL_DIR%` or `%LOCALAPPDATA%\omp`), `~\.bun\bin` and `%APPDATA%\npm`.
+- To build: Go 1.27+, Node 22.12+ and the Wails CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
+- On Linux, also a C compiler with `pkg-config` (Wails uses cgo) and the GTK 4 and WebKitGTK 6 development libraries:
 
 ```sh
 # Ubuntu 24.04+ / Debian 13+
@@ -36,12 +39,12 @@ sudo dnf install gcc pkgconf-pkg-config gtk4-devel webkitgtk6.0-devel
 sudo pacman -S --needed base-devel gtk4 webkitgtk-6.0
 ```
 
-- The Wails CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
+- On Windows, nothing else: Wails uses the WebView2 runtime that ships with Windows 10 and 11.
 
 ## Running
 
 ```sh
-wails3 build              # produces bin/pipa
+wails3 build              # produces bin/pipa (bin\pipa.exe on Windows)
 ./bin/pipa             # opens the start screen
 ./bin/pipa ~/src/proj  # opens a conversation in that folder
 ```
