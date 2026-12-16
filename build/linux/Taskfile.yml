@@ -13,6 +13,16 @@ vars:
   # Docker image for cross-compiling cgo builds (not needed with -tags purego).
   CROSS_IMAGE: wails-cross
 
+  # Per-user install locations for install:local / uninstall:local (XDG defaults).
+  LOCAL_BIN:
+    sh: echo "$HOME/.local/bin"
+  LOCAL_DATA:
+    sh: echo "${XDG_DATA_HOME:-$HOME/.local/share}"
+  LOCAL_APPS: '{{.LOCAL_DATA}}/applications'
+  LOCAL_DESKTOP: '{{.LOCAL_APPS}}/{{.APP_NAME}}.desktop'
+  LOCAL_ICONS: '{{.LOCAL_DATA}}/icons/hicolor'
+  LOCAL_ICON: '{{.LOCAL_ICONS}}/scalable/apps/{{.APP_NAME}}.svg'
+
 tasks:
   build:
     summary: Builds the application for Linux
@@ -180,6 +190,47 @@ tasks:
       ICON: '{{.APP_NAME}}'
       CATEGORIES: 'Development;'
       OUTPUTFILE: '{{.ROOT_DIR}}/build/linux/{{.APP_NAME}}.desktop'
+
+  install:local:
+    summary: Installs pipa for the current user (binary, icon and .desktop launcher)
+    desc: |
+      Builds pipa and installs it under ~/.local, so it shows up in the
+      application menu and its window gets the icon (GTK 4 reads it from the
+      .desktop file). No root needed. Run again after changes to update it.
+    deps:
+      - task: build
+    cmds:
+      - install -Dm755 "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.LOCAL_BIN}}/{{.APP_NAME}}"
+      - install -Dm644 build/appicon.svg "{{.LOCAL_ICON}}"
+      - mkdir -p "{{.LOCAL_APPS}}"
+      - |
+        cat > "{{.LOCAL_DESKTOP}}" <<EOF
+        [Desktop Entry]
+        Type=Application
+        Name={{.APP_NAME}}
+        Comment=Desktop client for oh-my-pi
+        Exec={{.LOCAL_BIN}}/{{.APP_NAME}} %f
+        Icon={{.APP_NAME}}
+        Categories=Development;
+        Terminal=false
+        StartupWMClass={{.APP_NAME}}
+        EOF
+      - task: refresh:local
+      - echo "Installed {{.LOCAL_BIN}}/{{.APP_NAME}}, {{.LOCAL_ICON}} and {{.LOCAL_DESKTOP}}"
+
+  uninstall:local:
+    desc: Removes what install:local installed (binary, icon and .desktop launcher)
+    cmds:
+      - rm -f "{{.LOCAL_BIN}}/{{.APP_NAME}}" "{{.LOCAL_ICON}}" "{{.LOCAL_DESKTOP}}"
+      - task: refresh:local
+      - echo "Removed {{.LOCAL_BIN}}/{{.APP_NAME}}, {{.LOCAL_ICON}} and {{.LOCAL_DESKTOP}}"
+
+  refresh:local:
+    internal: true
+    # Both tools are optional: desktops that watch these folders pick the change up anyway.
+    cmds:
+      - command -v update-desktop-database >/dev/null && update-desktop-database "{{.LOCAL_APPS}}" || true
+      - command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t -f "{{.LOCAL_ICONS}}" || true
 
   run:
     cmds:
