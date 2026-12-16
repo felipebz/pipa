@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -17,14 +18,16 @@ func init() {
 	application.RegisterEvent[TabRestarting]("omp:restarting")
 	application.RegisterEvent[TabRestarted]("omp:restarted")
 	application.RegisterEvent[FilesDropped]("pipa:files-dropped")
+	application.RegisterEvent[CloseRequested]("pipa:close-requested")
 }
 
 func main() {
+	svc := NewOmpService()
 	app := application.New(application.Options{
 		Name:        "pipa",
 		Description: "Desktop client for oh-my-pi",
 		Services: []application.Service{
-			application.NewService(NewOmpService()),
+			application.NewService(svc),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -51,6 +54,14 @@ func main() {
 		// WebKitGTK would only give the page the file URIs and then navigate
 		// to the dropped file.
 		EnableFileDrop: true,
+	})
+	// Closing the window ends every conversation: the UI confirms it when one
+	// is still working, then calls Quit.
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if !svc.closing.allow(time.Now()) {
+			e.Cancel()
+			app.Event.Emit("pipa:close-requested", CloseRequested{})
+		}
 	})
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		go emitDroppedFiles(e.Context().DroppedFiles())

@@ -184,6 +184,13 @@ const en = {
 
   // Time
   'time.now': 'now',
+
+  // Closing the app
+  'close.title': 'Close pipa?',
+  'close.working.one': 'A conversation is still working. Closing stops it, subagents included.',
+  'close.working.other': '{n} conversations are still working. Closing stops them, subagents included.',
+  'close.quit': 'Close anyway',
+  'close.stay': 'Keep open',
 }
 
 export type Key = keyof typeof en

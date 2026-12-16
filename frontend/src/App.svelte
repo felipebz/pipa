@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
-  import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, errorText, type DroppedImage } from './lib/bridge'
+  import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, onCloseRequested, errorText, type DroppedImage } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { dirname, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
@@ -14,6 +14,7 @@
   import Welcome from './components/Welcome.svelte'
   import ProfileBadge from './components/ProfileBadge.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
+  import ConfirmClose from './components/ConfirmClose.svelte'
   import Kite from './components/Kite.svelte'
 
   let tabs = $state<TabState[]>([])
@@ -30,8 +31,18 @@
   let panelOpen = $state(true)
   let selectedSub = $state<string | null>(null)
   let sidebarOpen = $state(true)
+  /** the user tried to close the window while these tabs were working */
+  let closing = $state<TabState[] | null>(null)
 
   const active = $derived(tabs.find((t) => t.id === activeId))
+
+  // Closing ends every conversation: ask first when one is working or waits for an answer.
+  function closeRequested() {
+    void svc.CloseSeen()
+    const working = tabs.filter((t) => t.working || t.ui.length > 0)
+    if (working.length) closing = working
+    else void svc.Quit()
+  }
 
   // Frames for tabs that are still opening are held until the tab exists.
   const pending = new Map<string, any[]>()
@@ -97,6 +108,7 @@
     const offRestarting = onRestarting((id, attempt, max, reason) => tabs.find((t) => t.id === id)?.onRestarting(attempt, max, reason))
     const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
     const offDropped = onFilesDropped((files) => void attachDropped(files))
+    const offClose = onCloseRequested(closeRequested)
     const timer = setInterval(refreshLists, 30_000)
     return () => {
       offFrames()
@@ -104,6 +116,7 @@
       offRestarting()
       offRestarted()
       offDropped()
+      offClose()
       clearInterval(timer)
     }
   })
@@ -361,6 +374,9 @@
         }}
         onCancel={() => (picking = null)}
       />
+    {/if}
+    {#if closing}
+      <ConfirmClose busy={closing} onQuit={() => void svc.Quit()} onCancel={() => (closing = null)} />
     {/if}
     {#if opening}
       <div class="opening"><Kite size={10} flying /> {t('app.starting')}</div>

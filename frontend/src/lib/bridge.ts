@@ -30,6 +30,11 @@ export function onRestarted(fn: (tab: string, state: unknown, newSession: boolea
   return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession))
 }
 
+/** The user tries to close the window; the UI decides whether to quit. */
+export function onCloseRequested(fn: () => void): () => void {
+  return Events.On('pipa:close-requested', () => fn())
+}
+
 export type { DroppedImage }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */

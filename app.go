@@ -79,10 +79,11 @@ type AppInfo struct {
 
 // OmpService is the bridge between the UI and the omp processes.
 type OmpService struct {
-	mu     sync.Mutex
-	tabs   map[string]*agent.Tab
-	nextID atomic.Uint64
-	state  *persisted
+	mu      sync.Mutex
+	tabs    map[string]*agent.Tab
+	nextID  atomic.Uint64
+	state   *persisted
+	closing closeGate
 }
 
 func NewOmpService() *OmpService {

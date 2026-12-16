@@ -169,6 +169,12 @@ const ptBR: Record<Key, string> = {
   'welcome.recent': 'Projetos recentes',
 
   'time.now': 'agora',
+
+  'close.title': 'Fechar o pipa?',
+  'close.working.one': 'Uma conversa ainda está trabalhando. Fechar interrompe o que ela está fazendo, subagentes incluídos.',
+  'close.working.other': '{n} conversas ainda estão trabalhando. Fechar interrompe o que elas estão fazendo, subagentes incluídos.',
+  'close.quit': 'Fechar mesmo assim',
+  'close.stay': 'Manter aberto',
 }
 
 export default ptBR
