@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
   import { t as tr, i18n, LOCALES, setLocale, type Locale } from '../lib/i18n.svelte'
-  import { basename, bytes, modelName, relTime, shortPath } from '../lib/format'
+  import { bytes, modelName, relTime } from '../lib/format'
+  import { basename, isInside, samePath, shortPath } from '../lib/paths'
   import Icon from './Icon.svelte'
 
   let {
@@ -38,13 +39,12 @@
   let scope = $state<'folder' | 'all'>(localStorage.getItem('pipa.scope') === 'all' ? 'all' : 'folder')
   $effect(() => localStorage.setItem('pipa.scope', scope))
 
-  const norm = (p: string) => (p || '').replace(/\/+$/, '')
   const byFolder = $derived(scope === 'folder' && !!folder)
   const openFiles = $derived(new Set(tabs.map((t) => t.state?.sessionFile).filter(Boolean)))
   const shown = $derived(
     sessions
       .filter((s) => !openFiles.has(s.file))
-      .filter((s) => !byFolder || norm(s.cwd) === norm(folder) || (!!bucket && s.file.startsWith(bucket + '/')))
+      .filter((s) => !byFolder || samePath(s.cwd, folder) || isInside(s.file, bucket))
       .filter((s) => {
         if (!filter) return true
         const q = filter.toLowerCase()

@@ -1,15 +1,5 @@
 import { i18n, t } from './i18n.svelte'
 
-export function basename(p: string): string {
-  const parts = p.replace(/\/+$/, '').split('/')
-  return parts[parts.length - 1] || p
-}
-
-export function shortPath(p: string, home: string): string {
-  if (home && (p === home || p.startsWith(home + '/'))) return '~' + p.slice(home.length)
-  return p
-}
-
 export function tokens(n: number | undefined | null): string {
   if (n == null) return '–'
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'

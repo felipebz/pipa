@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { basename, shortPath } from '../lib/format'
+  import { basename, shortPath } from '../lib/paths'
   import { t } from '../lib/i18n.svelte'
 
   let {

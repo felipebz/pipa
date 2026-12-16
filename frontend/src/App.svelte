@@ -4,7 +4,7 @@
   import { svc, onFrames, onClosed, errorText } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { addNote } from './lib/transcript'
-  import { shortPath } from './lib/format'
+  import { dirname, shortPath } from './lib/paths'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
   import Composer from './components/Composer.svelte'
@@ -171,7 +171,7 @@
       active={activeId}
       {sessions}
       folder={active?.cwd ?? ''}
-      bucket={(active?.state?.sessionFile ?? '').replace(/\/[^/]*$/, '')}
+      bucket={dirname(active?.state?.sessionFile ?? '')}
       home={info.home ?? ''}
       version={info.ompVersion ?? ''}
       onSelect={(id) => {

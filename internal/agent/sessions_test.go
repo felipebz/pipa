@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,7 +64,9 @@ func TestListSessionsFoldsBranches(t *testing.T) {
 		mt := base.Add(time.Duration(age) * time.Minute)
 		_ = os.Chtimes(p, mt, mt)
 	}
-	root := filepath.Join(proj, "root.jsonl")
+	// Escaped for JSON: Windows paths have backslashes.
+	rootJSON, _ := json.Marshal(filepath.Join(proj, "root.jsonl"))
+	root := string(rootJSON[1 : len(rootJSON)-1])
 	write("root.jsonl", `{"type":"session","id":"r","cwd":"/tmp/proj"}`,
 		`{"type":"message","message":{"role":"assistant","provider":"anthropic","model":"claude-opus-5-5","content":[]}}`, 1)
 	write("retry.jsonl", `{"type":"session","id":"b","cwd":"/tmp/proj","parentSession":"`+root+`","forkTrigger":"retry","branchOf":"r"}`, "", 3)
@@ -81,6 +84,30 @@ func TestListSessionsFoldsBranches(t *testing.T) {
 	}
 	if got[1].ID != "f" || got[1].Branches != 1 || got[1].Size == 0 {
 		t.Fatalf("unexpected fork row %+v", got[1])
+	}
+}
+
+func TestListSessionsWindowsHeader(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	proj := filepath.Join(dir, "sessions", "--C--proj--")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"type":"title","v":1,"title":"Hide console","source":"auto","updatedAt":"2026-12-15T11:22:56.864Z"}
+{"type":"session","version":3,"id":"01a27970-1819-748a-a6a5-37f302bfea18","timestamp":"2026-12-15T11:21:59.065Z","cwd":"C:\\proj"}
+{"type":"message","message":{"role":"user","content":"oi"}}
+`
+	if err := os.WriteFile(filepath.Join(proj, "2026-12-15T11-21-59-065Z_01a27970-1819-748a-a6a5-37f302bfea18.jsonl"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ListSessions(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Cwd != `C:\proj` || got[0].Title != "Hide console" ||
+		got[0].Started.IsZero() {
+		t.Fatalf("unexpected sessions %+v", got)
 	}
 }
 
