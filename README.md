@@ -1,4 +1,7 @@
-# pipa
+<h1><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+  <img src="docs/logo-light.svg" alt="pipa" height="64">
+</picture></h1>
 
 A desktop GUI for [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`), built in Go with [Wails v3](https://v3.wails.io). Each tab runs its own `omp --mode rpc-ui` process and talks to it over omp's official RPC protocol.
 

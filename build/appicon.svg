@@ -1,11 +1,13 @@
 <!-- pipa app icon. Source for appicon.png: rsvg-convert -w 1024 -h 1024 appicon.svg -o appicon.png -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <rect x="64" y="64" width="896" height="896" rx="200" fill="#181818"/>
-  <!-- The in-app kite (Kite.svelte, 16x24 units), tilted and scaled up. -->
-  <g transform="translate(512 470) rotate(-18) scale(30) translate(-8 -12)">
-    <path d="M8 1 L14 6.5 L8 15 L2 6.5 Z" fill="#ff7a3d"/>
-    <path d="M8 1 L14 6.5 L8 6.5 Z M8 15 L2 6.5 L8 6.5 Z" fill="#e0612a"/>
-    <path d="M8 1 V15 M2 6.5 H14" stroke="#1c0d05" stroke-width="0.55" fill="none"/>
-    <path d="M8 15 q -3 2 0 4 t 0 4" fill="none" stroke="#3fb8a9" stroke-width="1.3" stroke-linecap="round"/>
+  <!-- No tile: the kite alone reads on dark and light panels. The in-app kite (Kite.svelte, 16x24 units),
+       scaled up; its tail, a plain stroke there, is a folded two-tone ribbon here with a notched end.
+       Drawn first, so the sail covers where it is tied. -->
+  <g transform="translate(561 497) rotate(-14) scale(37) translate(-8 -12)">
+    <path fill="#27968b" d="M8.26 14.82 C8.09 16.56 6.13 18.32 6.36 19.15 L5.1 18.22 C4.78 17.22 7.02 16.53 7.79 14.82 Z"/>
+    <path fill="#27968b" d="M8.52 19.96 C8.92 21.5 6.41 22.32 5.56 23.72 L6.77 23.33 L7.18 24.04 C7.69 22.78 10.34 21.9 10.04 20.72 Z"/>
+    <path fill="#3fb8a9" d="M5.11 17.86 C5.44 17.06 9.94 19.26 10.05 20.78 Q10.11 21.1 9.74 21.57 C9.27 20.67 4.65 19.72 5.11 17.86 Z"/>
+    <path d="M8 0.5 L14.5 6.5 L8 15.5 L1.5 6.5 Z" fill="#ff7a3d"/>
+    <path d="M8 0.5 L14.5 6.5 L8 15.5 Z" fill="#e0612a"/>
   </g>
 </svg>
