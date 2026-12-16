@@ -63,6 +63,7 @@ const en = {
   'message.thinking': 'Thinking',
   'message.copy': 'copy',
   'message.copied': 'copied',
+  'message.plainText': 'text',
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrupted',
   'message.notice': 'Notice: {type}',

@@ -18,6 +18,7 @@ import sql from 'highlight.js/lib/languages/sql'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
+import { i18n, t } from './i18n.svelte'
 
 const langs: Record<string, any> = {
   bash, c, cpp, css, diff, go, java, javascript, json, kotlin, markdown, python, rust, sql, typescript, xml, yaml,
@@ -60,8 +61,8 @@ const md = new Marked({
     code({ text, lang }) {
       const label = (lang ?? '').trim().split(/\s+/)[0]
       return (
-        `<div class="code"><div class="code-head"><span>${escapeHtml(label || 'texto')}</span>` +
-        `<button class="copy" data-copy>copiar</button></div>` +
+        `<div class="code"><div class="code-head"><span>${escapeHtml(label || t('message.plainText'))}</span>` +
+        `<button class="copy" data-copy>${t('message.copy')}</button></div>` +
         `<pre><code class="hljs">${highlight(text, label)}</code></pre></div>`
       )
     },
@@ -71,13 +72,15 @@ const md = new Marked({
 const cache = new Map<string, string>()
 
 export function renderMarkdown(src: string): string {
-  const hit = cache.get(src)
+  // The code block header is translated, so a language switch needs new HTML.
+  const key = `${i18n.locale}\0${src}`
+  const hit = cache.get(key)
   if (hit != null) return hit
   const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, {
     ADD_ATTR: ['data-copy'],
   })
   if (cache.size > 400) cache.clear()
-  cache.set(src, html)
+  cache.set(key, html)
   return html
 }
 
@@ -88,8 +91,8 @@ export function markdownClick(ev: MouseEvent, openUrl: (u: string) => void) {
   if (copy) {
     const code = copy.closest('.code')?.querySelector('code')?.textContent ?? ''
     void navigator.clipboard.writeText(code)
-    copy.textContent = 'copiado'
-    setTimeout(() => (copy.textContent = 'copiar'), 1200)
+    copy.textContent = t('message.copied')
+    setTimeout(() => (copy.textContent = t('message.copy')), 1200)
     ev.preventDefault()
     return
   }

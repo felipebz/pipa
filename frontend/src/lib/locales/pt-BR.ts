@@ -55,6 +55,7 @@ const ptBR: Record<Key, string> = {
   'message.thinking': 'Raciocínio',
   'message.copy': 'copiar',
   'message.copied': 'copiado',
+  'message.plainText': 'texto',
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrompido',
   'message.notice': 'Aviso: {type}',
