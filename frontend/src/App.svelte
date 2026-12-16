@@ -14,6 +14,7 @@
   import Welcome from './components/Welcome.svelte'
   import ProfileBadge from './components/ProfileBadge.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
+  import Kite from './components/Kite.svelte'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -291,7 +292,7 @@
           {#if active.restarting}
             <div class="restarting" role="status">
               <span class="line">
-                <span class="spinner"></span>
+                <Kite size={10} flying />
                 {active.restarting.reason
                   ? t('app.restarting', { attempt: active.restarting.attempt, max: active.restarting.max })
                   : t('app.restartingManual')}
@@ -342,7 +343,7 @@
       />
     {/if}
     {#if opening}
-      <div class="opening"><span class="spinner"></span> {t('app.starting')}</div>
+      <div class="opening"><Kite size={10} flying /> {t('app.starting')}</div>
     {/if}
     {#if active}
       <div class="dropzone" class:show={dragging}>

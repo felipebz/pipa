@@ -214,24 +214,6 @@ kbd {
   }
 }
 
-.spinner {
-  width: 8px;
-  height: 8px;
-  margin: 2px;
-  border: 1.5px solid var(--accent);
-  border-radius: 1px;
-  animation: spin 1.1s ease-in-out infinite;
-  flex: none;
-}
-@keyframes spin {
-  from {
-    transform: rotate(45deg);
-  }
-  to {
-    transform: rotate(225deg);
-  }
-}
-
 .mono {
   font-family: var(--mono);
   font-size: var(--fs-sm);

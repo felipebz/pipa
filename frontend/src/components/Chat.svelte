@@ -59,7 +59,7 @@
 <div class="scroller" role="log" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onkeydown={onKey} onpointerdown={onPointerDown} tabindex="-1">
   <div class="inner" bind:this={inner}>
     {#if tab.loading}
-      <div class="empty"><span class="spinner"></span></div>
+      <div class="empty"><Kite size={16} flying /></div>
     {:else if visible.length === 0}
       <div class="empty">
         <Kite size={22} />

@@ -5,6 +5,7 @@
   import { duration } from '../lib/format'
   import { highlight } from '../lib/markdown'
   import { t } from '../lib/i18n.svelte'
+  import Kite from './Kite.svelte'
 
   let {
     run,
@@ -37,7 +38,7 @@
   <button class="head" onclick={() => (manual = !open)}>
     <span class="st">
       {#if status === 'running' || status === 'pending'}
-        <span class="spinner"></span>
+        <Kite size={10} flying />
       {:else if status === 'error'}
         <span class="ico err">✕</span>
       {:else}

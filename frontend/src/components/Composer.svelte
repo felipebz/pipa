@@ -5,6 +5,7 @@
   import { bytes, money, tokens } from '../lib/format'
   import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams } from '../lib/images'
   import Icon from './Icon.svelte'
+  import Kite from './Kite.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import ModelPicker from './ModelPicker.svelte'
 
@@ -190,7 +191,7 @@
 
   {#if tab.runningSubagents}
     <div class="subs">
-      <span class="spinner"></span>
+      <Kite size={10} flying />
       <span class="dim">{t('composer.subagentsRunning', { n: tab.runningSubagents })}</span>
       {#if tab.canCancelSubagents}
         <button class="btn danger" onclick={() => tab.cancelSubagents()}>{t('composer.cancelSubagents', { n: tab.runningSubagents })}</button>
