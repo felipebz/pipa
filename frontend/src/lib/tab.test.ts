@@ -1,0 +1,199 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { recording, type Line } from './__fixtures__/recordings'
+import { svc } from './bridge'
+import { TabState } from './tab.svelte'
+
+// The recording being replayed answers every bridge call.
+const replayer = vi.hoisted(() => ({ next: (_command: string): unknown => undefined }))
+vi.mock('./bridge', () => ({
+  call: vi.fn(async (_tab: string, command: string) => replayer.next(command)),
+  svc: { Messages: vi.fn(async () => replayer.next('get_messages')), Respond: vi.fn(async () => {}) },
+  errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}))
+vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
+
+beforeEach(() => vi.clearAllMocks())
+
+/**
+ * Replays a recording through TabState: frames go to handle(), and each
+ * command the UI sent is repeated through the TabState method that sends it.
+ * The mocked bridge answers every call with the next recorded response to the
+ * same command, so refresh() and abort() see what the real UI saw.
+ * `at` runs after each line with the tab and that line.
+ */
+async function play(name: string, at?: (tab: TabState, line: Line, n: number) => void): Promise<TabState> {
+  const lines = recording(name)
+  let pos = 0
+  const next = (command: string) => {
+    const r = lines.slice(pos).find((l) => l.pipa === 'response' && l.command === command)
+    if (r?.error) throw new Error(r.error)
+    return r?.data
+  }
+  replayer.next = next
+
+  const tab = new TabState('tab-1', '/work/proj', next('get_state'))
+  for (; pos < lines.length; pos++) {
+    const l = lines[pos]
+    if (!l.pipa) tab.handle(l)
+    else if (l.pipa === 'sent') {
+      const p = l.params ?? {}
+      switch (l.command) {
+        case 'prompt': {
+          const mode = p.streamingBehavior === 'steer' || p.streamingBehavior === 'followUp' ? p.streamingBehavior : 'prompt'
+          await tab.send(String(p.message), mode)
+          break
+        }
+        case 'abort_and_restore_queue':
+          await tab.abort()
+          break
+        case 'extension_ui_response': {
+          const { id, ...response } = p
+          await tab.answer(String(id), response)
+          break
+        }
+        case 'get_messages':
+          await tab.loadHistory()
+          break
+        // get_state, get_session_stats and get_subagents come from refresh() and
+        // loadHistory(); the rest are sent by the Go side.
+      }
+    }
+    // Lets the refresh() calls that handle() starts finish against the mock.
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    at?.(tab, l, pos)
+  }
+  return tab
+}
+
+const finalText = (tab: TabState) => {
+  const last = tab.transcript.messages.at(-1)
+  return Array.isArray(last?.content) ? last.content.map((b: { text?: string }) => b.text ?? '').join('') : ''
+}
+
+test.each(['markdown', 'bash', 'write-edit', 'ask', 'approval', 'subagents', 'subagents-abort', 'queue-abort', 'reopen-edit', 'reopen-subagents'])(
+  '%s ends idle, without dialogs, toasts or streaming messages',
+  async (name) => {
+    const tab = await play(name)
+    expect(tab.busy).toBe(false)
+    expect(tab.activity).toBe('')
+    expect(tab.ui).toEqual([])
+    expect(tab.toasts).toEqual([])
+    expect(tab.queue).toEqual({ steering: [], followUp: [] })
+    expect(tab.transcript.messages.some((m) => m.streaming)).toBe(false)
+    expect(tab.closed).toBeNull()
+  },
+)
+
+describe('busy and commands', () => {
+  test('busy from agent_start until the session settles', async () => {
+    const seen: string[] = []
+    const tab = await play('markdown', (tab, l) => {
+      if (l.type === 'agent_start' || l.type === 'message_update' || l.type === 'session_settled') seen.push(`${l.type}:${tab.busy}`)
+    })
+    expect(seen[0]).toBe('agent_start:true')
+    expect(seen.filter((s) => s.startsWith('message_update')).every((s) => s.endsWith(':true'))).toBe(true)
+    expect(seen.at(-1)).toBe('session_settled:false')
+    expect(tab.title).toBe('Think about how to organize the project')
+  })
+
+  test('slash commands come from available_commands_update', async () => {
+    const tab = await play('markdown')
+    expect(tab.commands.length).toBeGreaterThan(0)
+    expect(tab.commands.every((c: { source?: string }) => c.source === 'builtin')).toBe(true)
+  })
+})
+
+describe('dialogs', () => {
+  test('tool approval waits in ui until answered', async () => {
+    let pending: unknown[] = []
+    let afterAnswer: unknown[] | undefined
+    await play('approval', (tab, l) => {
+      if (l.type === 'extension_ui_request' && l.method === 'select') pending = [...tab.ui]
+      if (l.pipa === 'sent' && l.command === 'extension_ui_response') afterAnswer = [...tab.ui]
+    })
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({
+      method: 'select',
+      approval: true,
+      title: 'Allow tool: bash\nCommand: echo approved',
+      options: ['Approve', 'Approve bash for this session', 'Deny'],
+    })
+    expect(afterAnswer).toEqual([])
+    expect(svc.Respond).toHaveBeenCalledWith('tab-1', { id: (pending[0] as { id: string }).id, value: 'Approve' })
+  })
+
+  test('ask form waits in ui until answered', async () => {
+    let pending: unknown[] = []
+    const tab = await play('ask', (tab, l) => {
+      if (l.type === 'extension_ui_request' && l.method === 'form') pending = [...tab.ui]
+    })
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({ method: 'form' })
+    expect(svc.Respond).toHaveBeenCalledWith('tab-1', { id: (pending[0] as { id: string }).id, data: { db: 'Postgres' } })
+    expect(finalText(tab)).toContain('"db": "Postgres"')
+  })
+
+  test('setWidget requests never become dialogs', async () => {
+    const tab = await play('subagents')
+    expect(tab.ui).toEqual([])
+  })
+})
+
+describe('subagents', () => {
+  test('list, status, progress and live transcript', async () => {
+    let runningMid = 0
+    const tab = await play('subagents', (tab, l) => {
+      if (l.type === 'subagent_progress') runningMid = Math.max(runningMid, tab.runningSubagents)
+    })
+    expect(runningMid).toBe(2)
+    const list = tab.subagentList
+    expect(list.map((s) => s.id).sort()).toEqual(['MapRoutes', 'ReviewTests'])
+    const task = Object.values(tab.transcript.tools).find((r) => r.name === 'task')
+    for (const s of list) {
+      expect(s.status).toBe('completed')
+      expect(s.agent).toBe('task')
+      expect(s.parentToolCallId).toBe(task?.id)
+      expect(s.progress).toBeDefined()
+      expect(s.endedAt).toBeGreaterThanOrEqual(s.startedAt)
+      const roles = s.transcript.messages.map((m) => m.role)
+      expect(roles).toContain('user')
+      expect(roles.at(-1)).toBe('assistant')
+      expect(s.transcript.messages.some((m) => m.streaming)).toBe(false)
+    }
+    expect(tab.runningSubagents).toBe(0)
+  })
+
+  test('abort leaves background subagents running to completion', async () => {
+    let atAbort: { busy: boolean; running: number } | undefined
+    const tab = await play('subagents-abort', (tab, l) => {
+      if (l.pipa === 'response' && l.command === 'abort_and_restore_queue') atAbort = { busy: tab.busy, running: tab.runningSubagents }
+    })
+    expect(atAbort).toEqual({ busy: false, running: 2 })
+    expect(tab.subagentList.map((s) => s.status)).toEqual(['completed', 'completed'])
+  })
+
+  test('reopening a conversation does not restore its subagents', async () => {
+    const tab = await play('reopen-subagents')
+    expect(tab.transcript.messages.length).toBe(6)
+    expect(tab.subagentList).toEqual([])
+  })
+})
+
+describe('queue and abort', () => {
+  test('a follow-up queued mid-reply goes back to the editor on abort', async () => {
+    let queued: unknown
+    const tab = await play('queue-abort', (tab, l) => {
+      if (l.type === 'queue_update' && Array.isArray(l.followUp) && l.followUp.length) queued = { ...tab.queue }
+    })
+    expect(queued).toEqual({ steering: [], followUp: ['then summarize it in one line'] })
+    expect(tab.editorText).toBe('then summarize it in one line')
+    expect(tab.transcript.messages.at(-1)?.stopReason).toBe('aborted')
+  })
+})
+
+test('reopen loads the saved transcript', async () => {
+  const tab = await play('reopen-edit')
+  expect(tab.loading).toBe(false)
+  expect(tab.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'user', 'assistant', 'toolResult', 'assistant'])
+  expect(Object.values(tab.transcript.tools).map((r) => `${r.name}:${r.status}`)).toEqual(['write:done', 'edit:done'])
+})

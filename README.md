@@ -100,8 +100,10 @@ The Go side manages one omp process per tab and forwards RPC commands from the U
 
 ```sh
 go test ./...
-cd frontend && npm run check
+cd frontend && npm run check && npm test
 ```
+
+The frontend tests replay conversations recorded from real omp sessions (`frontend/src/lib/__fixtures__`) through the transcript reducer and the tab state.
 
 ## License
 

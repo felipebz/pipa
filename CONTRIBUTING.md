@@ -24,6 +24,46 @@ PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_OMP_ARGS="--model fake/fake-model" .
 
 See `tools/fakemodel/main.go` for the messages it understands.
 
+## Recording a test scenario
+
+The frontend tests replay recordings of real omp sessions. To add one:
+
+1. Build pipa (`wails3 build`) and start the fake model in an empty agent folder:
+
+   ```sh
+   go run ./tools/fakemodel -agent-dir /tmp/pipa-rec/agent &
+   ```
+
+   For a scenario that needs omp settings (for example tool approvals), write them to `/tmp/pipa-rec/agent/config.yml` before opening the tab, e.g. `tools:\n  approvalMode: always-ask`.
+
+2. Run pipa with recording on, in a throwaway project folder:
+
+   ```sh
+   mkdir -p /tmp/pipa-rec/proj
+   PI_CODING_AGENT_DIR=/tmp/pipa-rec/agent PIPA_RECORD=/tmp/pipa-rec/out \
+     PIPA_OMP_ARGS="--model fake/fake-model" ./bin/pipa /tmp/pipa-rec/proj
+   ```
+
+3. Play the scenario in one tab, then close the tab (or pipa). Each tab writes `/tmp/pipa-rec/out/<tab>-<time>.ndjson`: one line per frame from omp, plus lines with a `pipa` field for the commands the UI sent and their responses.
+
+4. Clean it into a fixture:
+
+   ```sh
+   cd frontend
+   node scripts/sanitize-recording.mjs /tmp/pipa-rec/out/tab-1-….ndjson my-scenario
+   ```
+
+   This writes `src/lib/__fixtures__/my-scenario.ndjson`, with the project, agent and home folders replaced by `/work/proj`, `/home/user/.omp/agent` and `/home/user`, your user and host names replaced, the system prompt, tool dump, environment fields and your own skills and commands removed, timestamps shifted and random IDs renumbered.
+
+5. Check that nothing personal is left before committing, for example:
+
+   ```sh
+   grep -il -e "$(whoami)" -e "$(hostname)" -e AppData -e ':\\\\Users' -e ':/Users' src/lib/__fixtures__/*.ndjson   # no output
+   grep -oh '/home/[^"\\/ ]*' src/lib/__fixtures__/*.ndjson | sort -u   # only /home/user
+   ```
+
+6. Add assertions for it in `src/lib/transcript.test.ts` and `src/lib/tab.test.ts`. The streaming consistency tests pick up every fixture automatically.
+
 ## UI strings
 
 Every user-visible string goes through `t('key')`. Add each new key to both `frontend/src/lib/locales/en.ts` (the reference) and `frontend/src/lib/locales/pt-BR.ts`; `svelte-check` reports missing keys.
@@ -33,5 +73,5 @@ Every user-visible string goes through `t('key')`. Add each new key to both `fro
 ```sh
 go vet ./...
 go test ./...
-cd frontend && npm run check
+cd frontend && npm run check && npm test
 ```
