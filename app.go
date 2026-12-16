@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -276,14 +277,37 @@ func ompExecutable() string {
 		return p
 	}
 	// GUI launchers often start with a minimal PATH.
-	home, _ := os.UserHomeDir()
-	for _, dir := range []string{".bun/bin", ".local/bin", ".npm-global/bin", ".omp/bin"} {
-		p := filepath.Join(home, dir, "omp")
+	for _, p := range ompCandidates() {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
 			return p
 		}
 	}
 	return "omp"
+}
+
+func ompCandidates() []string {
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS != "windows" {
+		var out []string
+		for _, dir := range []string{".bun/bin", ".local/bin", ".npm-global/bin", ".omp/bin"} {
+			out = append(out, filepath.Join(home, dir, "omp"))
+		}
+		return out
+	}
+	var out []string
+	// Locations used by omp's install.ps1, bun install -g and npm install -g.
+	// npm also writes omp.ps1, which needs PowerShell to run.
+	if dir := os.Getenv("PI_INSTALL_DIR"); dir != "" {
+		out = append(out, filepath.Join(dir, "omp.exe"))
+	}
+	if dir := os.Getenv("LOCALAPPDATA"); dir != "" {
+		out = append(out, filepath.Join(dir, "omp", "omp.exe"))
+	}
+	out = append(out, filepath.Join(home, ".bun", "bin", "omp.exe"))
+	if dir := os.Getenv("APPDATA"); dir != "" {
+		out = append(out, filepath.Join(dir, "npm", "omp.cmd"))
+	}
+	return out
 }
 
 // persisted is the small amount of state kept between runs.
