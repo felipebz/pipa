@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { setContext } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { t } from '../lib/i18n.svelte'
   import Message from './Message.svelte'
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
 
   let { tab, onOpenSubagent }: { tab: TabState; onOpenSubagent: (id: string) => void } = $props()
+  setContext<ConversationLinks>(conversationLinks, { cwd: () => tab.cwd, fail: (m) => tab.toast('error', m) })
 
   let scroller: HTMLDivElement
   let inner: HTMLDivElement

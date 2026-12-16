@@ -5,12 +5,15 @@
   import { duration, money, tokens } from '../lib/format'
   import Message from './Message.svelte'
   import { addNote } from '../lib/transcript'
+  import { setContext } from 'svelte'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
 
   let {
     tab,
     selected = $bindable(null),
     onClose,
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
+  setContext<ConversationLinks>(conversationLinks, { cwd: () => tab.cwd, fail: (m) => tab.toast('error', m) })
 
   const list = $derived(tab.subagentList)
   const current = $derived<Subagent | undefined>(selected ? tab.subagents[selected] : undefined)

@@ -1,0 +1,88 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// OpenPath opens a local file a link in a reply points to: target is the
+// link as written, a path relative to base (the conversation's folder), an
+// absolute path or a file:// URL. Documents open in their default app,
+// folders in the file manager; anything else, which could run code, is only
+// shown in its folder.
+func (s *OmpService) OpenPath(base, target string) error {
+	path, err := resolveLink(base, target)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("not found: %s", path)
+		}
+		return err
+	}
+	app := application.Get()
+	switch {
+	case info.IsDir():
+		return app.Env.OpenFileManager(path, false)
+	case documents[strings.ToLower(filepath.Ext(path))]:
+		return app.Browser.OpenFile(path)
+	default:
+		return app.Env.OpenFileManager(path, true)
+	}
+}
+
+// resolveLink turns a link target into an absolute file path. A query or
+// fragment is dropped: they mean nothing to a file.
+func resolveLink(base, target string) (string, error) {
+	target = strings.TrimSpace(target)
+	if strings.HasPrefix(strings.ToLower(target), "file:") {
+		u, err := url.Parse(target)
+		if err != nil {
+			return "", err
+		}
+		p := u.Path
+		// file:///C:/x has the path /C:/x; file://server/share/x is a UNC path.
+		if runtime.GOOS == "windows" {
+			if u.Host != "" && u.Host != "localhost" {
+				p = `\\` + u.Host + p
+			} else if len(p) > 2 && p[0] == '/' && p[2] == ':' {
+				p = p[1:]
+			}
+		}
+		return filepath.Clean(filepath.FromSlash(p)), nil
+	}
+	if i := strings.IndexAny(target, "?#"); i >= 0 {
+		target = target[:i]
+	}
+	if p, err := url.PathUnescape(target); err == nil {
+		target = p
+	}
+	if target == "" {
+		return "", errors.New("empty link")
+	}
+	target = filepath.FromSlash(target)
+	if filepath.IsAbs(target) {
+		return filepath.Clean(target), nil
+	}
+	if !filepath.IsAbs(base) {
+		return "", fmt.Errorf("no folder to resolve %s against", target)
+	}
+	return filepath.Join(base, target), nil
+}
+
+// documents are the file types a link opens in their default app; other
+// files only show in their folder.
+var documents = map[string]bool{
+	".html": true, ".htm": true, ".pdf": true, ".txt": true, ".md": true, ".csv": true, ".json": true,
+	".xml": true, ".log": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
+	".svg": true, ".docx": true, ".xlsx": true, ".pptx": true,
+}

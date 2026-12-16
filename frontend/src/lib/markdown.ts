@@ -134,14 +134,38 @@ export function renderMarkdown(src: string): string {
   if (hit != null) return hit
   const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, {
     ADD_ATTR: ['data-copy'],
+    ALLOWED_URI_REGEXP: allowedUri,
   })
   if (cache.size > 400) cache.clear()
   cache.set(key, html)
   return html
 }
 
+// DOMPurify's default list plus file: URLs and Windows drive paths (C:\x),
+// which it would read as an unknown scheme and drop.
+const allowedUri =
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|file):|[a-z]:[\\/]|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
+
+/**
+ * Context key for the conversation a reply belongs to: its folder, which
+ * relative file links resolve against, and where to report a link that
+ * cannot open.
+ */
+export const conversationLinks = Symbol('conversationLinks')
+export interface ConversationLinks {
+  cwd(): string
+  fail(message: string): void
+}
+
+/** Where links in a reply lead: web pages, or files of the conversation. */
+export interface LinkTarget {
+  openUrl(url: string): void
+  /** A local file link as written: relative to the conversation folder, absolute or file:. */
+  openPath(href: string): void
+}
+
 /** Handles clicks on copy buttons and links inside rendered markdown. */
-export function markdownClick(ev: MouseEvent, openUrl: (u: string) => void) {
+export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   const target = ev.target as HTMLElement
   const copy = target.closest('[data-copy]')
   if (copy) {
@@ -153,8 +177,13 @@ export function markdownClick(ev: MouseEvent, openUrl: (u: string) => void) {
     return
   }
   const a = target.closest('a') as HTMLAnchorElement | null
-  if (a?.href) {
-    ev.preventDefault()
-    if (/^https?:/.test(a.href)) openUrl(a.href)
+  if (!a) return
+  ev.preventDefault()
+  // a.href resolves a relative link against the app's own page; the
+  // attribute keeps what the reply wrote.
+  const href = a.getAttribute('href')?.trim() ?? ''
+  if (/^https?:/i.test(href)) links.openUrl(href)
+  else if (/^(?:file:|[a-z]:[\\/])/i.test(href) || (href && !href.startsWith('#') && !/^[a-z][a-z0-9+.-]*:/i.test(href))) {
+    links.openPath(href)
   }
 }
