@@ -25,6 +25,7 @@
 
   function elapsed(s: Subagent) {
     if (s.progress?.durationMs != null) return duration(s.progress.durationMs)
+    if (s.fromHistory) return ''
     return duration((s.endedAt ?? Date.now()) - s.startedAt)
   }
 

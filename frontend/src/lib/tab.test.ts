@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { recording, type Line } from './__fixtures__/recordings'
-import { svc } from './bridge'
+import { frames, names, recording, type Line } from './__fixtures__/recordings'
+import { call, svc } from './bridge'
 import { TabState } from './tab.svelte'
+import { newTranscript } from './transcript'
 
 // The recording being replayed answers every bridge call.
-const replayer = vi.hoisted(() => ({ next: (_command: string): unknown => undefined }))
+const replayer = vi.hoisted(() => ({ next: (_command: string, _params?: Record<string, unknown>): unknown => undefined }))
 vi.mock('./bridge', () => ({
-  call: vi.fn(async (_tab: string, command: string) => replayer.next(command)),
-  svc: { Messages: vi.fn(async () => replayer.next('get_messages')), Respond: vi.fn(async () => {}) },
+  call: vi.fn(async (_tab: string, command: string, params?: Record<string, unknown>) => replayer.next(command, params)),
+  svc: {
+    Messages: vi.fn(async () => replayer.next('get_messages')),
+    Respond: vi.fn(async () => {}),
+    SubagentTranscript: vi.fn(async () => []),
+  },
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
@@ -70,7 +75,7 @@ const finalText = (tab: TabState) => {
   return Array.isArray(last?.content) ? last.content.map((b: { text?: string }) => b.text ?? '').join('') : ''
 }
 
-test.each(['markdown', 'bash', 'write-edit', 'ask', 'approval', 'subagents', 'subagents-abort', 'queue-abort', 'reopen-edit', 'reopen-subagents'])(
+test.each(names)(
   '%s ends idle, without dialogs, toasts or streaming messages',
   async (name) => {
     const tab = await play(name)
@@ -139,6 +144,13 @@ describe('dialogs', () => {
   })
 })
 
+/** What omp saved for subagent id: the messages its live events ended with. */
+function savedTranscript(name: string, id: string): unknown[] {
+  return frames(name).flatMap((f) =>
+    f.type === 'subagent_event' && f.payload?.id === id && f.payload.event?.type === 'message_end' ? [f.payload.event.message] : [],
+  )
+}
+
 describe('subagents', () => {
   test('list, status, progress and live transcript', async () => {
     let runningMid = 0
@@ -172,10 +184,49 @@ describe('subagents', () => {
     expect(tab.subagentList.map((s) => s.status)).toEqual(['completed', 'completed'])
   })
 
-  test('reopening a conversation does not restore its subagents', async () => {
+  test('reopening a conversation with cancelled subagents shows them cancelled', async () => {
+    const tab = await play('reopen-cancelled')
+    expect(tab.subagentList.map((s) => [s.id, s.status, s.fromHistory])).toEqual(
+      expect.arrayContaining([
+        ['MapRoutes', 'aborted', true],
+        ['ReviewTests', 'aborted', true],
+      ]),
+    )
+    expect(tab.runningSubagents).toBe(0)
+  })
+
+  test('a live subagent transcript is read through omp', async () => {
+    const tab = await play('subagents')
+    tab.subagents.MapRoutes.transcript = newTranscript()
+    await tab.loadSubagentTranscript('MapRoutes')
+    expect(call).toHaveBeenCalledWith('tab-1', 'get_subagent_messages', { subagentId: 'MapRoutes' })
+    expect(svc.SubagentTranscript).not.toHaveBeenCalled()
+  })
+
+  test('reopening a conversation restores its subagents from history', async () => {
     const tab = await play('reopen-subagents')
     expect(tab.transcript.messages.length).toBe(6)
-    expect(tab.subagentList).toEqual([])
+    const task = Object.values(tab.transcript.tools).find((r) => r.name === 'task')
+    const list = [...tab.subagentList].sort((a, b) => a.index - b.index)
+    expect(list.map((s) => [s.id, s.agent, s.status, s.assignment, s.progress?.durationMs])).toEqual([
+      ['MapRoutes', 'task', 'completed', "List the project's HTTP routes.", 1066],
+      ['ReviewTests', 'task', 'completed', 'Review the test coverage.', 1070],
+    ])
+    for (const s of list) {
+      expect(s.fromHistory).toBe(true)
+      expect(s.parentToolCallId).toBe(task?.id)
+      expect(s.endedAt).toBe(s.startedAt + s.progress.durationMs)
+    }
+    expect(tab.runningSubagents).toBe(0)
+
+    // The panel opens the transcript omp saved next to the session file.
+    const saved = savedTranscript('subagents', 'MapRoutes')
+    vi.mocked(svc.SubagentTranscript).mockResolvedValueOnce(saved)
+    await tab.loadSubagentTranscript('MapRoutes')
+    expect(svc.SubagentTranscript).toHaveBeenCalledWith(tab.state.sessionFile, 'MapRoutes')
+    expect(call).not.toHaveBeenCalledWith('tab-1', 'get_subagent_messages', expect.anything())
+    expect(tab.subagents.MapRoutes.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(saved.length).toBe(2)
   })
 })
 

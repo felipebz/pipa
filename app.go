@@ -202,6 +202,17 @@ func (s *OmpService) Messages(id string) (json.RawMessage, error) {
 	return json.Marshal(msgs)
 }
 
+// SubagentTranscript returns the messages of subagent id of the saved
+// session in sessionFile, in the shape of get_messages. It serves subagents
+// of a reopened conversation, which the tab's omp process never ran.
+func (s *OmpService) SubagentTranscript(sessionFile, id string) (json.RawMessage, error) {
+	msgs, err := agent.SubagentMessages(sessionFile, id)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(msgs)
+}
+
 // Respond answers an extension UI request.
 func (s *OmpService) Respond(id string, response map[string]any) error {
 	tab, err := s.tab(id)

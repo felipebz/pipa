@@ -1,0 +1,110 @@
+// Subagents of a saved conversation, rebuilt from its messages. A reopened
+// conversation runs in a new omp process, whose get_subagents knows nothing
+// about the subagents the old one ran.
+//
+// Sources (omp packages/coding-agent/src):
+// - the `task` tool result's details (TaskToolDetails in task/task-details.ts):
+//   `results` (SingleResult) for tasks that ran in the foreground, `progress`
+//   (AgentProgress) for every task, the only record of background ones;
+// - for background tasks, the `async-result` custom message that delivers them
+//   (session/async-job-delivery.ts), whose details.jobs carry the final status
+//   and duration. A cancelled task's job reads "failed" there; the
+//   <task-result status="cancelled"> envelope in the message text
+//   (prompts/tools/task-summary.md, task/result-summary.ts) tells them apart.
+
+export interface HistorySubagent {
+  id: string
+  agent: string
+  index: number
+  status: string
+  task?: string
+  assignment?: string
+  description?: string
+  parentToolCallId: string
+  /** when the task tool returned */
+  startedAt: number
+  durationMs?: number
+  cost?: number
+}
+
+type Rec = Record<string, unknown>
+const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v)
+const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const recs = (v: unknown) => (Array.isArray(v) ? v.filter(isRec) : [])
+
+/** SingleResult has no status field: omp derives it from these. */
+function resultStatus(r: Rec): string {
+  if (r.aborted) return 'aborted'
+  return r.exitCode === 0 && !r.error ? 'completed' : 'failed'
+}
+
+/** AsyncJob statuses ("running" | "completed" | "failed" | "cancelled") as subagent statuses. */
+function jobStatus(status: unknown): string | undefined {
+  if (status === 'cancelled') return 'aborted'
+  return status === 'completed' || status === 'failed' ? status : undefined
+}
+
+export function subagentsFromHistory(messages: unknown[]): HistorySubagent[] {
+  const byId = new Map<string, HistorySubagent>()
+  for (const m of messages) {
+    if (!isRec(m)) continue
+    const details = m.details
+    if (m.role === 'toolResult' && m.toolName === 'task' && isRec(details)) {
+      const parent = str(m.toolCallId) ?? ''
+      const at = num(m.timestamp) ?? 0
+      const background = isRec(details.async)
+      for (const p of recs(details.progress)) {
+        const id = str(p.id)
+        if (!id) continue
+        byId.set(id, {
+          id,
+          agent: str(p.agent) ?? 'task',
+          index: num(p.index) ?? 0,
+          // A background task's progress is its state at spawn; the status
+          // comes from its async-result below. None arriving means the old
+          // process ended before the task did.
+          status: background ? 'aborted' : (str(p.status) ?? 'completed'),
+          task: str(p.task),
+          assignment: str(p.assignment),
+          description: str(p.description),
+          parentToolCallId: parent,
+          startedAt: at,
+          durationMs: background ? undefined : num(p.durationMs),
+          cost: background ? undefined : num(p.cost),
+        })
+      }
+      for (const r of recs(details.results)) {
+        const id = str(r.id)
+        if (!id) continue
+        const prev = byId.get(id)
+        const usage = isRec(r.usage) ? r.usage : undefined
+        byId.set(id, {
+          id,
+          agent: str(r.agent) ?? prev?.agent ?? 'task',
+          index: num(r.index) ?? prev?.index ?? 0,
+          status: resultStatus(r),
+          task: str(r.task) ?? prev?.task,
+          assignment: str(r.assignment) ?? prev?.assignment,
+          description: str(r.description) ?? prev?.description,
+          parentToolCallId: parent,
+          startedAt: at,
+          durationMs: num(r.durationMs) ?? prev?.durationMs,
+          cost: (isRec(usage?.cost) ? num(usage.cost.total) : undefined) ?? prev?.cost,
+        })
+      }
+    } else if (m.role === 'custom' && m.customType === 'async-result' && isRec(details)) {
+      const text = typeof m.content === 'string' ? m.content : recs(m.content).map((b) => str(b.text) ?? '').join('')
+      for (const job of recs(details.jobs)) {
+        if (job.type !== undefined && job.type !== 'task') continue
+        const s = byId.get(str(job.agentId) ?? str(job.jobId) ?? '')
+        const status = jobStatus(job.status)
+        if (!s || !status) continue
+        const cancelled = new RegExp(`<task-result id="${s.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*\\sstatus="cancelled"`).test(text)
+        s.status = cancelled ? 'aborted' : status
+        s.durationMs = num(job.durationMs) ?? s.durationMs
+      }
+    }
+  }
+  return [...byId.values()]
+}

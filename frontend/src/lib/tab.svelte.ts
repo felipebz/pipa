@@ -2,6 +2,7 @@ import { call, errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
 import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
+import { subagentsFromHistory } from './subagents'
 
 export interface UiRequest {
   id: string
@@ -21,6 +22,8 @@ export interface Subagent {
   sessionFile?: string
   progress?: any
   detached?: boolean
+  /** rebuilt from a saved conversation; omp in this tab never ran it */
+  fromHistory?: boolean
   transcript: Transcript
   startedAt: number
   endedAt?: number
@@ -82,6 +85,18 @@ export class TabState {
       this.transcript = fromHistory(msgs ?? [])
       const list = (await call(this.id, 'get_subagents')) as any
       for (const s of list?.subagents ?? list ?? []) this.upsertSubagent(s)
+      for (const h of subagentsFromHistory(msgs ?? [])) {
+        if (this.subagents[h.id]) continue
+        const { durationMs, cost, startedAt, ...rest } = h
+        this.subagents[h.id] = {
+          ...rest,
+          fromHistory: true,
+          transcript: newTranscript(),
+          startedAt,
+          endedAt: durationMs != null ? startedAt + durationMs : undefined,
+          progress: { durationMs, cost },
+        }
+      }
     } catch (e) {
       this.toast('error', t('tab.historyFailed', { error: errorText(e) }))
     } finally {
@@ -142,13 +157,19 @@ export class TabState {
     this.subagents[p.id] = s
   }
 
-  /** Loads a finished subagent's transcript from disk when no live events were seen. */
+  /**
+   * Loads a subagent's transcript from disk when no live events were seen:
+   * through omp for the subagents it ran, from the session folder for the
+   * ones of a reopened conversation.
+   */
   async loadSubagentTranscript(id: string) {
     const s = this.subagents[id]
     if (!s || s.transcript.messages.length > 0) return
     try {
-      const r = (await call(this.id, 'get_subagent_messages', { subagentId: id })) as any
-      if (r?.messages?.length) s.transcript = fromHistory(r.messages)
+      const messages = s.fromHistory
+        ? ((await svc.SubagentTranscript(this.state?.sessionFile ?? '', id)) as any[])
+        : ((await call(this.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
+      if (messages?.length) s.transcript = fromHistory(messages)
     } catch {
       /* not available */
     }
