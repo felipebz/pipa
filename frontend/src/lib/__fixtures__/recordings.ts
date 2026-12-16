@@ -5,7 +5,7 @@
 const files = import.meta.glob('./*.ndjson', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 export interface Line {
-  /** set on lines the UI side wrote: start, sent, response, closed */
+  /** set on lines the UI side wrote: start, sent, response, crash, restarting, restart_failed, restarted, stopped, closed */
   pipa?: string
   command?: string
   params?: Record<string, unknown>

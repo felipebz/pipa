@@ -177,7 +177,7 @@
       onkeydown={key}
       rows="1"
       placeholder={tab.busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
-      disabled={!!tab.closed}
+      disabled={tab.blocked}
     ></textarea>
     <div class="bar">
       <div class="pop">
@@ -212,7 +212,7 @@
       {#if tab.busy}
         <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
       {:else}
-        <button class="btn primary send" onclick={() => submit()} disabled={!text.trim()} title={t('composer.sendHint')}>↑</button>
+        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || !text.trim()} title={t('composer.sendHint')}>↑</button>
       {/if}
     </div>
   </div>

@@ -12,6 +12,7 @@ vi.mock('./bridge', () => ({
     Messages: vi.fn(async () => replayer.next('get_messages')),
     Respond: vi.fn(async () => {}),
     SubagentTranscript: vi.fn(async () => []),
+    RestartTab: vi.fn(async () => {}),
   },
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
@@ -313,4 +314,68 @@ test('reopen loads the saved transcript', async () => {
   expect(tab.loading).toBe(false)
   expect(tab.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'user', 'assistant', 'toolResult', 'assistant'])
   expect(Object.values(tab.transcript.tools).map((r) => `${r.name}:${r.status}`)).toEqual(['write:done', 'edit:done'])
+})
+
+describe('restart after omp crashes', () => {
+  test('a crash mid-reply drops its dialogs and blocks the composer; the restart reloads the conversation', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.handle({ type: 'agent_start' })
+    tab.handle({ type: 'extension_ui_request', id: 'ui-1', method: 'select', title: 'Allow tool: bash', options: ['Approve', 'Deny'] })
+    tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', status: 'running' } })
+    expect(tab.ui).toHaveLength(1)
+
+    tab.onRestarting(1, 3, 'omp exited: exit status 1\nboom')
+    expect(tab.restarting).toEqual({ attempt: 1, max: 3, reason: 'omp exited: exit status 1\nboom' })
+    expect(tab.blocked).toBe(true)
+    expect(tab.ui).toEqual([])
+    expect(tab.busy).toBe(false)
+    expect(tab.working).toBe(false)
+    expect(tab.subagents.Scout.status).toBe('aborted')
+    // A second failed attempt is the same incident: the reply stays lost.
+    tab.onRestarting(2, 3, 'omp failed to start')
+
+    // The new omp answers as in a reopened conversation with subagents.
+    const lines = recording('reopen-subagents')
+    replayer.next = (command) => lines.find((l) => l.pipa === 'response' && l.command === command)?.data
+    await tab.onRestarted(replayer.next('get_state'), false)
+    expect(tab.restarting).toBeNull()
+    expect(tab.blocked).toBe(false)
+    expect(svc.Messages).toHaveBeenCalledWith('tab-1')
+    // The saved conversation, then the note.
+    expect(tab.transcript.messages).toHaveLength(7)
+    expect(tab.transcript.messages.at(-1)).toMatchObject({ role: 'error', content: 'tab.restartedLost' })
+    // Subagents come back from the history, as when reopening the conversation.
+    expect(tab.subagentList.map((s) => [s.id, s.fromHistory]).sort()).toEqual([
+      ['MapRoutes', true],
+      ['ReviewTests', true],
+    ])
+  })
+
+  test('a restart while idle on an unsaved conversation starts a new session and says so', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.onRestarting(1, 3, 'omp exited: signal: killed')
+    replayer.next = (command) => (command === 'get_messages' ? [] : undefined)
+    await tab.onRestarted({ sessionFile: '/s/new.jsonl' }, true)
+    expect(tab.transcript.messages.map((m) => [m.role, m.content])).toEqual([
+      ['info', 'tab.restarted'],
+      ['error', 'tab.restartedNewSession'],
+    ])
+  })
+
+  test('after the last attempt fails the tab stays closed until reopened in place', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.onRestarting(3, 3, 'omp exited: exit status 1')
+    tab.onClosed('omp exited: exit status 1')
+    expect(tab.restarting).toBeNull()
+    expect(tab.closed).toBe('omp exited: exit status 1')
+    expect(tab.blocked).toBe(true)
+    expect(tab.transcript.messages.at(-1)?.role).toBe('error')
+
+    await tab.reopen()
+    expect(svc.RestartTab).toHaveBeenCalledWith('tab-1')
+    // The same tab goes through restarting and restarted again.
+    tab.onRestarting(1, 3, '')
+    expect(tab.closed).toBeNull()
+    expect(tab.blocked).toBe(true)
+  })
 })

@@ -1,5 +1,5 @@
-// Package agent runs one `omp --mode rpc-ui` process per tab and relays its
-// frames to the UI in small batches.
+// Package agent runs one `omp --mode rpc-ui` process per tab, relays its
+// frames to the UI in small batches and restarts it when it crashes.
 package agent
 
 import (
@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,9 +21,35 @@ import (
 // per display frame instead of one per token.
 const flushInterval = 16 * time.Millisecond
 
-// Sink receives frame batches and the end of a tab's process.
+// After a crash omp is restarted after each of these delays in turn; when the
+// last attempt fails too, the tab stops for good. A crash less than
+// stableAfter after a (re)start counts as one more failure of the same run.
+var (
+	restartDelays = []time.Duration{time.Second, 3 * time.Second, 10 * time.Second}
+	stableAfter   = time.Minute
+)
+
+var (
+	// ErrRestarting is returned by calls made while omp is being restarted.
+	ErrRestarting = errors.New("omp is restarting")
+	// ErrStopped is returned once omp could not be restarted; Restart tries again.
+	ErrStopped = errors.New("omp is not running")
+	// ErrTabClosed is returned after Close.
+	ErrTabClosed = errors.New("tab is closed")
+)
+
+// Sink receives a tab's frames and the changes of its process.
 type Sink interface {
 	Frames(tabID string, frames []json.RawMessage)
+	// Restarting reports that omp stopped and restart attempt n of max is
+	// coming. reason says how it ended, with the end of its stderr; it is
+	// empty when Restart asked for it.
+	Restarting(tabID string, attempt, max int, reason string)
+	// Restarted reports a new omp process on the same session, or on a new
+	// one when the old session had no file yet (newSession). state is its
+	// get_state.
+	Restarted(tabID string, state json.RawMessage, newSession bool)
+	// Closed reports that omp stopped and could not be restarted.
 	Closed(tabID string, reason string)
 }
 
@@ -36,42 +63,79 @@ type Options struct {
 	RecordDir  string   // when set, the tab's traffic is recorded there
 }
 
-// Tab is one live omp process.
+// Tab is one conversation tab and the omp process serving it, which it
+// replaces when it crashes. Its ID and recording outlive the processes.
 type Tab struct {
-	ID     string
-	Cwd    string
-	client *omprpc.Client
-	tree   *processTree
-	rec    *recorder
-	sink   Sink
+	ID   string
+	Cwd  string
+	opts Options
+	rec  *recorder
+	sink Sink
+	// ctx ends with Close; it cancels restart delays and starts.
+	ctx    context.Context
+	cancel context.CancelFunc
 
-	mu     sync.Mutex
-	closed bool
-	done   chan struct{}
+	mu sync.Mutex
+	// proc is the live process: nil while restarting and once stopped.
+	proc *process
+	// stopped: omp could not be restarted and no supervisor runs.
+	stopped bool
+	closed  bool
+	// sessionFile is the last session omp reported, for restarts.
+	sessionFile string
+	// done closes when the current supervisor ends.
+	done chan struct{}
+}
+
+// process is one omp process.
+type process struct {
+	client  *omprpc.Client
+	cmd     *exec.Cmd
+	stderr  *stderrTail
+	tree    *processTree
+	started time.Time
+
+	stopOnce sync.Once
+	ended    string
 }
 
 // Start launches omp in rpc-ui mode and subscribes to the frames the UI needs.
 func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
-	exe := opts.Executable
-	if exe == "" {
-		exe = "omp"
-	}
-	args := append([]string{"--mode", "rpc-ui", "--no-title"}, opts.ExtraArgs...)
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = opts.Cwd
-	cmd.Env = append(os.Environ(), opts.Env...)
-	cmd.Stderr = &stderrTail{}
-	HideConsole(cmd)
-
 	rec, err := newRecorder(opts.RecordDir, opts.ID)
 	if err != nil {
 		return nil, fmt.Errorf("recording: %w", err)
 	}
 	// The sanitizer reads these to replace personal paths.
 	rec.mark("start", map[string]any{"cwd": opts.Cwd, "agentDir": AgentDir()})
+	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
+	t.ctx, t.cancel = context.WithCancel(context.Background())
+	p, err := t.launch(ctx)
+	if err != nil {
+		t.cancel()
+		rec.close()
+		return nil, err
+	}
+	t.proc = p
+	go t.supervise(p, t.done)
+	return t, nil
+}
+
+// launch starts an omp process and subscribes to the frames the UI needs.
+func (t *Tab) launch(ctx context.Context) (*process, error) {
+	exe := t.opts.Executable
+	if exe == "" {
+		exe = "omp"
+	}
+	args := append([]string{"--mode", "rpc-ui", "--no-title"}, t.opts.ExtraArgs...)
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = t.opts.Cwd
+	cmd.Env = append(os.Environ(), t.opts.Env...)
+	stderr := &stderrTail{}
+	cmd.Stderr = stderr
+	HideConsole(cmd)
+
 	tree, err := newProcessTree()
 	if err != nil {
-		rec.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
 	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
@@ -79,8 +143,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	client, err := omprpc.Start(startCtx, cmd)
 	if err != nil {
 		tree.close()
-		rec.close()
-		if tail := cmd.Stderr.(*stderrTail).String(); tail != "" {
+		if tail := stderr.lastLines(20); tail != "" {
 			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, tail)
 		}
 		return nil, fmt.Errorf("omp failed to start: %w", err)
@@ -92,52 +155,84 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	if err := tree.add(cmd.Process); err != nil {
 		_ = client.Close()
 		tree.close()
-		rec.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, client: client, tree: tree, rec: rec, sink: sink, done: make(chan struct{})}
-	go t.pump()
+	p := &process{client: client, cmd: cmd, stderr: stderr, tree: tree, started: time.Now()}
 
 	// Full subagent events power the live transcript in the subagent panel;
 	// delta projection keeps the main stream small.
-	if _, err := t.Call(ctx, "set_subagent_subscription", map[string]any{"level": "events"}); err != nil {
-		t.Close()
+	if _, err := t.callOn(ctx, p, "set_subagent_subscription", map[string]any{"level": "events"}); err != nil {
+		p.stop()
 		return nil, err
 	}
-	if _, err := t.Call(ctx, "set_event_filter", map[string]any{"events": nil, "messageUpdates": "delta"}); err != nil {
-		t.Close()
+	if _, err := t.callOn(ctx, p, "set_event_filter", map[string]any{"events": nil, "messageUpdates": "delta"}); err != nil {
+		p.stop()
 		return nil, err
 	}
-	return t, nil
+	return p, nil
 }
 
-// Call sends one command and returns its response data.
+// Call sends one command and returns its response data. It fails at once
+// with ErrRestarting while omp is being restarted.
 func (t *Tab) Call(ctx context.Context, command string, params any) (json.RawMessage, error) {
+	p, err := t.current()
+	if err != nil {
+		return nil, err
+	}
+	return t.callOn(ctx, p, command, params)
+}
+
+func (t *Tab) callOn(ctx context.Context, p *process, command string, params any) (json.RawMessage, error) {
 	timeout := 30 * time.Second
 	switch command {
 	case "compact", "handoff", "bash", "navigate_tree", "get_available_models", "login":
 		timeout = 10 * time.Minute
 	}
-	if t.rec == nil {
-		return t.client.Call(ctx, command, params, timeout)
-	}
 	t.rec.sent(command, params)
-	data, err := t.client.Call(ctx, command, params, timeout)
-	var v any
-	if len(data) > 0 {
-		v = data
+	data, err := p.client.Call(ctx, command, params, timeout)
+	if t.rec != nil {
+		var v any
+		if len(data) > 0 {
+			v = data
+		}
+		t.rec.response(command, v, err)
 	}
-	t.rec.response(command, v, err)
+	if err == nil && command == "get_state" {
+		var s struct {
+			SessionFile string `json:"sessionFile"`
+		}
+		if json.Unmarshal(data, &s) == nil {
+			t.mu.Lock()
+			t.sessionFile = s.SessionFile
+			t.mu.Unlock()
+		}
+	}
 	return data, err
+}
+
+// current returns the live process, or why there is none.
+func (t *Tab) current() (*process, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch {
+	case t.closed:
+		return nil, ErrTabClosed
+	case t.stopped:
+		return nil, ErrStopped
+	case t.proc == nil:
+		return nil, ErrRestarting
+	}
+	return t.proc, nil
 }
 
 // Messages returns the whole transcript of the active session.
 func (t *Tab) Messages(ctx context.Context) ([]omprpc.AgentMessage, error) {
-	if t.rec == nil {
-		return t.client.GetMessages(ctx)
+	p, err := t.current()
+	if err != nil {
+		return nil, err
 	}
 	t.rec.sent("get_messages", nil)
-	msgs, err := t.client.GetMessages(ctx)
+	msgs, err := p.client.GetMessages(ctx)
 	t.rec.response("get_messages", msgs, err)
 	return msgs, err
 }
@@ -184,11 +279,33 @@ func (t *Tab) Respond(raw map[string]any) error {
 	if err != nil {
 		return err
 	}
+	p, err := t.current()
+	if err != nil {
+		return err
+	}
 	t.rec.sent("extension_ui_response", raw)
-	return t.client.Send(variant)
+	return p.client.Send(variant)
 }
 
-// Close stops the process and waits for the frame pump to finish.
+// Restart starts omp again after it could not be restarted on its own, on
+// the same tab and session, reporting progress to the sink as after a crash.
+func (t *Tab) Restart() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch {
+	case t.closed:
+		return ErrTabClosed
+	case !t.stopped:
+		return errors.New("omp is already running")
+	}
+	t.stopped = false
+	t.done = make(chan struct{})
+	go t.supervise(nil, t.done)
+	return nil
+}
+
+// Close stops the process, cancels a restart in progress and waits for both.
+// The process stopping because of Close is never restarted.
 func (t *Tab) Close() {
 	t.mu.Lock()
 	if t.closed {
@@ -196,16 +313,132 @@ func (t *Tab) Close() {
 		return
 	}
 	t.closed = true
+	p, done := t.proc, t.done
 	t.mu.Unlock()
-	_ = t.client.Close()
-	t.tree.close()
-	<-t.done
+	t.cancel()
+	if p != nil {
+		// The supervisor sees the end of the stream and finishes the teardown.
+		_ = p.client.Close()
+	}
+	<-done
+	t.rec.mark("closed", map[string]any{"reason": ""})
 	t.rec.close()
 }
 
-func (t *Tab) pump() {
-	defer close(t.done)
-	frames := t.client.Frames()
+// supervise relays p's frames until it ends and restarts it after a crash;
+// with p nil it starts with a restart (Restart). It closes done when the tab
+// closes or omp cannot be restarted.
+func (t *Tab) supervise(p *process, done chan struct{}) {
+	defer close(done)
+	manual := p == nil
+	failures := 0
+	reason := ""
+	for {
+		if p != nil {
+			t.pump(p)
+			reason = p.stop()
+			t.mu.Lock()
+			t.proc = nil
+			closed := t.closed
+			t.mu.Unlock()
+			if closed {
+				return
+			}
+			t.rec.mark("crash", map[string]any{"reason": reason})
+			if time.Since(p.started) >= stableAfter {
+				failures = 0
+			}
+			p = nil
+			manual = false
+		}
+		failures++
+		if failures > len(restartDelays) {
+			t.stop(reason)
+			return
+		}
+		t.rec.mark("restarting", map[string]any{"attempt": failures})
+		t.sink.Restarting(t.ID, failures, len(restartDelays), reason)
+		delay := restartDelays[failures-1]
+		if manual && failures == 1 {
+			delay = 0
+		}
+		if !sleep(t.ctx, delay) {
+			return
+		}
+		np, state, fresh, err := t.relaunch()
+		if err != nil {
+			if t.ctx.Err() != nil {
+				return
+			}
+			reason = err.Error()
+			t.rec.mark("restart_failed", map[string]any{"error": reason})
+			continue
+		}
+		t.mu.Lock()
+		if t.closed {
+			t.mu.Unlock()
+			np.stop()
+			return
+		}
+		t.proc = np
+		t.mu.Unlock()
+		t.rec.mark("restarted", map[string]any{"newSession": fresh})
+		t.sink.Restarted(t.ID, state, fresh)
+		p = np
+	}
+}
+
+// relaunch starts omp again on the last session the tab knew. A session
+// without a file yet cannot be reopened, so omp starts a new one (fresh).
+func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
+	p, err = t.launch(t.ctx)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	t.mu.Lock()
+	file := t.sessionFile
+	t.mu.Unlock()
+	if _, statErr := os.Stat(file); file == "" || statErr != nil {
+		fresh = true
+	} else {
+		data, err := t.callOn(t.ctx, p, "switch_session", map[string]any{"sessionPath": file})
+		if err == nil {
+			var r struct {
+				Cancelled bool `json:"cancelled"`
+			}
+			if json.Unmarshal(data, &r) == nil && r.Cancelled {
+				err = errors.New("omp cancelled reopening the session")
+			}
+		}
+		if err != nil {
+			p.stop()
+			return nil, nil, false, fmt.Errorf("reopening %s: %w", file, err)
+		}
+	}
+	state, err = t.callOn(t.ctx, p, "get_state", nil)
+	if err != nil {
+		p.stop()
+		return nil, nil, false, err
+	}
+	return p, state, fresh, nil
+}
+
+// stop gives up restarting after reason and reports the tab closed.
+func (t *Tab) stop(reason string) {
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return
+	}
+	t.stopped = true
+	t.mu.Unlock()
+	t.rec.mark("stopped", map[string]any{"reason": reason})
+	t.sink.Closed(t.ID, reason)
+}
+
+// pump relays p's frames to the sink until its stream ends.
+func (t *Tab) pump(p *process) {
+	frames := p.client.Frames()
 	ticker := time.NewTicker(flushInterval)
 	defer ticker.Stop()
 	var batch []json.RawMessage
@@ -220,12 +453,6 @@ func (t *Tab) pump() {
 		case frame, ok := <-frames:
 			if !ok {
 				flush()
-				reason := ""
-				if err := t.client.Err(); err != nil && !errors.Is(err, omprpc.ErrClosed) {
-					reason = err.Error()
-				}
-				t.rec.mark("closed", map[string]any{"reason": reason})
-				t.sink.Closed(t.ID, reason)
 				return
 			}
 			b, err := json.Marshal(frame)
@@ -237,6 +464,45 @@ func (t *Tab) pump() {
 		case <-ticker.C:
 			flush()
 		}
+	}
+}
+
+// stop ends the process with everything it started and says how it ended:
+// the exit status and the end of its stderr. Later calls return the same.
+func (p *process) stop() string {
+	p.stopOnce.Do(func() {
+		closeErr := p.client.Close()
+		p.tree.close()
+		var parts []string
+		// Close waits for the process to be reaped unless it fails.
+		if st := p.cmd.ProcessState; closeErr == nil && st != nil {
+			parts = append(parts, "omp exited: "+st.String())
+		} else {
+			parts = append(parts, "omp exited")
+		}
+		if err := p.client.Err(); errors.Is(err, omprpc.ErrProtocol) {
+			parts = append(parts, err.Error())
+		}
+		if tail := p.stderr.lastLines(20); tail != "" {
+			parts = append(parts, tail)
+		}
+		p.ended = strings.Join(parts, "\n")
+	})
+	return p.ended
+}
+
+// sleep waits for d or until ctx ends; it reports whether d passed.
+func sleep(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -256,8 +522,13 @@ func (s *stderrTail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (s *stderrTail) String() string {
+// lastLines returns up to n of the last lines written, trimmed.
+func (s *stderrTail) lastLines(n int) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return string(s.buf)
+	lines := strings.Split(strings.TrimSpace(string(s.buf)), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

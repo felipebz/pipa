@@ -25,10 +25,29 @@ type FrameBatch struct {
 	Frames []json.RawMessage `json:"frames"`
 }
 
-// TabClosed reports that a tab's omp process ended.
+// TabClosed reports that a tab's omp process stopped and could not be
+// restarted. The tab stays open: RestartTab tries again.
 type TabClosed struct {
 	Tab    string `json:"tab"`
 	Reason string `json:"reason"`
+}
+
+// TabRestarting reports that omp stopped and restart attempt Attempt of Max
+// is coming. Reason says how omp ended, with the end of its stderr; it is
+// empty for a restart RestartTab asked for.
+type TabRestarting struct {
+	Tab     string `json:"tab"`
+	Attempt int    `json:"attempt"`
+	Max     int    `json:"max"`
+	Reason  string `json:"reason"`
+}
+
+// TabRestarted reports a new omp process for the tab, on its old session or,
+// when that one had not been saved yet, on a new one (NewSession).
+type TabRestarted struct {
+	Tab        string          `json:"tab"`
+	State      json.RawMessage `json:"state"`
+	NewSession bool            `json:"newSession"`
 }
 
 // TabInfo describes a freshly opened tab.
@@ -166,6 +185,15 @@ func (s *OmpService) CloseTab(id string) {
 	}
 }
 
+// RestartTab starts omp again in a tab whose process stopped for good.
+func (s *OmpService) RestartTab(id string) error {
+	tab, err := s.tab(id)
+	if err != nil {
+		return err
+	}
+	return tab.Restart()
+}
+
 // Call sends any RPC command to a tab and returns its response data.
 func (s *OmpService) Call(id, command string, params map[string]any) (json.RawMessage, error) {
 	tab, err := s.tab(id)
@@ -258,10 +286,15 @@ func (e eventSink) Frames(tabID string, frames []json.RawMessage) {
 	application.Get().Event.Emit("omp:frames", FrameBatch{Tab: tabID, Frames: frames})
 }
 
+func (e eventSink) Restarting(tabID string, attempt, max int, reason string) {
+	application.Get().Event.Emit("omp:restarting", TabRestarting{Tab: tabID, Attempt: attempt, Max: max, Reason: reason})
+}
+
+func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool) {
+	application.Get().Event.Emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession})
+}
+
 func (e eventSink) Closed(tabID string, reason string) {
-	e.s.mu.Lock()
-	delete(e.s.tabs, tabID)
-	e.s.mu.Unlock()
 	application.Get().Event.Emit("omp:closed", TabClosed{Tab: tabID, Reason: reason})
 }
 

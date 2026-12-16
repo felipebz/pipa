@@ -44,7 +44,7 @@ func fakeServer(t *testing.T) (*omprpc.Client, *bytes.Buffer, func()) {
 func TestRespondShapes(t *testing.T) {
 	c, got, done := fakeServer(t)
 	defer done()
-	tab := &Tab{client: c}
+	tab := &Tab{proc: &process{client: c}}
 	cases := []map[string]any{
 		{"id": "a", "value": "Approve"},
 		{"id": "b", "confirmed": false},

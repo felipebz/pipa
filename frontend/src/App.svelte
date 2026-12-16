@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
-  import { svc, onFrames, onClosed, errorText } from './lib/bridge'
+  import { svc, onFrames, onClosed, onRestarting, onRestarted, errorText } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
-  import { addNote } from './lib/transcript'
   import { dirname, shortPath } from './lib/paths'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
@@ -59,17 +58,15 @@
       }
       for (const f of frames) tab.handle(f)
     })
-    const offClosed = onClosed((id, reason) => {
-      const tab = tabs.find((t) => t.id === id)
-      if (!tab) return
-      tab.closed = reason || t('app.exited')
-      tab.busy = false
-      addNote(tab.transcript, 'error', reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
-    })
+    const offClosed = onClosed((id, reason) => tabs.find((t) => t.id === id)?.onClosed(reason))
+    const offRestarting = onRestarting((id, attempt, max, reason) => tabs.find((t) => t.id === id)?.onRestarting(attempt, max, reason))
+    const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
     const timer = setInterval(refreshLists, 30_000)
     return () => {
       offFrames()
       offClosed()
+      offRestarting()
+      offRestarted()
       clearInterval(timer)
     }
   })
@@ -208,10 +205,25 @@
             <Chat tab={active} onOpenSubagent={openSubagent} />
           {/key}
           <Dialogs tab={active} />
-          {#if active.closed}
+          {#if active.restarting}
+            <div class="restarting" role="status">
+              <span class="line">
+                <span class="spinner"></span>
+                {active.restarting.reason
+                  ? t('app.restarting', { attempt: active.restarting.attempt, max: active.restarting.max })
+                  : t('app.restartingManual')}
+              </span>
+              {#if active.restarting.reason}
+                <details>
+                  <summary>{t('app.restartDetails')}</summary>
+                  <pre class="mono selectable">{active.restarting.reason}</pre>
+                </details>
+              {/if}
+            </div>
+          {:else if active.closed}
             <div class="closed">
               <span>{t('app.processExited')}</span>
-              <button class="btn" onclick={() => { const t = active; closeTab(t.id); openTab(t.cwd, t.state?.sessionFile ?? '') }}>{t('app.reopen')}</button>
+              <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
             </div>
           {/if}
           <Composer tab={active} />
@@ -308,6 +320,36 @@
     color: var(--err);
     padding: 6px;
     font-size: 12.5px;
+  }
+  .restarting {
+    max-width: 804px;
+    width: calc(100% - 56px);
+    margin: 0 auto 6px;
+    color: var(--text-dim);
+    font-size: 12.5px;
+  }
+  .restarting .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .restarting summary {
+    cursor: pointer;
+    color: var(--text-faint);
+    font-size: 11.5px;
+    margin-top: 2px;
+  }
+  .restarting pre {
+    margin: 4px 0 0;
+    padding: 6px 8px;
+    max-height: 160px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 11.5px;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
   }
   .toasts {
     position: absolute;

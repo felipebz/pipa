@@ -54,6 +54,10 @@ export class TabState {
   subagents = $state<Record<string, Subagent>>({})
   commands = $state<any[]>([])
   closed = $state<string | null>(null)
+  /** omp stopped and a restart is under way; reason is empty for a manual one */
+  restarting = $state<{ attempt: number; max: number; reason: string } | null>(null)
+  /** a reply was running when omp stopped: the restart note says it was lost */
+  private lostReply = false
   activity = $state<string>('')
   /** set by the composer to receive set_editor_text */
   editorText = $state<string | null>(null)
@@ -88,6 +92,11 @@ export class TabState {
   /** Subagents run with nobody to stop them: after an abort, or while the agent waits for them. */
   get canCancelSubagents(): boolean {
     return this.runningSubagents > 0 && !this.looping
+  }
+
+  /** The composer is closed: omp stopped, or is restarting. */
+  get blocked(): boolean {
+    return !!this.closed || !!this.restarting
   }
 
   async loadHistory() {
@@ -363,6 +372,62 @@ export class TabState {
     } catch (e) {
       this.toast('error', errorText(e))
       return undefined
+    }
+  }
+
+  /**
+   * omp stopped and attempt n of a restart is coming. Its dialogs and the
+   * reply in progress die with it.
+   */
+  onRestarting(attempt: number, max: number, reason: string) {
+    if (!this.restarting) this.lostReply = this.busy
+    this.restarting = { attempt, max, reason }
+    this.closed = null
+    this.stopped()
+  }
+
+  /** A new omp serves the tab: reload what it knows, as when reopening a conversation. */
+  async onRestarted(state: unknown, newSession: boolean) {
+    const lost = this.lostReply
+    this.restarting = null
+    this.lostReply = false
+    this.state = state ?? {}
+    this.subagents = {}
+    await this.loadHistory()
+    addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
+    if (newSession) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
+  }
+
+  /** omp stopped and could not be restarted. */
+  onClosed(reason: string) {
+    this.restarting = null
+    this.lostReply = false
+    this.closed = reason || t('app.exited')
+    this.stopped()
+    addNote(this.transcript, 'error', reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+  }
+
+  /** Starts omp again in this tab after it stopped for good. */
+  async reopen() {
+    try {
+      await svc.RestartTab(this.id)
+    } catch (e) {
+      this.toast('error', errorText(e))
+    }
+  }
+
+  /** What a dead omp leaves behind: nothing runs and nothing waits for an answer. */
+  private stopped() {
+    this.ui = []
+    this.busy = false
+    this.looping = false
+    this.activity = ''
+    settle(this.transcript)
+    for (const s of Object.values(this.subagents)) {
+      if (s.status === 'started' || s.status === 'running') {
+        s.status = 'aborted'
+        s.endedAt = Date.now()
+      }
     }
   }
 

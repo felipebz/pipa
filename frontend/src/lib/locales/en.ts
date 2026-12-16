@@ -16,6 +16,9 @@ const en = {
   'app.openLink': 'Open link',
   'app.starting': 'Starting omp…',
   'app.pickFolder': 'Open project',
+  'app.restarting': 'omp stopped; restarting (attempt {attempt} of {max})…',
+  'app.restartingManual': 'Restarting omp…',
+  'app.restartDetails': 'Details',
 
   // Chat
   'chat.hello': 'What are we working on?',
@@ -145,6 +148,9 @@ const en = {
   'tab.retrying': 'Retrying ({attempt}/{max})…',
   'tab.loginLink': 'Open the link to continue signing in.',
   'tab.cancelSubagentsFailed': 'Could not cancel some subagents: {errors}',
+  'tab.restarted': 'omp was restarted.',
+  'tab.restartedLost': 'omp was restarted; the reply in progress was lost.',
+  'tab.restartedNewSession': 'This conversation had not been saved yet, so omp started a new one.',
 
   // Welcome
   'welcome.lead': 'Open a project to start a conversation with oh-my-pi.',

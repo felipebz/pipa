@@ -12,6 +12,9 @@ const ptBR: Record<Key, string> = {
   'app.openLink': 'Abrir link',
   'app.starting': 'Iniciando omp…',
   'app.pickFolder': 'Abrir projeto',
+  'app.restarting': 'O omp caiu; reiniciando (tentativa {attempt} de {max})…',
+  'app.restartingManual': 'Reiniciando o omp…',
+  'app.restartDetails': 'Detalhes',
 
   'chat.hello': 'O que vamos fazer?',
   'chat.hintBefore': 'Digite uma mensagem, use',
@@ -132,6 +135,9 @@ const ptBR: Record<Key, string> = {
   'tab.retrying': 'Tentando de novo ({attempt}/{max})…',
   'tab.loginLink': 'Abra o link para continuar o login.',
   'tab.cancelSubagentsFailed': 'Não foi possível cancelar alguns subagentes: {errors}',
+  'tab.restarted': 'O omp foi reiniciado.',
+  'tab.restartedLost': 'O omp foi reiniciado; a resposta em andamento foi perdida.',
+  'tab.restartedNewSession': 'Esta conversa ainda não tinha sido salva, então o omp começou uma nova.',
 
   'welcome.lead': 'Abra um projeto para começar uma conversa com o oh-my-pi.',
   'welcome.openFolder': 'Abrir pasta…',

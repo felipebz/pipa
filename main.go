@@ -13,6 +13,8 @@ var assets embed.FS
 func init() {
 	application.RegisterEvent[FrameBatch]("omp:frames")
 	application.RegisterEvent[TabClosed]("omp:closed")
+	application.RegisterEvent[TabRestarting]("omp:restarting")
+	application.RegisterEvent[TabRestarted]("omp:restarted")
 }
 
 func main() {
