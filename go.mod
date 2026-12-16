@@ -2,6 +2,8 @@ module github.com/felipebz/pipa
 
 go 1.27.0
 
+ignore ./frontend/node_modules
+
 require (
 	github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261215014639-4e8171d17f1f
 	github.com/wailsapp/wails/v3 v3.1.0

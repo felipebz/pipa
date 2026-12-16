@@ -79,6 +79,8 @@ const en = {
   'message.copied': 'copied',
   'message.plainText': 'text',
   'message.linkFailed': 'Could not open the link: {error}',
+  'message.showSource': 'source',
+  'message.showDiagram': 'diagram',
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrupted',
   'message.notice': 'Notice: {type}',

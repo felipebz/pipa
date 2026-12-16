@@ -116,6 +116,15 @@ const md = new Marked({
     },
     code({ text, lang }) {
       const label = (lang ?? '').trim().split(/\s+/)[0]
+      // Drawn by drawDiagrams once on screen; until then, or if it does not parse, the source shows.
+      if (label.toLowerCase() === 'mermaid') {
+        return (
+          `<div class="code" data-mermaid><div class="code-head"><span>mermaid</span><span class="actions">` +
+          `<button class="toggle" data-toggle>${t('message.showSource')}</button>` +
+          `<button class="copy" data-copy>${t('message.copy')}</button></span></div>` +
+          `<pre><code>${escapeHtml(text)}</code></pre><div class="diagram"></div></div>`
+        )
+      }
       return (
         `<div class="code"><div class="code-head"><span>${escapeHtml(label || t('message.plainText'))}</span>` +
         `<button class="copy" data-copy>${t('message.copy')}</button></div>` +
@@ -133,7 +142,7 @@ export function renderMarkdown(src: string): string {
   const hit = cache.get(key)
   if (hit != null) return hit
   const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, {
-    ADD_ATTR: ['data-copy'],
+    ADD_ATTR: ['data-copy', 'data-mermaid', 'data-toggle'],
     ALLOWED_URI_REGEXP: allowedUri,
   })
   if (cache.size > 400) cache.clear()
@@ -173,6 +182,18 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
     void navigator.clipboard.writeText(code)
     copy.textContent = t('message.copied')
     setTimeout(() => (copy.textContent = t('message.copy')), 1200)
+    ev.preventDefault()
+    return
+  }
+  const toggle = target.closest('[data-toggle]')
+  if (toggle) {
+    const showing = toggle.closest('.code')?.classList.toggle('source')
+    toggle.textContent = t(showing ? 'message.showDiagram' : 'message.showSource')
+    ev.preventDefault()
+    return
+  }
+  // A link in a diagram label is the model's text, not a place to go.
+  if (target.closest('.diagram')) {
     ev.preventDefault()
     return
   }

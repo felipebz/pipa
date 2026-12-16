@@ -71,6 +71,8 @@ const ptBR: Record<Key, string> = {
   'message.copied': 'copiado',
   'message.plainText': 'texto',
   'message.linkFailed': 'Não foi possível abrir o link: {error}',
+  'message.showSource': 'código',
+  'message.showDiagram': 'diagrama',
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrompido',
   'message.notice': 'Aviso: {type}',

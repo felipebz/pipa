@@ -350,6 +350,38 @@ kbd {
 .code-head .copy:hover {
   color: var(--text);
 }
+/* mermaid: the diagram replaces the code once drawn; the toggle brings the code back. */
+.code-head .actions {
+  display: flex;
+  gap: 12px;
+}
+.code-head .toggle {
+  display: none;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+.code-head .toggle:hover {
+  color: var(--text);
+}
+.code[data-mermaid] .diagram,
+.code[data-mermaid].drawn pre,
+.code[data-mermaid].drawn.source .diagram {
+  display: none;
+}
+.code[data-mermaid].drawn .toggle,
+.code[data-mermaid].drawn.source pre {
+  display: block;
+}
+.code[data-mermaid].drawn .diagram {
+  display: block;
+  padding: 14px 12px;
+  overflow-x: auto;
+  text-align: center;
+}
+.code[data-mermaid] .diagram svg {
+  max-width: 100%;
+  height: auto;
+}
 .code pre,
 pre.out {
   tab-size: 4;
