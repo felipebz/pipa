@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -38,6 +39,24 @@ func (s *OmpService) OpenPath(base, target string) error {
 	default:
 		return app.Env.OpenFileManager(path, true)
 	}
+}
+
+// ReadImage reads an image a reply shows inline (<img src="...">): target
+// as in OpenPath. The result is a DroppedImage, with Error set when the file
+// is missing, too large or not an image. SVG is taken by its extension, as
+// content sniffing reads it as XML.
+func (s *OmpService) ReadImage(base, target string) DroppedImage {
+	path, err := resolveLink(base, target)
+	if err != nil {
+		return DroppedImage{Name: target, Error: "unreadable"}
+	}
+	img := readDropped([]string{path})[0]
+	if img.Error == "notImage" && strings.EqualFold(filepath.Ext(path), ".svg") {
+		if b, err := os.ReadFile(path); err == nil {
+			img.Error, img.MimeType, img.Data = "", "image/svg+xml", base64.StdEncoding.EncodeToString(b)
+		}
+	}
+	return img
 }
 
 // resolveLink turns a link target into an absolute file path. A query or

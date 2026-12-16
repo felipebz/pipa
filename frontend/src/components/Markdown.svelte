@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // Images read by folder and src: a reply re-rendered on every token reads each file once.
+  const readImages = new Map<string, Promise<string>>()
+</script>
+
 <script lang="ts">
   import { getContext } from 'svelte'
   import { renderMarkdown, markdownClick, conversationLinks, loadedSvgs, type ConversationLinks } from '../lib/markdown'
@@ -29,6 +34,36 @@
           block.classList.add('drawn')
         },
         () => {},
+      )
+    }
+  })
+  // <img> of a file of the conversation: read through the backend, as the page cannot load local files.
+  $effect(() => {
+    if (!html.includes('data-src')) return
+    const cwd = conversation?.cwd() ?? ''
+    for (const img of root.querySelectorAll<HTMLImageElement>('img[data-src]:not([src])')) {
+      const src = img.dataset.src ?? ''
+      const key = `${cwd}\0${src}`
+      let url = readImages.get(key)
+      if (!url) {
+        if (readImages.size > 100) readImages.clear()
+        url = svc.ReadImage(cwd, src).then((r) => {
+          if (r.error) throw new Error(r.error)
+          return `data:${r.mimeType};base64,${r.data}`
+        })
+        url.catch(() => readImages.delete(key))
+        readImages.set(key, url)
+      }
+      url.then(
+        (u) => (img.src = u),
+        (e) => {
+          const reason = (e as Error).message
+          const key = reason === 'notImage' ? 'message.imageNotImage' : reason === 'tooLarge' ? 'message.imageTooLarge' : 'message.imageUnreadable'
+          const note = document.createElement('span')
+          note.className = 'inline-img-failed'
+          note.textContent = t('message.imageFailed', { path: src, reason: t(key) })
+          img.replaceWith(note)
+        },
       )
     }
   })

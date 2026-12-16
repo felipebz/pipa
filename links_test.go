@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -38,5 +39,32 @@ func TestResolveLink(t *testing.T) {
 	}
 	if got, err := resolveLink("", "a.txt"); err == nil {
 		t.Errorf("relative link without a folder = %q", got)
+	}
+}
+
+func TestReadImage(t *testing.T) {
+	dir := t.TempDir()
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`)
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(dir, "build"), 0o755))
+	must(os.WriteFile(filepath.Join(dir, "build", "appicon.png"), png, 0o644))
+	must(os.WriteFile(filepath.Join(dir, "draw.svg"), svg, 0o644))
+	must(os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hello"), 0o644))
+	s := &OmpService{}
+	for _, c := range []struct{ target, mime, err string }{
+		{"build/appicon.png", "image/png", ""},
+		{"draw.svg", "image/svg+xml", ""},
+		{"notes.txt", "", "notImage"},
+		{"missing.png", "", "unreadable"},
+	} {
+		got := s.ReadImage(dir, c.target)
+		if got.MimeType != c.mime || got.Error != c.err || (c.err == "" && got.Data == "") {
+			t.Errorf("ReadImage(%q) = %s %q %d bytes; want %s %q", c.target, got.MimeType, got.Error, len(got.Data), c.mime, c.err)
+		}
 	}
 }

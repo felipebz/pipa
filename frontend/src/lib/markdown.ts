@@ -126,6 +126,70 @@ export function svgDataUrl(source: string): string {
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(source)
 }
 
+// The colours omp tells the model to draw with (var(--fg), --c1…--c6, …),
+// set to pipa's theme. An SVG loaded as an image sees none of the page's CSS.
+const svgTheme =
+  ':root{--fg:#e8e8e8;--muted:#a8a8a8;--border:#2d2d2d;--surface:#1f1f1f;--accent:#ff7a3d;' +
+  '--success:#7fd18b;--warning:#e8b84f;--error:#ef6b5b;' +
+  '--c1:#5fb0f0;--c2:#7fd18b;--c3:#f2a65a;--c4:#c792ea;--c5:#3fb8a9;--c6:#ef6b5b;color:var(--fg)}'
+
+/**
+ * The SVG with the theme colours defined, when it draws with them (var(--…)
+ * or currentColor); undefined for one drawn with colours of its own.
+ */
+export function themedSvg(source: string): string | undefined {
+  if (!/var\(\s*--|currentColor/i.test(source)) return undefined
+  const open = /<svg\b[^>]*>/i.exec(source)
+  if (!open) return undefined
+  const at = open.index + open[0].length
+  return `${source.slice(0, at)}<style>${svgTheme}</style>${source.slice(at)}`
+}
+
+/** An image a reply shows with <img src="...">, as omp lets the model write it. */
+export interface InlineImage {
+  src: string
+  alt: string
+  /** A CSS width or height (128, 50%, 20em), when given. */
+  width?: string
+  height?: string
+}
+
+const imgTag = /^\s*<img\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>\s*$/i
+const attr = /([a-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi
+const cssSize = /^\d+(?:\.\d+)?(?:px|%|vw|vh|ch|em|rem)?$/
+
+/** The image of raw HTML that is one <img> tag and nothing else; undefined for any other HTML. */
+export function inlineImage(html: string): InlineImage | undefined {
+  const tag = imgTag.exec(html)
+  if (!tag) return undefined
+  const attrs: Record<string, string> = {}
+  for (const m of tag[1].matchAll(attr)) attrs[m[1].toLowerCase()] = unescapeHtml(m[2] ?? m[3] ?? m[4])
+  const src = attrs.src?.trim()
+  if (!src) return undefined
+  const size = (v: string | undefined) => (v != null && cssSize.test(v.trim()) ? v.trim() : undefined)
+  return { src, alt: attrs.alt ?? '', width: size(attrs.width), height: size(attrs.height) }
+}
+
+function unescapeHtml(s: string): string {
+  return s.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'" })[e]!)
+}
+
+/**
+ * Web and data: images load as they are; a file of the conversation (a path,
+ * file:) waits in data-src until the Markdown component reads it.
+ */
+function inlineImageHtml(img: InlineImage): string {
+  // A bare number is pixels, as in the HTML attribute.
+  const css = (prop: string, v: string | undefined) => (v ? `${prop}:${v}${/\d$/.test(v) ? 'px' : ''};` : '')
+  const style = css('width', img.width) + css('height', img.height)
+  const remote = /^(?:https?:|data:image\/)/i.test(img.src)
+  return (
+    `<img class="inline-img" alt="${escapeHtml(img.alt)}" title="${escapeHtml(img.alt)}"` +
+    (style ? ` style="${style}"` : '') +
+    (remote ? ` src="${escapeHtml(img.src)}">` : ` data-src="${escapeHtml(img.src)}">`)
+  )
+}
+
 /** SVG sources that loaded as images: a reply re-rendered while streaming shows them at once. */
 export const loadedSvgs = new Set<string>()
 
@@ -133,9 +197,10 @@ const md = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
-    // Raw HTML from the model is shown as text, never rendered.
+    // Raw HTML from the model is shown as text, never rendered; a lone <img> tag is the one exception.
     html({ text }) {
-      return escapeHtml(text)
+      const img = inlineImage(text)
+      return img ? inlineImageHtml(img) : escapeHtml(text)
     },
     code({ text, lang }) {
       const label = (lang ?? '').trim().split(/\s+/)[0]
@@ -151,12 +216,13 @@ const md = new Marked({
       // The source shows until the image loads; one that does not (broken, still streaming) stays code.
       const svg = svgSource(text, label)
       if (svg != null) {
+        const themed = themedSvg(svg)
         return (
-          `<div class="code drawing${loadedSvgs.has(svg) ? ' drawn' : ''}" data-svg><div class="code-head"><span>${escapeHtml(label)}</span><span class="actions">` +
+          `<div class="code drawing${loadedSvgs.has(svg) ? ' drawn' : ''}${themed != null ? ' themed' : ''}" data-svg><div class="code-head"><span>${escapeHtml(label)}</span><span class="actions">` +
           `<button class="toggle" data-toggle>${t('message.showSource')}</button>` +
           `<button class="copy" data-copy>${t('message.copy')}</button></span></div>` +
           `<pre><code class="hljs">${highlight(text, 'xml')}</code></pre>` +
-          `<div class="diagram"><img alt="${escapeHtml(t('message.svgImage'))}" src="${svgDataUrl(svg)}"></div></div>`
+          `<div class="diagram"><img alt="${escapeHtml(t('message.svgImage'))}" src="${svgDataUrl(themed ?? svg)}"></div></div>`
         )
       }
       return (
@@ -176,7 +242,7 @@ export function renderMarkdown(src: string): string {
   const hit = cache.get(key)
   if (hit != null) return hit
   const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, {
-    ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle'],
+    ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
     ALLOWED_URI_REGEXP: allowedUri,
   })
   if (cache.size > 400) cache.clear()

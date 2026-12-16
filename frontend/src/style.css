@@ -389,6 +389,26 @@ kbd {
   background: #fff;
   border-radius: var(--radius);
 }
+/* One drawn with the theme colours (var(--fg), currentColor) sits on the page. */
+.code.drawing.themed .diagram img {
+  background: none;
+}
+/* <img src="..."> in a reply. */
+.md img.inline-img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  object-fit: contain;
+  margin: 0.3em 0 1em;
+  border-radius: var(--radius);
+}
+.md img.inline-img:not([src]) {
+  display: none;
+}
+.md .inline-img-failed {
+  color: var(--text-faint);
+  font-style: italic;
+}
 .code pre,
 pre.out {
   tab-size: 4;

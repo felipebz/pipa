@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { highlight, highlightLines, langForPath, svgDataUrl, svgSource } from './markdown'
+import { highlight, highlightLines, inlineImage, langForPath, svgDataUrl, svgSource, themedSvg } from './markdown'
 import { highlightDiff, parseDiff, parseNumbered } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
@@ -90,5 +90,40 @@ describe('parseNumbered', () => {
   it('is null for output that is mostly not numbered', () => {
     expect(parseNumbered('Directory listing\nsrc/\nREADME.md\n1:x')).toBeNull()
     expect(parseNumbered('')).toBeNull()
+  })
+})
+
+describe('themedSvg', () => {
+  it('defines the theme colours in an SVG drawn with them', () => {
+    const svg = '<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><circle r="4" stroke="var(--c1)"/></svg>'
+    const out = themedSvg(svg)!
+    expect(out.startsWith('<svg viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><style>:root{')).toBe(true)
+    expect(out).toMatch(/--c1:#[0-9a-f]{6}/)
+    expect(out).toContain('--fg:')
+    expect(out.endsWith('<circle r="4" stroke="var(--c1)"/></svg>')).toBe(true)
+    expect(themedSvg('<svg><path stroke="currentColor"/></svg>')).toContain('color:var(--fg)')
+  })
+
+  it('leaves an SVG with colours of its own as it is', () => {
+    expect(themedSvg('<svg><rect fill="#123456"/></svg>')).toBeUndefined()
+  })
+})
+
+describe('inlineImage', () => {
+  it('reads a lone img tag', () => {
+    expect(inlineImage('<img src="build/appicon.png" alt="Ícone do app (build/appicon.png)" width="128">\n')).toEqual({
+      src: 'build/appicon.png',
+      alt: 'Ícone do app (build/appicon.png)',
+      width: '128',
+      height: undefined,
+    })
+    expect(inlineImage("<img alt='a &amp; b' src='x y.png' height=50% />")).toEqual({ src: 'x y.png', alt: 'a & b', width: undefined, height: '50%' })
+  })
+
+  it('ignores other HTML, an img without src and sizes that are not CSS lengths', () => {
+    expect(inlineImage('<div><img src="a.png"></div>')).toBeUndefined()
+    expect(inlineImage('<img src="a.png"> and text')).toBeUndefined()
+    expect(inlineImage('<img alt="none">')).toBeUndefined()
+    expect(inlineImage('<img src="a.png" width="calc(1px)" onerror="x()">')?.width).toBeUndefined()
   })
 })
