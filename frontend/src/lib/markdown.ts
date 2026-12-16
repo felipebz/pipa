@@ -4,24 +4,37 @@ import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
 import c from 'highlight.js/lib/languages/c'
 import cpp from 'highlight.js/lib/languages/cpp'
+import csharp from 'highlight.js/lib/languages/csharp'
 import css from 'highlight.js/lib/languages/css'
 import diff from 'highlight.js/lib/languages/diff'
+import dockerfile from 'highlight.js/lib/languages/dockerfile'
+import dos from 'highlight.js/lib/languages/dos'
 import go from 'highlight.js/lib/languages/go'
+import ini from 'highlight.js/lib/languages/ini'
 import java from 'highlight.js/lib/languages/java'
 import javascript from 'highlight.js/lib/languages/javascript'
 import json from 'highlight.js/lib/languages/json'
 import kotlin from 'highlight.js/lib/languages/kotlin'
+import lua from 'highlight.js/lib/languages/lua'
+import makefile from 'highlight.js/lib/languages/makefile'
 import markdown from 'highlight.js/lib/languages/markdown'
+import php from 'highlight.js/lib/languages/php'
+import powershell from 'highlight.js/lib/languages/powershell'
 import python from 'highlight.js/lib/languages/python'
+import ruby from 'highlight.js/lib/languages/ruby'
 import rust from 'highlight.js/lib/languages/rust'
+import scss from 'highlight.js/lib/languages/scss'
 import sql from 'highlight.js/lib/languages/sql'
+import swift from 'highlight.js/lib/languages/swift'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { i18n, t } from './i18n.svelte'
 
+// Each definition brings its own aliases too (cs, ps1, rb, toml, bat, h, hpp…).
 const langs: Record<string, any> = {
-  bash, c, cpp, css, diff, go, java, javascript, json, kotlin, markdown, python, rust, sql, typescript, xml, yaml,
+  bash, c, cpp, csharp, css, diff, dockerfile, dos, go, ini, java, javascript, json, kotlin, lua, makefile, markdown,
+  php, powershell, python, ruby, rust, scss, sql, swift, typescript, xml, yaml,
 }
 for (const [name, def] of Object.entries(langs)) hljs.registerLanguage(name, def)
 hljs.registerAliases(['sh', 'shell', 'zsh', 'console'], { languageName: 'bash' })
@@ -33,6 +46,21 @@ hljs.registerAliases(['py'], { languageName: 'python' })
 hljs.registerAliases(['rs'], { languageName: 'rust' })
 hljs.registerAliases(['kt'], { languageName: 'kotlin' })
 hljs.registerAliases(['patch'], { languageName: 'diff' })
+hljs.registerAliases(['vue', 'svelte', 'xaml', 'csproj', 'props', 'targets', 'resx'], { languageName: 'xml' })
+// Oracle PL/SQL sources: package spec and body, procedure, function, trigger, type.
+hljs.registerAliases(['pks', 'pkb', 'pls', 'plsql', 'prc', 'fnc', 'trg', 'tps', 'tpb'], { languageName: 'sql' })
+
+// Files known by name rather than by extension.
+const byName: Record<string, string> = { dockerfile: 'dockerfile', makefile: 'makefile', gnumakefile: 'makefile' }
+
+/** The highlight.js language for a file path, or undefined when none fits. */
+export function langForPath(path?: string): string | undefined {
+  const base = (path ?? '').split(/[\\/]/).pop()!.toLowerCase()
+  if (byName[base]) return byName[base]
+  const dot = base.lastIndexOf('.')
+  const ext = dot >= 0 ? base.slice(dot + 1) : ''
+  return ext && hljs.getLanguage(ext) ? ext : undefined
+}
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!)
@@ -48,6 +76,34 @@ export function highlight(code: string, lang?: string): string {
     }
   }
   return escapeHtml(code)
+}
+
+/**
+ * Highlights code as a whole, so strings and comments spanning lines stay
+ * right, and returns the HTML of each line: a span open at a line break is
+ * closed at its end and reopened on the next.
+ */
+export function highlightLines(code: string, lang?: string): string[] {
+  const html = highlight(code, lang)
+  const lines: string[] = []
+  const open: string[] = []
+  const tag = /<span[^>]*>|<\/span>|\n/g
+  let line = ''
+  let last = 0
+  for (let m = tag.exec(html); m; m = tag.exec(html)) {
+    line += html.slice(last, m.index)
+    last = tag.lastIndex
+    if (m[0] === '\n') {
+      lines.push(line + '</span>'.repeat(open.length))
+      line = open.join('')
+    } else {
+      if (m[0] === '</span>') open.pop()
+      else open.push(m[0])
+      line += m[0]
+    }
+  }
+  lines.push(line + html.slice(last) + '</span>'.repeat(open.length))
+  return lines
 }
 
 const md = new Marked({

@@ -1,4 +1,5 @@
 import { contentText, truncate } from './format'
+import { highlight, highlightLines } from './markdown'
 import type { ToolRun } from './transcript'
 import { has, t, tn } from './i18n.svelte'
 
@@ -75,6 +76,47 @@ export function parseDiff(diff: string): DiffLine[] {
     if (line.startsWith('@@')) return { kind: '@', num: '', text: line }
     return { kind, num: '', text: rest }
   })
+}
+
+/**
+ * The highlighted HTML of each diff line. Removed lines are highlighted as
+ * part of the old text and the others as part of the new one, so a string or
+ * comment that an edit opens or closes colors the right lines.
+ */
+export function highlightDiff(lines: DiffLine[], lang?: string): string[] {
+  const side = (keep: (kind: DiffLine['kind']) => boolean) => {
+    const at: number[] = []
+    lines.forEach((l, i) => keep(l.kind) && at.push(i))
+    const html = at.length ? highlightLines(at.map((i) => lines[i].text).join('\n'), lang) : []
+    return new Map(at.map((i, j) => [i, html[j]]))
+  }
+  const before = side((k) => k === '-' || k === ' ')
+  const after = side((k) => k === '+' || k === ' ')
+  return lines.map((l, i) => (l.kind === '@' ? highlight(l.text) : ((l.kind === '-' ? before : after).get(i) ?? '')))
+}
+
+export interface NumberedLine {
+  num: string
+  text: string
+}
+
+/**
+ * Parses a read result: a `[path#hash]` line and then `N:text` lines. Lines
+ * without a number (omp's notes) keep an empty one. Null when most lines are
+ * not numbered, so other output stays plain.
+ */
+export function parseNumbered(text: string): { header: string; lines: NumberedLine[] } | null {
+  const all = text.split('\n')
+  const header = /^\[[^\]\n]+\]$/.test(all[0] ?? '') ? all.shift()! : ''
+  if (all.at(-1) === '') all.pop()
+  let numbered = 0
+  const lines = all.map((l) => {
+    const m = /^(\d+):(.*)$/.exec(l)
+    if (!m) return { num: '', text: l }
+    numbered++
+    return { num: m[1], text: m[2] }
+  })
+  return numbered > 0 && numbered * 2 >= lines.length ? { header, lines } : null
 }
 
 export function diffStats(lines: DiffLine[]): { add: number; del: number } {

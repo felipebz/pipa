@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, parseArgs, parseDiff, resultText, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, highlightDiff, parseArgs, parseDiff, parseNumbered, resultText, toolLabel, toolSummary } from '../lib/tools'
   import { duration } from '../lib/format'
-  import { highlight } from '../lib/markdown'
+  import { highlight, highlightLines, langForPath } from '../lib/markdown'
   import { t } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
 
@@ -26,6 +26,11 @@
   const output = $derived(resultText(run?.result ?? run?.partial))
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
   const stats = $derived(diff ? diffStats(diff) : null)
+  // The file the tool works on names the language: edit takes it from its input.
+  const lang = $derived(langForPath(name === 'edit' ? toolSummary('edit', args) : args.path))
+  const diffHtml = $derived(diff ? highlightDiff(diff, lang) : [])
+  const numbered = $derived(name === 'read' && status !== 'error' && output ? parseNumbered(output) : null)
+  const numberedHtml = $derived(numbered ? highlightLines(numbered.lines.map((l) => l.text).join('\n'), lang) : [])
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
   const elapsed = $derived(run?.startedAt && run?.endedAt ? duration(run.endedAt - run.startedAt) : '')
 
@@ -79,12 +84,19 @@
         <div class="diff mono">
           {#each diff as l, i (i)}
             <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
-              <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx">{l.text}</span>
+              <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx hljs">{@html diffHtml[i]}</span>
             </div>
           {/each}
         </div>
+      {:else if numbered}
+        <div class="diff mono">
+          {#if numbered.header}<div class="dl faint"><span class="ln"></span><span class="sg"></span><span class="tx">{numbered.header}</span></div>{/if}
+          {#each numbered.lines as l, i (i)}
+            <div class="dl"><span class="ln">{l.num}</span><span class="sg"></span><span class="tx hljs">{@html numberedHtml[i]}</span></div>
+          {/each}
+        </div>
       {:else if name === 'write' && args.content}
-        <pre class="out mono"><code class="hljs">{@html highlight(args.content, (args.path ?? '').split('.').pop())}</code></pre>
+        <pre class="out mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
         {#if status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if name === 'bash'}
         <pre class="out mono cmd">$ {args.command}</pre>
