@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, highlightDiff, parseArgs, parseDiff, parseNumbered, resultText, shellSteps, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, toolLabel, toolSummary } from '../lib/tools'
+  import { dataUrl } from '../lib/images'
+  import ImageViewer from './ImageViewer.svelte'
   import { duration } from '../lib/format'
   import { highlight, highlightLines, langForPath } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
@@ -31,6 +33,9 @@
     steps && steps.length > 1 ? `${steps[0].text} ${tn('tool.moreCommands', steps.length - 1)}` : toolSummary(name, args, status),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
+  // Shown even with the card closed: an image is what the tool was for.
+  const images = $derived(resultImages(run?.result ?? run?.partial))
+  let viewing = $state<string | null>(null)
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
   const stats = $derived(diff ? diffStats(diff) : null)
   // The file the tool works on names the language: edit takes it from its input.
@@ -73,6 +78,15 @@
     <span class="faint time">{elapsed}</span>
     <span class="chev" class:open>›</span>
   </button>
+
+  {#if images.length}
+    <div class="shots">
+      {#each images as img, i (i)}
+        <button class="shot" onclick={() => (viewing = dataUrl(img))} title={t('tool.enlarge')}><img alt={t('tool.image')} src={dataUrl(img)} /></button>
+      {/each}
+    </div>
+    <ImageViewer src={viewing} onClose={() => (viewing = null)} />
+  {/if}
 
   {#if open}
     <div class="body selectable">
@@ -290,6 +304,24 @@
     white-space: pre-wrap;
     word-break: break-word;
     padding-right: 10px;
+  }
+  .shots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 6px 28px;
+  }
+  .shot {
+    display: block;
+    cursor: zoom-in;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .shot img {
+    display: block;
+    max-width: min(100%, 520px);
+    max-height: 300px;
   }
   /* bash: one command per line, with how long it took or how it failed */
   .steps {

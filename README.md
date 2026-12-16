@@ -89,7 +89,7 @@ go run ./tools/fakemodel -agent-dir /tmp/omp-dev/agent &
 PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_OMP_ARGS="--model fake/fake-model" ./bin/pipa /tmp/some-project
 ```
 
-Recognized messages include `subagents`, `run <command>`, `write <file>`, `edit <file>` and `ask`; anything else gets a Markdown reply, with streamed reasoning when the message contains `think`. `slowly` in a message streams slowly.
+Recognized messages include `subagents`, `run <command>`, `write <file>`, `edit <file>`, `read <file>` and `ask`; anything else gets a Markdown reply, with streamed reasoning when the message contains `think`. `slowly` in a message streams slowly.
 
 `PI_CODING_AGENT_DIR` only moves omp's default profile: pipa still lists your named profiles from `~/.omp/profiles` and their conversations. Open the tab with the default profile to stay in `/tmp/omp-dev`.
 

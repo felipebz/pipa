@@ -12,6 +12,7 @@
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
 //   - "write <path>" (at the start): a `write` call creating <path>
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
+//   - "read <path>" (at the start): a `read` call, which for an image file returns the image
 //   - "ask" (at the start): an `ask` call with a question
 //   - a message with images: "I got N image(s)." and its text
 //   - anything else: a streamed Markdown answer, preceded by streamed
@@ -63,6 +64,7 @@ var (
 	runRe   = regexp.MustCompile(`^run (\S[^\n]*)`)
 	writeRe = regexp.MustCompile(`^write (\S+)`)
 	editRe  = regexp.MustCompile(`^edit (\S+)`)
+	readRe  = regexp.MustCompile(`^read (\S+)`)
 )
 
 func contentText(raw json.RawMessage) string {
@@ -160,6 +162,8 @@ func script(req chatRequest) reply {
 		return reply{tool: "edit", args: map[string]any{
 			"input": "@@:open " + path + "\n@@:find\n\treturn \"hello\"\n@@:rep\n\treturn \"hello, world\"\n",
 		}}
+	case readRe.MatchString(text) && offered["read"]:
+		return reply{tool: "read", args: map[string]any{"path": readRe.FindStringSubmatch(text)[1]}}
 	case strings.HasPrefix(lower, "ask") && offered["ask"]:
 		return reply{tool: "ask", args: map[string]any{"questions": []map[string]any{{
 			"id": "db", "question": "Which database should we use?",

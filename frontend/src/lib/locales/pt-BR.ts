@@ -153,6 +153,8 @@ const ptBR: Record<Key, string> = {
   'tool.askAnswered': 'respondida',
   'tool.output': 'Saída da ferramenta',
   'tool.shellOutput': 'Saída',
+  'tool.image': 'imagem da ferramenta',
+  'tool.enlarge': 'Ampliar',
   'tool.exitCode': 'saiu com {code}',
   'tool.moreCommands.one': '+{n} comando',
   'tool.moreCommands.other': '+{n} comandos',

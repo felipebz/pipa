@@ -165,6 +165,8 @@ const en = {
   'tool.askAnswered': 'answered',
   'tool.output': 'Tool output',
   'tool.shellOutput': 'Output',
+  'tool.image': 'image from the tool',
+  'tool.enlarge': 'Enlarge',
   'tool.exitCode': 'exited {code}',
   'tool.moreCommands.one': '+{n} command',
   'tool.moreCommands.other': '+{n} commands',

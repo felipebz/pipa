@@ -58,6 +58,22 @@ export function resultText(r: any): string {
   return contentText(r.content)
 }
 
+export interface ImageBlock {
+  type: 'image'
+  mimeType: string
+  /** base64 */
+  data: string
+}
+
+/** The images in a tool result: an image file it read, a screenshot it took. */
+export function resultImages(r: { content?: unknown } | undefined): ImageBlock[] {
+  const content = r?.content
+  if (!Array.isArray(content)) return []
+  return content.filter(
+    (b): b is ImageBlock => b?.type === 'image' && typeof b.data === 'string' && b.data !== '' && typeof b.mimeType === 'string',
+  )
+}
+
 export interface DiffLine {
   kind: ' ' | '+' | '-' | '@'
   num: string
