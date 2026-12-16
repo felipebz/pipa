@@ -279,13 +279,13 @@
     font-weight: 600;
   }
   .path {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .spacer {
     flex: 1;
   }
   .status {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     max-width: 220px;
   }
   .chip.on {
@@ -293,7 +293,7 @@
     background: var(--bg-hover);
   }
   .count {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     color: var(--accent-ink);
     background: var(--accent);
     border-radius: var(--radius);
@@ -319,14 +319,14 @@
     gap: 10px;
     color: var(--err);
     padding: 6px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .restarting {
     max-width: 804px;
     width: calc(100% - 56px);
     margin: 0 auto 6px;
     color: var(--text-dim);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .restarting .line {
     display: flex;
@@ -336,7 +336,7 @@
   .restarting summary {
     cursor: pointer;
     color: var(--text-faint);
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     margin-top: 2px;
   }
   .restarting pre {
@@ -346,7 +346,7 @@
     overflow: auto;
     white-space: pre-wrap;
     word-break: break-word;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     background: var(--bg-elev);
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
@@ -371,7 +371,7 @@
     border-radius: var(--radius);
     padding: 8px 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .toast.error {
     border-left-color: var(--err);

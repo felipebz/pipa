@@ -232,7 +232,7 @@
     color: var(--accent);
   }
   .desc {
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .q + .q {
     margin-top: 12px;
@@ -254,7 +254,7 @@
     margin-top: 12px;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
   }
   .more {
     margin-top: 6px;

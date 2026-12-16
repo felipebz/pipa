@@ -64,7 +64,7 @@
     color: color-mix(in srgb, var(--accent-ink) 80%, transparent);
   }
   .section {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -86,7 +86,7 @@
   .nm {
     font-weight: 600;
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     flex: none;
   }
   .err {

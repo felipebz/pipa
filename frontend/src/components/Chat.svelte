@@ -92,6 +92,9 @@
     margin: 0 auto;
     /* composer padding (28px) minus the 10px scrollbar gutter from style.css */
     padding: 18px 18px 28px;
+    /* the conversation reads at prose size; tool cards and notes set their own */
+    font-size: var(--fs-prose);
+    line-height: var(--lh-prose);
   }
   .empty {
     display: flex;
@@ -110,7 +113,7 @@
     align-items: center;
     gap: 10px;
     margin: 10px 0;
-    font: 12px var(--mono);
+    font: var(--fs-sm) var(--mono);
   }
   .jump {
     position: absolute;

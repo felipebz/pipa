@@ -92,14 +92,15 @@
   .user {
     display: flex;
     justify-content: flex-end;
-    margin: 22px 0 10px;
+    margin: 28px 0 14px;
   }
   .user:first-child {
     margin-top: 0;
   }
   .prompt {
     max-width: 78%;
-    padding: 8px 13px;
+    padding: 9px 14px;
+    line-height: 1.6;
     background: var(--bg-elev2);
     border: 1px solid var(--border-soft);
     border-right: 2px solid var(--accent);
@@ -115,7 +116,7 @@
     margin-top: 6px;
   }
   .assistant {
-    margin: 6px 0 14px;
+    margin: 6px 0 12px;
   }
   .thinking {
     margin: 4px 0 8px;
@@ -123,7 +124,7 @@
   }
   .thinking summary {
     cursor: pointer;
-    font: 11.5px var(--mono);
+    font: var(--fs-xs) var(--mono);
     color: var(--text-faint);
     list-style: none;
   }
@@ -132,7 +133,8 @@
   }
   .think-body {
     white-space: pre-wrap;
-    font-size: 12.5px;
+    font-size: 0.92em;
+    line-height: 1.6;
     font-style: italic;
     border-left: 1px solid var(--border);
     padding: 2px 0 2px 10px;
@@ -143,7 +145,7 @@
     align-items: center;
     gap: 6px;
     margin-top: 4px;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     opacity: 0;
     transition: opacity 0.15s;
   }
@@ -157,7 +159,7 @@
     margin: 8px 0;
     padding: 8px 12px;
     border-radius: var(--radius);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     white-space: pre-wrap;
     word-break: break-word;
   }
@@ -176,18 +178,18 @@
   .note.info {
     color: var(--text-faint);
     padding: 2px 0;
-    font: 12px/1.5 var(--mono);
+    font: var(--fs-sm)/1.6 var(--mono);
   }
   .sys {
     margin: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text-faint);
   }
   .sys summary {
     cursor: pointer;
     list-style: none;
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
   }
   .sys summary::before {
     content: '› ';
@@ -204,7 +206,7 @@
     padding: 2px 0 2px 10px;
     margin-top: 4px;
     font-family: var(--mono);
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
   }
   .typing {
     display: flex;

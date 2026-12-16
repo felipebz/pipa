@@ -113,7 +113,7 @@
     border-radius: var(--radius);
     text-align: left;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .head:hover {
     background: var(--bg-elev);
@@ -127,7 +127,7 @@
     justify-content: center;
   }
   .ico {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .ico.ok {
     color: var(--ok);
@@ -142,7 +142,7 @@
   .intent {
     color: var(--text-dim);
     font-family: var(--font);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     max-width: 30%;
     flex: none;
   }
@@ -158,7 +158,7 @@
     color: var(--err);
   }
   .time {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .chev {
     color: var(--text-faint);
@@ -177,7 +177,7 @@
     cursor: pointer;
     list-style: none;
     padding: 2px 12px 4px;
-    font: 11.5px var(--mono);
+    font: var(--fs-xs) var(--mono);
     color: var(--text-faint);
   }
   .raw summary::before {
@@ -206,7 +206,7 @@
   }
   .diff {
     padding: 6px 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     line-height: 1.55;
   }
   .dl {
@@ -259,7 +259,7 @@
   }
   .tname {
     font-weight: 600;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     flex: none;
   }
 </style>

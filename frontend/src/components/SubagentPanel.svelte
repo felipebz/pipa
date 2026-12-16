@@ -191,7 +191,7 @@
     font-weight: 600;
   }
   .badge {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--accent);
     background: var(--accent-soft);
     border-radius: var(--radius);
@@ -201,7 +201,7 @@
     flex: 1;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
   }
   .list {
     overflow-y: auto;
@@ -209,7 +209,7 @@
   }
   .empty {
     padding: 18px 10px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .item {
     display: block;
@@ -230,7 +230,7 @@
     font-weight: 600;
   }
   .row2 {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     margin: 2px 0 0 15px;
   }
   .detail {
@@ -248,7 +248,7 @@
   }
   .assignment {
     margin: 0 12px 6px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--text-dim);
     flex: none;
   }
@@ -266,7 +266,8 @@
     flex: 1;
     overflow-y: auto;
     padding: 0 12px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
+    line-height: 1.6;
     border-top: 1px solid var(--border-soft);
   }
   .pad {

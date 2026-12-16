@@ -155,11 +155,11 @@
   }
   .icon {
     padding: 0 7px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .section {
-    padding: 12px 16px 4px;
-    font-size: 11px;
+    padding: 14px 16px 6px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -182,7 +182,7 @@
   }
   .seg button {
     padding: 1px 8px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--text-faint);
   }
   .seg button.on {
@@ -194,14 +194,14 @@
     cursor: default;
   }
   .scope {
-    padding: 0 16px 4px;
-    font-size: 11px;
+    padding: 0 16px 6px;
+    font-size: var(--fs-sm);
     flex: none;
   }
   .link {
     color: var(--accent-2);
     text-decoration: underline;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .group {
     padding: 0 8px;
@@ -234,7 +234,7 @@
     line-height: 1.35;
   }
   .sub {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
   }
   /* --text-faint drops below 4.5:1 on the hover/active backgrounds */
   .item:hover .sub,
@@ -247,7 +247,7 @@
     opacity: 0;
     color: var(--text-faint);
     padding: 2px 4px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .item:hover .x {
     opacity: 1;
@@ -262,13 +262,13 @@
     border-radius: var(--radius);
     padding: 4px 8px;
     outline: none;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     user-select: text;
     flex: none;
   }
   .none {
     padding: 8px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .lang {
     appearance: none;
@@ -278,7 +278,7 @@
     border-radius: var(--radius);
     color: inherit;
     font: inherit;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     padding: 2px 6px;
     cursor: pointer;
     outline: none;
@@ -297,7 +297,7 @@
     display: flex;
     align-items: center;
     padding: 6px 10px 6px 16px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     border-top: 1px solid var(--border-soft);
     flex: none;
   }

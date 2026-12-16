@@ -144,17 +144,17 @@
   .prov {
     flex: 1;
     min-width: 0;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .role {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     padding: 1px 6px;
     border-radius: var(--radius);
     background: var(--accent-soft);
     color: var(--accent);
   }
   .warn {
-    font-size: 11px;
+    font-size: var(--fs-xs);
     color: var(--warn);
   }
   .sep {

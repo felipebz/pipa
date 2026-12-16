@@ -235,7 +235,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     background: var(--bg-elev2);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -251,11 +251,11 @@
     align-items: center;
     gap: 8px;
     margin-bottom: 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .subs .btn {
     height: 24px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
   }
   .box {
     position: relative;
@@ -288,7 +288,8 @@
     outline: none;
     background: transparent;
     padding: 12px 14px 4px 30px;
-    line-height: 1.5;
+    font-size: var(--fs-prose);
+    line-height: 1.55;
     max-height: 260px;
     user-select: text;
   }
@@ -323,7 +324,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     margin-right: 6px;
   }
   .track {
@@ -342,7 +343,7 @@
     background: var(--warn);
   }
   .cost {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     margin-right: 6px;
   }
   .slash {
