@@ -3,6 +3,7 @@
   import { t as tr, i18n, LOCALES, setLocale, type Locale } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
+  import { errorText } from '../lib/bridge'
   import { showProfiles, type Profile } from '../lib/profiles'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
@@ -22,6 +23,9 @@
     onNew,
     onOpenFolder,
     onOpenSession,
+    onRenameTab,
+    onRenameSession,
+    onDeleteSession,
   }: {
     tabs: TabState[]
     active: string | null
@@ -37,7 +41,72 @@
     onNew: () => void
     onOpenFolder: () => void
     onOpenSession: (s: any) => void
+    onRenameTab: (t: TabState, title: string) => Promise<void>
+    onRenameSession: (s: any, title: string) => Promise<void>
+    onDeleteSession: (s: any) => Promise<void>
   } = $props()
+
+  // One row at a time is renamed or asked about; keys are 'tab:<id>' or a session file.
+  let editing = $state<string | null>(null)
+  let draft = $state('')
+  let confirming = $state<string | null>(null)
+  let busy = $state<string | null>(null)
+  let failure = $state<{ key: string; message: string } | null>(null)
+
+  function startRename(key: string, title: string) {
+    confirming = null
+    failure = null
+    editing = key
+    draft = title
+  }
+
+  async function run(key: string, action: () => Promise<void>) {
+    busy = key
+    failure = null
+    try {
+      await action()
+    } catch (e) {
+      failure = { key, message: errorText(e) }
+    } finally {
+      busy = null
+    }
+  }
+
+  async function commitRename(key: string, current: string, rename: (title: string) => Promise<void>) {
+    const title = draft.trim()
+    editing = null
+    if (!title || title === current) return
+    await run(key, () => rename(title))
+  }
+
+  function renameKeys(e: KeyboardEvent, key: string, current: string, rename: (title: string) => Promise<void>) {
+    e.stopPropagation()
+    if (e.key === 'Enter') void commitRename(key, current, rename)
+    else if (e.key === 'Escape') editing = null
+  }
+
+  // F2 renames and Delete asks to remove the focused conversation, as in omp's picker.
+  function sessionKeys(e: KeyboardEvent, s: any) {
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'Enter') onOpenSession(s)
+    else if (e.key === 'F2') startRename(s.file, s.title || s.preview)
+    else if (e.key === 'Delete') askDelete(s.file)
+  }
+
+  function askDelete(file: string) {
+    editing = null
+    failure = null
+    confirming = file
+  }
+
+  function focusSelect(el: HTMLInputElement) {
+    el.focus()
+    el.select()
+  }
+
+  function focusButton(el: HTMLButtonElement) {
+    el.focus()
+  }
 
   let filter = $state('')
   // 'folder' shows only the active tab's folder, like omp --resume; 'all' every project.
@@ -85,12 +154,35 @@
           <span class="dot" class:busy={t.working} class:err={!!t.closed} class:warn={t.ui.length > 0 || !!t.restarting}></span>
           <div class="txt">
             <div class="head-row">
-              <span class="ellipsis">{t.title}</span>
-              {#if multi || t.profile}<ProfileBadge name={t.profile} />{/if}
+              {#if editing === 'tab:' + t.id}
+                <input
+                  class="rename"
+                  aria-label={tr('sidebar.rename')}
+                  bind:value={draft}
+                  use:focusSelect
+                  onclick={(e) => e.stopPropagation()}
+                  onkeydown={(e) => renameKeys(e, 'tab:' + t.id, t.title, (title) => onRenameTab(t, title))}
+                  onblur={() => (editing = null)}
+                />
+              {:else}
+                <span class="ellipsis">{t.title}</span>
+                {#if multi || t.profile}<ProfileBadge name={t.profile} />{/if}
+              {/if}
             </div>
-            <div class="sub faint ellipsis">{basename(t.cwd)}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>
+            {#if failure?.key === 'tab:' + t.id}
+              <div class="sub fail">{failure?.message}</div>
+            {:else}
+              <div class="sub faint ellipsis">{basename(t.cwd)}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>
+            {/if}
           </div>
-          <button class="x" onclick={(e) => { e.stopPropagation(); onClose(t.id) }} title={tr('sidebar.close')}>✕</button>
+          {#if busy === 'tab:' + t.id}
+            <Kite size={10} flying />
+          {:else if editing !== 'tab:' + t.id}
+            <span class="actions">
+              <button class="x" onclick={(e) => { e.stopPropagation(); startRename('tab:' + t.id, t.title) }} title={tr('sidebar.rename')}><Icon name="edit" size={12} /></button>
+              <button class="x" onclick={(e) => { e.stopPropagation(); onClose(t.id) }} title={tr('sidebar.close')}>✕</button>
+            </span>
+          {/if}
         </div>
       {/each}
     </div>
@@ -123,24 +215,77 @@
   </div>
   <div class="group scroll">
     {#each shown as s (s.file)}
-      <button class="item" onclick={() => onOpenSession(s)} title={[shortPath(s.cwd, home), s.model, bytes(s.size)].filter(Boolean).join('\n')}>
+      {@const label = s.title || s.preview}
+      <div
+        class="item"
+        class:asking={confirming === s.file}
+        role="button"
+        tabindex="0"
+        onclick={() => editing !== s.file && confirming !== s.file && busy !== s.file && onOpenSession(s)}
+        onkeydown={(e) => sessionKeys(e, s)}
+        title={[shortPath(s.cwd, home), s.model, bytes(s.size)].filter(Boolean).join('\n')}
+      >
         <div class="txt">
           <div class="head-row">
-            <span class="ellipsis">{s.title || s.preview}</span>
-            {#if multi && !byProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+            {#if editing === s.file}
+              <input
+                class="rename"
+                aria-label={tr('sidebar.rename')}
+                bind:value={draft}
+                use:focusSelect
+                onclick={(e) => e.stopPropagation()}
+                onkeydown={(e) => renameKeys(e, s.file, label, (title) => onRenameSession(s, title))}
+                onblur={() => (editing = null)}
+              />
+            {:else}
+              <span class="ellipsis">{label}</span>
+              {#if multi && !byProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+            {/if}
           </div>
-          <div class="sub faint ellipsis">
-            {[
-              byFolder ? '' : basename(s.cwd),
-              s.branches > 1 ? tr('sidebar.branches', { n: s.branches }) : '',
-              relTime(s.modified),
-              modelName(s.model),
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </div>
+          {#if confirming === s.file}
+            <div class="sub ask">
+              <span>{s.branches > 1 ? tr('sidebar.deleteBranches', { n: s.branches }) : tr('sidebar.deleteOne')}</span>
+              <button
+                class="danger"
+                use:focusButton
+                onclick={(e) => {
+                  e.stopPropagation()
+                  confirming = null
+                  void run(s.file, () => onDeleteSession(s))
+                }}
+                onkeydown={(e) => e.key === 'Escape' && (confirming = null)}>{tr('sidebar.delete')}</button
+              >
+              <button
+                onclick={(e) => {
+                  e.stopPropagation()
+                  confirming = null
+                }}>{tr('sidebar.cancel')}</button
+              >
+            </div>
+          {:else if failure?.key === s.file}
+            <div class="sub fail">{failure?.message}</div>
+          {:else}
+            <div class="sub faint ellipsis">
+              {[
+                byFolder ? '' : basename(s.cwd),
+                s.branches > 1 ? tr('sidebar.branches', { n: s.branches }) : '',
+                relTime(s.modified),
+                modelName(s.model),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
+          {/if}
         </div>
-      </button>
+        {#if busy === s.file}
+          <Kite size={10} flying />
+        {:else if editing !== s.file && confirming !== s.file}
+          <span class="actions">
+            <button class="x" onclick={(e) => { e.stopPropagation(); startRename(s.file, label) }} title={tr('sidebar.renameKey')}><Icon name="edit" size={12} /></button>
+            <button class="x" onclick={(e) => { e.stopPropagation(); askDelete(s.file) }} title={tr('sidebar.deleteKey')}><Icon name="trash" size={12} /></button>
+          </span>
+        {/if}
+      </div>
     {/each}
     {#if shown.length === 0}
       <div class="faint none">
@@ -247,6 +392,7 @@
     min-height: 0;
   }
   .item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -256,12 +402,48 @@
     border-radius: var(--radius);
     cursor: pointer;
   }
-  .item:hover {
-    background: var(--bg-hover);
+  /* --row-bg lets the row actions cover the text with the row's own background. */
+  .item:hover,
+  .item:focus-visible,
+  .item:has(:focus-visible),
+  .item.asking {
+    --row-bg: var(--bg-hover);
+    background: var(--row-bg);
   }
   .item.active {
-    background: var(--bg-active);
+    --row-bg: var(--bg-active);
+    background: var(--row-bg);
     box-shadow: inset 2px 0 var(--accent);
+  }
+  /* Shown over the end of the row instead of keeping room for it. */
+  .actions {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: none;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    background: var(--bg);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+  }
+  /* The text fades out before the buttons instead of running under them. */
+  .actions::before {
+    content: '';
+    position: absolute;
+    /* Past the 1px border, which sits outside the padding box it is placed in. */
+    right: calc(100% + 1px);
+    top: -8px;
+    bottom: -8px;
+    width: 28px;
+    background: linear-gradient(to right, transparent, var(--row-bg));
+  }
+  .item:hover .actions,
+  .item:focus-visible .actions,
+  .item:has(:focus-visible) .actions {
+    display: flex;
   }
   .txt {
     flex: 1;
@@ -323,16 +505,62 @@
     color: var(--text-dim);
   }
   .x {
-    opacity: 0;
     color: var(--text-faint);
     padding: 2px 4px;
     font-size: var(--fs-xs);
+    display: inline-flex;
   }
-  .item:hover .x {
-    opacity: 1;
-  }
-  .item .x:hover {
+  .rename {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 1px 6px;
+    font: inherit;
     color: var(--text);
+    outline: none;
+    user-select: text;
+  }
+  .ask {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+    color: var(--text-dim);
+  }
+  .ask span {
+    flex: 1;
+    min-width: 0;
+  }
+  .ask button {
+    padding: 1px 7px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    color: var(--text-dim);
+  }
+  .ask button:hover,
+  .ask button:focus-visible {
+    color: var(--text);
+    background: var(--bg-active);
+  }
+  .ask .danger {
+    border-color: var(--err);
+    color: var(--err);
+  }
+  .fail {
+    color: var(--err);
+    white-space: normal;
+  }
+  .actions .x {
+    color: var(--text-dim);
+    padding: 3px 5px;
+    border-radius: var(--radius);
+  }
+  .actions .x:hover,
+  .actions .x:focus-visible {
+    color: var(--text);
+    background: var(--bg-active);
   }
   .filter {
     margin: 2px 16px 6px;

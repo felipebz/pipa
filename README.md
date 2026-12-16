@@ -67,6 +67,9 @@ For development with hot reload: `wails3 dev`. On a fresh clone, run `wails3 tas
 | Alt+Enter during a response | Queue for later |
 | Esc | Stop (returns the queue to the editor) |
 | 1..9 | Answer an approval |
+| F2 / Del on a saved conversation | Rename / delete it |
+
+Renaming goes through omp, so the new title shows in `omp --resume` too. Deleting removes the conversation's files (every branch the row stands for) with their subagent transcripts; unlike omp's picker, it leaves the conversation's prompts in omp's prompt history and its usage in `omp stats`.
 
 ## Testing without a real model
 

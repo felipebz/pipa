@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
-  import { svc, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, errorText, type DroppedImage } from './lib/bridge'
+  import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, errorText, type DroppedImage } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { dirname, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
@@ -48,6 +48,23 @@
       recent = []
     }
     await refreshProfiles()
+  }
+
+  async function renameTab(tab: TabState, title: string) {
+    await call(tab.id, 'set_session_name', { name: title })
+    await tab.refresh()
+    void refreshLists()
+  }
+
+  async function renameSession(s: any, title: string) {
+    await svc.RenameSession(s.file, title)
+    await refreshLists()
+  }
+
+  // A row stands for its family: the branches folded into it go too.
+  async function deleteSession(s: any) {
+    await svc.DeleteSessions([s.file, ...(s.family ?? [])])
+    await refreshLists()
   }
 
   async function refreshProfiles() {
@@ -262,6 +279,9 @@
       onNew={newConversation}
       onOpenFolder={openFolder}
       onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
+      onRenameTab={renameTab}
+      onRenameSession={renameSession}
+      onDeleteSession={deleteSession}
     />
   {/if}
 

@@ -108,6 +108,13 @@ const en = {
   'sidebar.language': 'Language',
   'sidebar.profileFilter': 'omp profile',
   'sidebar.allProfiles': 'Profiles',
+  'sidebar.rename': 'Rename',
+  'sidebar.renameKey': 'Rename (F2)',
+  'sidebar.deleteKey': 'Delete (Del)',
+  'sidebar.deleteOne': 'Delete this conversation?',
+  'sidebar.deleteBranches': 'Delete all {n} branches of this conversation?',
+  'sidebar.delete': 'Delete',
+  'sidebar.cancel': 'Cancel',
 
   // omp profiles
   'profile.default': 'default',

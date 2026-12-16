@@ -98,6 +98,13 @@ const ptBR: Record<Key, string> = {
   'sidebar.language': 'Idioma',
   'sidebar.profileFilter': 'Perfil do omp',
   'sidebar.allProfiles': 'Perfis',
+  'sidebar.rename': 'Renomear',
+  'sidebar.renameKey': 'Renomear (F2)',
+  'sidebar.deleteKey': 'Remover (Del)',
+  'sidebar.deleteOne': 'Remover esta conversa?',
+  'sidebar.deleteBranches': 'Remover as {n} ramificações desta conversa?',
+  'sidebar.delete': 'Remover',
+  'sidebar.cancel': 'Cancelar',
 
   // Perfis do omp
   'profile.default': 'padrão',

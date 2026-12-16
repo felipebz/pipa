@@ -277,6 +277,46 @@ func (s *OmpService) Sessions(limit int) ([]agent.SessionSummary, error) {
 	return agent.ListSessions(limit)
 }
 
+// RenameSession gives a saved conversation a title and returns the title as
+// omp stored it. A tab that has the conversation open renames it itself;
+// otherwise a short-lived omp process does.
+func (s *OmpService) RenameSession(file, title string) (string, error) {
+	ctx := context.Background()
+	if tab := s.tabWithSession(file); tab != nil {
+		if _, err := tab.Call(ctx, "set_session_name", map[string]any{"name": title}); err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(title), nil
+	}
+	return agent.RenameSession(ctx, agent.Options{Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, file, title)
+}
+
+// DeleteSessions deletes saved conversations: each file with its artifacts.
+// It deletes none when a tab has one of them open.
+func (s *OmpService) DeleteSessions(files []string) error {
+	for _, f := range files {
+		if s.tabWithSession(f) != nil {
+			return fmt.Errorf("the conversation is open in a tab: %s", f)
+		}
+	}
+	var errs []error
+	for _, f := range files {
+		errs = append(errs, agent.DeleteSession(f))
+	}
+	return errors.Join(errs...)
+}
+
+func (s *OmpService) tabWithSession(file string) *agent.Tab {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, tab := range s.tabs {
+		if agent.SameFile(tab.SessionFile(), file) {
+			return tab
+		}
+	}
+	return nil
+}
+
 // RecentProjects lists recently opened folders that still exist, with the
 // profile last used in each.
 func (s *OmpService) RecentProjects() []RecentProject {

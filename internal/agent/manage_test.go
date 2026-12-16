@@ -1,0 +1,132 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// sessionWithArtifacts writes a top-level session of the work profile with a
+// subagent transcript, two leftover backups and a neighbour that only shares
+// the name's start. It returns the session file.
+func sessionWithArtifacts(t *testing.T, home string) string {
+	t.Helper()
+	agentDir := filepath.Join(home, ".omp", "profiles", "work", "agent")
+	file := writeSession(t, agentDir, "-proj", "s1.jsonl", "s1", filepath.Join(home, "proj"), "hello", time.Now())
+	writeFile(t, filepath.Join(agentDir, "sessions", "-proj", "s1", "Sub.jsonl"), "{}\n")
+	writeFile(t, file+".123.bak", "{}\n")
+	writeFile(t, file+".456.bak", "{}\n")
+	writeSession(t, agentDir, "-proj", "s10.jsonl", "s10", filepath.Join(home, "proj"), "other", time.Now())
+	return file
+}
+
+func TestDeleteSessionRemovesArtifactsAndBackups(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	if err := DeleteSession(file); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(file)
+	entries, _ := os.ReadDir(dir)
+	var left []string
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if strings.Join(left, ",") != "s10.jsonl" {
+		t.Fatalf("left in the folder: %q", left)
+	}
+	// Deleting again is not an error: the conversation is gone either way.
+	if err := DeleteSession(file); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+}
+
+func TestDeleteSessionRefusesOtherFiles(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	outside := filepath.Join(home, "notes.jsonl")
+	writeFile(t, outside, "{}\n")
+	for _, f := range []string{
+		outside,
+		filepath.Join(filepath.Dir(file), "s1", "Sub.jsonl"),     // a subagent transcript
+		filepath.Join(filepath.Dir(file), "..", "..", "x.jsonl"), // above sessions/
+		strings.TrimSuffix(file, ".jsonl"),                       // the artifacts folder
+		"s1.jsonl",                                               // relative
+	} {
+		if err := DeleteSession(f); err == nil {
+			t.Errorf("deleted %s", f)
+		}
+	}
+	for _, f := range []string{outside, file, filepath.Join(filepath.Dir(file), "s1", "Sub.jsonl")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("%s is gone: %v", f, err)
+		}
+	}
+}
+
+func fakeOptions(t *testing.T, env ...string) (Options, string) {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	return Options{Executable: exe, Env: append([]string{"PIPA_FAKE_OMP=ok", "PIPA_FAKE_OMP_DIR=" + dir}, env...)}, dir
+}
+
+func TestRenameSessionRunsOmpInTheSessionsProfile(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	opts, dir := fakeOptions(t)
+	got, err := RenameSession(context.Background(), opts, file, "  New name ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "New name" {
+		t.Errorf("returned %q", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "switch-1")); string(b) != file {
+		t.Errorf("switch_session to %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "name-1")); string(b) != "New name" {
+		t.Errorf("set_session_name with %q", b)
+	}
+	if got := launchedProfile(t, dir, 1); !strings.HasPrefix(got, `true "work" `) {
+		t.Errorf("fake omp saw %s", got)
+	}
+}
+
+func TestRenameSessionOwnedElsewhereDeletesTheSibling(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	sibling := filepath.Join(filepath.Dir(file), "sibling.jsonl")
+	opts, _ := fakeOptions(t, "PIPA_FAKE_SIBLING="+sibling)
+	if _, err := RenameSession(context.Background(), opts, file, "New name"); !errors.Is(err, ErrSessionInUse) {
+		t.Fatalf("want ErrSessionInUse, got %v", err)
+	}
+	if _, err := os.Stat(sibling); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("sibling left behind: %v", err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("original session: %v", err)
+	}
+}
+
+func TestRenameSessionRefusesBadInput(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	opts, dir := fakeOptions(t)
+	if _, err := RenameSession(context.Background(), opts, file, "   "); err == nil {
+		t.Error("renamed to an empty title")
+	}
+	if _, err := RenameSession(context.Background(), opts, filepath.Join(filepath.Dir(file), "s1", "Sub.jsonl"), "x"); err == nil {
+		t.Error("renamed a subagent transcript")
+	}
+	if launches(t, dir) != 0 {
+		t.Error("started omp for a refused rename")
+	}
+}

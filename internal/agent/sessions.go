@@ -33,6 +33,8 @@ type SessionSummary struct {
 	// retry forks a new file, and omp --resume shows the family as one row
 	// that resumes the newest branch. 1 for a session with no branches.
 	Branches int `json:"branches"`
+	// Family holds the files of the other sessions folded into this row.
+	Family []string `json:"family,omitempty"`
 
 	parentSession string
 	forkTrigger   string
@@ -141,9 +143,10 @@ func foldBranches(all []SessionSummary) []SessionSummary {
 		}
 		return i
 	}
-	count := make(map[int]int)
-	for i := range all {
-		count[root(i)]++
+	members := make(map[int][]string)
+	for i, s := range all {
+		r := root(i)
+		members[r] = append(members[r], s.File)
 	}
 	seen := make(map[int]bool)
 	var out []SessionSummary
@@ -153,7 +156,11 @@ func foldBranches(all []SessionSummary) []SessionSummary {
 			continue
 		}
 		seen[r] = true
-		s.Branches = count[r]
+		s.Branches = len(members[r])
+		// The newest member comes first and is this row.
+		if s.Branches > 1 {
+			s.Family = members[r][1:]
+		}
 		out = append(out, s)
 	}
 	return out

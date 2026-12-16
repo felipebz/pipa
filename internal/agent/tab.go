@@ -62,9 +62,9 @@ type Options struct {
 	ExtraArgs  []string // passed after the mode flags
 	// Profile is the omp profile, "" for the default. A --profile in
 	// ExtraArgs wins over it.
-	Profile    string
-	Env        []string // added to the process environment
-	RecordDir  string   // when set, the tab's traffic is recorded there
+	Profile   string
+	Env       []string // added to the process environment
+	RecordDir string   // when set, the tab's traffic is recorded there
 }
 
 // Tab is one conversation tab and the omp process serving it, which it
@@ -75,8 +75,8 @@ type Tab struct {
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string
 	opts    Options
-	rec  *recorder
-	sink Sink
+	rec     *recorder
+	sink    Sink
 	// ctx ends with Close; it cancels restart delays and starts.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -227,6 +227,13 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 		}
 	}
 	return data, err
+}
+
+// SessionFile is the session omp last reported for the tab.
+func (t *Tab) SessionFile() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sessionFile
 }
 
 // current returns the live process, or why there is none.

@@ -84,7 +84,10 @@ func TestListSessionsFoldsBranches(t *testing.T) {
 	if got[0].ID != "b" || got[0].Branches != 2 || got[0].Model != "anthropic/claude-sonnet-5-5" {
 		t.Fatalf("unexpected family row %+v", got[0])
 	}
-	if got[1].ID != "f" || got[1].Branches != 1 || got[1].Size == 0 {
+	if len(got[0].Family) != 1 || got[0].Family[0] != filepath.Join(proj, "root.jsonl") {
+		t.Fatalf("family of the row: %q", got[0].Family)
+	}
+	if got[1].ID != "f" || got[1].Branches != 1 || got[1].Size == 0 || got[1].Family != nil {
 		t.Fatalf("unexpected fork row %+v", got[1])
 	}
 }

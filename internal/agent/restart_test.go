@@ -32,7 +32,10 @@ func TestMain(m *testing.M) {
 //   - crashsoon: exits with status 4 right after answering get_state
 //
 // In every serving mode the "crash" command exits with status 3, and "ping"
-// sends a notice frame before its response.
+// sends a notice frame before its response. get_state reports the session
+// switch_session opened, else PIPA_FAKE_SESSION. set_session_name writes the
+// name to name-n and, with PIPA_FAKE_SIBLING set, moves the session there as
+// omp does when another process owns it.
 func fakeOmp(plan, dir string) int {
 	modes := strings.Split(plan, ",")
 	previous, _ := filepath.Glob(filepath.Join(dir, "launch-*"))
@@ -53,11 +56,13 @@ func fakeOmp(plan, dir string) int {
 	send(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 64<<10), 1<<20)
+	session, name := os.Getenv("PIPA_FAKE_SESSION"), ""
 	for in.Scan() {
 		var cmd struct {
 			ID          string `json:"id"`
 			Type        string `json:"type"`
 			SessionPath string `json:"sessionPath"`
+			Name        string `json:"name"`
 		}
 		if json.Unmarshal(in.Bytes(), &cmd) != nil {
 			continue
@@ -70,9 +75,17 @@ func fakeOmp(plan, dir string) int {
 		case "ping":
 			send(`{"type":"notice","level":"info","message":"pong"}`)
 		case "get_state":
-			data = fmt.Sprintf(`{"sessionFile":%q}`, os.Getenv("PIPA_FAKE_SESSION"))
+			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q}`, session, name)
 		case "switch_session":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switch-%d", n)), []byte(cmd.SessionPath), 0o644)
+			session = cmd.SessionPath
+		case "set_session_name":
+			name = strings.TrimSpace(cmd.Name)
+			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("name-%d", n)), []byte(name), 0o644)
+			if sibling := os.Getenv("PIPA_FAKE_SIBLING"); sibling != "" {
+				_ = os.WriteFile(sibling, []byte(`{"type":"session","id":"sib","cwd":"/"}`+"\n"), 0o644)
+				session = sibling
+			}
 		}
 		send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":true,"data":%s}`, cmd.ID, cmd.Type, data))
 		if mode == "crashsoon" && cmd.Type == "get_state" {
