@@ -97,9 +97,14 @@ Each tab runs one [omp profile](https://github.com/can1357/oh-my-pi/blob/main/do
 
 ## Architecture
 
-```
-frontend (Svelte 5, webview)  <-- batched events --  Go (Wails)  <-- NDJSON stdio -->  omp --mode rpc-ui
-                              --  RPC commands   -->
+```mermaid
+flowchart LR
+  ui["frontend<br>(Svelte 5, webview)"]
+  go["Go (Wails)"]
+  omp["omp --mode rpc-ui<br>(one per tab)"]
+  ui -->|RPC commands| go
+  go -->|batched events| ui
+  go <-->|NDJSON over stdio| omp
 ```
 
 The Go side manages one omp process per tab and forwards RPC commands from the UI; the Svelte frontend rebuilds the conversation from the event stream. Protocol reference: [oh-my-pi docs/rpc.md](https://github.com/can1357/oh-my-pi/blob/main/docs/rpc.md).
