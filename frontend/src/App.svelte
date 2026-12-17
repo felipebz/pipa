@@ -13,6 +13,7 @@
   import SubagentPanel from './components/SubagentPanel.svelte'
   import Welcome from './components/Welcome.svelte'
   import FolderScreen from './components/FolderScreen.svelte'
+  import BranchTree from './components/BranchTree.svelte'
   import ProfileBadge from './components/ProfileBadge.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
@@ -34,6 +35,8 @@
   let panelOpen = $state(true)
   let selectedSub = $state<string | null>(null)
   let sidebarOpen = $state(true)
+  /** the conversation tree of the active tab is open */
+  let treeOpen = $state(false)
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
 
@@ -352,6 +355,7 @@
         {#each Object.entries(active.statuses) as [k, v] (k)}
           <span class="status faint ellipsis" title={k}>{v}</span>
         {/each}
+        <button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
         <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
         <button class="chip" class:on={panelOpen} onclick={() => (panelOpen = !panelOpen)} title={t('app.subagentsHint')}>
           {t('app.subagents')}
@@ -361,7 +365,7 @@
       <div class="body">
         <div class="center">
           {#key active.id}
-            <Chat tab={active} onOpenSubagent={openSubagent} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => openTab(active.cwd, file, active.profile)} />
           {/key}
           <Dialogs tab={active} />
           {#if active.restarting}
@@ -416,6 +420,9 @@
         }}
         onCancel={() => (picking = null)}
       />
+    {/if}
+    {#if treeOpen && active && !chooser}
+      <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
     {#if closing}
       <ConfirmClose busy={closing} onQuit={() => void svc.Quit()} onCancel={() => (closing = null)} />

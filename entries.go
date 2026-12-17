@@ -1,0 +1,140 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"unicode/utf8"
+)
+
+// EntrySummary is one entry of a session's tree, cut to what branching and
+// the tree view need: the full entries carry every message's content.
+type EntrySummary struct {
+	ID       string `json:"id"`
+	ParentID string `json:"parentId,omitempty"`
+	Type     string `json:"type"`
+	// Time is the entry's timestamp (ISO 8601).
+	Time string `json:"time"`
+	// Role and MsgTime identify a message entry: get_messages carries the same
+	// role and timestamp (milliseconds), and nothing else ties the two together.
+	Role        string `json:"role,omitempty"`
+	MsgTime     int64  `json:"msgTime,omitempty"`
+	Attribution string `json:"attribution,omitempty"`
+	// Text is the start of the message, summary or custom message text.
+	Text string `json:"text,omitempty"`
+	// Images counts a message's images.
+	Images int `json:"images,omitempty"`
+	// TargetID and Label belong to label entries; no label clears the target's.
+	TargetID string  `json:"targetId,omitempty"`
+	Label    *string `json:"label,omitempty"`
+}
+
+// SessionEntries is a session's tree as entries in append order, and its leaf.
+type SessionEntries struct {
+	Entries []EntrySummary `json:"entries"`
+	LeafID  string         `json:"leafId"`
+}
+
+// Entries returns a tab's session entries, all of them or those after since.
+func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return SessionEntries{}, err
+	}
+	var params any
+	if since != "" {
+		params = map[string]any{"since": since}
+	}
+	raw, err := tab.Call(context.Background(), "get_entries", params)
+	if err != nil {
+		return SessionEntries{}, err
+	}
+	return trimEntries(raw)
+}
+
+const entryTextMax = 160
+
+func trimEntries(raw json.RawMessage) (SessionEntries, error) {
+	var in struct {
+		Entries []struct {
+			ID        string          `json:"id"`
+			ParentID  *string         `json:"parentId"`
+			Type      string          `json:"type"`
+			Timestamp string          `json:"timestamp"`
+			Message   json.RawMessage `json:"message"`
+			Summary   string          `json:"summary"`
+			Content   json.RawMessage `json:"content"`
+			TargetID  string          `json:"targetId"`
+			Label     *string         `json:"label"`
+		} `json:"entries"`
+		LeafID string `json:"leafId"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return SessionEntries{}, err
+	}
+	out := SessionEntries{Entries: make([]EntrySummary, 0, len(in.Entries)), LeafID: in.LeafID}
+	for _, e := range in.Entries {
+		s := EntrySummary{ID: e.ID, Type: e.Type, Time: e.Timestamp}
+		if e.ParentID != nil {
+			s.ParentID = *e.ParentID
+		}
+		switch e.Type {
+		case "message":
+			var m struct {
+				Role        string          `json:"role"`
+				Timestamp   int64           `json:"timestamp"`
+				Attribution string          `json:"attribution"`
+				Content     json.RawMessage `json:"content"`
+			}
+			if json.Unmarshal(e.Message, &m) == nil {
+				s.Role, s.MsgTime, s.Attribution = m.Role, m.Timestamp, m.Attribution
+				s.Text, s.Images = contentSummary(m.Content)
+			}
+		case "branch_summary", "compaction":
+			s.Text = clip(e.Summary)
+		case "custom_message":
+			s.Text, _ = contentSummary(e.Content)
+		case "label":
+			s.TargetID, s.Label = e.TargetID, e.Label
+		}
+		out.Entries = append(out.Entries, s)
+	}
+	return out, nil
+}
+
+// contentSummary returns the start of a content's text and how many images it has.
+// Content is a string or a list of blocks.
+func contentSummary(raw json.RawMessage) (string, int) {
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return clip(str), 0
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) != nil {
+		return "", 0
+	}
+	var text []string
+	images := 0
+	for _, b := range blocks {
+		switch b.Type {
+		case "text":
+			text = append(text, b.Text)
+		case "image":
+			images++
+		}
+	}
+	return clip(strings.Join(text, " ")), images
+}
+
+// clip keeps the first entryTextMax characters of s, on one line.
+func clip(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) <= entryTextMax {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:entryTextMax]) + "…"
+}

@@ -1,0 +1,189 @@
+// A session's tree of entries (omp keeps every branch in one file) and what the
+// conversation needs from it: which entry a transcript message is, the other
+// branches at a prompt, and the newest point of each branch.
+
+/** An entry as the Go side trims it (EntrySummary). */
+export interface Entry {
+  id: string
+  parentId?: string
+  type: string
+  /** ISO timestamp */
+  time: string
+  role?: string
+  /** message timestamp in ms, the one get_messages carries */
+  msgTime?: number
+  attribution?: string
+  text?: string
+  images?: number
+  targetId?: string
+  label?: string | null
+}
+
+/** A row of the tree view. */
+export interface TreeRow {
+  id: string
+  depth: number
+  kind: 'user' | 'assistant' | 'summary' | 'compaction'
+  text: string
+  label?: string
+  /** on the path from the root to the leaf */
+  active: boolean
+  leaf: boolean
+  /** the first row of a branch that leaves the line above */
+  start: boolean
+}
+
+/** The branches at a prompt: the prompts that answer the same message, oldest first. */
+export interface Siblings {
+  ids: string[]
+  index: number
+}
+
+/** A prompt the user wrote, not one omp or an extension made on their behalf. */
+function isPrompt(e: Entry | undefined): boolean {
+  return e?.type === 'message' && e.role === 'user' && e.attribution !== 'agent'
+}
+
+export class SessionTree {
+  readonly leafId: string
+  private byId = new Map<string, Entry>()
+  private kids = new Map<string, string[]>()
+  private roots: string[] = []
+  private byMessage = new Map<string, string[]>()
+  private labels = new Map<string, string>()
+  private path = new Set<string>()
+
+  constructor(entries: Entry[], leafId: string) {
+    this.leafId = leafId
+    for (const e of entries) {
+      this.byId.set(e.id, e)
+      if (e.type === 'label' && e.targetId) {
+        if (e.label) this.labels.set(e.targetId, e.label)
+        else this.labels.delete(e.targetId)
+      }
+      if (e.type === 'message' && e.role && e.msgTime != null) {
+        const k = `${e.role}:${e.msgTime}`
+        this.byMessage.set(k, [...(this.byMessage.get(k) ?? []), e.id])
+      }
+    }
+    for (const e of entries) {
+      const p = e.parentId && e.parentId !== e.id && this.byId.has(e.parentId) ? e.parentId : ''
+      if (p) this.kids.set(p, [...(this.kids.get(p) ?? []), e.id])
+      else this.roots.push(e.id)
+    }
+    for (let id: string | undefined = leafId; id && !this.path.has(id); id = this.byId.get(id)?.parentId) this.path.add(id)
+  }
+
+  get size(): number {
+    return this.byId.size
+  }
+
+  get(id: string): Entry | undefined {
+    return this.byId.get(id)
+  }
+
+  label(id: string): string | undefined {
+    return this.labels.get(id)
+  }
+
+  /** The entry of a transcript message: same role and timestamp, the one on the active path first. */
+  entryOf(msg: { role: string; timestamp?: number }): string | undefined {
+    if (msg.timestamp == null) return undefined
+    const ids = this.byMessage.get(`${msg.role}:${msg.timestamp}`)
+    if (!ids) return undefined
+    return ids.find((id) => this.path.has(id)) ?? ids[ids.length - 1]
+  }
+
+  /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */
+  private messageParent(id: string): string {
+    for (let p = this.byId.get(id)?.parentId; p; p = this.byId.get(p)?.parentId) {
+      if (this.byId.get(p)?.type === 'message') return p
+    }
+    return ''
+  }
+
+  /** The prompts that branch from the same message as prompt id (edits, retries), oldest first. */
+  siblings(id: string): Siblings {
+    const e = this.byId.get(id)
+    if (!isPrompt(e)) return { ids: [id], index: 0 }
+    const parent = this.messageParent(id)
+    const ids = [...this.byId.values()]
+      .filter((x) => isPrompt(x) && this.messageParent(x.id) === parent)
+      .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
+      .map((x) => x.id)
+    return { ids, index: ids.indexOf(id) }
+  }
+
+  /** The newest end of the branch that starts at id: where switching to it lands. */
+  branchLeaf(id: string): string {
+    let best = id
+    let bestTime = ''
+    const stack = [id]
+    while (stack.length) {
+      const cur = stack.pop()!
+      const kids = this.kids.get(cur)
+      if (kids?.length) stack.push(...kids)
+      else if ((this.byId.get(cur)?.time ?? '') > bestTime) {
+        best = cur
+        bestTime = this.byId.get(cur)?.time ?? ''
+      }
+    }
+    return best
+  }
+
+  /** Whether any message has more than one branch below it. */
+  get branched(): boolean {
+    const seen = new Set<string>()
+    for (const e of this.byId.values()) {
+      if (!isPrompt(e)) continue
+      const p = this.messageParent(e.id)
+      if (seen.has(p)) return true
+      seen.add(p)
+    }
+    return false
+  }
+
+  /**
+   * The tree as rows, as omp's /tree draws it: a fork's other branches nest one
+   * level deeper above the branch that goes on (the active one, else the newest),
+   * which stays at the fork's depth. Bookkeeping entries, tool results and
+   * assistant messages without text (tool calls) are left out.
+   */
+  rows(): TreeRow[] {
+    const rows: TreeRow[] = []
+    const visit = (start: string, depth: number, side: boolean) => {
+      for (let id: string | undefined = start; id; ) {
+        const row = this.row(id, depth)
+        if (row) {
+          rows.push({ ...row, start: side })
+          side = false
+        }
+        const kids: string[] = [...(this.kids.get(id) ?? [])].sort((a, b) => this.time(a).localeCompare(this.time(b)))
+        if (kids.length > 1) {
+          const main: string = kids.find((k) => this.path.has(k)) ?? kids.reduce((a, b) => (this.time(this.branchLeaf(b)) > this.time(this.branchLeaf(a)) ? b : a))
+          for (const k of kids) if (k !== main) visit(k, depth + 1, true)
+          id = main
+        } else {
+          id = kids[0]
+        }
+      }
+    }
+    for (const r of this.roots) visit(r, 0, false)
+    return rows
+  }
+
+  private time(id: string): string {
+    return this.byId.get(id)?.time ?? ''
+  }
+
+  private row(id: string, depth: number): Omit<TreeRow, 'start'> | null {
+    const e = this.byId.get(id)!
+    let kind: TreeRow['kind']
+    if (e.type === 'message' && e.role === 'user') kind = 'user'
+    else if (e.type === 'message' && e.role === 'assistant' && (e.text || id === this.leafId)) kind = 'assistant'
+    else if (e.type === 'branch_summary') kind = 'summary'
+    else if (e.type === 'compaction') kind = 'compaction'
+    else return null
+    return { id, depth, kind, text: e.text ?? '', label: this.labels.get(id), active: this.path.has(id), leaf: id === this.leafId }
+  }
+}

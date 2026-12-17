@@ -7,7 +7,7 @@
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
 
-  let { tab, onOpenSubagent }: { tab: TabState; onOpenSubagent: (id: string) => void } = $props()
+  let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, { cwd: () => tab.cwd, fail: (m) => tab.toast('error', m) })
 
   let scroller: HTMLDivElement
@@ -79,7 +79,7 @@
       </div>
     {/if}
     {#each visible as msg (msg.key)}
-      <Message {msg} transcript={tab.transcript} subagents={tab.subagentList} {onOpenSubagent} />
+      <Message {msg} transcript={tab.transcript} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
     {/each}
     {#if tab.busy && !visible.some((m) => m.streaming)}
       <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>

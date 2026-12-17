@@ -4,6 +4,8 @@ import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcrip
 import { contentText, truncate } from './format'
 import { subagentsFromHistory } from './subagents'
 import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
+import { SessionTree, type Entry } from './branches'
+import type { Msg } from './transcript'
 
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
@@ -81,6 +83,13 @@ export class TabState {
   /** images attached to the next message */
   attachments = $state<Attachment[]>([])
   loading = $state(false)
+  /** the session's entries (every branch) and its leaf, for edits, retries and branch switches */
+  entries = $state.raw<Entry[]>([])
+  leafId = $state('')
+  tree = $derived(new SessionTree(this.entries, this.leafId))
+  /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
+  moving = $state<'' | 'moving' | 'summarizing'>('')
+  private entryLoad: Promise<void> = Promise.resolve()
 
   /** the omp profile the tab runs, "" for the default */
   profile: string
@@ -165,7 +174,140 @@ export class TabState {
     } finally {
       this.loading = false
     }
+    void this.loadEntries(true)
     void this.refresh()
+  }
+
+  /** Reads the session's entries: the new ones since the last read, or all of them. */
+  loadEntries(all = false): Promise<void> {
+    this.entryLoad = this.entryLoad.then(async () => {
+      let since = all ? '' : (this.entries.at(-1)?.id ?? '')
+      for (;;) {
+        try {
+          const r = await svc.Entries(this.id, since)
+          this.entries = since ? [...this.entries, ...(r?.entries ?? [])] : (r?.entries ?? [])
+          this.leafId = r?.leafId ?? ''
+          return
+        } catch (e) {
+          // Another session took the tab's place (new or switched session): read it whole.
+          if (!since || failureCode(e) !== 'unknown_since') return
+          since = ''
+        }
+      }
+    })
+    return this.entryLoad
+  }
+
+  /** Why the conversation's branches cannot be moved now, or null. */
+  get branchBlock(): string | null {
+    if (this.blocked) return t('branch.closed')
+    if (this.moving) return t('branch.moving')
+    if (this.working || this.loading) return t('branch.busy')
+    if (this.ui.length) return t('branch.waiting')
+    return null
+  }
+
+  /**
+   * Moves the session's leaf to entryId, as omp's /tree does: a prompt rewinds past
+   * itself and comes back as editorText; the path left stays as a branch. Then the
+   * conversation reloads as on reopen. Null when the move did not happen.
+   */
+  async navigate(entryId: string, summarize = false): Promise<{ editorText?: string } | null> {
+    const block = this.branchBlock
+    if (block) {
+      this.toast('warning', block)
+      return null
+    }
+    this.moving = summarize ? 'summarizing' : 'moving'
+    try {
+      const r = (await call(this.id, 'navigate_tree', { entryId, summarize })) as any
+      if (r?.cancelled) return null
+      await this.reload()
+      return { editorText: r?.editorText }
+    } catch (e) {
+      this.toast('error', branchError(e))
+      return null
+    } finally {
+      this.moving = ''
+    }
+  }
+
+  /** Stops the summary of a navigation with summarize; nothing moves. */
+  async abortSummary() {
+    await this.command('abort_branch_summary')
+  }
+
+  private async reload() {
+    this.subagents = {}
+    await this.loadHistory()
+    await this.entryLoad
+  }
+
+  /** The images a message was sent with, to send or edit it again. */
+  private imagesOf(msg: Msg): Attachment[] {
+    return Array.isArray(msg.content) ? fromContent(msg.content.filter((b: any) => b?.type === 'image')) : []
+  }
+
+  /** Edit: back to before a prompt, with its text and images in the composer. */
+  async edit(msg: Msg) {
+    const id = this.tree.entryOf(msg)
+    if (!id) return
+    const images = this.imagesOf(msg)
+    const r = await this.navigate(id)
+    if (!r) return
+    this.editorText = r.editorText ?? contentText(msg.content)
+    this.attachments = images
+  }
+
+  /** Retry: back to before a prompt and send it again, as a new branch. */
+  async retry(msg: Msg) {
+    const id = this.tree.entryOf(msg)
+    if (!id) return
+    const images = this.imagesOf(msg)
+    const r = await this.navigate(id)
+    if (r) await this.send(r.editorText ?? contentText(msg.content), 'prompt', images)
+  }
+
+  /** Shows another branch at a prompt: its newest point becomes the leaf. */
+  async switchBranch(promptId: string) {
+    const r = await this.navigate(this.tree.branchLeaf(promptId))
+    // A branch whose prompt was never answered ends at the prompt, which comes back to the composer.
+    if (r?.editorText != null) this.editorText = r.editorText
+  }
+
+  /**
+   * Copies the conversation up to entryId into a new session file and returns
+   * it, for a new tab. omp moves the process onto the copy; the tab goes back
+   * to its own session, on the branch it was on.
+   */
+  async forkAt(entryId: string): Promise<string | null> {
+    const block = this.branchBlock
+    if (block) {
+      this.toast('warning', block)
+      return null
+    }
+    const own = this.state?.sessionFile
+    const leaf = this.leafId
+    this.moving = 'moving'
+    try {
+      const r = (await call(this.id, 'fork', { entryId })) as any
+      if (r?.cancelled) return null
+      const copy = ((await call(this.id, 'get_state')) as any)?.sessionFile ?? null
+      if (own && copy !== own) {
+        await call(this.id, 'switch_session', { sessionPath: own })
+        // Reloaded, the session sits on its newest entry: back to the branch the tab was on.
+        const now = ((await call(this.id, 'get_tree')) as any)?.leafId
+        if (leaf && now !== leaf) await call(this.id, 'navigate_tree', { entryId: leaf })
+      }
+      await this.reload()
+      return copy
+    } catch (e) {
+      this.toast('error', branchError(e))
+      void this.reload()
+      return null
+    } finally {
+      this.moving = ''
+    }
   }
 
   async refresh() {
@@ -278,6 +420,7 @@ export class TabState {
         this.looping = false
         this.activity = ''
         void this.refresh()
+        void this.loadEntries()
         break
       case 'queue_update':
         this.queue = { steering: frame.steering ?? [], followUp: frame.followUp ?? [] }
@@ -488,6 +631,24 @@ export class TabState {
     if (r && !r.cancelled) {
       this.transcript = newTranscript()
       this.subagents = {}
+      void this.loadEntries(true)
     }
   }
+}
+
+/** The machine-readable reason of a failed omp command ("session_busy"…), or "". */
+export function failureCode(e: unknown): string {
+  return /\((session_busy|ask_reanswer_unsupported|entry_not_found|unknown_since)\)/.exec(errorText(e))?.[1] ?? ''
+}
+
+function branchError(e: unknown): string {
+  switch (failureCode(e)) {
+    case 'session_busy':
+      return t('branch.busy')
+    case 'ask_reanswer_unsupported':
+      return t('branch.askReanswer')
+    case 'entry_not_found':
+      return t('branch.notFound')
+  }
+  return t('branch.failed', { error: errorText(e) })
 }

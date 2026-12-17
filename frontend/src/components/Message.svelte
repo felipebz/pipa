@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Msg, Transcript } from '../lib/transcript'
   import { t } from '../lib/i18n.svelte'
-  import type { Subagent } from '../lib/tab.svelte'
+  import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, tokens } from '../lib/format'
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
@@ -17,11 +17,17 @@
     transcript,
     subagents = [],
     onOpenSubagent,
+    tab,
+    onFork,
   }: {
     msg: Msg
     transcript: Transcript
     subagents?: Subagent[]
     onOpenSubagent?: (id: string) => void
+    /** the tab whose conversation this is: edits, retries and branches; none in a subagent's transcript */
+    tab?: TabState
+    /** a fork's session file, to open in a new tab */
+    onFork?: (file: string) => void
   } = $props()
 
   const blocks = $derived(Array.isArray(msg.content) ? msg.content : [{ type: 'text', text: String(msg.content ?? '') }])
@@ -33,6 +39,25 @@
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   function openMentioned(path: string) {
     if (conversation) svc.OpenPath(conversation.cwd(), path).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
+  }
+
+  // Branching: the session entry of this message, the other branches at a prompt,
+  // and the prompt an answer came from.
+  const entry = $derived(tab && (msg.role === 'user' || msg.role === 'assistant') && msg.attribution !== 'agent' ? tab.tree.entryOf(msg) : undefined)
+  const sib = $derived(entry && msg.role === 'user' ? tab!.tree.siblings(entry) : null)
+  const block = $derived(tab?.branchBlock ?? null)
+  const origin = $derived.by(() => {
+    if (!tab || msg.role !== 'assistant') return undefined
+    const list = transcript.messages
+    for (let i = list.indexOf(msg) - 1; i >= 0; i--) {
+      if (list[i].role === 'user' && list[i].attribution !== 'agent') return list[i]
+    }
+    return undefined
+  })
+
+  async function fork() {
+    const file = entry ? await tab!.forkAt(entry) : null
+    if (file) onFork?.(file)
   }
 
   function copyAll() {
@@ -58,6 +83,22 @@
           </div>{/if}
       </div>
     </div>
+    {#if entry}
+      <div class="uactions">
+        <span class="hover">
+          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.edit(msg)}>{t('branch.edit')}</button>
+          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(msg)}>{t('branch.retry')}</button>
+          <button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>
+        </span>
+        {#if sib && sib.ids.length > 1}
+          <span class="sibs">
+            <button disabled={!!block || sib.index === 0} title={block ?? t('branch.prev')} aria-label={t('branch.prev')} onclick={() => tab!.switchBranch(sib.ids[sib.index - 1])}>‹</button>
+            <span class="faint">{sib.index + 1}/{sib.ids.length}</span>
+            <button disabled={!!block || sib.index === sib.ids.length - 1} title={block ?? t('branch.next')} aria-label={t('branch.next')} onclick={() => tab!.switchBranch(sib.ids[sib.index + 1])}>›</button>
+          </span>
+        {/if}
+      </div>
+    {/if}
     {#if viewing}<ImageViewer src={viewing} onClose={() => (viewing = null)} />{/if}
   {/if}
 {:else if msg.role === 'assistant'}
@@ -83,6 +124,10 @@
         {#if msg.model}<span class="faint">{msg.model}</span>{/if}
         {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
         {#if msg.stopReason === 'aborted'}<span class="warn">· {t('message.aborted')}</span>{/if}
+        {#if origin && tab?.tree.entryOf(origin)}
+          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.regenerate')}</button>
+          {#if entry}<button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>{/if}
+        {/if}
       </div>
     {/if}
   </div>
@@ -116,6 +161,44 @@
 {/if}
 
 <style>
+  .uactions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    margin: -8px 0 14px;
+    min-height: 24px;
+    font-size: var(--fs-xs);
+  }
+  .uactions .hover {
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .user:hover + .uactions .hover,
+  .uactions:hover .hover,
+  .uactions:focus-within .hover {
+    opacity: 1;
+  }
+  .sibs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-family: var(--mono);
+  }
+  .sibs button {
+    padding: 0 6px;
+    color: var(--text-dim);
+    border-radius: var(--radius);
+  }
+  .sibs button:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .sibs button:disabled {
+    opacity: 0.35;
+  }
   .mentioned {
     display: flex;
     flex-wrap: wrap;

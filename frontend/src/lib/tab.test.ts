@@ -4,6 +4,8 @@ import { call, svc } from './bridge'
 import { TabState } from './tab.svelte'
 import { newTranscript } from './transcript'
 import { fromContent, type ImageContent } from './images'
+import { trimEntries } from './__fixtures__/entries'
+import { contentText } from './format'
 
 // The recording being replayed answers every bridge call.
 const replayer = vi.hoisted(() => ({ next: (_command: string, _params?: Record<string, unknown>): unknown => undefined }))
@@ -11,6 +13,7 @@ vi.mock('./bridge', () => ({
   call: vi.fn(async (_tab: string, command: string, params?: Record<string, unknown>) => replayer.next(command, params)),
   svc: {
     Messages: vi.fn(async () => replayer.next('get_messages')),
+    Entries: vi.fn(async () => trimEntries(replayer.next('get_entries'))),
     Respond: vi.fn(async () => {}),
     SubagentTranscript: vi.fn(async () => []),
     RestartTab: vi.fn(async () => {}),
@@ -67,6 +70,13 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
         }
         case 'get_messages':
           await tab.loadHistory()
+          break
+        case 'navigate_tree':
+          // After a fork, the tab moves back to the branch it was on (forkAt sends it).
+          if (previous !== 'get_tree') await tab.navigate(String(p.entryId), !!p.summarize)
+          break
+        case 'fork':
+          await tab.forkAt(String(p.entryId))
           break
         // get_state, get_session_stats and get_subagents come from refresh() and
         // loadHistory(); the rest are sent by the Go side.
@@ -392,6 +402,23 @@ test('the files omp read for @ mentions follow the prompt, live and reopened', a
       { path: 'blob.bin', skippedReason: 'tooLarge' },
     ])
   }
+})
+
+test('edits, retries and branch switches reload the branch they move to', async () => {
+  const prompts = (tab: TabState) => tab.transcript.messages.filter((m) => m.role === 'user').map((m) => contentText(m.content))
+  const seen: string[][] = []
+  const tab = await play('branches', (tab, l) => {
+    if (l.pipa === 'response' && l.command === 'get_messages') seen.push(prompts(tab))
+  })
+  const one = ['first question']
+  const original = [...one, 'second question']
+  const edited = [...one, 'second question edited']
+  // edit, retry, ‹, ‹, ›, regenerate, tree jump, back after the fork
+  expect(seen).toEqual([one, one, edited, original, edited, one, original, original])
+  expect(prompts(tab)).toEqual(original)
+  const second = tab.tree.entryOf(tab.transcript.messages.filter((m) => m.role === 'user')[1])!
+  expect(tab.tree.siblings(second)).toMatchObject({ index: 0 })
+  expect(tab.tree.siblings(second).ids).toHaveLength(4)
 })
 
 test('reopen loads the saved transcript', async () => {
