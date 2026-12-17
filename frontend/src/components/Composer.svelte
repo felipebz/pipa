@@ -432,12 +432,14 @@
   .input {
     position: relative;
   }
+  /* The prompt marker sits on the first line: same top and line height as the text. */
   .input::before {
     content: '›';
     position: absolute;
     left: 13px;
-    top: 10px;
+    top: 12px;
     font: 600 15px var(--mono);
+    line-height: calc(var(--fs-prose) * 1.55);
     color: var(--accent);
     pointer-events: none;
   }
