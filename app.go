@@ -87,6 +87,9 @@ type OmpService struct {
 	nextID  atomic.Uint64
 	state   *persisted
 	closing closeGate
+	// win and notes show attention outside the window (attention.go).
+	win   *application.WebviewWindow
+	notes notifier
 }
 
 func NewOmpService() *OmpService {
@@ -463,6 +466,8 @@ type persisted struct {
 	Recent []string `json:"recent"`
 	// Profiles maps a folder to the named profile last used there.
 	Profiles map[string]string `json:"profiles,omitempty"`
+	// Notify is nil until the notification settings are first changed.
+	Notify *NotifySettings `json:"notify,omitempty"`
 }
 
 func loadPersisted() *persisted {
@@ -499,6 +504,11 @@ func (p *persisted) addRecent(dir, profile string) {
 		}
 		p.Profiles[dir] = profile
 	}
+	p.save()
+}
+
+// save writes the state; the caller holds mu.
+func (p *persisted) save() {
 	if p.path == "" {
 		return
 	}

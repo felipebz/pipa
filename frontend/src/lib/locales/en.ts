@@ -251,6 +251,20 @@ const en = {
   'close.working.other': '{n} conversations are still working. Closing stops them, subagents included.',
   'close.quit': 'Close anyway',
   'close.stay': 'Keep open',
+  'notify.menu': 'Notifications',
+  'notify.enabled': 'Notify when pipa is in the background',
+  'notify.when': 'Notify when',
+  'notify.on.done': 'A reply finishes',
+  'notify.on.waiting': 'omp waits for you (approval, question)',
+  'notify.on.error': 'A reply fails or omp stops',
+  'notify.hint': 'Tabs that need you are always marked in the sidebar and counted in the window title.',
+  'notify.done': 'Finished',
+  'notify.approval': 'Waiting for approval: {what}',
+  'notify.question': 'Waiting for your answer: {what}',
+  'notify.answer': 'Waiting for your answer',
+  'notify.error': 'Error: {error}',
+  'notify.errorPlain': 'The reply failed',
+  'notify.stopped': 'omp stopped',
 }
 
 export type Key = keyof typeof en

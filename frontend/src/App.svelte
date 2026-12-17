@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
-  import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, onCloseRequested, errorText, type DroppedImage } from './lib/bridge'
+  import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, onCloseRequested, onActivateTab, onFocusChanged, errorText, type DroppedImage } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
+  import { defaultNotifySettings, route, type AttentionEvent, type NotifySettings } from './lib/attention'
+  import { truncate } from './lib/format'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
   import Composer from './components/Composer.svelte'
@@ -18,6 +20,7 @@
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import Kite from './components/Kite.svelte'
+  import NotifyMenu from './components/NotifyMenu.svelte'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -39,6 +42,9 @@
   let treeOpen = $state(false)
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
+  /** the window has the focus: events of the tab on show need no mark */
+  let focused = $state(true)
+  let notifySettings = $state<NotifySettings>(defaultNotifySettings)
 
   const active = $derived(tabs.find((t) => t.id === activeId))
 
@@ -102,6 +108,8 @@
     void (async () => {
       for (const dir of (await svc.StartupFolders()) ?? []) await openTab(dir, '', await svc.FolderProfile(dir))
     })()
+    void svc.NotifySettings().then((s) => (notifySettings = s))
+    void refreshFocus()
     const offFrames = onFrames((id, frames) => {
       const tab = tabs.find((t) => t.id === id)
       if (!tab) {
@@ -115,6 +123,10 @@
     const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
     const offDropped = onFilesDropped((files) => void attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
+    const offActivate = onActivateTab(showTab)
+    const offFocus = onFocusChanged(refreshFocus)
+    window.addEventListener('focus', refreshFocus)
+    window.addEventListener('blur', refreshFocus)
     const timer = setInterval(refreshLists, 30_000)
     return () => {
       offFrames()
@@ -123,6 +135,10 @@
       offRestarted()
       offDropped()
       offClose()
+      offActivate()
+      offFocus()
+      window.removeEventListener('focus', refreshFocus)
+      window.removeEventListener('blur', refreshFocus)
       clearInterval(timer)
     }
   })
@@ -144,6 +160,7 @@
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile)
       const tab = new TabState(r.id, r.cwd, r.state, r.profile)
+      tab.onAttention = (e) => void attend(tab, e)
       tabs.push(tab)
       activeId = tab.id
       selectedSub = null
@@ -207,9 +224,67 @@
     if (i < 0) return
     tabs.splice(i, 1)
     if (activeId === id) activeId = tabs[Math.min(i, tabs.length - 1)]?.id ?? null
+    void svc.Withdraw(id)
     await svc.CloseTab(id)
     void refreshLists()
   }
+
+  // A tab needs you: attention.ts decides where that shows, given the focus;
+  // the Go side shows it outside the window.
+  async function refreshFocus() {
+    focused = await svc.WindowFocused()
+  }
+
+  async function attend(tab: TabState, e: AttentionEvent) {
+    await refreshFocus()
+    const r = route(e, focused, tab.id === activeId && !chooser, notifySettings)
+    if (!r.mark) return
+    tab.attention = e.kind
+    if (r.system) void svc.Notify(tab.id, tab.title, attentionText(e)).catch(() => {})
+    if (r.taskbar) void svc.RequestAttention()
+  }
+
+  function attentionText(e: AttentionEvent): string {
+    const detail = truncate(e.detail, 160)
+    if (e.kind === 'done') return t('notify.done')
+    if (e.kind === 'waiting') {
+      if (e.approval) return t('notify.approval', { what: detail })
+      return detail ? t('notify.question', { what: detail }) : t('notify.answer')
+    }
+    if (e.stopped && !detail) return t('notify.stopped')
+    return detail ? t('notify.error', { error: detail }) : t('notify.errorPlain')
+  }
+
+  /** A notification was clicked: show its tab. */
+  function showTab(id: string) {
+    if (!tabs.some((t) => t.id === id)) return
+    chooser = null
+    activeId = id
+    void refreshFocus()
+  }
+
+  function setNotify(s: NotifySettings) {
+    notifySettings = s
+    void svc.SetNotifySettings(s)
+  }
+
+  // Looking at a tab clears what it had for you.
+  $effect(() => {
+    if (active?.attention && focused && !chooser) {
+      active.attention = null
+      void svc.Withdraw(active.id)
+    }
+  })
+
+  // The title, "(2) pipa", and the taskbar count: how many tabs need you.
+  let pendingShown = 0
+  $effect(() => {
+    const n = tabs.filter((t) => t.attention).length
+    if (n !== pendingShown) {
+      pendingShown = n
+      void svc.SetPending(n)
+    }
+  })
 
   function openSubagent(id: string) {
     panelOpen = true
@@ -361,6 +436,7 @@
           {t('app.subagents')}
           {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
         </button>
+        <NotifyMenu settings={notifySettings} onChange={setNotify} />
       </header>
       <div class="body">
         <div class="center">

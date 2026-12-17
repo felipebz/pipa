@@ -1,3 +1,5 @@
+git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 h1:N3IGoHHp9pb6mj1cbXbuaSXV/UMKwmbKLf53nQmtqMA=
+git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3/go.mod h1:QtOLZGz8olr4qH2vWK0QH0w0O4T9fEIjMuWpKUsH7nc=
 github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261215014639-4e8171d17f1f h1:AEi/InHkb9Nn3IwwAVkl/UZXFwc+4aonU1f7582FG5o=
 github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261215014639-4e8171d17f1f/go.mod h1:RqlRO6l/qOLmi4K4U1ou3eqJHLAXC/BeRqxmv4fZKPM=
 github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=

@@ -5,6 +5,7 @@ import { contentText, truncate } from './format'
 import { subagentsFromHistory } from './subagents'
 import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
 import { SessionTree, type Entry } from './branches'
+import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import type { Msg } from './transcript'
 
 /** abort_and_restore_queue's result: the queued input taken back. */
@@ -90,6 +91,11 @@ export class TabState {
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
   private entryLoad: Promise<void> = Promise.resolve()
+  /** what this tab has for you that you have not looked at yet: the sidebar mark */
+  attention = $state<AttentionKind | null>(null)
+  /** called with each event that needs you; the app decides where it shows */
+  onAttention: (e: AttentionEvent) => void = () => {}
+  private tracker = new AttentionTracker()
 
   /** the omp profile the tab runs, "" for the default */
   profile: string
@@ -391,6 +397,8 @@ export class TabState {
   }
 
   handle(frame: any) {
+    const ev = this.tracker.frame(frame)
+    if (ev) this.onAttention(ev)
     if (applyEvent(this.transcript, frame)) {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
         addNote(this.transcript, 'error', frame.message.errorMessage || t('tab.modelError'))
@@ -523,7 +531,10 @@ export class TabState {
   async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []) {
     try {
       if (mode === 'prompt' && this.busy) mode = 'steer'
-      if (mode === 'prompt') this.busy = true
+      if (mode === 'prompt') {
+        this.busy = true
+        this.tracker.sent()
+      }
       await call(this.id, 'prompt', promptParams(text, images, mode))
     } catch (e) {
       addNote(this.transcript, 'error', errorText(e))
@@ -585,6 +596,7 @@ export class TabState {
   async onRestarted(state: unknown, newSession: boolean) {
     const lost = this.lostReply
     this.restarting = null
+    this.tracker.reopened()
     this.lostReply = false
     this.state = state ?? {}
     this.subagents = {}
@@ -599,6 +611,8 @@ export class TabState {
     this.lostReply = false
     this.closed = reason || t('app.exited')
     this.stopped()
+    const ev = this.tracker.stopped(reason)
+    if (ev) this.onAttention(ev)
     addNote(this.transcript, 'error', reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
   }
 

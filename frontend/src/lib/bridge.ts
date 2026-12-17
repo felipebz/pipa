@@ -35,6 +35,16 @@ export function onCloseRequested(fn: () => void): () => void {
   return Events.On('pipa:close-requested', () => fn())
 }
 
+/** A notification was clicked: show its tab. */
+export function onActivateTab(fn: (tab: string) => void): () => void {
+  return Events.On('pipa:activate-tab', (ev) => fn(ev.data.tab))
+}
+
+/** The window gained or lost the focus. */
+export function onFocusChanged(fn: () => void): () => void {
+  return Events.On('pipa:focus', () => fn())
+}
+
 export type { DroppedImage }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */

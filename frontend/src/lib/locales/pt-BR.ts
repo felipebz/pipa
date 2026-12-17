@@ -235,6 +235,20 @@ const ptBR: Record<Key, string> = {
   'close.working.other': '{n} conversas ainda estão trabalhando. Fechar interrompe o que elas estão fazendo, subagentes incluídos.',
   'close.quit': 'Fechar mesmo assim',
   'close.stay': 'Manter aberto',
+  'notify.menu': 'Notificações',
+  'notify.enabled': 'Avisar quando o pipa estiver em segundo plano',
+  'notify.when': 'Avisar quando',
+  'notify.on.done': 'Uma resposta terminar',
+  'notify.on.waiting': 'O omp esperar por você (aprovação, pergunta)',
+  'notify.on.error': 'Uma resposta falhar ou o omp parar',
+  'notify.hint': 'Abas que precisam de você ficam sempre marcadas na barra lateral e contadas no título da janela.',
+  'notify.done': 'Terminou',
+  'notify.approval': 'Aguardando aprovação: {what}',
+  'notify.question': 'Aguardando sua resposta: {what}',
+  'notify.answer': 'Aguardando sua resposta',
+  'notify.error': 'Erro: {error}',
+  'notify.errorPlain': 'A resposta falhou',
+  'notify.stopped': 'O omp parou',
 }
 
 export default ptBR

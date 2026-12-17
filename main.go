@@ -19,6 +19,8 @@ func init() {
 	application.RegisterEvent[TabRestarted]("omp:restarted")
 	application.RegisterEvent[FilesDropped]("pipa:files-dropped")
 	application.RegisterEvent[CloseRequested]("pipa:close-requested")
+	application.RegisterEvent[TabActivated]("pipa:activate-tab")
+	application.RegisterEvent[FocusChanged]("pipa:focus")
 }
 
 func main() {
@@ -66,6 +68,7 @@ func main() {
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		go emitDroppedFiles(e.Context().DroppedFiles())
 	})
+	svc.attach(app, win)
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

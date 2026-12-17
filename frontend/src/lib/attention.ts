@@ -1,0 +1,110 @@
+// When a tab needs you: the agent handed the turn back, waits for an answer,
+// or failed. The tracker turns a tab's frames into those events, at most one
+// per event; route decides where each one shows, given the window's focus.
+
+export type AttentionKind = 'done' | 'waiting' | 'error'
+
+export interface AttentionEvent {
+  kind: AttentionKind
+  /** done: empty. waiting: the tool to approve (approval) or the question's title. error: the message. */
+  detail: string
+  /** waiting: an approval rather than a question */
+  approval?: boolean
+  /** error: omp stopped for good */
+  stopped?: boolean
+}
+
+export interface NotifySettings {
+  enabled: boolean
+  done: boolean
+  waiting: boolean
+  error: boolean
+}
+
+export const defaultNotifySettings: NotifySettings = { enabled: true, done: true, waiting: true, error: true }
+
+/** extension UI methods that wait for an answer; the others (notify, setStatus…) just inform. */
+const asking: Record<string, true> = { select: true, confirm: true, input: true, editor: true, form: true }
+
+export class AttentionTracker {
+  /** the current turn already gave its event, or ended without one (aborted) */
+  private turnDone = false
+  private asked = new Set<string>()
+  private closed = false
+
+  /** The user sent a prompt: what ends it is a new event. */
+  sent() {
+    this.turnDone = false
+  }
+
+  /** omp runs again in the tab (restart, reopen): a later stop is a new event. */
+  reopened() {
+    this.closed = false
+  }
+
+  frame(f: any): AttentionEvent | null {
+    switch (f.type) {
+      case 'agent_start':
+        this.turnDone = false
+        return null
+      case 'agent_end': {
+        // Older runtimes omit yielded: their terminal ends are yields.
+        const yielded = f.yielded ?? f.isTerminal !== false
+        // Waiting on subagents or background jobs: their results wake the agent again.
+        if (!yielded || f.awaitingAsyncWork || this.turnDone) return null
+        this.turnDone = true
+        const last = [...(f.messages ?? [])].reverse().find((m: any) => m?.role === 'assistant')
+        if (last?.stopReason === 'aborted') return null
+        if (last?.stopReason === 'error') return { kind: 'error', detail: last.errorMessage ?? '' }
+        return { kind: 'done', detail: '' }
+      }
+      case 'prompt_result':
+        if (f.status === 'aborted') {
+          this.turnDone = true
+          return null
+        }
+        // Not settled: the agent resumes on its own, and that run's end is the event.
+        if (this.turnDone || (f.status === 'completed' && f.sessionSettled === false)) return null
+        this.turnDone = true
+        if (f.status === 'error') return { kind: 'error', detail: f.error?.message ?? '' }
+        return { kind: 'done', detail: '' }
+      case 'extension_ui_request': {
+        if (!asking[f.method] || !f.id || this.asked.has(f.id)) return null
+        this.asked.add(f.id)
+        const first = String(f.title ?? '').split('\n')[0].trim()
+        if (f.approval) return { kind: 'waiting', detail: first.replace(/^Allow tool:\s*/i, ''), approval: true }
+        return { kind: 'waiting', detail: first }
+      }
+    }
+    return null
+  }
+
+  /** omp stopped for good (restarts exhausted). */
+  stopped(reason: string): AttentionEvent | null {
+    if (this.closed) return null
+    this.closed = true
+    return { kind: 'error', detail: reason, stopped: true }
+  }
+}
+
+export interface Route {
+  /** marked in the sidebar and counted in the window title until you look at the tab */
+  mark: boolean
+  /** a notification from the system */
+  system: boolean
+  /** the taskbar entry asks for attention */
+  taskbar: boolean
+}
+
+/**
+ * Where an event shows. Looking at the tab (window focused, tab active):
+ * nowhere. Focused on another tab: the sidebar mark only. Window in the
+ * background: the mark, a system notification, and for a wait the taskbar,
+ * as the settings allow.
+ */
+export function route(e: AttentionEvent, focused: boolean, active: boolean, s: NotifySettings): Route {
+  if (focused && active) return { mark: false, system: false, taskbar: false }
+  if (focused) return { mark: true, system: false, taskbar: false }
+  const on = s.enabled && s[e.kind]
+  return { mark: true, system: on, taskbar: on && e.kind === 'waiting' }
+}
