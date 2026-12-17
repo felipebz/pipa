@@ -77,7 +77,7 @@ Both build pipa first and need no admin rights; run them again to update. On Win
 | Enter / Shift+Enter | Send / new line |
 | Enter during a response | Steer the agent now |
 | Alt+Enter during a response | Queue for later |
-| Esc | Stop (returns the queue to the editor) |
+| Esc | Clear the message being typed; with it empty, stop (returns the queue to the editor) |
 | 1..9 | Answer an approval |
 | F2 / Del on a saved conversation | Rename / delete it |
 

@@ -213,6 +213,15 @@
       submit(e.altKey ? 'followUp' : e.ctrlKey ? 'steer' : 'prompt')
       return
     }
+    if (e.key === 'Escape' && text) {
+      // Clears the draft first; a second Escape then stops a reply. Deleting
+      // through the editor keeps Ctrl+Z able to bring the text back.
+      e.preventDefault()
+      ta.select()
+      if (!document.execCommand('delete')) text = ''
+      histPos = -1
+      return
+    }
     if (e.key === 'Escape' && tab.busy) {
       e.preventDefault()
       void tab.abort()
