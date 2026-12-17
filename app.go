@@ -90,8 +90,10 @@ type OmpService struct {
 	// win and notes show attention outside the window (attention.go).
 	win   *application.WebviewWindow
 	notes notifier
-	// sessions lists the saved conversations (watch.go).
+	// sessions lists the saved conversations (watch.go); search is the
+	// search in them in progress (search.go).
 	sessions *agent.SessionIndex
+	search   searchRun
 	stop     context.CancelFunc
 }
 

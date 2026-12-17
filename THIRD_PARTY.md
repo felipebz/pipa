@@ -21,7 +21,7 @@ Exact versions are pinned in `go.mod` and `frontend/package-lock.json`.
 | [github.com/ebitengine/purego](https://github.com/ebitengine/purego) (indirect) | Apache-2.0 |
 | [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) (indirect) | MIT |
 | [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) (indirect) | BSD-2-Clause |
-| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys), [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) (indirect) | BSD-3-Clause |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys), [golang.org/x/text](https://pkg.go.dev/golang.org/x/text), [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) (indirect) | BSD-3-Clause |
 
 ### Frontend (bundled into the app)
 

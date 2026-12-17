@@ -15,6 +15,8 @@
     onSessionsChanged,
     errorText,
     type DroppedImage,
+    type SearchHit,
+    type SessionSummary,
   } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { dirname, samePath, shortPath } from './lib/paths'
@@ -193,6 +195,16 @@
       opening = false
       void refreshLists()
     }
+  }
+
+  /** Opens a conversation the search found and shows the query at the message it was found in. */
+  let findSeq = 0
+  async function openResult(s: SessionSummary, hit: SearchHit, query: string) {
+    await openTab(s.cwd, s.file, s.profile)
+    const tab = tabs.find((t) => samePath(t.state?.sessionFile ?? '', s.file))
+    if (!tab) return
+    activeId = tab.id
+    tab.find = { query, role: hit.role, timestamp: hit.timestamp, seq: ++findSeq }
   }
 
   /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */
@@ -429,6 +441,7 @@
       onRenameTab={renameTab}
       onRenameSession={renameSession}
       onDeleteSession={deleteSession}
+      onOpenResult={openResult}
     />
   {/if}
 

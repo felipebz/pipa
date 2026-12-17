@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/felipebz/pipa/internal/agent"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// SearchBatch carries results of search ID; the last batch has Done set.
+type SearchBatch struct {
+	ID      int                  `json:"id"`
+	Results []agent.SearchResult `json:"results"`
+	Done    bool                 `json:"done"`
+	// Elapsed is the time the search took so far, ms.
+	Elapsed int64 `json:"elapsed"`
+}
+
+// SearchScope picks the conversations searched, as the list's filters do.
+type SearchScope struct {
+	// Folder, when set, keeps the conversations of that folder, and Bucket
+	// those omp keeps in that sessions folder.
+	Folder string `json:"folder"`
+	Bucket string `json:"bucket"`
+	// Profile keeps one profile's conversations ("" is the default one).
+	Profile    string `json:"profile"`
+	AnyProfile bool   `json:"anyProfile"`
+}
+
+// Search limits: the matches shown per conversation and the conversations
+// shown.
+const (
+	searchPerSession  = 3
+	searchMaxSessions = 60
+)
+
+// searchRun is the search in progress: a new one cancels it.
+type searchRun struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+}
+
+func (r *searchRun) start() context.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cancel != nil {
+		r.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	return ctx
+}
+
+func (r *searchRun) stop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cancel != nil {
+		r.cancel()
+		r.cancel = nil
+	}
+}
+
+// SearchSessions looks for query in the messages of the saved conversations
+// in scope, newest first, and sends the results as pipa:search events
+// tagged with id. It cancels the search before it.
+func (s *OmpService) SearchSessions(id int, query string, scope SearchScope) {
+	ctx := s.search.start()
+	go func() {
+		start := time.Now()
+		emit := func(b SearchBatch) {
+			b.ID, b.Elapsed = id, time.Since(start).Milliseconds()
+			if app := application.Get(); app != nil && ctx.Err() == nil {
+				app.Event.Emit("pipa:search", b)
+			}
+		}
+		var list []agent.SessionSummary
+		for _, x := range s.sessions.List(0) {
+			if scope.covers(x) {
+				list = append(list, x)
+			}
+		}
+		opt := agent.SearchOptions{PerSession: searchPerSession, MaxSessions: searchMaxSessions, Workers: min(runtime.NumCPU(), 8)}
+		_ = agent.Search(ctx, list, query, opt, func(r agent.SearchResult) {
+			emit(SearchBatch{Results: []agent.SearchResult{r}})
+		})
+		emit(SearchBatch{Done: true})
+	}()
+}
+
+// CancelSearch stops the search in progress.
+func (s *OmpService) CancelSearch() {
+	s.search.stop()
+}
+
+func (sc SearchScope) covers(x agent.SessionSummary) bool {
+	if !sc.AnyProfile && x.Profile != sc.Profile {
+		return false
+	}
+	if sc.Folder == "" {
+		return true
+	}
+	return samePath(x.Cwd, sc.Folder) || (sc.Bucket != "" && samePath(filepath.Dir(x.File), sc.Bucket))
+}
+
+// samePath compares paths as the UI does (paths.ts): on Windows without case
+// and with either slash.
+func samePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}

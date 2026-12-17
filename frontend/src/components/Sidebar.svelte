@@ -3,7 +3,8 @@
   import { t as tr, i18n, LOCALES, setLocale, type Locale } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
-  import { errorText } from '../lib/bridge'
+  import { errorText, onSearch, svc, type SearchHit, type SearchResult, type SessionSummary } from '../lib/bridge'
+  import { fold, snippet } from '../lib/search'
   import { showProfiles, type Profile } from '../lib/profiles'
   import { progress } from '../lib/todos'
   import Icon from './Icon.svelte'
@@ -27,6 +28,7 @@
     onRenameTab,
     onRenameSession,
     onDeleteSession,
+    onOpenResult,
   }: {
     tabs: TabState[]
     active: string | null
@@ -45,6 +47,8 @@
     onRenameTab: (t: TabState, title: string) => Promise<void>
     onRenameSession: (s: any, title: string) => Promise<void>
     onDeleteSession: (s: any) => Promise<void>
+    /** opens a conversation found in the search at one of its messages */
+    onOpenResult: (s: SessionSummary, hit: SearchHit, query: string) => void
   } = $props()
 
   // One row at a time is renamed or asked about; keys are 'tab:<id>' or a session file.
@@ -137,6 +141,49 @@
       })
       .slice(0, 60),
   )
+
+  // The filter also searches the messages of every conversation in scope,
+  // the far ones included: the Go side reads them a session at a time and
+  // sends the results as it finds them.
+  const query = $derived(filter.trim())
+  const searchable = $derived(fold(query).length >= 2)
+  let found = $state.raw<SearchResult[]>([])
+  let searching = $state(false)
+  /** the query the results are for */
+  let searched = $state('')
+  let searchId = 0
+  $effect(() =>
+    onSearch((b) => {
+      if (b.id !== searchId) return
+      if (b.results?.length) found = [...found, ...b.results].sort((x, y) => x.rank - y.rank)
+      if (b.done) searching = false
+    }),
+  )
+  $effect(() => {
+    const q = query
+    const scope = {
+      folder: byFolder ? folder : '',
+      bucket: byFolder ? bucket : '',
+      profile: byProfile ? (profileFilter ?? '') : '',
+      anyProfile: !byProfile,
+    }
+    if (!searchable) {
+      searchId++
+      found = []
+      searching = false
+      void svc.CancelSearch()
+      return
+    }
+    // Typing pauses before a search starts; the last results stay until then.
+    searching = true
+    const timer = setTimeout(() => {
+      searchId++
+      found = []
+      searched = q
+      void svc.SearchSessions(searchId, q, scope)
+    }, 250)
+    return () => clearTimeout(timer)
+  })
 </script>
 
 <nav class="side">
@@ -295,7 +342,7 @@
         {/if}
       </div>
     {/each}
-    {#if shown.length === 0}
+    {#if shown.length === 0 && !searchable}
       <div class="faint none">
         {#if byFolder && !filter && !byProfile}
           {tr('sidebar.noneInFolder')} <button class="link" onclick={() => (scope = 'all')}>{tr('sidebar.showAll')}</button>
@@ -303,6 +350,36 @@
           {tr('sidebar.nothing')}
         {/if}
       </div>
+    {/if}
+    {#if searchable}
+      <div class="found-head">
+        <span>{tr('sidebar.inMessages')}</span>
+        {#if searching}<Kite size={9} flying />{/if}
+      </div>
+      {#each found as r (r.session.file)}
+        {@const s = r.session}
+        {@const hits = r.hits ?? []}
+        <div class="result">
+          <div class="item" role="button" tabindex="0" onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => e.key === 'Enter' && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
+            <div class="txt">
+              <div class="head-row">
+                <span class="ellipsis">{s.title || s.preview}</span>
+                {#if multi && !byProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+              </div>
+              <div class="sub faint ellipsis">{[byFolder ? '' : basename(s.cwd), relTime(s.modified)].filter(Boolean).join(' · ')}</div>
+            </div>
+          </div>
+          {#each hits as h, i (i)}
+            <button class="hit" onclick={() => onOpenResult(s, h, searched)}>
+              {#each snippet(h.text, searched, { before: h.before, after: h.after, lead: 30, length: 110 }) as p, j (j)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}
+            </button>
+          {/each}
+          {#if r.more}<div class="more faint">{tr('sidebar.moreHits')}</div>{/if}
+        </div>
+      {/each}
+      {#if !searching && found.length === 0}
+        <div class="faint none">{tr('sidebar.noHits')}</div>
+      {/if}
     {/if}
   </div>
 
@@ -584,6 +661,51 @@
   .none {
     padding: 8px;
     font-size: var(--fs-sm);
+  }
+  .found-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 8px 4px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+  }
+  .result {
+    margin-bottom: 4px;
+  }
+  /* One message that matched: two lines of it, under its conversation. */
+  .hit {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    width: calc(100% - 8px);
+    margin: 0 0 2px 8px;
+    padding: 3px 8px;
+    border-left: 2px solid var(--border-soft);
+    text-align: left;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
+    color: var(--text-dim);
+  }
+  .hit:hover,
+  .hit:focus-visible {
+    background: var(--bg-hover);
+    color: var(--text);
+    border-left-color: var(--accent);
+  }
+  .hit mark {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--text);
+    border-radius: 2px;
+  }
+  .more {
+    padding: 0 0 2px 18px;
+    font-size: var(--fs-xs);
   }
   .lang {
     appearance: none;

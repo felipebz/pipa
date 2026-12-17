@@ -22,6 +22,7 @@ func init() {
 	application.RegisterEvent[TabActivated]("pipa:activate-tab")
 	application.RegisterEvent[FocusChanged]("pipa:focus")
 	application.RegisterEvent[SessionsChanged]("pipa:sessions")
+	application.RegisterEvent[SearchBatch]("pipa:search")
 }
 
 func main() {

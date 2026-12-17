@@ -61,6 +61,15 @@ export interface Toast {
 
 let toastSeq = 0
 
+/** A query to show in a conversation, at the message with that role and timestamp. */
+export interface FindRequest {
+  query: string
+  role: string
+  timestamp: number
+  /** tells one request from the next, for the same query too */
+  seq: number
+}
+
 /** How long a todo list stays after its last task closed (the TUI's tasks.todoClearDelay). */
 export const TODO_HIDE_MS = 60_000
 
@@ -92,6 +101,8 @@ export class TabState {
   /** images attached to the next message */
   attachments = $state<Attachment[]>([])
   loading = $state(false)
+  /** a search across conversations opened this one: Ctrl+F shows the query at that message */
+  find = $state<FindRequest | null>(null)
   /** the session's entries (every branch) and its leaf, for edits, retries and branch switches */
   entries = $state.raw<Entry[]>([])
   leafId = $state('')

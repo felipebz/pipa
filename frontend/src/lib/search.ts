@@ -91,6 +91,53 @@ export function findMatches(messages: Msg[], query: string): Match[] {
   return out
 }
 
+/** A piece of a snippet: text, and whether it is a match. */
+export interface SnippetPart {
+  text: string
+  hit: boolean
+}
+
+/**
+ * A message's text as a search result shows it: on one line, from a little
+ * before the first match of query (`lead` characters) for about `length`
+ * characters, cut between words, with "…" where text is left out and every
+ * match in it marked. before/after: text was already cut off there.
+ */
+export function snippet(text: string, query: string, opts: { before?: boolean; after?: boolean; lead?: number; length?: number } = {}): SnippetPart[] {
+  const { lead = 40, length = 160 } = opts
+  const line = text.replace(/\s+/g, ' ').trim()
+  const q = fold(query.trim())
+  const { text: folded, map } = foldNode(line, true)
+  // Each match as a range of the line.
+  const found = q ? occurrences(folded, q).map((i) => [map?.[i] ?? i, (map?.[i + q.length - 1] ?? i + q.length - 1) + 1]) : []
+  const [first, firstEnd] = found[0] ?? [0, 0]
+
+  // Words cut short at either end are left out.
+  let start = Math.max(0, first - lead)
+  if (start > 0 ? line[start - 1] !== ' ' : opts.before) {
+    const space = line.indexOf(' ', start)
+    if (space >= 0 && space < first) start = space + 1
+  }
+  let end = Math.max(Math.min(line.length, start + length), firstEnd)
+  if (end < line.length ? line[end] !== ' ' : opts.after) {
+    const space = line.lastIndexOf(' ', end - 1)
+    if (space >= firstEnd && space > start) end = space
+  }
+
+  const parts: SnippetPart[] = []
+  if (start > 0 || opts.before) parts.push({ text: '…', hit: false })
+  let pos = start
+  for (const [s, e] of found) {
+    if (s < pos || e > end) continue
+    if (s > pos) parts.push({ text: line.slice(pos, s), hit: false })
+    parts.push({ text: line.slice(s, e), hit: true })
+    pos = e
+  }
+  if (end > pos) parts.push({ text: line.slice(pos, end).trimEnd(), hit: false })
+  if (end < line.length || opts.after) parts.push({ text: '…', hit: false })
+  return parts
+}
+
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, folded thinking. */
 const SKIP =
   '.code-head, .uactions, .meta, .tool .body, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, details.thinking, .typing'

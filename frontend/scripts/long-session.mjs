@@ -1,42 +1,47 @@
 #!/usr/bin/env node
-// Writes a long, realistic omp session for measuring how pipa handles big
+// Writes long, realistic omp sessions for measuring how pipa handles big
 // conversations: each exchange is a prompt, a bash run with long output, an
 // edit with its diff and an answer with markdown and a large code block;
 // some answers draw a Mermaid diagram or show an image, some exchanges run
 // subagents, whose own long transcripts are written next to the session.
 //
 //   node scripts/long-session.mjs <agent dir> <cwd> [exchanges=500]
+//   node scripts/long-session.mjs <agent dir> <cwd> --sessions <n> [exchanges=75]
 //
-// Prints the session file. The content is deterministic.
-import { mkdirSync, writeFileSync } from 'node:fs'
+// The first form writes one session and prints its file. The second writes n
+// sessions of 5 to 2*exchanges-5 exchanges each, without subagent
+// transcripts, spread over five folders (<cwd>, <cwd>-1 ... <cwd>-4), for
+// measuring the conversation list and search; it prints the sessions folder.
+// The content is deterministic.
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 
-const [agentDir, cwd, count = '500'] = process.argv.slice(2)
-if (!agentDir || !cwd) {
-  console.error('usage: long-session.mjs <agent dir> <cwd> [exchanges]')
+const args = process.argv.slice(2)
+const many = args.indexOf('--sessions')
+const sessions = many >= 0 ? Number(args.splice(many, 2)[1]) : 0
+const [agentDir, cwd, count = sessions ? '75' : '500'] = args
+if (!agentDir || !cwd || Number.isNaN(sessions)) {
+  console.error('usage: long-session.mjs <agent dir> <cwd> [--sessions n] [exchanges]')
   process.exit(2)
 }
 const exchanges = Number(count)
 
 // omp names a folder's sessions after its path, home-relative, slashes as
-// dashes. SESSION_HOME sets the home of another machine (C:\Users\me).
+// dashes. SESSION_HOME sets the home of another machine (C:\\Users\\me).
 const home = process.env.SESSION_HOME ?? homedir()
-const rel = cwd.startsWith(home) && /^[\\/]/.test(cwd.slice(home.length)) ? cwd.slice(home.length) : cwd
-const dirName = rel.replace(/[\\/:]+/g, '-')
-const sessionId = '0190a000-0000-7000-8000-000000000001'
-const sessionDir = join(agentDir, 'sessions', dirName)
-const file = join(sessionDir, `2026-01-01T00-00-00-000Z_${sessionId}.jsonl`)
-const artifacts = file.slice(0, -'.jsonl'.length)
-mkdirSync(artifacts, { recursive: true })
+function sessionDirOf(dir) {
+  const rel = dir.startsWith(home) && /^[\\/]/.test(dir.slice(home.length)) ? dir.slice(home.length) : dir
+  return join(agentDir, 'sessions', rel.replace(/[\\/:]+/g, '-'))
+}
 
 let clock = Date.parse('2026-01-01T00:00:00Z')
 let seq = 0
 const hex = (n) => n.toString(16).padStart(8, '0')
 
 /** Session entries: each message chained to the previous one. */
-function writer() {
+function writer(sessionId = '', cwd = '') {
   const lines = []
   let parent = null
   return {
@@ -168,58 +173,87 @@ function subagentSession(id, steps) {
   return w.lines.join('\n') + '\n'
 }
 
-const w = writer()
-w.header({ title: `Long conversation (${exchanges} exchanges)`, titleSource: 'user' })
-for (let i = 0; i < exchanges; i++) {
-  w.message({ role: 'user', content: [{ type: 'text', text: `Exchange ${i}: look at the ${phrase(3)} and fix the ${phrase(2)}.` }] })
+/**
+ * Writes one session of n exchanges in folder cwd, with the subagents'
+ * transcripts when subagents is set, and returns its file.
+ */
+function writeSession({ id, n, cwd, title, subagents }) {
+  const dir = sessionDirOf(cwd)
+  const file = join(dir, `${new Date(clock).toISOString().replace(/[:.]/g, '-')}_${id}.jsonl`)
+  const artifacts = file.slice(0, -'.jsonl'.length)
+  const w = writer(id, cwd)
+  w.header({ title, titleSource: 'user' })
+  for (let i = 0; i < n; i++) {
+    // Some prompts in Portuguese, to search with accents.
+    const prompt =
+      i % 7 === 3
+        ? `Troca ${i}: revise a configuração do ${phrase(2)} e a migração do índice de ${words[i % words.length]}.`
+        : `Exchange ${i}: look at the ${phrase(3)} and fix the ${phrase(2)}.`
+    w.message({ role: 'user', content: [{ type: 'text', text: prompt }] })
 
-  const bash = `bash-${i}`
-  w.message({
-    ...assistantBase,
-    content: [
-      { type: 'thinking', thinking: `${phrase(30)}. ${phrase(20)}.` },
-      { type: 'text', text: `I'll run the tests for ${phrase(2)} first.` },
-      { type: 'toolCall', id: bash, name: 'bash', arguments: { command: `go test ./... -run ${words[i % words.length]}` } },
-    ],
-    stopReason: 'toolUse',
-    usage: usage(),
-  })
-  w.message({ role: 'toolResult', toolCallId: bash, toolName: 'bash', isError: false, content: [{ type: 'text', text: bashOutput(i) }] })
+    const bash = `bash-${i}`
+    w.message({
+      ...assistantBase,
+      content: [
+        { type: 'thinking', thinking: `${phrase(30)}. ${phrase(20)}.` },
+        { type: 'text', text: `I'll run the tests for ${phrase(2)} first.` },
+        { type: 'toolCall', id: bash, name: 'bash', arguments: { command: `go test ./... -run ${words[i % words.length]}` } },
+      ],
+      stopReason: 'toolUse',
+      usage: usage(),
+    })
+    w.message({ role: 'toolResult', toolCallId: bash, toolName: 'bash', isError: false, content: [{ type: 'text', text: bashOutput(i) }] })
 
-  const edit = `edit-${i}`
-  const path = `${cwd}/pkg/${words[i % words.length]}/${words[(i + 5) % words.length]}.go`
-  w.message({ ...assistantBase, content: [{ type: 'toolCall', id: edit, name: 'edit', arguments: { input: `@@:open pkg/${words[i % words.length]}/${words[(i + 5) % words.length]}.go\n@@:find\n\treturn x\n@@:rep\n\treturn y\n` } }], stopReason: 'toolUse', usage: usage() })
-  w.message({ role: 'toolResult', toolCallId: edit, toolName: 'edit', isError: false, content: [{ type: 'text', text: 'Edited.' }], details: { diff: editDiff(i), path, op: 'update', firstChangedLine: 3 } })
+    const edit = `edit-${i}`
+    const path = `${cwd}/pkg/${words[i % words.length]}/${words[(i + 5) % words.length]}.go`
+    w.message({ ...assistantBase, content: [{ type: 'toolCall', id: edit, name: 'edit', arguments: { input: `@@:open pkg/${words[i % words.length]}/${words[(i + 5) % words.length]}.go\n@@:find\n\treturn x\n@@:rep\n\treturn y\n` } }], stopReason: 'toolUse', usage: usage() })
+    w.message({ role: 'toolResult', toolCallId: edit, toolName: 'edit', isError: false, content: [{ type: 'text', text: 'Edited.' }], details: { diff: editDiff(i), path, op: 'update', firstChangedLine: 3 } })
 
-  if (i % 40 === 7) {
-    const task = `task-${i}`
-    const ids = [`${i}-0-Explore`, `${i}-1-Check`]
-    w.message({ ...assistantBase, content: [{ type: 'toolCall', id: task, name: 'task', arguments: { context: 'ctx', tasks: ids.map((id) => ({ name: id, task: `Look into ${phrase(3)}` })) } }], stopReason: 'toolUse', usage: usage() })
-    const progress = ids.map((id, index) => ({ id, agent: 'task', index, status: 'completed', task: `Look into ${phrase(3)}`, durationMs: 40000, cost: 0.4 }))
-    const results = ids.map((id, index) => ({ id, agent: 'task', index, exitCode: 0, output: `Found ${phrase(6)}.`, durationMs: 40000 }))
-    w.message({ role: 'toolResult', toolCallId: task, toolName: 'task', isError: false, content: [{ type: 'text', text: ids.map((id) => `<task-result id="${id}" status="completed">Found ${phrase(6)}.</task-result>`).join('\n') }], details: { progress, results, totalDurationMs: 40000 } })
-    for (const id of ids) writeFileSync(join(artifacts, `${id}.jsonl`), subagentSession(id, 150))
+    if (i % 40 === 7) {
+      const task = `task-${i}`
+      const ids = [`${i}-0-Explore`, `${i}-1-Check`]
+      w.message({ ...assistantBase, content: [{ type: 'toolCall', id: task, name: 'task', arguments: { context: 'ctx', tasks: ids.map((id) => ({ name: id, task: `Look into ${phrase(3)}` })) } }], stopReason: 'toolUse', usage: usage() })
+      const progress = ids.map((id, index) => ({ id, agent: 'task', index, status: 'completed', task: `Look into ${phrase(3)}`, durationMs: 40000, cost: 0.4 }))
+      const results = ids.map((id, index) => ({ id, agent: 'task', index, exitCode: 0, output: `Found ${phrase(6)}.`, durationMs: 40000 }))
+      w.message({ role: 'toolResult', toolCallId: task, toolName: 'task', isError: false, content: [{ type: 'text', text: ids.map((id) => `<task-result id="${id}" status="completed">Found ${phrase(6)}.</task-result>`).join('\n') }], details: { progress, results, totalDurationMs: 40000 } })
+      if (subagents) {
+        mkdirSync(artifacts, { recursive: true })
+        for (const id of ids) writeFileSync(join(artifacts, `${id}.jsonl`), subagentSession(id, 150))
+      }
+    }
+
+    if (i % 30 === 11) {
+      const read = `read-${i}`
+      w.message({ ...assistantBase, content: [{ type: 'toolCall', id: read, name: 'read', arguments: { path: `docs/shot-${i}.png` } }], stopReason: 'toolUse', usage: usage() })
+      w.message({ role: 'toolResult', toolCallId: read, toolName: 'read', isError: false, content: [{ type: 'text', text: `Read image docs/shot-${i}.png` }, { type: 'image', mimeType: 'image/png', data: png(i) }] })
+    }
+
+    const parts = [
+      `## ${phrase(3)}`,
+      `${phrase(25)}. The **${phrase(2)}** now ${phrase(10)}, and \`${words[i % words.length]}()\` ${phrase(8)}.`,
+      `- ${phrase(8)}\n- ${phrase(9)}\n- ${phrase(7)}`,
+      `| step | state |\n|---|---|\n| ${phrase(2)} | done |\n| ${phrase(2)} | in progress |`,
+      code(i),
+    ]
+    if (i % 25 === 3) parts.push(mermaid(i))
+    if (i % 30 === 17) parts.push(`![chart ${i}](data:image/png;base64,${png(i)})`)
+    parts.push(`${phrase(20)}.`)
+    w.message({ ...assistantBase, content: [{ type: 'text', text: parts.join('\n\n') }], stopReason: 'stop', usage: usage() })
   }
-
-  if (i % 30 === 11) {
-    const read = `read-${i}`
-    w.message({ ...assistantBase, content: [{ type: 'toolCall', id: read, name: 'read', arguments: { path: `docs/shot-${i}.png` } }], stopReason: 'toolUse', usage: usage() })
-    w.message({ role: 'toolResult', toolCallId: read, toolName: 'read', isError: false, content: [{ type: 'text', text: `Read image docs/shot-${i}.png` }, { type: 'image', mimeType: 'image/png', data: png(i) }] })
-  }
-
-  const parts = [
-    `## ${phrase(3)}`,
-    `${phrase(25)}. The **${phrase(2)}** now ${phrase(10)}, and \`${words[i % words.length]}()\` ${phrase(8)}.`,
-    `- ${phrase(8)}\n- ${phrase(9)}\n- ${phrase(7)}`,
-    `| step | state |\n|---|---|\n| ${phrase(2)} | done |\n| ${phrase(2)} | in progress |`,
-    code(i),
-  ]
-  if (i % 25 === 3) parts.push(mermaid(i))
-  if (i % 30 === 17) parts.push(`![chart ${i}](data:image/png;base64,${png(i)})`)
-  parts.push(`${phrase(20)}.`)
-  w.message({ ...assistantBase, content: [{ type: 'text', text: parts.join('\n\n') }], stopReason: 'stop', usage: usage() })
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(file, w.lines.join('\n') + '\n')
+  utimesSync(file, new Date(clock), new Date(clock))
+  return file
 }
 
-mkdirSync(sessionDir, { recursive: true })
-writeFileSync(file, w.lines.join('\n') + '\n')
-console.log(file)
+if (!sessions) {
+  console.log(writeSession({ id: '0190a000-0000-7000-8000-000000000001', n: exchanges, cwd, title: `Long conversation (${exchanges} exchanges)`, subagents: true }))
+} else {
+  for (let k = 0; k < sessions; k++) {
+    const n = 5 + ((k * 37) % Math.max(2 * exchanges - 9, 1))
+    const id = `0190a000-0000-7000-8000-${k.toString(16).padStart(12, '0')}`
+    clock += 3_600_000
+    writeSession({ id, n, cwd: k % 5 ? `${cwd}-${k % 5}` : cwd, title: `Session ${k}: ${phrase(4)}`, subagents: false })
+  }
+  console.log(join(agentDir, 'sessions'))
+}

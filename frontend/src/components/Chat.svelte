@@ -42,6 +42,12 @@
   })
 
   const visible = $derived(tab.transcript.messages.filter((m) => m.role !== 'toolResult'))
+  // A search across conversations opened this one at a message: Ctrl+F takes it there.
+  const findRequest = $derived.by(() => {
+    const f = tab.find
+    if (!f) return null
+    return { query: f.query, seq: f.seq, key: visible.find((m) => m.role === f.role && m.timestamp === f.timestamp)?.key }
+  })
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -75,7 +81,7 @@
     </div>
   {/if}
 </div>
-<SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} />
+<SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} />
 
 <style>
   .scroller {

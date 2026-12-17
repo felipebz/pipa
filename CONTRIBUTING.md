@@ -78,6 +78,14 @@ PI_CODING_AGENT_DIR=/tmp/pipa-long/agent PIPA_OMP_ARGS="--model fake/fake-model"
 
 Its replies use the fake model, so the conversation reopens and can go on.
 
+With `--sessions <n>` it writes many sessions instead (by default of 5 to 145 exchanges, without subagent transcripts, over five folders), for measuring the conversation list and the search across conversations:
+
+```sh
+cd frontend && node scripts/long-session.mjs /tmp/pipa-many/agent /tmp/pipa-many/proj --sessions 2000
+```
+
+Two thousand sessions of the default length take about 3 GB.
+
 ## UI strings
 
 Every user-visible string goes through `t('key')`. Add each new key to both `frontend/src/lib/locales/en.ts` (the reference) and `frontend/src/lib/locales/pt-BR.ts`; `svelte-check` reports missing keys.

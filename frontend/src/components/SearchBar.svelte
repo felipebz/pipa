@@ -13,6 +13,7 @@
     root,
     claims,
     onReveal,
+    request,
   }: {
     messages: Msg[]
     lazy: LazyList
@@ -22,6 +23,8 @@
     claims: (focused: Element | null) => boolean
     /** a match is about to show: the view must stop following the end */
     onReveal?: () => void
+    /** opens the bar on a query, at its first match in the message with that key when it has one */
+    request?: { query: string; seq: number; key?: string } | null
   } = $props()
 
   let open = $state(false)
@@ -39,6 +42,19 @@
       void tick().then(() => input?.select())
     }
   }
+
+  // A request opens the bar once; its message is where the first search lands.
+  let handled = 0
+  let target: string | undefined
+  $effect(() => {
+    const r = request
+    if (!r || r.seq === handled) return
+    handled = r.seq
+    open = true
+    query = r.query
+    target = r.key
+    void tick().then(() => input?.select())
+  })
 
   function inputKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
@@ -74,6 +90,15 @@
       const keep = q === lastQuery && current >= 0 ? found.findIndex((m) => m.key === matches[current]?.key && m.index === matches[current]?.index) : -1
       matches = found
       searched = q
+      if (target !== undefined) {
+        const at = found.findIndex((m) => m.key === target)
+        target = undefined
+        if (at >= 0) {
+          lastQuery = q
+          void go(at)
+          return
+        }
+      }
       if (keep >= 0) {
         current = keep
         paint()

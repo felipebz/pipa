@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { findMatches, fold, occurrences, searchText } from './search'
+import { findMatches, fold, occurrences, searchText, snippet, type SnippetPart } from './search'
 import type { Msg } from './transcript'
 
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key, has: () => true, i18n: { locale: 'en' } }))
@@ -48,5 +48,33 @@ describe('search', () => {
     ])
     expect(findMatches(msgs, 'analise')).toEqual([{ key: 'a1', index: 0 }])
     expect(findMatches(msgs, '   ')).toEqual([])
+  })
+})
+
+describe('snippet', () => {
+  // A snippet as text, matches in [brackets].
+  const show = (parts: SnippetPart[]) => parts.map((p) => (p.hit ? `[${p.text}]` : p.text)).join('')
+
+  test('marks every match, without case or accents, as the query was typed', () => {
+    expect(show(snippet('Revise a Configuração do ÍNDICE e o índice novo', 'indice'))).toBe('Revise a Configuração do [ÍNDICE] e o [índice] novo')
+    expect(show(snippet('migração  do\n\níndice', 'migracao do indice'))).toBe('[migração do índice]')
+  })
+
+  test('starts a little before the first match and ends between words', () => {
+    const words = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ')
+    const text = `${words} alvo ${words}`
+    const s = show(snippet(text, 'ALVO', { lead: 12, length: 40 }))
+    expect(s).toBe('…w57 w58 w59 [alvo] w0 w1 w2 w3 w4 w5 w6 w7…')
+  })
+
+  test('leaves out a word cut off by the search, and shows the cuts it made', () => {
+    expect(show(snippet('lavra antes alvo depois pala', 'alvo', { before: true, after: true }))).toBe('…antes [alvo] depois…')
+    // With no match (a query Go matched differently), the text still shows.
+    expect(show(snippet('only text here', 'zzz'))).toBe('only text here')
+  })
+
+  test('keeps characters outside the Basic Multilingual Plane whole', () => {
+    expect(show(snippet('pipa 🪁 voa alto', 'voa'))).toBe('pipa 🪁 [voa] alto')
+    expect(show(snippet('a 🪁 b', '🪁'))).toBe('a [🪁] b')
   })
 })
