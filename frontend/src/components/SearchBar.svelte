@@ -197,7 +197,9 @@
       layer.className = 'search-layer'
       root.append(layer)
     }
-    const view = root.getBoundingClientRect()
+    // Boxes are placed from the layer's own corner: it scrolls with the
+    // conversation and starts past the scrollbar gutter, unlike the scroller's.
+    const origin = layer.getBoundingClientRect()
     const boxes = document.createDocumentFragment()
     if (q && searched === query) {
       for (const el of root.querySelectorAll<HTMLElement>('.msg')) {
@@ -208,7 +210,7 @@
           for (const b of r.getClientRects()) {
             const box = document.createElement('div')
             box.className = r === mine ? 'search-box current' : 'search-box'
-            box.style.cssText = `top:${b.top - view.top + root.scrollTop}px;left:${b.left - view.left + root.scrollLeft}px;width:${b.width}px;height:${b.height}px`
+            box.style.cssText = `top:${b.top - origin.top}px;left:${b.left - origin.left}px;width:${b.width}px;height:${b.height}px`
             boxes.append(box)
           }
         }
