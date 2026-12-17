@@ -493,6 +493,8 @@ type persisted struct {
 	Profiles map[string]string `json:"profiles,omitempty"`
 	// Notify is nil until the notification settings are first changed.
 	Notify *NotifySettings `json:"notify,omitempty"`
+	// Window is nil until the window is first closed.
+	Window *windowSize `json:"window,omitempty"`
 }
 
 func loadPersisted() *persisted {

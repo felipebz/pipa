@@ -46,5 +46,6 @@ func (s *OmpService) CloseSeen() {
 // Quit closes the app, its conversations with it.
 func (s *OmpService) Quit() {
 	s.closing.quitting.Store(true)
+	s.rememberWindow()
 	application.Get().Quit()
 }

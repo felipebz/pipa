@@ -46,10 +46,13 @@ func main() {
 		},
 	})
 
+	// Hidden until the app starts and the screens are known: showWindow sizes
+	// it to the screen and the last run.
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "pipa",
-		Width:            1360,
-		Height:           860,
+		Hidden:           true,
+		Width:            defaultWidth,
+		Height:           defaultHeight,
 		MinWidth:         720,
 		MinHeight:        480,
 		BackgroundColour: application.NewRGB(18, 18, 18),
@@ -65,7 +68,12 @@ func main() {
 		if !svc.closing.allow(time.Now()) {
 			e.Cancel()
 			app.Event.Emit("pipa:close-requested", CloseRequested{})
+			return
 		}
+		svc.rememberWindow()
+	})
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		svc.showWindow(app, win)
 	})
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		go emitDroppedFiles(e.Context().DroppedFiles())
