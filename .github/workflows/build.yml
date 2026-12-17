@@ -45,30 +45,11 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
+      - name: Check
+        run: wails3 task check
 
-      - name: Generate bindings
-        run: wails3 task common:generate:bindings
-
-      - name: svelte-check
-        working-directory: frontend
-        run: npm run check
-
-      - name: Frontend tests
-        working-directory: frontend
-        run: npm test
-
-      # Builds frontend/dist, which the Go package embeds; vet and test need it.
       - name: Build
         run: wails3 build
-
-      - name: go vet
-        run: go vet ./...
-
-      - name: go test
-        run: go test ./...
 
   windows:
     runs-on: windows-latest
@@ -98,27 +79,8 @@ jobs:
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
+      - name: Check
+        run: wails3 task check
 
-      - name: Generate bindings
-        run: wails3 task common:generate:bindings
-
-      - name: svelte-check
-        working-directory: frontend
-        run: npm run check
-
-      - name: Frontend tests
-        working-directory: frontend
-        run: npm test
-
-      # Builds frontend/dist, which the Go package embeds; vet and test need it.
       - name: Build
         run: wails3 build
-
-      - name: go vet
-        run: go vet ./...
-
-      - name: go test
-        run: go test ./...

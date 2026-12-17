@@ -17,11 +17,12 @@ Exact versions are pinned in `go.mod` and `frontend/package-lock.json`.
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT |
 | [github.com/can1357/oh-my-pi/sdk/go/omp-rpc](https://github.com/can1357/oh-my-pi) | MIT |
 | [github.com/fsnotify/fsnotify](https://github.com/fsnotify/fsnotify) | BSD-3-Clause |
-| [github.com/coder/websocket](https://github.com/coder/websocket) (indirect) | ISC |
-| [github.com/ebitengine/purego](https://github.com/ebitengine/purego) (indirect) | Apache-2.0 |
-| [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) (indirect) | MIT |
-| [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) (indirect) | BSD-2-Clause |
-| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys), [golang.org/x/text](https://pkg.go.dev/golang.org/x/text), [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) (indirect) | BSD-3-Clause |
+| [github.com/coder/websocket](https://github.com/coder/websocket) | ISC |
+| [github.com/ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 |
+| [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT |
+| [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) | BSD-2-Clause |
+| [git.sr.ht/~jackmordaunt/go-toast/v2](https://git.sr.ht/~jackmordaunt/go-toast) | Unlicense OR MIT |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys), [golang.org/x/text](https://pkg.go.dev/golang.org/x/text), [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause |
 
 ### Frontend (bundled into the app)
 
@@ -32,6 +33,7 @@ Exact versions are pinned in `go.mod` and `frontend/package-lock.json`.
 | [marked](https://github.com/markedjs/marked) | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | MPL-2.0 OR Apache-2.0 |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | BSD-3-Clause |
+| [mermaid](https://github.com/mermaid-js/mermaid) | MIT |
 
 Build-only tools (Vite, svelte-check, TypeScript) are not shipped in the binary.
 

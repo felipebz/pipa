@@ -179,6 +179,7 @@ const en = {
   'subagents.failed': 'failed',
   'subagents.aborted': 'cancelled',
   'subagents.runningCount': '{n} running',
+  'subagents.contextTokens': '{n} ctx',
   'subagents.closePanel': 'Close panel',
   'subagents.cancel': 'Cancel',
   'subagents.task': 'Task',

@@ -1,5 +1,7 @@
+import fs from 'node:fs'
+import os from 'node:os'
 import { describe, expect, test } from 'vitest'
-import { sanitize } from './sanitize-recording.mjs'
+import { leaks, sanitize } from './sanitize-recording.mjs'
 
 const run = (records, opts = {}) =>
   sanitize(
@@ -131,4 +133,49 @@ describe('sanitize', () => {
       { type: 'image', mimeType: 'image/png', data },
     ])
   })
+})
+
+describe('leaks', () => {
+  const start = { pipa: 'start', cwd: '/work/proj' }
+  const names = { user: 'ana', host: 'ana-laptop' }
+
+  test('a sanitized recording has none', () => {
+    expect(leaks([start, { type: 'x', path: '/home/user/.omp/agent', text: 'built on host by user', image: { type: 'image', data: 'xAnAx' } }], names)).toEqual([])
+  })
+
+  test('names what could identify the person who recorded it', () => {
+    expect(
+      leaks(
+        [
+          { pipa: 'start', cwd: '/home/ana/proj' },
+          { a: '/home/bob/x', b: 'C:\\Users\\bob\\x', c: '/Users/bob/x', d: 'from ANA-LAPTOP', env: {}, commands: [{ name: 'deploy', source: 'skill' }] },
+        ],
+        names,
+      ).sort(),
+    ).toEqual(
+      [
+        'start cwd is /home/ana/proj, not /work/proj',
+        'personal folder /home/ana',
+        'personal folder /home/bob',
+        'personal folder C:\\Users\\',
+        'personal folder /Users/bob',
+        'user or host name ana',
+        'user or host name ana-laptop',
+        'field env',
+        'skill command deploy',
+      ].sort(),
+    )
+  })
+})
+
+// Every committed fixture went through the sanitizer and nothing personal is left,
+// for this machine's user and host too.
+const fixtures = new URL('../src/lib/__fixtures__/', import.meta.url)
+test.each(fs.readdirSync(fixtures).filter((f) => f.endsWith('.ndjson')))('fixture %s is safe to publish', (file) => {
+  const records = fs
+    .readFileSync(new URL(file, fixtures), 'utf8')
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l))
+  expect(leaks(records, { user: os.userInfo().username, host: os.hostname() })).toEqual([])
 })

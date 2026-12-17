@@ -123,7 +123,7 @@
         <span class="chip mono">{current.agent || 'task'}</span>
         <span class="faint small">{elapsed(current)}</span>
         {#if current.progress?.cost}<span class="faint small">{money(current.progress.cost)}</span>{/if}
-        {#if current.progress?.contextTokens}<span class="faint small">{tokens(current.progress.contextTokens)} ctx</span>{/if}
+        {#if current.progress?.contextTokens}<span class="faint small">{t('subagents.contextTokens', { n: tokens(current.progress.contextTokens) })}</span>{/if}
         <span class="spacer"></span>
         {#if running(current)}<button class="btn danger" onclick={() => cancel(current.id)}>{t('subagents.cancel')}</button>{/if}
       </div>

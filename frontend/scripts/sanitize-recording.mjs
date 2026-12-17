@@ -175,6 +175,40 @@ export function sanitize(lines, o) {
   return records.map((r) => JSON.stringify(fix(r))).join('\n') + '\n'
 }
 
+const OTHER_HOME = /\/home\/(?!user(?![\w.-]))[^/\\\s"'<>]+|[A-Za-z]:[\\/]Users[\\/]|\bAppData\b|(?<![\w.])\/Users\/[^/\\\s"'<>]+/gi
+
+/**
+ * What in sanitized records could still identify the person who recorded them:
+ * one message per problem, empty when the fixture is safe to publish.
+ */
+export function leaks(records, { user, host }) {
+  const found = new Set()
+  const start = records.find((r) => r.pipa === 'start')
+  if (!start) found.add('no start line')
+  else if (start.cwd !== PROJECT) found.add(`start cwd is ${start.cwd}, not ${PROJECT}`)
+  const words = [user, host].filter((w) => w && w.length > 2).map((w) => w.toLowerCase())
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      for (const m of v.matchAll(OTHER_HOME)) found.add(`personal folder ${m[0]}`)
+      const lower = v.toLowerCase()
+      for (const w of words) if (lower.includes(w)) found.add(`user or host name ${w}`)
+    } else if (Array.isArray(v)) {
+      for (const x of v) walk(x)
+    } else if (v && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (DROP_KEYS.has(k)) found.add(`field ${k}`)
+        else if (k === 'data' && v.type === 'image') continue
+        else if (k === 'commands' && Array.isArray(x)) {
+          for (const c of x) if (c?.source && c.source !== 'builtin') found.add(`${c.source} command ${c.name}`)
+          walk(x)
+        } else walk(x)
+      }
+    }
+  }
+  walk(records)
+  return [...found]
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { opts, rest } = parseArgs(process.argv.slice(2))
   if (rest.length !== 2) {
@@ -183,7 +217,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const [input, name] = rest
   const out = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'lib', '__fixtures__', `${name}.ndjson`)
+  const text = sanitize(fs.readFileSync(input, 'utf8').split('\n'), opts)
+  const problems = leaks(
+    text.split('\n').filter(Boolean).map((l) => JSON.parse(l)),
+    { user: opts.user ?? os.userInfo().username, host: opts.host ?? os.hostname() },
+  )
+  if (problems.length) {
+    console.error(`not written, the sanitized recording still has:\n  ${problems.join('\n  ')}`)
+    process.exit(1)
+  }
   fs.mkdirSync(path.dirname(out), { recursive: true })
-  fs.writeFileSync(out, sanitize(fs.readFileSync(input, 'utf8').split('\n'), opts))
+  fs.writeFileSync(out, text)
   console.log(out)
 }

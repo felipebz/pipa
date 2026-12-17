@@ -37,6 +37,20 @@ tasks:
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
+  check:
+    summary: Runs every check CI runs; run it before opening a PR
+    deps:
+      # Regenerates frontend/bindings from the Go services and builds frontend/dist,
+      # which svelte-check type-checks against and the Go package embeds.
+      - task: common:build:frontend
+    cmds:
+      - task: common:frontend:run
+        vars: { SCRIPT: check }
+      - task: common:frontend:run
+        vars: { SCRIPT: test }
+      - go vet ./...
+      - go test ./...
+
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging
     cmds:

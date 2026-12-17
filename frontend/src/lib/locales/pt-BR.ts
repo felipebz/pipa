@@ -168,6 +168,7 @@ const ptBR: Record<Key, string> = {
   'subagents.failed': 'falhou',
   'subagents.aborted': 'cancelado',
   'subagents.runningCount': '{n} rodando',
+  'subagents.contextTokens': '{n} de contexto',
   'subagents.closePanel': 'Fechar painel',
   'subagents.cancel': 'Cancelar',
   'subagents.task': 'Tarefa',
