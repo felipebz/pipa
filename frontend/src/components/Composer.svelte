@@ -692,6 +692,30 @@
     align-items: center;
     gap: 4px;
     padding: 4px 6px 6px 8px;
+    container-type: inline-size;
+  }
+  /* In a narrow composer the model and thinking chips give up their width,
+     cut with an ellipsis, so Stop and Send stay inside it. */
+  .bar > * {
+    flex-shrink: 0;
+  }
+  .bar > .pop {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .pop > .chip {
+    max-width: 100%;
+  }
+  .pop > .chip > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @container (max-width: 420px) {
+    .track,
+    .cost {
+      display: none;
+    }
   }
   .attach {
     padding: 0 7px;
