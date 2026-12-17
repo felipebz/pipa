@@ -181,6 +181,11 @@ const ptBR: Record<Key, string> = {
   'tab.restartedLost': 'O omp foi reiniciado; a resposta em andamento foi perdida.',
   'tab.restartedNewSession': 'Esta conversa ainda não tinha sido salva, então o omp começou uma nova.',
 
+  'folder.new': 'Nova conversa',
+  'folder.back': 'Voltar',
+  'folder.conversations': 'Conversas nesta pasta ({n})',
+  'folder.alreadyOpen': 'aberta',
+  'folder.hint': '↑↓ para escolher · Enter para abrir · digite para filtrar',
   'welcome.lead': 'Abra um projeto para começar uma conversa com o oh-my-pi.',
   'welcome.openFolder': 'Abrir pasta…',
   'welcome.recent': 'Projetos recentes',

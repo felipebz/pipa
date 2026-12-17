@@ -3,7 +3,7 @@
   import { t, useSystemLocale } from './lib/i18n.svelte'
   import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, onCloseRequested, errorText, type DroppedImage } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
-  import { dirname, shortPath } from './lib/paths'
+  import { dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
   import Sidebar from './components/Sidebar.svelte'
@@ -12,6 +12,7 @@
   import Dialogs from './components/Dialogs.svelte'
   import SubagentPanel from './components/SubagentPanel.svelte'
   import Welcome from './components/Welcome.svelte'
+  import FolderScreen from './components/FolderScreen.svelte'
   import ProfileBadge from './components/ProfileBadge.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
@@ -24,6 +25,8 @@
   let profiles = $state<Profile[]>([])
   /** a folder waiting for its profile to be picked */
   let picking = $state<{ folder: string; initial: string } | null>(null)
+  /** a folder just opened, showing its conversations before anything starts */
+  let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
   const multiProfile = $derived(showProfiles(profiles))
   let info = $state<any>({})
   let opening = $state(false)
@@ -123,11 +126,16 @@
 
   async function openTab(cwd: string, sessionFile = '', profile = '') {
     if (opening) return
+    chooser = null
     const existing = sessionFile && tabs.find((t) => t.state?.sessionFile === sessionFile)
     if (existing) {
       activeId = existing.id
       return
     }
+    // A past conversation opened over a new one nobody used yet takes its place. Decided
+    // now: the draft in the composer is the active tab's until the new tab shows.
+    const prev = active
+    const replace = !!sessionFile && !!prev && untouched(prev)
     opening = true
     globalError = ''
     try {
@@ -140,6 +148,7 @@
       pending.delete(r.id)
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
+      if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id)
     } catch (e) {
       globalError = errorText(e)
       if (active) active.toast('error', globalError)
@@ -149,24 +158,44 @@
     }
   }
 
+  /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */
+  function untouched(tab: TabState): boolean {
+    const draft = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.value ?? ''
+    return tab.transcript.messages.length === 0 && !tab.attachments.length && !tab.working && !tab.ui.length && !draft.trim()
+  }
+
   async function openFolder() {
     try {
       const dir = await svc.PickFolder(t('app.pickFolder'))
-      if (dir) await startProject(dir, await svc.FolderProfile(dir))
+      if (dir) await chooseIn(dir, await svc.FolderProfile(dir))
     } catch (e) {
       globalError = errorText(e)
     }
   }
 
+  /** Shows dir's conversations to resume one, as omp --resume does; with none, starts a new one. */
+  async function chooseIn(dir: string, profile: string) {
+    let found: any[] = []
+    try {
+      found = ((await svc.Sessions(0)) ?? []).filter((s: any) => samePath(s.cwd, dir))
+    } catch {
+      // Listing failed: a new conversation is still possible.
+    }
+    if (found.length) chooser = { dir, profile, sessions: found }
+    else await startProject(dir, profile)
+  }
+
   /** Opens a new conversation in dir, asking for the profile when there is a choice. */
   async function startProject(dir: string, initial: string) {
+    chooser = null
     await refreshProfiles()
     if (showProfiles(profiles)) picking = { folder: dir, initial }
     else await openTab(dir, '', initial)
   }
 
   function newConversation() {
-    if (active) void startProject(active.cwd, active.profile)
+    if (chooser) void startProject(chooser.dir, chooser.profile)
+    else if (active) void startProject(active.cwd, active.profile)
     else void openFolder()
   }
 
@@ -223,7 +252,7 @@
   // the files' bytes (attachDropped).
   let dragDepth = 0
   let dragging = $state(false)
-  const fileDrag = (e: DragEvent) => !!active && !!e.dataTransfer?.types.includes('Files')
+  const fileDrag = (e: DragEvent) => !!active && !chooser && !!e.dataTransfer?.types.includes('Files')
 
   function dragEnter(e: DragEvent) {
     if (!fileDrag(e)) return
@@ -287,6 +316,7 @@
       onSelect={(id) => {
         activeId = id
         selectedSub = null
+        chooser = null
       }}
       onClose={closeTab}
       onNew={newConversation}
@@ -299,7 +329,19 @@
   {/if}
 
   <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
-    {#if active}
+    {#if chooser}
+      <FolderScreen
+        dir={chooser.dir}
+        home={info.home ?? ''}
+        sessions={chooser.sessions}
+        openFiles={new Set(tabs.map((t) => t.state?.sessionFile).filter((f): f is string => !!f))}
+        {multiProfile}
+        canGoBack={!!active}
+        onNew={newConversation}
+        onOpen={(s) => openTab(s.cwd, s.file, s.profile)}
+        onBack={() => (chooser = null)}
+      />
+    {:else if active}
       <header class="head">
         {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
         <div class="titles">
@@ -359,7 +401,7 @@
         {/each}
       </div>
     {:else}
-      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(r) => startProject(r.dir, r.profile)} />
+      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(r) => chooseIn(r.dir, r.profile)} />
     {/if}
     {#if picking}
       <ProfilePicker
@@ -381,7 +423,7 @@
     {#if opening}
       <div class="opening"><Kite size={10} flying /> {t('app.starting')}</div>
     {/if}
-    {#if active}
+    {#if active && !chooser}
       <div class="dropzone" class:show={dragging}>
         <span>{active.imagesAllowed ? t('composer.dropHere') : t('composer.imagesUnsupported')}</span>
       </div>

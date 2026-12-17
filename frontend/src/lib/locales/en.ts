@@ -195,6 +195,11 @@ const en = {
   'tab.restartedNewSession': 'This conversation had not been saved yet, so omp started a new one.',
 
   // Welcome
+  'folder.new': 'New conversation',
+  'folder.back': 'Back',
+  'folder.conversations': 'Conversations in this folder ({n})',
+  'folder.alreadyOpen': 'open',
+  'folder.hint': '↑↓ to choose · Enter to open · type to filter',
   'welcome.lead': 'Open a project to start a conversation with oh-my-pi.',
   'welcome.openFolder': 'Open folder…',
   'welcome.recent': 'Recent projects',
