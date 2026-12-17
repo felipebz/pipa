@@ -11,6 +11,8 @@ import { toolLabel, toolSummary } from './tools'
  */
 export class LazyList {
   readonly shown = new SvelteSet<string>()
+  /** a message that renders wherever it is: the one search shows */
+  revealed = $state<string | null>(null)
   private keys = new Map<Element, string>()
   private near?: IntersectionObserver
   private far?: IntersectionObserver

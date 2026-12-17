@@ -93,17 +93,15 @@
   const callId = $derived(run?.id ?? block?.id ?? '')
   // The card's call never changes: what was left on it is read once.
   let manual = $state<boolean | null>(untrack(() => toggled.get(callId)) ?? null)
+  function toggle() {
+    manual = !open
+    if (callId) toggled.set(callId, manual)
+  }
   const open = $derived(manual ?? (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))
 </script>
 
 <div class="tool" class:error={status === 'error'}>
-  <button
-    class="head"
-    onclick={() => {
-      manual = !open
-      if (callId) toggled.set(callId, manual)
-    }}
-  >
+  <button class="head" onclick={toggle}>
     <span class="st">
       {#if status === 'running' || status === 'pending'}
         <Kite size={10} flying />

@@ -4,6 +4,8 @@
   import { call, errorText } from '../lib/bridge'
   import { duration, money, tokens } from '../lib/format'
   import MessageList from './MessageList.svelte'
+  import SearchBar from './SearchBar.svelte'
+  import { LazyList } from '../lib/lazy.svelte'
   import { Pin, follow } from '../lib/pin.svelte'
   import { addNote } from '../lib/transcript'
   import { setContext } from 'svelte'
@@ -65,6 +67,11 @@
 
   // A transcript opens at its end and follows it, as the conversation does.
   const pin = new Pin()
+  const lazy = new LazyList()
+  let panel = $state<HTMLElement>()
+  const shown = $derived(
+    current ? current.transcript.messages.filter((m, i) => m.role !== 'toolResult' && !(m.role === 'user' && m.attribution === 'agent' && i === 0)) : [],
+  )
   $effect(() => {
     void selected
     pin.pinned = true
@@ -95,7 +102,7 @@
   }
 </script>
 
-<aside class="panel">
+<aside class="panel" bind:this={panel}>
   <header>
     {#if current}
       <button class="btn ghost back" onclick={() => (selected = null)}>‹</button>
@@ -126,17 +133,16 @@
           <div class="selectable">{current.assignment ?? current.task}</div>
         </details>
       {/if}
-      <div class="transcript" bind:this={scroller} use:follow={pin}>
-        <div>
-          <MessageList
-            messages={current.transcript.messages.filter((m, i) => m.role !== 'toolResult' && !(m.role === 'user' && m.attribution === 'agent' && i === 0))}
-            transcript={current.transcript}
-            root={scroller}
-          />
-          {#if current.transcript.messages.length === 0}
-            <div class="faint small pad">{running(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
-          {/if}
+      <div class="tbox">
+        <div class="transcript" bind:this={scroller} use:follow={pin}>
+          <div>
+            <MessageList messages={shown} transcript={current.transcript} {lazy} root={scroller} />
+            {#if current.transcript.messages.length === 0}
+              <div class="faint small pad">{running(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
+            {/if}
+          </div>
         </div>
+        <SearchBar messages={shown} {lazy} root={scroller} name="sub" claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
       </div>
       {#if error}<div class="load-err small">{error}</div>{/if}
       {#if running(current)}
@@ -271,6 +277,13 @@
     max-height: 140px;
     overflow: auto;
     padding-top: 4px;
+  }
+  .tbox {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    position: relative;
   }
   .transcript {
     flex: 1;

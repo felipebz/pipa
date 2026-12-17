@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Msg, Transcript } from '../lib/transcript'
   import type { Subagent, TabState } from '../lib/tab.svelte'
-  import { LazyList, estimateHeight, plainText } from '../lib/lazy.svelte'
+  import { estimateHeight, plainText, type LazyList } from '../lib/lazy.svelte'
   import Message from './Message.svelte'
 
   // A conversation's messages. Replies far from the view show as plain text
@@ -11,6 +11,7 @@
   let {
     messages,
     transcript,
+    lazy,
     root,
     subagents = [],
     onOpenSubagent,
@@ -19,6 +20,8 @@
   }: {
     messages: Msg[]
     transcript: Transcript
+    /** which replies render in full; owned by the view, which search shares it with */
+    lazy: LazyList
     /** the scrolling element around the list */
     root: HTMLElement | undefined
     subagents?: Subagent[]
@@ -30,7 +33,6 @@
   /** messages at the end that render at once, before the observers report */
   const TAIL = 6
 
-  const lazy = new LazyList()
   $effect(() => {
     if (!root) return
     lazy.setRoot(root)
@@ -51,7 +53,7 @@
 
 {#each messages as msg, i (msg.key)}
   <div class="msg" use:watch={msg.key} data-key={msg.key} style:contain-intrinsic-size="auto {estimateHeight(msg)}px">
-    {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key)}
+    {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed === msg.key}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} />
     {:else}
       <div class="far selectable">{plainText(msg)}</div>

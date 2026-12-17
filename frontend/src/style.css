@@ -46,6 +46,25 @@
   background: rgba(255, 122, 61, 0.3);
 }
 
+/* Search in a conversation (SearchBar): every match, and the one shown. */
+::highlight(chat-match),
+::highlight(sub-match) {
+  background-color: rgba(232, 184, 79, 0.28);
+}
+::highlight(chat-current),
+::highlight(sub-current) {
+  background-color: rgba(255, 122, 61, 0.75);
+  color: #111;
+}
+/* A match in a tool card's head marks the whole head (see SearchBar). */
+.search-hit {
+  box-shadow: inset 0 0 0 1px rgba(232, 184, 79, 0.55);
+}
+.search-current {
+  background-color: rgba(255, 122, 61, 0.3) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 122, 61, 0.9);
+}
+
 * {
   box-sizing: border-box;
 }

@@ -74,6 +74,7 @@ Both build pipa first and need no admin rights; run them again to update. On Win
 | Ctrl+1..9 | Switch conversation |
 | Ctrl+B | Toggle sidebar |
 | Ctrl+J | Toggle subagent panel |
+| Ctrl+F | Find in the conversation (in the subagent panel when it has the focus); Enter / Shift+Enter for the next / previous match |
 | Enter / Shift+Enter | Send / new line |
 | Enter during a response | Steer the agent now |
 | Alt+Enter during a response | Queue for later |

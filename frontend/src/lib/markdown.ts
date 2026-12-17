@@ -286,6 +286,35 @@ const md = new Marked({
   },
 })
 
+/**
+ * The text a reply shows, without its markdown: what search looks in. Blocks
+ * end with a line break; images, which show no text, are left out.
+ */
+export function markdownText(src: string): string {
+  const out: string[] = []
+  const walk = (tokens: Token[]) => {
+    for (const tok of tokens) {
+      const any = tok as Token & { tokens?: Token[]; title?: Token[]; text?: string }
+      if (tok.type === 'image' || tok.type === 'space') continue
+      if (tok.type === 'list') {
+        for (const item of tok.items) {
+          walk(item.tokens)
+          out.push('\n')
+        }
+      } else if (tok.type === 'table') {
+        for (const cell of tok.header) walk(cell.tokens)
+        for (const row of tok.rows) for (const cell of row) walk(cell.tokens)
+      } else if (any.tokens?.length || any.title?.length) {
+        if (any.title) walk(any.title)
+        walk(any.tokens ?? [])
+      } else if (typeof any.text === 'string') out.push(any.text)
+      if (tok.type === 'paragraph' || tok.type === 'heading' || tok.type === 'code') out.push('\n')
+    }
+  }
+  walk(md.lexer(src))
+  return out.join('')
+}
+
 /** The reply as HTML, before sanitizing. */
 export function markdownHtml(src: string): string {
   return md.parse(src, { async: false }) as string

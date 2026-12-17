@@ -4,6 +4,8 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { t } from '../lib/i18n.svelte'
   import MessageList from './MessageList.svelte'
+  import SearchBar from './SearchBar.svelte'
+  import { LazyList } from '../lib/lazy.svelte'
   import { Pin, follow } from '../lib/pin.svelte'
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
@@ -13,6 +15,7 @@
 
   let scroller = $state<HTMLDivElement>()
   const pin = new Pin()
+  const lazy = new LazyList()
 
   function onKey(e: KeyboardEvent) {
     // Typing while the transcript has focus (after a click to select or scroll) writes in the
@@ -59,12 +62,13 @@
         <div class="faint">{t('chat.hintBefore')} <kbd>/</kbd> {t('chat.hintAfter')}</div>
       </div>
     {/if}
-    <MessageList messages={visible} transcript={tab.transcript} root={scroller} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
+    <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
     {#if tab.busy && !visible.some((m) => m.streaming)}
       <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
     {/if}
   </div>
 </div>
+<SearchBar messages={visible} {lazy} root={scroller} name="chat" claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} />
 {#if !pin.pinned}
   <button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button>
 {/if}
