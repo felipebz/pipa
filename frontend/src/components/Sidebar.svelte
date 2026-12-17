@@ -5,6 +5,7 @@
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
   import { errorText } from '../lib/bridge'
   import { showProfiles, type Profile } from '../lib/profiles'
+  import { progress } from '../lib/todos'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
@@ -178,7 +179,8 @@
             {#if failure?.key === 'tab:' + t.id}
               <div class="sub fail">{failure?.message}</div>
             {:else}
-              <div class="sub faint ellipsis">{basename(t.cwd)}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>
+              {@const plan = t.todos.length && !t.todoHidden ? progress(t.todos) : null}
+              <div class="sub faint ellipsis">{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>
             {/if}
           </div>
           {#if busy === 'tab:' + t.id}

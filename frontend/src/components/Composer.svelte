@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import ImageViewer from './ImageViewer.svelte'
+  import TodoPanel from './TodoPanel.svelte'
   import ModelPicker from './ModelPicker.svelte'
 
   let { tab }: { tab: TabState } = $props()
@@ -251,6 +252,7 @@
 </script>
 
 <div class="wrap">
+  <TodoPanel {tab} />
   {#if tab.queue.steering.length || tab.queue.followUp.length}
     <div class="queue">
       {#each tab.queue.steering as q, i (i + q)}

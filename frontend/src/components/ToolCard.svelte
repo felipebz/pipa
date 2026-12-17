@@ -8,6 +8,7 @@
   import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
+  import { phasesFrom, progress } from '../lib/todos'
 
   let {
     run,
@@ -32,8 +33,14 @@
   )
   const stepsHtml = $derived(steps?.map((s) => highlight(s.text, 'bash')) ?? [])
   const exitCode = $derived(status === 'done' || status === 'error' ? details?.trace?.status : undefined)
+  // todo: the panel above the composer shows the list; the card only says how far it got.
+  const todoProgress = $derived(name === 'todo' && Array.isArray(details?.phases) ? progress(phasesFrom(details.phases)) : null)
   const summary = $derived(
-    steps && steps.length > 1 ? `${steps[0].text} ${tn('tool.moreCommands', steps.length - 1)}` : toolSummary(name, args, status),
+    todoProgress
+      ? t('todo.updated', { done: todoProgress.done, total: todoProgress.total })
+      : steps && steps.length > 1
+        ? `${steps[0].text} ${tn('tool.moreCommands', steps.length - 1)}`
+        : toolSummary(name, args, status),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
   let viewing = $state<string | null>(null)

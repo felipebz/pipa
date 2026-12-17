@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { frames, names, recording, type Line } from './__fixtures__/recordings'
 import { call, svc } from './bridge'
-import { TabState } from './tab.svelte'
+import { TabState, TODO_HIDE_MS } from './tab.svelte'
 import { newTranscript } from './transcript'
 import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
+import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
 import { contentText } from './format'
 
 // The recording being replayed answers every bridge call.
@@ -77,6 +78,9 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           break
         case 'fork':
           await tab.forkAt(String(p.entryId))
+          break
+        case 'set_todos':
+          await tab.editTodos(phasesFrom(p.phases))
           break
         // get_state, get_session_stats and get_subagents come from refresh() and
         // loadHistory(); the rest are sent by the Go side.
@@ -508,5 +512,69 @@ describe('restart after omp crashes', () => {
     tab.onRestarting(1, 3, '')
     expect(tab.closed).toBeNull()
     expect(tab.blocked).toBe(true)
+  })
+})
+
+describe('todo list', () => {
+  const statuses = (phases: TodoPhase[]) => phases.flatMap((p) => p.tasks.map((t) => `${t.content}:${t.status}`))
+
+  test('follows the todo calls live, the user edits, and the finished list stays until it times out', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const counts: string[] = []
+      const edits: { sent: unknown; from: TodoPhase[] }[] = []
+      let before: TodoPhase[] = []
+      const tab = await play('todos', (tab, l) => {
+        if (l.type === 'tool_execution_end' && l.toolName === 'todo') {
+          const p = progress(tab.todos)
+          counts.push(`${p.done}/${p.total}`)
+        }
+        if (l.pipa === 'sent' && l.command === 'set_todos') edits.push({ sent: l.params?.phases, from: before })
+        before = tab.todos
+      })
+      // plan: init, done, done; finish: done Fix; then, after reopening a task, finish again
+      expect(counts).toEqual(['0/4', '1/4', '2/4', '4/4', '4/4'])
+      // The panel's two edits: reword "Run the tests", then reopen it.
+      expect(edits.map((e) => e.sent)).toEqual([
+        withContent(edits[0].from, 1, 1, 'Run the parser tests'),
+        withStatus(edits[1].from, 1, 1, 'pending'),
+      ])
+      expect(statuses(tab.todos)).toEqual([
+        'Read the code:completed',
+        'Find the bug:completed',
+        'Patch the parser:completed',
+        'Run the parser tests:completed',
+      ])
+      // Finished live: it stays a minute, then goes.
+      expect(tab.todoHidden).toBe(false)
+      vi.advanceTimersByTime(TODO_HIDE_MS)
+      expect(tab.todoHidden).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('a reopened conversation restores its list from get_state', () => {
+    const lines = recording('todos')
+    // The state after the first prompt: two tasks still open.
+    const state = lines.filter((l) => l.pipa === 'response' && l.command === 'get_state').map((l) => l.data as { todoPhases?: unknown })
+    const open = state.find((s) => progress(phasesFrom(s.todoPhases)).done === 2)!
+    const tab = new TabState('tab-1', '/work/proj', open)
+    expect(statuses(tab.todos)).toContain('Patch the parser:in_progress')
+    expect(tab.todoHidden).toBe(false)
+  })
+
+  test('a list finished before the conversation was reopened stays hidden', async () => {
+    const tab = await play('reopen-todos')
+    expect(progress(tab.todos)).toEqual({ done: 4, total: 4 })
+    expect(tab.todoHidden).toBe(true)
+  })
+
+  test('edits wait until the agent stops', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.busy = true
+    await tab.editTodos([{ name: 'Tasks', tasks: [{ content: 'a', status: 'completed' }] }])
+    expect(vi.mocked(call)).not.toHaveBeenCalled()
+    expect(tab.toasts.map((t) => t.text)).toEqual(['todo.busy'])
   })
 })

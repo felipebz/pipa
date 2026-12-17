@@ -15,6 +15,8 @@
 //   - "read <path>" (at the start): a `read` call, which for an image file returns the image
 //   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
 //   - "ask" (at the start): an `ask` call with a question
+//   - "plan" (at the start): a `todo` list made and advanced over three calls,
+//     leaving two tasks open; then "finish the plan" closes them
 //   - a message with images: "I got N image(s)." and its text
 //   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
 //     an inline data: image and a web image (shown as a link, never fetched)
@@ -41,8 +43,13 @@ import (
 )
 
 type chatMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	ToolCalls []struct {
+		Function struct {
+			Name string `json:"name"`
+		} `json:"function"`
+	} `json:"tool_calls"`
 }
 
 type chatRequest struct {
@@ -127,6 +134,59 @@ const diagramAnswer = "Here is the flow.\n\n" +
 	":::note Inline image\n<img src=\"" + tinyPNG + "\" alt=\"tiny\" width=\"32\">\n:::\n\n" +
 	"![remote](https://example.com/chart.png)\n"
 
+// The todo calls of the plan scenario, one per model call, then its answer.
+var (
+	planSteps = []map[string]any{
+		{"op": "init", "list": []map[string]any{
+			{"phase": "Investigate", "items": []string{"Read the code", "Find the bug"}},
+			{"phase": "Fix", "items": []string{"Patch the parser", "Run the tests"}},
+		}},
+		{"op": "done", "task": "Read the code"},
+		{"op": "done", "task": "Find the bug"},
+	}
+	finishSteps = []map[string]any{{"op": "done", "phase": "Fix"}}
+)
+
+// planReply answers the plan scenario: the next todo call after the prompt,
+// or the closing answer once they all ran. ok is false outside the scenario.
+func planReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	if !offered["todo"] {
+		return reply{}, false
+	}
+	user := -1
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		// omp's reminders about open todo items arrive as user messages too.
+		if req.Messages[i].Role == "user" && !strings.HasPrefix(strings.TrimSpace(userText(req.Messages[i].Content)), "<system-reminder>") {
+			user = i
+			break
+		}
+	}
+	if user < 0 {
+		return reply{}, false
+	}
+	lower := strings.ToLower(userText(req.Messages[user].Content))
+	steps, answer := planSteps, "The bug is found; next I patch the parser and run the tests."
+	switch {
+	case strings.HasPrefix(lower, "finish the plan"):
+		steps, answer = finishSteps, "The fix is in and the tests pass."
+	case !strings.HasPrefix(lower, "plan"):
+		return reply{}, false
+	}
+	made := 0
+	for _, m := range req.Messages[user+1:] {
+		for _, c := range m.ToolCalls {
+			if c.Function.Name == "todo" {
+				made++
+			}
+		}
+	}
+	slow := strings.Contains(lower, "slowly")
+	if made < len(steps) {
+		return reply{tool: "todo", slow: slow, args: steps[made]}, true
+	}
+	return reply{text: answer, slow: slow}, true
+}
+
 func script(req chatRequest) reply {
 	offered := map[string]bool{}
 	for _, t := range req.Tools {
@@ -136,6 +196,9 @@ func script(req chatRequest) reply {
 		return reply{text: "pong"}
 	}
 	last := req.Messages[len(req.Messages)-1]
+	if rep, ok := planReply(req, offered); ok {
+		return rep
+	}
 	text := contentText(last.Content)
 	if last.Role == "tool" {
 		snippet := strings.TrimSpace(text)

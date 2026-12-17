@@ -6,6 +6,7 @@ import { subagentsFromHistory } from './subagents'
 import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
+import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import type { Msg } from './transcript'
 
 /** abort_and_restore_queue's result: the queued input taken back. */
@@ -56,6 +57,9 @@ export interface Toast {
 
 let toastSeq = 0
 
+/** How long a todo list stays after its last task closed (the TUI's tasks.todoClearDelay). */
+export const TODO_HIDE_MS = 60_000
+
 export class TabState {
   id: string
   cwd: string
@@ -96,6 +100,13 @@ export class TabState {
   /** called with each event that needs you; the app decides where it shows */
   onAttention: (e: AttentionEvent) => void = () => {}
   private tracker = new AttentionTracker()
+  /** the agent's todo list, as omp keeps it on the session branch */
+  todos = $state.raw<TodoPhase[]>([])
+  /** the list is done with: every task closed when the tab loaded, or for a while since */
+  todoHidden = $state(false)
+  /** the todo panel shows one line */
+  todoCollapsed = $state(false)
+  private cancelTodoHide = () => {}
 
   /** the omp profile the tab runs, "" for the default */
   profile: string
@@ -105,6 +116,7 @@ export class TabState {
     this.cwd = cwd
     this.state = state ?? {}
     this.profile = profile
+    this.setTodos(phasesFrom(this.state.todoPhases), false)
   }
 
   get title(): string {
@@ -181,7 +193,7 @@ export class TabState {
       this.loading = false
     }
     void this.loadEntries(true)
-    void this.refresh()
+    void this.refresh(true)
   }
 
   /** Reads the session's entries: the new ones since the last read, or all of them. */
@@ -316,7 +328,8 @@ export class TabState {
     }
   }
 
-  async refresh() {
+  /** Reads omp's state; load: after opening, a branch move or a restart, not a change seen live. */
+  async refresh(load = false) {
     try {
       this.state = await call(this.id, 'get_state')
       this.queue = {
@@ -324,6 +337,7 @@ export class TabState {
         followUp: this.state?.queuedMessages?.followUp ?? [],
       }
       this.busy = !!this.state?.isStreaming || this.state?.isSettled === false
+      this.setTodos(phasesFrom(this.state?.todoPhases), !load)
     } catch {
       /* tab may be closing */
     }
@@ -331,6 +345,46 @@ export class TabState {
       this.stats = await call(this.id, 'get_session_stats')
     } catch {
       /* optional */
+    }
+  }
+
+  /**
+   * Shows a todo list. A list with every task closed hides at once when it
+   * comes with a load, and a minute after it closed when seen live, as the
+   * TUI does; a list with work left always shows.
+   */
+  private setTodos(phases: TodoPhase[], live: boolean) {
+    const changed = snapshot(phases) !== snapshot(this.todos)
+    if (!changed && (live || !closed(phases))) return
+    this.todos = phases
+    this.cancelTodoHide()
+    if (!phases.length || !closed(phases)) this.todoHidden = false
+    else if (!live) this.todoHidden = true
+    else {
+      this.todoHidden = false
+      const timer = setTimeout(() => (this.todoHidden = true), TODO_HIDE_MS)
+      this.cancelTodoHide = () => clearTimeout(timer)
+    }
+  }
+
+  /** omp cleared a finished list: hide it now. */
+  private hideClosedTodos() {
+    if (!this.todos.length || !closed(this.todos)) return
+    this.cancelTodoHide()
+    this.todoHidden = true
+  }
+
+  /** Replaces the todo list with the user's edit; not while the agent works, which would race it. */
+  async editTodos(phases: TodoPhase[]) {
+    if (this.working) {
+      this.toast('warning', t('todo.busy'))
+      return
+    }
+    try {
+      const r = (await call(this.id, 'set_todos', { phases })) as { todoPhases?: unknown } | null
+      this.setTodos(phasesFrom(r?.todoPhases ?? phases), true)
+    } catch (e) {
+      this.toast('error', t('todo.editFailed', { error: errorText(e) }))
     }
   }
 
@@ -399,6 +453,10 @@ export class TabState {
   handle(frame: any) {
     const ev = this.tracker.frame(frame)
     if (ev) this.onAttention(ev)
+    const todos = todoFrame(frame)
+    if (todos === 'reload') void this.refresh()
+    else if (todos === 'clear') void this.refresh().then(() => this.hideClosedTodos())
+    else if (todos) this.setTodos(todos, true)
     if (applyEvent(this.transcript, frame)) {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
         addNote(this.transcript, 'error', frame.message.errorMessage || t('tab.modelError'))
