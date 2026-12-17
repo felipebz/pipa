@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import type { Msg } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
-  import { findMatches, fold, rangesIn, type Match } from '../lib/search'
+  import { findMatches, fold, foldedText, rangesIn, type Match } from '../lib/search'
   import { t } from '../lib/i18n.svelte'
 
   // Ctrl+F in a conversation: finds the query in every message, the ones far
@@ -11,7 +11,6 @@
     messages,
     lazy,
     root,
-    name,
     claims,
     onReveal,
   }: {
@@ -19,8 +18,6 @@
     lazy: LazyList
     /** the scrolling element of the conversation */
     root: HTMLElement | undefined
-    /** names the highlights (::highlight(<name>-match), ::highlight(<name>-current)) */
-    name: 'chat' | 'sub'
     /** whether Ctrl+F with this element focused is for this conversation */
     claims: (focused: Element | null) => boolean
     /** a match is about to show: the view must stop following the end */
@@ -32,7 +29,8 @@
   let matches = $state.raw<Match[]>([])
   let current = $state(-1)
   let input = $state<HTMLInputElement>()
-  const highlights = typeof CSS !== 'undefined' && 'highlights' in CSS
+  /** the query the matches are for; while it differs from the one typed, no count shows */
+  let searched = $state('')
 
   function keydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && claims(document.activeElement)) {
@@ -55,11 +53,8 @@
   function close() {
     open = false
     lazy.revealed = null
-    unmarkHeads()
-    if (highlights) {
-      CSS.highlights.delete(`${name}-match`)
-      CSS.highlights.delete(`${name}-current`)
-    }
+    layer?.remove()
+    layer = undefined
   }
 
   const element = (key: string) => root?.querySelector<HTMLElement>(`.msg[data-key="${CSS.escape(key)}"]`) ?? null
@@ -67,6 +62,8 @@
   // Matches follow the query and the conversation; a new query starts at the
   // first match from the top of the view down, or, with none below (the view
   // at the end, as usual), at the last one: the most recent.
+  // The query is read once typing pauses, so a word being typed does not
+  // move the view at every letter.
   let lastQuery = ''
   $effect(() => {
     if (!open) return
@@ -76,6 +73,7 @@
       const found = findMatches(messages, q)
       const keep = q === lastQuery && current >= 0 ? found.findIndex((m) => m.key === matches[current]?.key && m.index === matches[current]?.index) : -1
       matches = found
+      searched = q
       if (keep >= 0) {
         current = keep
         paint()
@@ -85,16 +83,38 @@
       const top = root?.getBoundingClientRect().top ?? 0
       const first = found.findIndex((m) => (element(m.key)?.getBoundingClientRect().bottom ?? Infinity) >= top)
       void go(found.length ? (first >= 0 ? first : found.length - 1) : -1)
-    }, 120)
+    }, 300)
     return () => clearTimeout(timer)
   })
 
-  // Replies that render as the view moves get their matches marked.
+  // While the first letters are typed, the conversation's text is prepared
+  // for search a slice at a time, so the first search finds it ready.
   $effect(() => {
     if (!open) return
+    const list = messages
+    let i = 0
+    let timer = setTimeout(function slice() {
+      const end = Math.min(i + 100, list.length)
+      for (; i < end; i++) foldedText(list[i])
+      if (i < list.length) timer = setTimeout(slice)
+    })
+    return () => clearTimeout(timer)
+  })
+
+  // Replies that render or change size move the matches: they are marked again.
+  $effect(() => {
+    if (!open || !root?.firstElementChild) return
     void lazy.shown.size
-    const frame = requestAnimationFrame(paint)
-    return () => cancelAnimationFrame(frame)
+    let frame = requestAnimationFrame(paint)
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(paint)
+    })
+    ro.observe(root.firstElementChild)
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+    }
   })
 
   function step(by: number) {
@@ -137,45 +157,39 @@
   }
 
   /**
-   * Marks the matches in the replies on the page, and the current one apart.
-   * A match in a tool card's head marks the head instead: WebKitGTK paints
-   * highlights in that text at the wrong place.
+   * Marks the matches in the replies on the page, and the current one apart,
+   * with boxes in a layer over the conversation that scrolls with it. Not the
+   * CSS Custom Highlight API: WebKitGTK paints its highlights at stale or
+   * wrong places.
    */
+  let layer: HTMLDivElement | undefined
   function paint() {
-    if (!highlights || !root) return
+    if (!root) return
     const q = fold(query.trim())
-    const all: Range[] = []
-    const heads = new Set<Element>()
-    let currentRange: Range | undefined
-    let currentHead: Element | null = null
     const m = matches[current]
-    if (q) {
+    if (!layer || layer.parentElement !== root) {
+      layer = document.createElement('div')
+      layer.className = 'search-layer'
+      root.append(layer)
+    }
+    const view = root.getBoundingClientRect()
+    const boxes = document.createDocumentFragment()
+    if (q && searched === query) {
       for (const el of root.querySelectorAll<HTMLElement>('.msg')) {
         if (el.querySelector(':scope > .far')) continue
         const ranges = rangesIn(el, q)
         const mine = m && el.dataset.key === m.key ? (ranges[m.index] ?? ranges.at(-1)) : undefined
         for (const r of ranges) {
-          const head = r.startContainer.parentElement?.closest('.tool .head')
-          if (head) {
-            heads.add(head)
-            if (r === mine) currentHead = head
-          } else {
-            all.push(r)
-            if (r === mine) currentRange = r
+          for (const b of r.getClientRects()) {
+            const box = document.createElement('div')
+            box.className = r === mine ? 'search-box current' : 'search-box'
+            box.style.cssText = `top:${b.top - view.top + root.scrollTop}px;left:${b.left - view.left + root.scrollLeft}px;width:${b.width}px;height:${b.height}px`
+            boxes.append(box)
           }
         }
       }
     }
-    CSS.highlights.set(`${name}-match`, new Highlight(...all))
-    if (currentRange) CSS.highlights.set(`${name}-current`, new Highlight(currentRange))
-    else CSS.highlights.delete(`${name}-current`)
-    unmarkHeads()
-    for (const h of heads) h.classList.add('search-hit')
-    currentHead?.classList.add('search-current')
-  }
-
-  function unmarkHeads() {
-    for (const h of root?.querySelectorAll('.search-hit, .search-current') ?? []) h.classList.remove('search-hit', 'search-current')
+    layer.replaceChildren(boxes)
   }
 
   $effect(() => () => close())
@@ -187,7 +201,7 @@
   <div class="search" role="search">
     <input bind:this={input} bind:value={query} onkeydown={inputKey} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} />
     <span class="count faint">
-      {#if query.trim()}
+      {#if query.trim() && searched === query}
         {matches.length ? t('search.count', { i: current + 1, n: matches.length }) : t('search.none')}
       {/if}
     </span>
@@ -226,7 +240,8 @@
     font-size: var(--fs-sm);
   }
   .count {
-    min-width: 64px;
+    /* fixed, so the bar does not change width (and move the field) as the count changes */
+    width: 96px;
     font-size: var(--fs-xs);
     text-align: right;
     white-space: nowrap;

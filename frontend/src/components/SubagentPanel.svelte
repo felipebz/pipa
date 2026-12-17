@@ -142,7 +142,7 @@
             {/if}
           </div>
         </div>
-        <SearchBar messages={shown} {lazy} root={scroller} name="sub" claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
+        <SearchBar messages={shown} {lazy} root={scroller} claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
       </div>
       {#if error}<div class="load-err small">{error}</div>{/if}
       {#if running(current)}
@@ -288,6 +288,8 @@
   .transcript {
     flex: 1;
     overflow-y: auto;
+    /* search marks its matches in a layer positioned in it */
+    position: relative;
     padding: 0 12px;
     font-size: var(--fs-sm);
     line-height: 1.6;

@@ -21,6 +21,8 @@ function foldChar(ch: string): string {
  * its own spaces between elements, which this makes no matter.
  */
 export function fold(s: string): string {
+  // Most text is ASCII: lower case and spaces do it, without a look at each character.
+  if (/^[\x00-\x7f]*$/.test(s)) return s.toLowerCase().replace(/\s+/g, ' ').replace(/^ /, '')
   let out = ''
   for (const ch of s) {
     const f = foldChar(ch)
@@ -30,6 +32,7 @@ export function fold(s: string): string {
 }
 
 const texts = new Lru<string, string>(5000)
+const folds = new Lru<string, string>(5000)
 
 /**
  * The text a message shows by default, which search looks in: a reply's
@@ -65,13 +68,24 @@ export interface Match {
   index: number
 }
 
+/**
+ * A message's search text, folded. Kept per text: typing a query searches
+ * the same messages again and again, and opening the bar prepares them all.
+ */
+export function foldedText(m: Msg): string {
+  const text = searchText(m)
+  let folded = folds.get(text)
+  if (folded === undefined) folds.set(text, (folded = fold(text)))
+  return folded
+}
+
 /** Every match of query in the messages, in order. */
 export function findMatches(messages: Msg[], query: string): Match[] {
   const q = fold(query.trim())
   const out: Match[] = []
   if (!q) return out
   for (const m of messages) {
-    const n = occurrences(fold(searchText(m)), q).length
+    const n = occurrences(foldedText(m), q).length
     for (let i = 0; i < n; i++) out.push({ key: m.key, index: i })
   }
   return out
@@ -82,37 +96,72 @@ const SKIP =
   '.code-head, .uactions, .meta, .tool .body, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, details.thinking, .typing'
 
 /**
+ * A text node's data folded as fold does, with where each folded character
+ * came from (null when nothing moved). leadingSpace: the text before ended
+ * with a space, so a space starting this one goes.
+ */
+function foldNode(data: string, leadingSpace: boolean): { text: string; map: number[] | null } {
+  if (/^[\x00-\x7f]*$/.test(data)) {
+    const lower = data.toLowerCase()
+    if (!/\s\s|[\t\n\r\f\v]/.test(lower) && !(leadingSpace && lower.startsWith(' '))) return { text: lower, map: null }
+  }
+  let text = ''
+  const map: number[] = []
+  let space = leadingSpace
+  let offset = 0
+  for (const ch of data) {
+    const f = foldChar(ch)
+    if (f !== ' ' || !space) {
+      for (let k = 0; k < f.length; k++) {
+        text += f[k]
+        map.push(offset + k)
+      }
+      space = f === ' '
+    }
+    offset += ch.length
+  }
+  return { text, map }
+}
+
+/**
  * The ranges of a folded query in an element's text, as search counts it:
  * text nodes outside SKIP, folded as one text (fold), so a match may span
- * elements and the page's spacing between them does not count.
+ * elements and the page's spacing between them does not count. Each node
+ * is folded on its own; most need no character map.
  */
 export function rangesIn(el: Element, query: string): Range[] {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   })
-  // The folded text, and for each of its characters the node and offset it came from.
-  let text = ''
   const nodes: Text[] = []
-  const offsets: number[] = []
+  const starts: number[] = []
+  const maps: (number[] | null)[] = []
+  let text = ''
   for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-    let offset = 0
-    for (const ch of n.data) {
-      const f = foldChar(ch)
-      if (f !== ' ' || (text && !text.endsWith(' '))) {
-        for (let k = 0; k < f.length; k++) {
-          text += f[k]
-          nodes.push(n)
-          offsets.push(offset + k)
-        }
-      }
-      offset += ch.length
+    const f = foldNode(n.data, text === '' || text.endsWith(' '))
+    if (!f.text) continue
+    nodes.push(n)
+    starts.push(text.length)
+    maps.push(f.map)
+    text += f.text
+  }
+  // The node a folded index is in, and the offset in its data.
+  const at = (i: number): [Text, number] => {
+    let lo = 0
+    let hi = starts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid] <= i) lo = mid
+      else hi = mid - 1
     }
+    const local = i - starts[lo]
+    return [nodes[lo], maps[lo]?.[local] ?? local]
   }
   return occurrences(text, query).map((i) => {
     const r = document.createRange()
-    const last = i + query.length - 1
-    r.setStart(nodes[i], offsets[i])
-    r.setEnd(nodes[last], offsets[last] + 1)
+    r.setStart(...at(i))
+    const [node, offset] = at(i + query.length - 1)
+    r.setEnd(node, Math.min(offset + 1, node.data.length))
     return r
   })
 }

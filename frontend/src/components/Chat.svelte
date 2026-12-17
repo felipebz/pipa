@@ -68,7 +68,7 @@
     {/if}
   </div>
 </div>
-<SearchBar messages={visible} {lazy} root={scroller} name="chat" claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} />
+<SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} />
 {#if !pin.pinned}
   <button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button>
 {/if}
