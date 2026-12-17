@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 )
@@ -39,68 +37,6 @@ type SessionSummary struct {
 	parentSession string
 	forkTrigger   string
 	branchOf      string
-}
-
-// ListSessions returns the saved top-level sessions of every profile, newest
-// first. Subagent transcripts live in per-session folders and are skipped.
-func ListSessions(limit int) ([]SessionSummary, error) {
-	type candidate struct {
-		path    string
-		profile string
-		mod     time.Time
-	}
-	var files []candidate
-	seen := map[string]bool{}
-	for _, prof := range Profiles() {
-		root := filepath.Join(prof.AgentDir, "sessions")
-		// PI_CODING_AGENT_DIR may point the default profile at a named one's folder.
-		if seen[root] {
-			continue
-		}
-		seen[root] = true
-		projects, err := os.ReadDir(root)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return nil, err
-		}
-		for _, p := range projects {
-			if !p.IsDir() {
-				continue
-			}
-			entries, err := os.ReadDir(filepath.Join(root, p.Name()))
-			if err != nil {
-				continue
-			}
-			for _, e := range entries {
-				if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
-					continue
-				}
-				info, err := e.Info()
-				if err != nil {
-					continue
-				}
-				files = append(files, candidate{filepath.Join(root, p.Name(), e.Name()), prof.Name, info.ModTime()})
-			}
-		}
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-	var all []SessionSummary
-	for _, f := range files {
-		s, ok := readSummary(f.path)
-		if !ok {
-			continue
-		}
-		s.Modified = f.mod
-		s.Profile = f.profile
-		all = append(all, s)
-	}
-	out := foldBranches(all)
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
 }
 
 // foldBranches groups the sessions omp forked automatically (rewind, edit,

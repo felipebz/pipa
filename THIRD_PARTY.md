@@ -16,6 +16,7 @@ Exact versions are pinned in `go.mod` and `frontend/package-lock.json`.
 |---|---|
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT |
 | [github.com/can1357/oh-my-pi/sdk/go/omp-rpc](https://github.com/can1357/oh-my-pi) | MIT |
+| [github.com/fsnotify/fsnotify](https://github.com/fsnotify/fsnotify) | BSD-3-Clause |
 | [github.com/coder/websocket](https://github.com/coder/websocket) (indirect) | ISC |
 | [github.com/ebitengine/purego](https://github.com/ebitengine/purego) (indirect) | Apache-2.0 |
 | [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) (indirect) | MIT |

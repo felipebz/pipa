@@ -1,7 +1,21 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
-  import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, onCloseRequested, onActivateTab, onFocusChanged, errorText, type DroppedImage } from './lib/bridge'
+  import {
+    svc,
+    call,
+    onFrames,
+    onClosed,
+    onRestarting,
+    onRestarted,
+    onFilesDropped,
+    onCloseRequested,
+    onActivateTab,
+    onFocusChanged,
+    onSessionsChanged,
+    errorText,
+    type DroppedImage,
+  } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
   import { dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
@@ -129,7 +143,8 @@
     const offFocus = onFocusChanged(refreshFocus)
     window.addEventListener('focus', refreshFocus)
     window.addEventListener('blur', refreshFocus)
-    const timer = setInterval(refreshLists, 30_000)
+    // The Go side watches the session folders.
+    const offSessions = onSessionsChanged(refreshLists)
     return () => {
       offFrames()
       offClosed()
@@ -141,7 +156,7 @@
       offFocus()
       window.removeEventListener('focus', refreshFocus)
       window.removeEventListener('blur', refreshFocus)
-      clearInterval(timer)
+      offSessions()
     }
   })
 

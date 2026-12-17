@@ -102,10 +102,7 @@ func TestListSessionsAcrossProfiles(t *testing.T) {
 	// Not a profile omp would select: never listed.
 	writeSession(t, filepath.Join(home, ".omp", "profiles", "Bad", "agent"), "-x", "d.jsonl", "d", "/x", "bad", now)
 
-	got, err := ListSessions(0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := NewSessionIndex().List(0)
 	var rows []string
 	for _, s := range got {
 		rows = append(rows, s.Profile+" "+s.File+" "+s.Preview)

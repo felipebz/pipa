@@ -90,13 +90,36 @@ type OmpService struct {
 	// win and notes show attention outside the window (attention.go).
 	win   *application.WebviewWindow
 	notes notifier
+	// sessions lists the saved conversations (watch.go).
+	sessions *agent.SessionIndex
+	stop     context.CancelFunc
 }
 
 func NewOmpService() *OmpService {
-	return &OmpService{tabs: map[string]*agent.Tab{}, indexes: map[string]*fileindex.Index{}, state: loadPersisted()}
+	s := &OmpService{
+		tabs:     map[string]*agent.Tab{},
+		indexes:  map[string]*fileindex.Index{},
+		state:    loadPersisted(),
+		sessions: agent.NewSessionIndex(),
+	}
+	s.sessions.Load(sessionsCache())
+	return s
+}
+
+// ServiceStartup watches the session folders, telling the UI when the list
+// changes.
+func (s *OmpService) ServiceStartup(context.Context, application.ServiceOptions) error {
+	ctx, stop := context.WithCancel(context.Background())
+	s.stop = stop
+	go s.watchSessions(ctx)
+	return nil
 }
 
 func (s *OmpService) ServiceShutdown() error {
+	if s.stop != nil {
+		s.stop()
+	}
+	_ = s.sessions.Save(sessionsCache())
 	s.mu.Lock()
 	tabs := make([]*agent.Tab, 0, len(s.tabs))
 	for _, t := range s.tabs {
@@ -295,8 +318,8 @@ func (s *OmpService) Respond(id string, response map[string]any) error {
 }
 
 // Sessions lists saved conversations, newest first.
-func (s *OmpService) Sessions(limit int) ([]agent.SessionSummary, error) {
-	return agent.ListSessions(limit)
+func (s *OmpService) Sessions(limit int) []agent.SessionSummary {
+	return s.sessions.List(limit)
 }
 
 // RenameSession gives a saved conversation a title and returns the title as

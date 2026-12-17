@@ -15,7 +15,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 ## Features
 
 - Multiple conversations open at once, each backed by its own `omp` process.
-- Browse and resume sessions saved by omp, filtered by folder (like `omp --resume`).
+- Browse and resume sessions saved by omp, filtered by folder (like `omp --resume`); the list follows changes on disk.
 - Streaming chat with reasoning and Markdown with syntax highlighting.
 - Tool cards: shell output, edit diffs, written files, searches, and more.
 - Subagent panel: live list of agents spawned by the `task` tool, their transcripts in real time, steering and cancellation.

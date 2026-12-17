@@ -40,6 +40,11 @@ export function onActivateTab(fn: (tab: string) => void): () => void {
   return Events.On('pipa:activate-tab', (ev) => fn(ev.data.tab))
 }
 
+/** The list of saved conversations changed on disk. */
+export function onSessionsChanged(fn: () => void): () => void {
+  return Events.On('pipa:sessions', () => fn())
+}
+
 /** The window gained or lost the focus. */
 export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())

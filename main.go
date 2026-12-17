@@ -21,6 +21,7 @@ func init() {
 	application.RegisterEvent[CloseRequested]("pipa:close-requested")
 	application.RegisterEvent[TabActivated]("pipa:activate-tab")
 	application.RegisterEvent[FocusChanged]("pipa:focus")
+	application.RegisterEvent[SessionsChanged]("pipa:sessions")
 }
 
 func main() {

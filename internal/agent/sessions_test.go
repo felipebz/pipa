@@ -31,10 +31,7 @@ func TestListSessions(t *testing.T) {
 `)
 	write("x/sub.jsonl", `{"type":"session","id":"ccc"}`)
 
-	got, err := ListSessions(10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := NewSessionIndex().List(10)
 	if len(got) != 1 {
 		t.Fatalf("want 1 session, got %+v", got)
 	}
@@ -74,10 +71,7 @@ func TestListSessionsFoldsBranches(t *testing.T) {
 	write("retry.jsonl", `{"type":"session","id":"b","cwd":"/tmp/proj","parentSession":"`+root+`","forkTrigger":"retry","branchOf":"r"}`, "", 3)
 	write("fork.jsonl", `{"type":"session","id":"f","cwd":"/tmp/proj","parentSession":"`+root+`","forkTrigger":"fork"}`, "", 2)
 
-	got, err := ListSessions(10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := NewSessionIndex().List(10)
 	if len(got) != 2 {
 		t.Fatalf("want 2 rows, got %+v", got)
 	}
@@ -107,10 +101,7 @@ func TestListSessionsWindowsHeader(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proj, "2026-12-15T11-21-59-065Z_01a27970-1819-748a-a6a5-37f302bfea18.jsonl"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ListSessions(10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := NewSessionIndex().List(10)
 	if len(got) != 1 || got[0].Cwd != `C:\proj` || got[0].Title != "Hide console" ||
 		got[0].Started.IsZero() {
 		t.Fatalf("unexpected sessions %+v", got)
@@ -147,10 +138,7 @@ func TestListSessionsKeepsUnusualStarts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := ListSessions(10)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := NewSessionIndex().List(10)
 	ids := map[string]SessionSummary{}
 	for _, s := range got {
 		ids[s.ID] = s
