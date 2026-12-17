@@ -1,0 +1,4 @@
+# Go's tools (gofmt, go mod) write LF; keep the checkout in LF so they leave no line-ending-only changes.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
