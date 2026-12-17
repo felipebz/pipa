@@ -30,6 +30,7 @@ import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { i18n, t } from './i18n.svelte'
+import { Lru } from './lru'
 
 // Each definition brings its own aliases too (cs, ps1, rb, toml, bat, h, hpp…).
 const langs: Record<string, any> = {
@@ -290,7 +291,8 @@ export function markdownHtml(src: string): string {
   return md.parse(src, { async: false }) as string
 }
 
-const cache = new Map<string, string>()
+// Enough for every reply of a long conversation, so scrolling back renders none twice.
+const cache = new Lru<string, string>(3000)
 
 export function renderMarkdown(src: string): string {
   // The code block header is translated, so a language switch needs new HTML.
@@ -301,7 +303,6 @@ export function renderMarkdown(src: string): string {
     ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
     ALLOWED_URI_REGEXP: allowedUri,
   })
-  if (cache.size > 400) cache.clear()
   cache.set(key, html)
   return html
 }

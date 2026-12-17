@@ -1,6 +1,8 @@
 <script module lang="ts">
+  import { Lru } from '../lib/lru'
+
   // Images read by folder and src: a reply re-rendered on every token reads each file once.
-  const readImages = new Map<string, Promise<string>>()
+  const readImages = new Lru<string, Promise<string>>(200)
 </script>
 
 <script lang="ts">
@@ -46,7 +48,6 @@
       const key = `${cwd}\0${src}`
       let url = readImages.get(key)
       if (!url) {
-        if (readImages.size > 100) readImages.clear()
         url = svc.ReadImage(cwd, src).then((r) => {
           if (r.error) throw new Error(r.error)
           return `data:${r.mimeType};base64,${r.data}`

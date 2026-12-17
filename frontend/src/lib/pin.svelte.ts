@@ -1,0 +1,60 @@
+/** How close to the end the view must come to follow the conversation again. */
+export const PIN_GAP = 48
+
+/**
+ * Whether a conversation view follows its end. Only the user stops it:
+ * scrolling up with the wheel or the keys, or pressing the scrollbar; the
+ * conversation growing never does. Coming back near the end follows again.
+ */
+export class Pin {
+  pinned = $state(true)
+
+  /** A scroll, by the user or by growth: back near the end pins again. */
+  scrolled(scrollHeight: number, scrollTop: number, clientHeight: number) {
+    if (scrollHeight - scrollTop - clientHeight < PIN_GAP) this.pinned = true
+  }
+
+  wheel(deltaY: number) {
+    if (deltaY < 0) this.pinned = false
+  }
+
+  key(key: string) {
+    if (key === 'PageUp' || key === 'ArrowUp' || key === 'Home') this.pinned = false
+  }
+
+  /** A press at offsetX of an element clientWidth wide: right of it is the scrollbar. */
+  press(offsetX: number, clientWidth: number) {
+    if (offsetX > clientWidth) this.pinned = false
+  }
+}
+
+/**
+ * Makes a scrolling element follow its end while pin is set: the user's
+ * wheel, keys and scrollbar presses update pin, and any growth of the
+ * element or of its content (its one child) scrolls back to the end.
+ */
+export function follow(node: HTMLElement, pin: Pin) {
+  const stick = () => {
+    if (pin.pinned) node.scrollTop = node.scrollHeight
+  }
+  const ro = new ResizeObserver(stick)
+  ro.observe(node)
+  if (node.firstElementChild) ro.observe(node.firstElementChild)
+  const scroll = () => pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
+  const wheel = (e: WheelEvent) => pin.wheel(e.deltaY)
+  const key = (e: KeyboardEvent) => pin.key(e.key)
+  const press = (e: PointerEvent) => pin.press(e.offsetX, node.clientWidth)
+  node.addEventListener('scroll', scroll, { passive: true })
+  node.addEventListener('wheel', wheel, { passive: true })
+  node.addEventListener('keydown', key)
+  node.addEventListener('pointerdown', press)
+  return {
+    destroy() {
+      ro.disconnect()
+      node.removeEventListener('scroll', scroll)
+      node.removeEventListener('wheel', wheel)
+      node.removeEventListener('keydown', key)
+      node.removeEventListener('pointerdown', press)
+    },
+  }
+}

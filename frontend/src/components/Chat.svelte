@@ -3,30 +3,18 @@
   import type { TabState } from '../lib/tab.svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { t } from '../lib/i18n.svelte'
-  import Message from './Message.svelte'
+  import MessageList from './MessageList.svelte'
+  import { Pin, follow } from '../lib/pin.svelte'
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, { cwd: () => tab.cwd, fail: (m) => tab.toast('error', m) })
 
-  let scroller: HTMLDivElement
-  let inner: HTMLDivElement
-  let pinned = $state(true)
-
-  // Only the user unpins the view (wheel, keys, dragging the scrollbar);
-  // growth of the conversation never does.
-  function onScroll() {
-    const gap = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-    if (gap < 48) pinned = true
-  }
-
-  function onWheel(e: WheelEvent) {
-    if (e.deltaY < 0) pinned = false
-  }
+  let scroller = $state<HTMLDivElement>()
+  const pin = new Pin()
 
   function onKey(e: KeyboardEvent) {
-    if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) pinned = false
     // Typing while the transcript has focus (after a click to select or scroll) writes in the
     // composer: focused during keydown, it receives the character. Space still scrolls.
     const field = (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')
@@ -37,25 +25,11 @@
     composer.setSelectionRange(composer.value.length, composer.value.length)
   }
 
-  function onPointerDown(e: PointerEvent) {
-    // A press on the scrollbar track (right edge) is a manual scroll.
-    if (e.offsetX > scroller.clientWidth) pinned = false
-  }
-
   function toBottom() {
-    pinned = true
-    scroller.scrollTop = scroller.scrollHeight
+    pin.pinned = true
+    if (scroller) scroller.scrollTop = scroller.scrollHeight
   }
 
-  $effect(() => {
-    const stick = () => {
-      if (pinned) scroller.scrollTop = scroller.scrollHeight
-    }
-    const ro = new ResizeObserver(stick)
-    ro.observe(inner)
-    ro.observe(scroller)
-    return () => ro.disconnect()
-  })
 
   // Switching tabs starts at the bottom of the conversation.
   $effect(() => {
@@ -67,8 +41,15 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="scroller" role="log" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onkeydown={onKey} onpointerdown={onPointerDown} tabindex="-1">
-  <div class="inner" bind:this={inner}>
+<div
+  class="scroller"
+  role="log"
+  bind:this={scroller}
+  use:follow={pin}
+  onkeydown={onKey}
+  tabindex="-1"
+>
+  <div class="inner">
     {#if tab.loading}
       <div class="empty"><Kite size={16} flying /></div>
     {:else if visible.length === 0}
@@ -78,15 +59,13 @@
         <div class="faint">{t('chat.hintBefore')} <kbd>/</kbd> {t('chat.hintAfter')}</div>
       </div>
     {/if}
-    {#each visible as msg (msg.key)}
-      <Message {msg} transcript={tab.transcript} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
-    {/each}
+    <MessageList messages={visible} transcript={tab.transcript} root={scroller} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
     {#if tab.busy && !visible.some((m) => m.streaming)}
       <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
     {/if}
   </div>
 </div>
-{#if !pinned}
+{#if !pin.pinned}
   <button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button>
 {/if}
 

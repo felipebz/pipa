@@ -3,7 +3,8 @@
   import { t } from '../lib/i18n.svelte'
   import { call, errorText } from '../lib/bridge'
   import { duration, money, tokens } from '../lib/format'
-  import Message from './Message.svelte'
+  import MessageList from './MessageList.svelte'
+  import { Pin, follow } from '../lib/pin.svelte'
   import { addNote } from '../lib/transcript'
   import { setContext } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
@@ -62,9 +63,11 @@
     if (selected) void tab.loadSubagentTranscript(selected)
   })
 
+  // A transcript opens at its end and follows it, as the conversation does.
+  const pin = new Pin()
   $effect(() => {
-    void current?.transcript.messages.length
-    if (scroller) queueMicrotask(() => scroller && (scroller.scrollTop = scroller.scrollHeight))
+    void selected
+    pin.pinned = true
   })
 
   async function sendSteer() {
@@ -123,13 +126,17 @@
           <div class="selectable">{current.assignment ?? current.task}</div>
         </details>
       {/if}
-      <div class="transcript" bind:this={scroller}>
-        {#each current.transcript.messages.filter((m) => m.role !== 'toolResult' && !(m.role === 'user' && m.attribution === 'agent' && current.transcript.messages.indexOf(m) === 0)) as msg (msg.key)}
-          <Message {msg} transcript={current.transcript} />
-        {/each}
-        {#if current.transcript.messages.length === 0}
-          <div class="faint small pad">{running(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
-        {/if}
+      <div class="transcript" bind:this={scroller} use:follow={pin}>
+        <div>
+          <MessageList
+            messages={current.transcript.messages.filter((m, i) => m.role !== 'toolResult' && !(m.role === 'user' && m.attribution === 'agent' && i === 0))}
+            transcript={current.transcript}
+            root={scroller}
+          />
+          {#if current.transcript.messages.length === 0}
+            <div class="faint small pad">{running(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
+          {/if}
+        </div>
       </div>
       {#if error}<div class="load-err small">{error}</div>{/if}
       {#if running(current)}

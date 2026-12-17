@@ -1,4 +1,11 @@
+<script module lang="ts">
+  // Cards the user opened or closed, by tool call: a reply far from the view
+  // shows as text and its cards come back as they were left.
+  const toggled = new Map<string, boolean>()
+</script>
+
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
   import { diffStats, editPreview, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
@@ -83,12 +90,20 @@
   const shellOut = $derived(tail(output))
 
   // Edits and running shells start open; the rest stay compact.
-  let manual = $state<boolean | null>(null)
+  const callId = $derived(run?.id ?? block?.id ?? '')
+  // The card's call never changes: what was left on it is read once.
+  let manual = $state<boolean | null>(untrack(() => toggled.get(callId)) ?? null)
   const open = $derived(manual ?? (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))
 </script>
 
 <div class="tool" class:error={status === 'error'}>
-  <button class="head" onclick={() => (manual = !open)}>
+  <button
+    class="head"
+    onclick={() => {
+      manual = !open
+      if (callId) toggled.set(callId, manual)
+    }}
+  >
     <span class="st">
       {#if status === 'running' || status === 'pending'}
         <Kite size={10} flying />

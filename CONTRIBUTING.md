@@ -66,6 +66,18 @@ The frontend tests replay recordings of real omp sessions. To add one:
 
 6. Add assertions for it in `src/lib/transcript.test.ts` and `src/lib/tab.test.ts`. The streaming consistency tests pick up every fixture automatically.
 
+## A long conversation
+
+`frontend/scripts/long-session.mjs` writes a large, realistic session (by default 500 exchanges with shell output, edit diffs, big code blocks, Mermaid diagrams, images and subagents) for checking that long conversations stay fast:
+
+```sh
+go run ./tools/fakemodel -agent-dir /tmp/pipa-long/agent &
+cd frontend && node scripts/long-session.mjs /tmp/pipa-long/agent /tmp/pipa-long/proj 500
+PI_CODING_AGENT_DIR=/tmp/pipa-long/agent PIPA_OMP_ARGS="--model fake/fake-model" ./bin/pipa /tmp/pipa-long/proj
+```
+
+Its replies use the fake model, so the conversation reopens and can go on.
+
 ## UI strings
 
 Every user-visible string goes through `t('key')`. Add each new key to both `frontend/src/lib/locales/en.ts` (the reference) and `frontend/src/lib/locales/pt-BR.ts`; `svelte-check` reports missing keys.

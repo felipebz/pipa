@@ -1,10 +1,11 @@
 // Draws the mermaid blocks renderMarkdown emits. mermaid is large, so it
 // loads on the first diagram, not with the app.
 import type { Mermaid } from 'mermaid'
+import { Lru } from './lru'
 
 let loading: Promise<Mermaid> | null = null
 /** SVG by source; null for a source that does not parse (yet, while streaming). */
-const drawn = new Map<string, string | null>()
+const drawn = new Lru<string, string | null>(300)
 let ids = 0
 
 function load(): Promise<Mermaid> {
@@ -61,7 +62,6 @@ export async function drawDiagrams(root: HTMLElement, known = false): Promise<vo
           // A diagram type parse accepts but cannot lay out stays as code.
         }
       }
-      if (drawn.size > 100) drawn.clear()
       drawn.set(source, svg)
     }
     const target = block.querySelector('.diagram')
