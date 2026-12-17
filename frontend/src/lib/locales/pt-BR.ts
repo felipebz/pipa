@@ -83,6 +83,7 @@ const ptBR: Record<Key, string> = {
   'message.showImage': 'imagem',
   'message.svgImage': 'imagem SVG',
   'message.imageFailed': 'Imagem não exibida ({reason}): {path}',
+  'message.remoteImage': 'Imagem da web, não carregada: {alt}',
   'message.imageNotImage': 'não é uma imagem',
   'message.imageTooLarge': 'grande demais',
   'message.imageUnreadable': 'não encontrada ou ilegível',

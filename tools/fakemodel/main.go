@@ -16,6 +16,8 @@
 //   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
 //   - "ask" (at the start): an `ask` call with a question
 //   - a message with images: "I got N image(s)." and its text
+//   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
+//     an inline data: image and a web image (shown as a link, never fetched)
 //   - anything else: a streamed Markdown answer, preceded by streamed
 //     reasoning when the message contains "think"
 //
@@ -116,6 +118,15 @@ const markdownAnswer = "Sure! Here is a quick summary.\n\n" +
 	"| Step | Status |\n|---|---|\n| Parser | done |\n| UI | in progress |\n\n" +
 	"> Tip: press `Ctrl+K` to open the command palette."
 
+// A 2x2 PNG, inline.
+const tinyPNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP8X2XLwMDAxAAGABV0Abo6c4+4AAAAAElFTkSuQmCC"
+
+const diagramAnswer = "Here is the flow.\n\n" +
+	"```mermaid\nflowchart LR\n  open[Open folder] --> pick{Has conversations?}\n  pick -->|yes| list[Folder screen]\n  pick -->|no| new[New conversation]\n```\n\n" +
+	"```svg\n<svg viewBox=\"0 0 120 40\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"20\" cy=\"20\" r=\"14\" fill=\"none\" stroke=\"var(--c1)\" stroke-width=\"3\"/><text x=\"70\" y=\"25\" fill=\"var(--fg)\" font-size=\"12\">pipa</text></svg>\n```\n\n" +
+	":::note Inline image\n<img src=\"" + tinyPNG + "\" alt=\"tiny\" width=\"32\">\n:::\n\n" +
+	"![remote](https://example.com/chart.png)\n"
+
 func script(req chatRequest) reply {
 	offered := map[string]bool{}
 	for _, t := range req.Tools {
@@ -178,6 +189,9 @@ func script(req chatRequest) reply {
 	}
 	if n := imageCount(last.Content); n > 0 {
 		return reply{text: strings.TrimSpace(fmt.Sprintf("I got %d image(s). %s", n, text))}
+	}
+	if strings.Contains(lower, "diagram") {
+		return reply{text: diagramAnswer}
 	}
 	rep := reply{text: markdownAnswer, slow: strings.Contains(lower, "slowly")}
 	if strings.Contains(lower, "think") {

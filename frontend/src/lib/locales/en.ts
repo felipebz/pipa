@@ -91,6 +91,7 @@ const en = {
   'message.showImage': 'image',
   'message.svgImage': 'SVG image',
   'message.imageFailed': 'Image not shown ({reason}): {path}',
+  'message.remoteImage': 'Web image, not loaded: {alt}',
   'message.imageNotImage': 'not an image',
   'message.imageTooLarge': 'too large',
   'message.imageUnreadable': 'not found or unreadable',

