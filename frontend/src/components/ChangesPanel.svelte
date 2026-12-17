@@ -1,0 +1,405 @@
+<script lang="ts">
+  import type { TabState } from '../lib/tab.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
+  import { svc, errorText } from '../lib/bridge'
+  import { agentDiffs, counts, groupByFolder, parseUnified, type ChangedFile } from '../lib/changes'
+  import { highlightDiff, type DiffLine } from '../lib/tools'
+  import { langForPath } from '../lib/markdown'
+
+  let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
+
+  /**
+   * A row of the list: a file git reports, or, without git, one the agent
+   * changed. touched: a tool call of the agent names it; during: it changed
+   * while the agent worked, which may have been someone else.
+   */
+  interface Row extends ChangedFile {
+    touched: boolean
+    during: boolean
+  }
+
+  const repo = $derived(!!tab.changes?.repo)
+  const cwd = $derived(tab.cwd.replace(/\\/g, '/').replace(/\/+$/, ''))
+  // Without git the cards are all there is: each file the agent changed, with their diffs added up.
+  const cardDiffs = $derived(repo || !tab.changes ? null : agentDiffs([tab.transcript, ...Object.values(tab.subagents).map((s) => s.transcript)], tab.cwd))
+  const rows = $derived.by<Row[]>(() => {
+    if (cardDiffs) {
+      return [...cardDiffs].map(([abs, lines]) => ({
+        path: abs.startsWith(cwd + '/') ? abs.slice(cwd.length + 1) : abs,
+        status: 'modified',
+        staged: false,
+        unstaged: true,
+        binary: false,
+        stamp: '',
+        touched: true,
+        during: false,
+        ...counts(lines),
+      }))
+    }
+    return tab.shownChanges.map((f) => {
+      const touched = tab.touched.has(f.path)
+      return { ...f, touched, during: !touched && tab.agentWritten.has(f.path) }
+    })
+  })
+  const groups = $derived(groupByFolder(rows) as { dir: string; files: Row[] }[])
+
+  let selected = $state<string | null>(null)
+  const current = $derived(rows.find((r) => r.path === selected))
+  let diff = $state<{ lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string } | null>(null)
+  const html = $derived(diff ? highlightDiff(diff.lines, langForPath(selected ?? '')) : [])
+  let confirming = $state<string | null>(null)
+  let reverting = $state(false)
+  // Any file can be reverted: the confirmation sits over its diff, which is what decides, not who wrote it.
+  const canRevert = $derived(repo && !tab.working && !tab.blocked)
+
+  // The diff follows the file and each new read of the repository; a file
+  // that has no changes any more closes.
+  $effect(() => {
+    const path = selected
+    void tab.changes
+    if (!path) return
+    if (!current) {
+      selected = null
+      return
+    }
+    if (cardDiffs) {
+      const abs = path.startsWith('/') || /^[A-Za-z]:\//.test(path) ? path : `${cwd}/${path}`
+      diff = { lines: cardDiffs.get(abs) ?? [] }
+      return
+    }
+    let stale = false
+    svc
+      .FileDiff(tab.id, path)
+      .then((d) => {
+        if (stale) return
+        diff = { lines: d.text ? parseUnified(d.text) : [], binary: d.binary, tooLarge: d.tooLarge, crlf: d.text.includes('\r\n') }
+      })
+      .catch((e) => !stale && (diff = { lines: [], error: errorText(e) }))
+    return () => (stale = true)
+  })
+
+  function open(path: string) {
+    confirming = null
+    selected = selected === path ? null : path
+  }
+
+  function openInEditor(path: string) {
+    const base = repo ? tab.changes!.root : tab.cwd
+    svc.OpenPath(base, path).catch((e) => tab.toast('error', t('message.linkFailed', { error: errorText(e) })))
+  }
+
+  /** Copies a patch of these files, for `git apply`; the list's are what it shows. */
+  async function copyPatch(paths: string[]) {
+    try {
+      await svc.CopyPatch(tab.id, paths)
+      tab.toast('info', paths.length === 1 ? t('changes.patchCopied', { path: paths[0] }) : tn('changes.patchCopiedMany', paths.length))
+    } catch (e) {
+      tab.toast('error', t('changes.patchFailed', { error: errorText(e) }))
+    }
+  }
+
+  async function revert(path: string) {
+    reverting = true
+    if (await tab.revertChange(path)) selected = null
+    reverting = false
+    confirming = null
+  }
+
+  const STATUS: Record<ChangedFile['status'], string> = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: 'U' }
+  const name = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+</script>
+
+<aside class="panel" class:wide={!!current}>
+  <div class="side">
+    <header>
+      <span class="ttl">{t('changes.title')}</span>
+      {#if rows.length}<span class="faint small">{rows.length}</span>{/if}
+      <span class="spacer"></span>
+      {#if repo && rows.length}
+        <button class="btn ghost small" onclick={() => copyPatch(rows.map((r) => r.path))} title={t('changes.copyAllHint')}>{t('changes.copyPatch')}</button>
+      {/if}
+      <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')}>✕</button>
+    </header>
+    {#if repo}
+      <label class="filter small">
+        <input type="checkbox" bind:checked={tab.changesTouchedOnly} />
+        {t('changes.touchedOnly')}
+      </label>
+    {:else if tab.changes}
+      <p class="note faint small">{t('changes.noRepo')}</p>
+    {/if}
+    <div class="list">
+      {#if !tab.changes}
+        <p class="empty faint">{t('changes.loading')}</p>
+      {:else if !rows.length}
+        <p class="empty faint">
+          {repo && tab.changesTouchedOnly && tab.changes.files.length ? tn('changes.noneTouched', tab.changes.files.length) : t('changes.none')}
+        </p>
+      {/if}
+      {#each groups as g (g.dir)}
+        {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
+        {#each g.files as f (f.path)}
+          <button class="file" class:on={f.path === selected} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
+            <span class="st {f.status}" title={t(`changes.status.${f.status}`)}>{STATUS[f.status]}</span>
+            <span class="fname mono ellipsis" class:gone={f.status === 'deleted'}>{name(f.path)}</span>
+            {#if f.during}<span class="during" title={t('changes.during')}>◌</span>
+            {:else if f.touched && repo}<span class="agent" title={t('changes.touched')}>●</span>{/if}
+            <span class="spacer"></span>
+            {#if f.binary}
+              <span class="faint small">{t('changes.binary')}</span>
+            {:else}
+              {#if f.added}<span class="plus mono small">+{f.added}</span>{/if}
+              {#if f.deleted}<span class="minus mono small">−{f.deleted}</span>{/if}
+            {/if}
+          </button>
+        {/each}
+      {/each}
+    </div>
+  </div>
+
+  {#if current}
+    <section class="view">
+      <header>
+        <button class="link mono ellipsis" onclick={() => openInEditor(current.path)} title={t('changes.openHint')} disabled={current.status === 'deleted'}>
+          {current.path}
+        </button>
+        {#if current.staged && current.unstaged}<span class="faint small">{t('changes.partlyStaged')}</span>{:else if current.staged}<span class="faint small">{t('changes.staged')}</span>{/if}
+        <span class="spacer"></span>
+        {#if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>{/if}
+        {#if repo}
+          <button class="btn ghost small" onclick={() => copyPatch([current.path])} title={t('changes.copyHint')}>{t('changes.copyPatch')}</button>
+        {/if}
+        {#if repo}
+          <button class="btn ghost small" disabled={!canRevert} onclick={() => (confirming = current.path)} title={tab.working ? t('changes.busy') : ''}>
+            {t('changes.revert')}
+          </button>
+        {/if}
+        <button class="btn ghost" onclick={() => (selected = null)} title={t('changes.closeDiff')}>✕</button>
+      </header>
+      {#if confirming === current.path}
+        <div class="confirm" role="alertdialog">
+          <span>
+            {current.status === 'untracked' || current.status === 'added' ? t('changes.confirmTrash', { path: current.path }) : t('changes.confirmRevert', { path: current.path })}
+          </span>
+          <span class="spacer"></span>
+          <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
+          <button class="btn danger" disabled={reverting || !canRevert} onclick={() => revert(current.path)}>{t('changes.revert')}</button>
+        </div>
+      {/if}
+      <div class="body">
+        {#if !diff}
+          <p class="empty faint">{t('changes.loading')}</p>
+        {:else if diff.error}
+          <p class="empty err">{diff.error}</p>
+        {:else if diff.binary}
+          <p class="empty faint">{t('changes.binaryNote')}</p>
+        {:else if diff.tooLarge}
+          <p class="empty faint">{t('changes.tooLarge')}</p>
+        {:else if !diff.lines.length}
+          <p class="empty faint">{t('changes.noDiff')}</p>
+        {:else}
+          {#if diff.crlf}<p class="note faint small">{t('changes.crlf')}</p>{/if}
+          <div class="diff mono">
+            {#each diff.lines as l, i (i)}
+              <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'} class:h={l.kind === '@'}>
+                <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' || l.kind === '@' ? '' : l.kind}</span><span class="tx hljs">{@html html[i]}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </section>
+  {/if}
+</aside>
+
+<style>
+  .panel {
+    flex: none;
+    display: flex;
+    border-left: 1px solid var(--border-soft);
+    background: var(--bg-elev);
+    min-height: 0;
+  }
+  .side {
+    width: clamp(220px, 18vw, 300px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .panel.wide .side {
+    border-right: 1px solid var(--border-soft);
+  }
+  .view {
+    width: clamp(320px, 34vw, 760px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 8px 0 14px;
+    border-bottom: 1px solid var(--border-soft);
+    flex: none;
+    min-width: 0;
+  }
+  .ttl {
+    font-weight: 600;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .small {
+    font-size: var(--fs-xs);
+  }
+  .filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px 2px;
+    color: var(--text-dim);
+  }
+  .note {
+    margin: 0;
+    padding: 8px 14px 2px;
+  }
+  .list {
+    overflow-y: auto;
+    padding: 6px;
+    flex: 1;
+  }
+  .empty {
+    padding: 18px 10px;
+    font-size: var(--fs-sm);
+    margin: 0;
+  }
+  .err {
+    color: var(--err);
+  }
+  .dir {
+    font-size: var(--fs-xs);
+    padding: 8px 8px 2px;
+  }
+  .file {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    text-align: left;
+    padding: 4px 8px;
+    border-radius: var(--radius);
+    min-width: 0;
+  }
+  .file:hover {
+    background: var(--bg-hover);
+  }
+  .file.on {
+    background: var(--accent-soft);
+  }
+  .st {
+    width: 12px;
+    flex: none;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--warn);
+  }
+  .st.added,
+  .st.untracked {
+    color: var(--ok);
+  }
+  .st.deleted {
+    color: var(--err);
+  }
+  .st.renamed {
+    color: var(--accent);
+  }
+  .fname {
+    font-size: var(--fs-sm);
+    min-width: 0;
+  }
+  .gone {
+    text-decoration: line-through;
+    color: var(--text-dim);
+  }
+  .agent {
+    color: var(--accent);
+    font-size: 8px;
+  }
+  .during {
+    color: var(--warn);
+    font-size: var(--fs-xs);
+  }
+  .plus {
+    color: var(--ok);
+  }
+  .minus {
+    color: var(--err);
+  }
+  .link {
+    min-width: 0;
+    font-size: var(--fs-sm);
+    text-align: left;
+  }
+  .link:not(:disabled):hover {
+    text-decoration: underline;
+    color: var(--accent);
+  }
+  .confirm {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border-soft);
+    background: var(--bg-hover);
+    font-size: var(--fs-sm);
+  }
+  .body {
+    overflow: auto;
+    flex: 1;
+  }
+  .diff {
+    padding: 6px 0;
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+  }
+  .dl {
+    display: flex;
+    white-space: pre;
+  }
+  .dl.a {
+    background: var(--add);
+  }
+  .dl.d {
+    background: var(--del);
+  }
+  .dl.h {
+    color: var(--text-faint);
+    margin-top: 4px;
+  }
+  .ln {
+    width: 44px;
+    text-align: right;
+    padding-right: 8px;
+    color: var(--text-faint);
+    flex: none;
+  }
+  .sg {
+    width: 14px;
+    flex: none;
+    color: var(--text-faint);
+  }
+  .dl.a .sg {
+    color: var(--ok);
+  }
+  .dl.d .sg {
+    color: var(--err);
+  }
+  .tx {
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding-right: 10px;
+  }
+</style>

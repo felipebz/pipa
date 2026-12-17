@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { t, useSystemLocale } from './lib/i18n.svelte'
   import { svc, call, onFrames, onClosed, onRestarting, onRestarted, onFilesDropped, onCloseRequested, onActivateTab, onFocusChanged, errorText, type DroppedImage } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
@@ -13,6 +13,7 @@
   import Composer from './components/Composer.svelte'
   import Dialogs from './components/Dialogs.svelte'
   import SubagentPanel from './components/SubagentPanel.svelte'
+  import ChangesPanel from './components/ChangesPanel.svelte'
   import Welcome from './components/Welcome.svelte'
   import FolderScreen from './components/FolderScreen.svelte'
   import BranchTree from './components/BranchTree.svelte'
@@ -35,7 +36,8 @@
   let info = $state<any>({})
   let opening = $state(false)
   let globalError = $state('')
-  let panelOpen = $state(true)
+  /** the side panel on show: subagents, the changes, or none */
+  let side = $state<'subagents' | 'changes' | null>('subagents')
   let selectedSub = $state<string | null>(null)
   let sidebarOpen = $state(true)
   /** the conversation tree of the active tab is open */
@@ -232,8 +234,17 @@
   // A tab needs you: attention.ts decides where that shows, given the focus;
   // the Go side shows it outside the window.
   async function refreshFocus() {
+    const was = focused
     focused = await svc.WindowFocused()
+    // Back from an editor or a terminal: the files may have changed there.
+    if (focused && !was) active?.refreshChanges()
   }
+
+  // The tab on show reads its changes when it shows.
+  $effect(() => {
+    activeId
+    untrack(() => active?.refreshChanges(0))
+  })
 
   async function attend(tab: TabState, e: AttentionEvent) {
     await refreshFocus()
@@ -287,7 +298,7 @@
   })
 
   function openSubagent(id: string) {
-    panelOpen = true
+    side = 'subagents'
     selectedSub = id
   }
 
@@ -304,7 +315,7 @@
     } else if (k === 'b') {
       sidebarOpen = !sidebarOpen
     } else if (k === 'j') {
-      panelOpen = !panelOpen
+      side = side === 'subagents' ? null : 'subagents'
     } else if (/^[1-9]$/.test(k) && tabs[Number(k) - 1]) {
       activeId = tabs[Number(k) - 1].id
     } else {
@@ -318,7 +329,7 @@
   $effect(() => {
     if (active && active.subagentList.length && !seenSubs.has(active.id)) {
       seenSubs.add(active.id)
-      panelOpen = true
+      if (side !== 'changes') side = 'subagents'
     }
   })
 
@@ -432,7 +443,11 @@
         {/each}
         <button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
         <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
-        <button class="chip" class:on={panelOpen} onclick={() => (panelOpen = !panelOpen)} title={t('app.subagentsHint')}>
+        <button class="chip" class:on={side === 'changes'} onclick={() => (side = side === 'changes' ? null : 'changes')} title={t('changes.hint')}>
+          {t('changes.title')}
+          {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}<span class="faint">{active.changes?.repo ? active.shownChanges.length : active.touched.size}</span>{/if}
+        </button>
+        <button class="chip" class:on={side === 'subagents'} onclick={() => (side = side === 'subagents' ? null : 'subagents')} title={t('app.subagentsHint')}>
           {t('app.subagents')}
           {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
         </button>
@@ -467,8 +482,12 @@
           {/if}
           <Composer tab={active} />
         </div>
-        {#if panelOpen}
-          <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (panelOpen = false)} />
+        {#if side === 'subagents'}
+          <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (side = null)} />
+        {:else if side === 'changes'}
+          {#key active.id}
+            <ChangesPanel tab={active} onClose={() => (side = null)} />
+          {/key}
         {/if}
       </div>
       <div class="toasts">

@@ -7,6 +7,7 @@ import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
 import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
 import { contentText } from './format'
+import type { ChangeList, ChangedFile } from './changes'
 
 // The recording being replayed answers every bridge call.
 const replayer = vi.hoisted(() => ({ next: (_command: string, _params?: Record<string, unknown>): unknown => undefined }))
@@ -18,6 +19,7 @@ vi.mock('./bridge', () => ({
     Respond: vi.fn(async () => {}),
     SubagentTranscript: vi.fn(async () => []),
     RestartTab: vi.fn(async () => {}),
+    Changes: vi.fn(async () => ({ repo: false, root: "", prefix: "", files: [] })),
   },
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
@@ -576,5 +578,50 @@ describe('todo list', () => {
     await tab.editTodos([{ name: 'Tasks', tasks: [{ content: 'a', status: 'completed' }] }])
     expect(vi.mocked(call)).not.toHaveBeenCalled()
     expect(tab.toasts.map((t) => t.text)).toEqual(['todo.busy'])
+  })
+})
+
+describe('changes', () => {
+  const file = (path: string, stamp: string): ChangedFile => ({ path, status: 'modified', staged: false, unstaged: true, added: 1, deleted: 0, binary: false, stamp })
+  const list = (...files: ChangedFile[]): ChangeList => ({ repo: true, root: '/work/proj', prefix: '', files })
+
+  test('what the agent writes from the shell counts as its change; what was there before, or came while it was idle, does not', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const reads = [
+        list(file('mine.txt', '1')),
+        list(file('fmt.go', '1'), file('mine.txt', '1')),
+        list(file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '1')),
+        list(file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '2')),
+      ]
+      for (const r of reads) vi.mocked(svc.Changes).mockResolvedValueOnce(r)
+      const tab = new TabState('tab-1', '/work/proj', {})
+      tab.refreshChanges(0)
+      await vi.runAllTimersAsync()
+
+      // A turn whose bash run writes gen.go and changes fmt.go, which the user had not touched.
+      tab.handle({ type: 'agent_start' })
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
+      tab.handle({ type: 'agent_end', messages: [] })
+      await vi.runAllTimersAsync()
+      // Guessed from the reads, kept apart from what tool calls name.
+      expect(tab.touched.size).toBe(0)
+      expect([...tab.agentWritten].sort()).toEqual(['fmt.go', 'gen.go'])
+
+      // The user saves mine.txt in an editor and comes back: not the agent's.
+      tab.handle({ type: 'session_settled' })
+      tab.refreshChanges(0)
+      await vi.runAllTimersAsync()
+      expect(tab.changes?.files.find((f) => f.path === 'mine.txt')?.stamp).toBe('2')
+      // Everything shows by default; the filter keeps what the agent may have written.
+      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'mine.txt'])
+      tab.changesTouchedOnly = true
+      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go'])
+      expect([...tab.agentWritten].sort()).toEqual(['fmt.go', 'gen.go'])
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(svc.Changes).mockReset()
+    }
   })
 })

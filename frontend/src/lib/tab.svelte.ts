@@ -7,7 +7,11 @@ import { fromContent, prepareImage, promptParams, type Attachment, type ImageCon
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
+import { repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import type { Msg } from './transcript'
+
+/** Tools that may change files: their end reads the repository's changes again. */
+const CHANGING_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true, apply_patch: true, bash: true, eval: true }
 
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
@@ -107,6 +111,34 @@ export class TabState {
   /** the todo panel shows one line */
   todoCollapsed = $state(false)
   private cancelTodoHide = () => {}
+  /** what changed in the tab's git repository; null until first read */
+  changes = $state.raw<ChangeList | null>(null)
+  /** the changes panel lists only files the agent changed */
+  changesTouchedOnly = $state(false)
+  private changesTimer: ReturnType<typeof setTimeout> | undefined
+  /** the pending read follows the agent's work: what changed since the last read is its */
+  private changesByAgent = false
+  /** numbers the reads, so an older one finishing late is dropped */
+  private changesSeq = 0
+  /**
+   * Repository paths written while the agent worked, found by comparing reads
+   * before and after: what its shell commands and scripts changed, which no
+   * tool call names. The author is a guess: a file the user saved meanwhile
+   * lands here too. Kept for the tab's life only.
+   */
+  agentWritten = $state.raw<ReadonlySet<string>>(new Set())
+
+  /** Repository paths of the files this conversation's edits and writes changed, subagents' included. */
+  touched = $derived.by(() => {
+    const abs = touchedPaths([this.transcript, ...Object.values(this.subagents).map((s) => s.transcript)], this.cwd)
+    return this.changes?.repo ? repoPaths(abs, this.changes, this.cwd) : abs
+  })
+
+  /** The changed files the panel and its button show. */
+  get shownChanges(): ChangedFile[] {
+    const files = this.changes?.files ?? []
+    return this.changesTouchedOnly ? files.filter((f) => this.touched.has(f.path) || this.agentWritten.has(f.path)) : files
+  }
 
   /** the omp profile the tab runs, "" for the default */
   profile: string
@@ -394,6 +426,60 @@ export class TabState {
     setTimeout(() => this.dismiss(t.id), level === 'error' ? 9000 : 5000)
   }
 
+  /**
+   * Reads the repository's changes again, a moment after the last call, so a
+   * burst of edits or a focus change costs one git run.
+   */
+  refreshChanges(delay = 300, byAgent = false) {
+    this.changesByAgent ||= byAgent
+    clearTimeout(this.changesTimer)
+    this.changesTimer = setTimeout(() => void this.readChanges(), delay)
+  }
+
+  /**
+   * Reads the changes now: the state the agent starts from, so that what
+   * changes during its work is told apart from what was there before.
+   */
+  async readChanges() {
+    clearTimeout(this.changesTimer)
+    // A read while the agent works, for a focus change too, counts as its work.
+    const byAgent = this.changesByAgent || this.working
+    this.changesByAgent = false
+    const seq = ++this.changesSeq
+    let next: ChangeList
+    try {
+      next = (await svc.Changes(this.id)) as ChangeList
+    } catch (e) {
+      // git missing or failing: the panel works from the agent's edits.
+      console.warn('changes', e)
+      next = { repo: false, root: '', prefix: '', files: [] }
+    }
+    if (seq !== this.changesSeq) return
+    const before = this.changes
+    if (byAgent && before?.repo && next.repo) {
+      const written = writtenBetween(before.files, next.files)
+      if (written.length) this.agentWritten = new Set([...this.agentWritten, ...written])
+    }
+    this.changes = next
+  }
+
+  /** Undoes one file the agent changed; not while it works, which could undo its next edit. */
+  async revertChange(path: string): Promise<boolean> {
+    if (this.working) {
+      this.toast('warning', t('changes.busy'))
+      return false
+    }
+    try {
+      await svc.RevertFile(this.id, path)
+      return true
+    } catch (e) {
+      this.toast('error', t('changes.revertFailed', { path, error: errorText(e) }))
+      return false
+    } finally {
+      this.refreshChanges(0)
+    }
+  }
+
   dismiss(id: number) {
     this.toasts = this.toasts.filter((t) => t.id !== id)
   }
@@ -453,6 +539,8 @@ export class TabState {
   handle(frame: any) {
     const ev = this.tracker.frame(frame)
     if (ev) this.onAttention(ev)
+    if (frame.type === 'agent_start') void this.readChanges()
+    else if (frame.type === 'agent_end' || (frame.type === 'tool_execution_end' && CHANGING_TOOLS[frame.toolName])) this.refreshChanges(300, true)
     const todos = todoFrame(frame)
     if (todos === 'reload') void this.refresh()
     else if (todos === 'clear') void this.refresh().then(() => this.hideClosedTodos())
