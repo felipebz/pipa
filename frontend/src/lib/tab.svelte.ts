@@ -2,7 +2,7 @@ import { call, errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
 import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
-import { mentionText } from './modelMentions'
+import { mentionText, type ModelChip } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
 import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
 import { SessionTree, type Entry } from './branches'
@@ -101,6 +101,10 @@ export class TabState {
   restoredText = $state<string | null>(null)
   /** images attached to the next message */
   attachments = $state<Attachment[]>([])
+  /** the composer's unsent text and its ^ model chips, kept while another tab shows */
+  draft: { text: string; chips: ModelChip[] } = { text: '', chips: [] }
+  /** messages sent from this tab's composer, newest first, for ↑ to bring back */
+  sent: { text: string; chips: ModelChip[] }[] = []
   loading = $state(false)
   /** a search across conversations opened this one: Ctrl+F shows the query at that message */
   find = $state<FindRequest | null>(null)

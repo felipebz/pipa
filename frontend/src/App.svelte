@@ -508,7 +508,7 @@
               <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
             </div>
           {/if}
-          <Composer tab={active} />
+          {#key active.id}<Composer tab={active} />{/key}
         </div>
         {#if side === 'subagents'}
           <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (side = null)} />

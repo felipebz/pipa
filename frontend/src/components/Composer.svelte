@@ -25,24 +25,32 @@
   import TodoPanel from './TodoPanel.svelte'
   import ModelPicker from './ModelPicker.svelte'
 
+  import { untrack } from 'svelte'
+
   let { tab }: { tab: TabState } = $props()
 
-  let text = $state('')
+  // Each tab gets its own composer (keyed in App), which starts from the tab's
+  // draft and its sent messages.
+  const { draft: saved, sent: history } = untrack(() => tab)
+  let text = $state(saved.text)
   let ta: HTMLTextAreaElement
   let showModels = $state(false)
   let showThinking = $state(false)
   let levels = $state<string[]>([])
   let sel = $state(0)
-  let history: { text: string; chips: ModelChip[] }[] = []
   let histPos = -1
   let fileInput: HTMLInputElement
   let mirror = $state<HTMLDivElement>()
   let viewing = $state<string | null>(null)
 
   // ^ model mentions: chips over the model names in the text, sent as their tokens.
-  let chips = $state<ModelChip[]>([])
+  let chips = $state<ModelChip[]>(saved.chips)
   /** the text the chips were placed in */
-  let chipsText = ''
+  let chipsText = saved.text
+
+  $effect(() => {
+    tab.draft = { text, chips }
+  })
   /** the chips of recent texts, for undo and redo to bring them back */
   const chipMemo = new Map<string, ModelChip[]>()
 
@@ -121,6 +129,7 @@
   // Back to the composer when switching tabs or after answering a dialog.
   $effect(() => {
     void tab.id
+    queueMicrotask(() => resize())
     if (tab.ui.length === 0) queueMicrotask(() => ta?.focus())
   })
 
