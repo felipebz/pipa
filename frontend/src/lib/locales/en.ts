@@ -71,6 +71,13 @@ const en = {
   'form.other': 'Other…',
 
   // Messages
+  'md.note': 'Note',
+  'md.tip': 'Tip',
+  'md.important': 'Important',
+  'md.warning': 'Warning',
+  'md.caution': 'Caution',
+  'md.insight': 'Insight',
+  'md.details': 'Details',
   'message.internal': 'Internal omp message',
   'message.attachment': 'attachment',
   'message.thinkingLive': 'Thinking…',

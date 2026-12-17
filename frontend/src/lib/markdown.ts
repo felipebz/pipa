@@ -1,4 +1,4 @@
-import { Marked } from 'marked'
+import { Marked, type Token, type TokenizerAndRendererExtension } from 'marked'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
@@ -193,9 +193,50 @@ function inlineImageHtml(img: InlineImage): string {
 /** SVG sources that loaded as images: a reply re-rendered while streaming shows them at once. */
 export const loadedSvgs = new Set<string>()
 
+const callouts = ['note', 'tip', 'important', 'warning', 'caution', 'insight']
+
+interface DirectiveToken {
+  type: 'directive'
+  raw: string
+  kind: string
+  title: Token[]
+  tokens: Token[]
+}
+
+/**
+ * Container blocks omp lets the model write: ':::name Title' … ':::', nested by giving the
+ * outer fence more colons. Callouts (note, warning…) and details have their own look; the
+ * rest (tabs, columns, cards, steps, stats, tree) are titled boxes styled by name. One not
+ * closed yet, while streaming, runs to the end of the text.
+ */
+const directive: TokenizerAndRendererExtension = {
+  name: 'directive',
+  level: 'block',
+  start: (src) => /^:{3,}[a-z]/im.exec(src)?.index,
+  tokenizer(src) {
+    const m = /^(:{3,})([a-z][\w-]*)[ \t]*([^\n]*)(?:\n([\s\S]*?))?(?:\n\1(?!:)[ \t]*(?=\n|$)|$)/i.exec(src)
+    if (!m) return undefined
+    const token: DirectiveToken = { type: 'directive', raw: m[0], kind: m[2].toLowerCase(), title: [], tokens: [] }
+    this.lexer.inline(m[3].trim(), token.title)
+    this.lexer.blockTokens(m[4] ?? '', token.tokens)
+    return token
+  },
+  renderer(tok) {
+    const { kind, title, tokens } = tok as unknown as DirectiveToken
+    const body = this.parser.parse(tokens)
+    const head = title.length ? this.parser.parseInline(title) : ''
+    if (callouts.includes(kind)) {
+      return `<div class="callout ${kind}"><div class="callout-title">${head || t(`md.${kind}` as 'md.note')}</div>${body}</div>`
+    }
+    if (kind === 'details') return `<details class="fold"><summary>${head || t('md.details')}</summary>${body}</details>`
+    return `<div class="block ${kind}">${head ? `<div class="block-title">${head}</div>` : ''}${body}</div>`
+  },
+}
+
 const md = new Marked({
   gfm: true,
   breaks: false,
+  extensions: [directive],
   renderer: {
     // Raw HTML from the model is shown as text, never rendered; a lone <img> tag is the one exception.
     html({ text }) {
@@ -234,6 +275,11 @@ const md = new Marked({
   },
 })
 
+/** The reply as HTML, before sanitizing. */
+export function markdownHtml(src: string): string {
+  return md.parse(src, { async: false }) as string
+}
+
 const cache = new Map<string, string>()
 
 export function renderMarkdown(src: string): string {
@@ -241,7 +287,7 @@ export function renderMarkdown(src: string): string {
   const key = `${i18n.locale}\0${src}`
   const hit = cache.get(key)
   if (hit != null) return hit
-  const html = DOMPurify.sanitize(md.parse(src, { async: false }) as string, {
+  const html = DOMPurify.sanitize(markdownHtml(src), {
     ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
     ALLOWED_URI_REGEXP: allowedUri,
   })

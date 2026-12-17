@@ -326,6 +326,105 @@ kbd {
   border-top: 1px solid var(--border);
   margin: 1.5em 0;
 }
+/* ':::name Title' blocks: callouts, details and the layout boxes omp's models write. */
+.md .callout {
+  --tone: var(--accent-2);
+  border-left: 3px solid var(--tone);
+  background: color-mix(in srgb, var(--tone) 8%, transparent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.65em 1em;
+  margin: 0 0 0.9em;
+}
+.md .callout.tip {
+  --tone: var(--ok);
+}
+.md .callout.important,
+.md .callout.insight {
+  --tone: var(--accent);
+}
+.md .callout.warning {
+  --tone: var(--warn);
+}
+.md .callout.caution {
+  --tone: var(--err);
+}
+.md .callout-title {
+  font-weight: 600;
+  color: var(--tone);
+  margin-bottom: 0.3em;
+}
+.md .callout > :last-child,
+.md .fold > :last-child,
+.md .block > :last-child {
+  margin-bottom: 0;
+}
+.md details.fold {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5em 0.9em;
+  margin: 0 0 0.9em;
+}
+.md details.fold > summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.md details.fold[open] > summary {
+  margin-bottom: 0.5em;
+}
+.md .block {
+  margin: 0 0 0.9em;
+}
+.md .block-title {
+  font-weight: 600;
+  margin-bottom: 0.4em;
+}
+/* Side by side: the boxes inside columns, cards and tabs. */
+.md .block.columns,
+.md .block.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.md .block.cards > .block,
+.md .block.tabs > .block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.65em 0.9em;
+  margin: 0;
+}
+.md .block.tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.md .block.tab > .block-title {
+  color: var(--accent-2);
+  font-size: var(--fs-sm);
+}
+.md .block.steps ul,
+.md .block.stats ul,
+.md .block.tree ul {
+  list-style: none;
+  padding-left: 0;
+}
+.md .block.tree ul ul {
+  padding-left: 1.4em;
+}
+.md .block.tree {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+.md .block.stats > ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.md .block.stats > ul > li {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4em 0.8em;
+}
 .code {
   margin: 0.3em 0 1em;
   border: 1px solid var(--border);

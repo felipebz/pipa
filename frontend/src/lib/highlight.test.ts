@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { highlight, highlightLines, inlineImage, langForPath, svgDataUrl, svgSource, themedSvg } from './markdown'
+import { highlight, highlightLines, inlineImage, langForPath, markdownHtml, svgDataUrl, svgSource, themedSvg } from './markdown'
 import { highlightDiff, parseDiff, parseNumbered } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
@@ -125,5 +125,32 @@ describe('inlineImage', () => {
     expect(inlineImage('<img src="a.png"> and text')).toBeUndefined()
     expect(inlineImage('<img alt="none">')).toBeUndefined()
     expect(inlineImage('<img src="a.png" width="calc(1px)" onerror="x()">')?.width).toBeUndefined()
+  })
+})
+
+describe('container blocks', () => {
+  it('draws a callout with its title, or the default one', () => {
+    const html = markdownHtml(':::warning One thing to know\nIt **was** removed.\n\nSecond paragraph.\n:::\n\nAfter.')
+    expect(html).toContain('<div class="callout warning"><div class="callout-title">One thing to know</div><p>It <strong>was</strong> removed.</p>')
+    expect(html).toContain('<p>Second paragraph.</p>\n</div><p>After.</p>')
+    expect(markdownHtml(':::tip\nx\n:::')).toContain('<div class="callout-title">md.tip</div>')
+  })
+
+  it('nests blocks whose outer fence has more colons', () => {
+    const html = markdownHtml('::::tabs\n:::tab Go\nA\n:::\n:::tab Rust\nB\n:::\n::::\nend')
+    expect(html).toBe(
+      '<div class="block tabs"><div class="block tab"><div class="block-title">Go</div><p>A</p>\n</div>' +
+        '<div class="block tab"><div class="block-title">Rust</div><p>B</p>\n</div></div><p>end</p>\n',
+    )
+  })
+
+  it('folds details and keeps a block still streaming open to the end', () => {
+    expect(markdownHtml(':::details Logs\n```\nok\n```\n:::')).toMatch(/^<details class="fold"><summary>Logs<\/summary><div class="code">/)
+    expect(markdownHtml(':::note\nstill writing')).toBe('<div class="callout note"><div class="callout-title">md.note</div><p>still writing</p>\n</div>')
+  })
+
+  it('leaves colons in code and in the middle of text alone', () => {
+    expect(markdownHtml('```\n:::note\n```')).not.toContain('callout')
+    expect(markdownHtml('a :::note b')).toBe('<p>a :::note b</p>\n')
   })
 })

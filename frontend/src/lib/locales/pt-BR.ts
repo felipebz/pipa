@@ -63,6 +63,13 @@ const ptBR: Record<Key, string> = {
   'dialog.queued': '+{n} na fila',
   'form.other': 'Outro…',
 
+  'md.note': 'Nota',
+  'md.tip': 'Dica',
+  'md.important': 'Importante',
+  'md.warning': 'Aviso',
+  'md.caution': 'Cuidado',
+  'md.insight': 'Observação',
+  'md.details': 'Detalhes',
   'message.internal': 'Mensagem interna do omp',
   'message.attachment': 'anexo',
   'message.thinkingLive': 'Pensando…',
