@@ -1,5 +1,6 @@
 <script lang="ts">
   import { setContext } from 'svelte'
+  import { fade } from 'svelte/transition'
   import type { TabState } from '../lib/tab.svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { t } from '../lib/i18n.svelte'
@@ -67,11 +68,14 @@
       <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
     {/if}
   </div>
+  {#if !pin.pinned}
+    <!-- Sticks to the bottom of the log, right above the composer; no height, so the log does not grow. -->
+    <div class="jump-bar" transition:fade={{ duration: 120 }}>
+      <div class="fade"><button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button></div>
+    </div>
+  {/if}
 </div>
 <SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} />
-{#if !pin.pinned}
-  <button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button>
-{/if}
 
 <style>
   .scroller {
@@ -113,12 +117,30 @@
     margin: 10px 0;
     font: var(--fs-sm) var(--mono);
   }
-  .jump {
-    position: absolute;
-    bottom: 150px;
-    left: 50%;
-    transform: translateX(-50%);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  .jump-bar {
+    position: sticky;
+    bottom: 0;
+    height: 0;
     z-index: 5;
+  }
+  /* The log fades out under the button instead of running into it. */
+  .fade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 56px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 8px;
+    background: linear-gradient(to bottom, transparent, var(--bg) 85%);
+    pointer-events: none;
+  }
+  .jump {
+    pointer-events: auto;
+    background: var(--bg);
+    border: 1px solid var(--border-soft);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
   }
 </style>
