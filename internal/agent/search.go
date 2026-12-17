@@ -67,8 +67,11 @@ func parseMessageText(line []byte) (messageText, bool) {
 			return end
 		case "timestamp":
 			end := skipValue(line, v)
+			ts = 0
 			if end > v {
-				ts, _ = strconv.ParseFloat(string(line[v:end]), 64)
+				if f, err := strconv.ParseFloat(string(line[v:end]), 64); err == nil {
+					ts = f
+				}
 			}
 			return end
 		case "content":
@@ -84,6 +87,9 @@ func parseMessageText(line []byte) (messageText, bool) {
 			typ = s
 			return end
 		case "message":
+			// A repeated key replaces the message read before.
+			role, ts = "", 0
+			text.Reset()
 			return eachField(line, v, readMessage)
 		}
 		return -1

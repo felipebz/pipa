@@ -96,6 +96,14 @@ func eachField(b []byte, i int, fn func(key []byte, v int) int) int {
 			return -1
 		}
 		key := b[i+1 : end-1]
+		// A key may be written with escapes ("typ\u0065").
+		if bytes.IndexByte(key, '\\') >= 0 {
+			s, _, ok := stringAt(b, i)
+			if !ok {
+				return -1
+			}
+			key = []byte(s)
+		}
 		if i = skipSpace(b, end); i >= len(b) || b[i] != ':' {
 			return -1
 		}
@@ -157,7 +165,7 @@ func stringAt(b []byte, i int) (string, int, bool) {
 	raw := b[i+1 : end-1]
 	first := bytes.IndexByte(raw, '\\')
 	if first < 0 {
-		return string(raw), end, true
+		return validString(raw), end, true
 	}
 	out := make([]byte, first, len(raw))
 	copy(out, raw)
@@ -210,5 +218,24 @@ func stringAt(b []byte, i int) (string, int, bool) {
 		}
 		j += 2
 	}
-	return string(out), end, true
+	return validString(out), end, true
+}
+
+// validString returns b as a string with each byte that is not UTF-8 as
+// U+FFFD, as encoding/json reads it.
+func validString(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	out := make([]byte, 0, len(b)+8)
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			out = utf8.AppendRune(out, utf8.RuneError)
+		} else {
+			out = append(out, b[:n]...)
+		}
+		b = b[n:]
+	}
+	return string(out)
 }
