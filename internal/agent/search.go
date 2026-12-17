@@ -364,9 +364,16 @@ func (s *searcher) session(x SessionSummary, perSession int) SearchResult {
 				return true
 			}
 			m, ok := parseMessageText(line)
+			if !ok {
+				return true
+			}
+			// A prompt is searched as pipa shows it, its model mentions as names.
+			if m.user {
+				m.text = lineMentionNames(line, m.text)
+			}
 			// The anchor was maybe in the JSON around the text: look for it
 			// in the text before folding it.
-			if !ok || (s.anchor != nil && !s.anchor.in(unsafe.Slice(unsafe.StringData(m.text), len(m.text)))) {
+			if s.anchor != nil && !s.anchor.in(unsafe.Slice(unsafe.StringData(m.text), len(m.text))) {
 				return true
 			}
 			s.fold, _ = foldText(s.fold[:0], nil, m.text)

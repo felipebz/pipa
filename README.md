@@ -24,7 +24,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Model picker with roles, reasoning level, context usage, and cost.
 - Steer the agent mid-response or queue messages for later.
 - Attach images by pasting, dropping or picking them; large ones are scaled down before sending.
-- `/` commands with autocomplete.
+- `/` commands with autocomplete, `@` to mention files and `^` to tag a model for subagents.
 - English and Brazilian Portuguese UI, following the system locale and switchable from the sidebar.
 
 ## Requirements

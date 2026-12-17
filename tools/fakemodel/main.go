@@ -4,9 +4,10 @@
 //	go run ./tools/fakemodel -agent-dir /tmp/omp-dev
 //	PI_CODING_AGENT_DIR=/tmp/omp-dev omp --model fake/fake-model
 //
-// It writes <agent-dir>/models.yml declaring provider "fake" with two models,
-// fake-model (text and images) and fake-text-model (text only), and replies
-// by the conversation's last message:
+// It writes <agent-dir>/models.yml declaring provider "fake" with three models,
+// fake-model (text and images), fake-text-model (text only) and
+// fake-deep-model (with thinking levels, for ^ mentions with a level), and
+// replies by the conversation's last message:
 //   - a tool result: a short streamed summary of it
 //   - "subagents" or "parallel": a `task` call that fans out two subagents
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
@@ -400,10 +401,12 @@ func main() {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	if *agentDir != "" {
-		model := "      - id: %s\n        name: %s\n        reasoning: false\n        input: [%s]\n        contextWindow: 200000\n        maxTokens: 8192\n"
+		model := "      - id: %s\n        name: %s\n        reasoning: %t\n        input: [%s]\n        contextWindow: 200000\n        maxTokens: 8192\n"
 		yml := fmt.Sprintf("providers:\n  fake:\n    baseUrl: http://127.0.0.1:%d/v1\n    auth: none\n    api: openai-completions\n    models:\n", port) +
-			fmt.Sprintf(model, "fake-model", "Fake Model", "text, image") +
-			fmt.Sprintf(model, "fake-text-model", "Fake Text Model", "text")
+			fmt.Sprintf(model, "fake-model", "Fake Model", false, "text, image") +
+			fmt.Sprintf(model, "fake-text-model", "Fake Text Model", false, "text") +
+			// An id with "-thinking" would be read as a thinking variant of another model.
+			fmt.Sprintf(model, "fake-deep-model", "Fake Deep Model", true, "text")
 		if err := os.MkdirAll(*agentDir, 0o755); err != nil {
 			log.Fatal(err)
 		}

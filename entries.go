@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/felipebz/pipa/internal/agent"
 )
 
 // EntrySummary is one entry of a session's tree, cut to what branching and
@@ -85,15 +87,22 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 				Timestamp   int64           `json:"timestamp"`
 				Attribution string          `json:"attribution"`
 				Content     json.RawMessage `json:"content"`
+				RichText    json.RawMessage `json:"richText"`
 			}
 			if json.Unmarshal(e.Message, &m) == nil {
 				s.Role, s.MsgTime, s.Attribution = m.Role, m.Timestamp, m.Attribution
-				s.Text, s.Images = contentSummary(m.Content)
+				var text string
+				text, s.Images = contentText(m.Content)
+				if m.Role == "user" {
+					text = agent.MentionNames(text, m.RichText)
+				}
+				s.Text = clip(text)
 			}
 		case "branch_summary", "compaction":
 			s.Text = clip(e.Summary)
 		case "custom_message":
-			s.Text, _ = contentSummary(e.Content)
+			text, _ := contentText(e.Content)
+			s.Text = clip(text)
 		case "label":
 			s.TargetID, s.Label = e.TargetID, e.Label
 		}
@@ -102,12 +111,12 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 	return out, nil
 }
 
-// contentSummary returns the start of a content's text and how many images it has.
+// contentText returns a content's text and how many images it has.
 // Content is a string or a list of blocks.
-func contentSummary(raw json.RawMessage) (string, int) {
+func contentText(raw json.RawMessage) (string, int) {
 	var str string
 	if json.Unmarshal(raw, &str) == nil {
-		return clip(str), 0
+		return str, 0
 	}
 	var blocks []struct {
 		Type string `json:"type"`
@@ -126,7 +135,7 @@ func contentSummary(raw json.RawMessage) (string, int) {
 			images++
 		}
 	}
-	return clip(strings.Join(text, " ")), images
+	return strings.Join(text, " "), images
 }
 
 // clip keeps the first entryTextMax characters of s, on one line.

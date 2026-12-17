@@ -3,6 +3,7 @@
   import { t } from '../lib/i18n.svelte'
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, tokens } from '../lib/format'
+  import { mentionParts } from '../lib/modelMentions'
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
   import Tail from './Tail.svelte'
@@ -32,6 +33,7 @@
 
   const blocks = $derived(Array.isArray(msg.content) ? msg.content : [{ type: 'text', text: String(msg.content ?? '') }])
   const userText = $derived(msg.role === 'user' ? contentText(msg.content) : '')
+  const userParts = $derived(userText ? mentionParts(userText, msg.mentions) : [])
   const images = $derived(Array.isArray(msg.content) ? msg.content.filter((b: any) => b?.type === 'image') : [])
   let copied = $state(false)
   let viewing = $state<string | null>(null)
@@ -76,7 +78,7 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {userText}{#if images.length}<div class="shots" class:below={!!userText}>
+        {#each userParts as p, i (i)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else}{p.text}{/if}{/each}{#if images.length}<div class="shots" class:below={!!userText}>
             {#each images as img, i (i)}
               <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
             {/each}
@@ -222,6 +224,12 @@
   }
   .user:first-child {
     margin-top: 0;
+  }
+  /* A model the prompt tagged, as its chip in the composer. */
+  .mdl {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
   }
   .prompt {
     max-width: 78%;

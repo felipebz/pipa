@@ -7,6 +7,7 @@ import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
 import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
 import { contentText } from './format'
+import { draftFrom, mentionParts, mentionText, resolveSelector, serialize, type PickerRow } from './modelMentions'
 import type { ChangeList, ChangedFile } from './changes'
 
 // The recording being replayed answers every bridge call.
@@ -408,6 +409,48 @@ test('the files omp read for @ mentions follow the prompt, live and reopened', a
       { path: 'blob.bin', skippedReason: 'tooLarge' },
     ])
   }
+})
+
+describe('^ model mentions', () => {
+  const tagged = [
+    ['Fake Deep Model · high', 'fake/fake-deep-model:high · m1'],
+    ['Fake Text Model', 'fake/fake-text-model · m2'],
+  ]
+  const shown = (tab: TabState) =>
+    tab.transcript.messages
+      .filter((m) => m.role === 'user')
+      .map((m) =>
+        mentionParts(contentText(m.content), m.mentions)
+          .filter((p) => p.mention)
+          .map((p) => [p.text, `${p.mention!.selector} · ${p.mention!.agent}`]),
+      )
+
+  test('the models omp registered show as names, live and reopened; an unknown selector stays text', async () => {
+    for (const name of ['model-mention', 'reopen-model-mention']) {
+      const tab = await play(name)
+      expect(shown(tab), name).toEqual([tagged, [['Fake Deep Model · low', 'fake/fake-deep-model:low · m3']]])
+      const first = tab.transcript.messages.find((m) => m.role === 'user')!
+      expect(mentionText(contentText(first.content), first.mentions), name).toBe(
+        'compare Fake Deep Model · high with Fake Text Model, and ^nope/x stays literal now',
+      )
+      expect(tab.title, name).toMatch(/^compare Fake Deep Model · high with/)
+    }
+  })
+
+  test('an edited prompt comes back with its tokens, which turn back into chips', async () => {
+    const lines = recording('model-mention')
+    const edited = lines.find((l) => l.pipa === 'response' && l.command === 'navigate_tree')?.data
+    const editorText = edited && typeof edited === 'object' && 'editorText' in edited ? String(edited.editorText) : ''
+    expect(editorText).toBe('compare ^fake/fake-deep-model:high with ^fake/fake-text-model, and ^nope/x stays literal')
+    const rows: PickerRow[] = lines.flatMap((l) =>
+      l.pipa === 'response' && l.command === 'get_model_picker' && l.data && typeof l.data === 'object' && 'rows' in l.data && Array.isArray(l.data.rows)
+        ? l.data.rows
+        : [],
+    )
+    const d = await draftFrom(editorText, async (s) => resolveSelector(s, rows))
+    expect(d.chips.map((c) => d.text.slice(c.start, c.end))).toEqual(['Fake Deep Model · high', 'Fake Text Model'])
+    expect(serialize(d.text, d.chips)).toBe(editorText)
+  })
 })
 
 test('edits, retries and branch switches reload the branch they move to', async () => {

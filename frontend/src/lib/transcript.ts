@@ -1,6 +1,8 @@
 // Rebuilds the conversation from omp session events. The functions mutate
 // plain objects so they work on Svelte $state proxies and in tests alike.
 
+import { registeredMentions, type ModelMention } from './modelMentions'
+
 export interface Msg {
   key: string
   role: string
@@ -17,6 +19,8 @@ export interface Msg {
   display?: boolean
   /** fileMention: the files omp read for the @ mentions of the next prompt */
   files?: { path: string; skippedReason?: string }[]
+  /** a prompt's ^ model mentions omp registered, from its richText */
+  mentions?: ModelMention[]
 }
 
 export interface ToolRun {
@@ -66,6 +70,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     customType: m?.customType,
     display: m?.display,
     files: Array.isArray(m?.files) ? m.files.map((f: any) => ({ path: String(f?.path ?? ''), skippedReason: f?.skippedReason })) : undefined,
+    mentions: registeredMentions(m?.richText),
   }
 }
 

@@ -2,6 +2,7 @@ import { call, errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
 import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
+import { mentionText } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
 import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
 import { SessionTree, type Entry } from './branches'
@@ -165,7 +166,7 @@ export class TabState {
   get title(): string {
     if (this.state?.sessionName) return this.state.sessionName
     const first = this.transcript.messages.find((m) => m.role === 'user')
-    if (first) return truncate(contentText(first.content).split('\n')[0], 48)
+    if (first) return truncate(mentionText(contentText(first.content), first.mentions).split('\n')[0], 48)
     return t('tab.newConversation')
   }
 

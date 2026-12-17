@@ -3,6 +3,19 @@
   import { t } from '../lib/i18n.svelte'
   import { call, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
+  import {
+    draftFrom,
+    insertChip,
+    modelOptions,
+    modelTokenAt,
+    rebase,
+    resolveSelector,
+    serialize,
+    snapSelection,
+    type ModelChip,
+    type ModelOption,
+    type PickerRow,
+  } from '../lib/modelMentions'
   import { caretOffset } from '../lib/caret'
   import { bytes, money, tokens } from '../lib/format'
   import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams } from '../lib/images'
@@ -20,15 +33,70 @@
   let showThinking = $state(false)
   let levels = $state<string[]>([])
   let sel = $state(0)
-  let history: string[] = []
+  let history: { text: string; chips: ModelChip[] }[] = []
   let histPos = -1
   let fileInput: HTMLInputElement
+  let mirror = $state<HTMLDivElement>()
   let viewing = $state<string | null>(null)
+
+  // ^ model mentions: chips over the model names in the text, sent as their tokens.
+  let chips = $state<ModelChip[]>([])
+  /** the text the chips were placed in */
+  let chipsText = ''
+  /** the chips of recent texts, for undo and redo to bring them back */
+  const chipMemo = new Map<string, ModelChip[]>()
+
+  function remember(t: string, c: ModelChip[]) {
+    chipMemo.delete(t)
+    chipMemo.set(t, c)
+    if (chipMemo.size > 200) chipMemo.delete(chipMemo.keys().next().value!)
+  }
+
+  /** Replaces the draft, and the chips in it. */
+  function setDraft(t: string, c: ModelChip[] = []) {
+    text = t
+    chips = c
+    chipsText = t
+    remember(t, c)
+  }
+
+  async function pickerRows(query: string): Promise<PickerRow[]> {
+    const r = (await call(tab.id, 'get_model_picker', { query, limit: 40 })) as { rows?: PickerRow[] } | null
+    return r?.rows ?? []
+  }
+
+  async function lookupModel(selector: string): Promise<ModelOption | null> {
+    const slash = selector.indexOf('/')
+    if (slash <= 0) return null
+    const colon = selector.lastIndexOf(':')
+    try {
+      return resolveSelector(selector, await pickerRows(colon > slash ? selector.slice(0, colon) : selector))
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Puts text omp gave back after prefix, its ^ tokens as chips once their
+   * models are known, unless the draft changed meanwhile.
+   */
+  async function loadDraft(prefix: string, given: string, prefixChips: ModelChip[] = []) {
+    setDraft(prefix + given, prefixChips)
+    if (!given.includes('^')) return
+    const d = await draftFrom(given, lookupModel)
+    if (text !== prefix + given || !d.chips.length) return
+    const moved = d.chips.map((c) => ({ ...c, start: c.start + prefix.length, end: c.end + prefix.length }))
+    setDraft(prefix + d.text, [...prefixChips, ...moved])
+    queueMicrotask(() => {
+      ta?.setSelectionRange(text.length, text.length)
+      resize()
+    })
+  }
 
   // set_editor_text lands here and replaces the draft.
   $effect(() => {
     if (tab.editorText != null) {
-      text = tab.editorText
+      void loadDraft('', tab.editorText)
       tab.editorText = null
       queueMicrotask(() => {
         resize()
@@ -40,7 +108,8 @@
   // Queued input taken back is added to the draft, not put in its place.
   $effect(() => {
     if (tab.restoredText != null) {
-      text = text.trim() ? `${text.trimEnd()}\n\n${tab.restoredText}` : tab.restoredText
+      const prefix = text.trim() ? `${text.trimEnd()}\n\n` : ''
+      void loadDraft(prefix, tab.restoredText, prefix ? chips : [])
       tab.restoredText = null
       queueMicrotask(() => {
         resize()
@@ -69,25 +138,69 @@
     sel = 0
   })
 
-  // @ mentions: the files and folders matching what follows the @ at the caret.
+  // @ mentions: the files and folders matching what follows the @ at the caret;
+  // ^ mentions: the models matching what follows the ^.
   let caret = $state(0)
   let hits = $state<{ path: string; dir: boolean }[]>([])
+  let options = $state<ModelOption[]>([])
   let msel = $state(0)
-  /** the @ whose popup Esc closed; it stays closed while the caret is in that mention */
+  /** the @ or ^ whose popup Esc closed; it stays closed while the caret is in that mention */
   let dismissed = $state<number | null>(null)
   let popLeft = $state(0)
-  const mention = $derived(tab.blocked ? null : mentionAt(text, caret))
+  const modelToken = $derived(tab.blocked ? null : modelTokenAt(text, caret))
+  const mention = $derived(tab.blocked || modelToken ? null : mentionAt(text, caret))
   const mentionOpen = $derived(!!mention && dismissed !== mention.start && hits.length > 0)
+  const modelOpen = $derived(!!modelToken && dismissed !== modelToken.start && options.length > 0)
+  const popStart = $derived(modelOpen ? modelToken!.start : mentionOpen ? mention!.start : null)
   let searches = 0
+  let modelSearches = 0
 
+  /** Follows the caret, keeping it and the selection off the inside of a chip. */
   function syncCaret() {
-    if (ta) caret = ta.selectionStart
+    if (!ta) return
+    if (chips.length) {
+      const [a, b] = snapSelection(chips, ta.selectionStart, ta.selectionEnd)
+      if (a !== ta.selectionStart || b !== ta.selectionEnd) ta.setSelectionRange(a, b, ta.selectionDirection)
+    }
+    caret = ta.selectionStart
   }
+
+  /** The text changed by typing, pasting, cutting, undo or redo: the chips follow it. */
+  function edited(e: Event) {
+    const kind = (e as InputEvent).inputType
+    const next = ta.value
+    const kept = (kind === 'historyUndo' || kind === 'historyRedo') && chipMemo.get(next)
+    chips = kept || rebase(chips, chipsText, next, ta.selectionEnd)
+    chipsText = next
+    remember(next, chips)
+    resize()
+    syncCaret()
+  }
+
+  $effect(() => {
+    const m = modelToken
+    if (!m || dismissed === m.start) {
+      options = []
+      return
+    }
+    const n = ++modelSearches
+    const timer = setTimeout(() => {
+      modelOptions(m.query, pickerRows).then(
+        (r) => {
+          if (n !== modelSearches) return
+          options = r
+          msel = 0
+        },
+        () => n === modelSearches && (options = []),
+      )
+    }, 60)
+    return () => clearTimeout(timer)
+  })
 
   $effect(() => {
     const m = mention
     if (!m || dismissed === m.start) {
-      if (!m) dismissed = null
+      if (!m && !modelToken) dismissed = null
       hits = []
       return
     }
@@ -105,34 +218,83 @@
     return () => clearTimeout(timer)
   })
 
-  // The popup sits over the @, kept inside the box.
+  // The popup sits over the @ or ^, kept inside the box.
   $effect(() => {
-    if (!mentionOpen || !ta || !mention) return
+    if (popStart == null || !ta) return
     const box = ta.closest('.box') as HTMLElement
-    const x = caretOffset(ta, mention.start).left + ta.getBoundingClientRect().left - box.getBoundingClientRect().left
+    const x = caretOffset(ta, popStart).left + ta.getBoundingClientRect().left - box.getBoundingClientRect().left
     popLeft = Math.max(0, Math.min(x - 8, box.clientWidth - 440))
   })
+
+  function placeCaret(at: number) {
+    caret = at
+    queueMicrotask(() => {
+      ta.focus()
+      ta.setSelectionRange(at, at)
+      resize()
+    })
+  }
 
   function chooseMention(hit: { path: string; dir: boolean }) {
     if (!mention) return
     const r = insertMention(text, mention, hit.path, hit.dir)
-    text = r.text
-    caret = r.caret
-    queueMicrotask(() => {
-      ta.focus()
-      ta.setSelectionRange(r.caret, r.caret)
-      resize()
-    })
+    setDraft(r.text, rebase(chips, text, r.text, r.caret))
+    placeCaret(r.caret)
+  }
+
+  function chooseModel(option: ModelOption) {
+    if (!modelToken) return
+    const r = insertChip(text, chips, modelToken, option)
+    setDraft(r.text, r.chips)
+    placeCaret(r.caret)
   }
 
   function resize() {
     if (!ta) return
     ta.style.height = 'auto'
     ta.style.height = Math.min(ta.scrollHeight, 260) + 'px'
+    if (mirror) mirror.scrollTop = ta.scrollTop
+  }
+
+  // The chips are drawn under the text, so the mirror has the textarea's text.
+  const chipParts = $derived.by(() => {
+    if (!chips.length || chipsText !== text) return []
+    const out: { text: string; chip: boolean }[] = []
+    let at = 0
+    for (const c of chips) {
+      out.push({ text: text.slice(at, c.start), chip: false }, { text: text.slice(c.start, c.end), chip: true })
+      at = c.end
+    }
+    out.push({ text: text.slice(at) + '\n', chip: false })
+    return out
+  })
+
+  $effect(() => {
+    if (chipParts.length) queueMicrotask(resize)
+  })
+
+  /** Backspace and Delete take a chip whole; the arrows step over it. */
+  function chipKey(e: KeyboardEvent): boolean {
+    const at = ta.selectionStart
+    if (!chips.length || e.isComposing || at !== ta.selectionEnd || e.altKey) return false
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      const c = chips.find((c) => (e.key === 'Backspace' ? c.end : c.start) === at)
+      // The selection is deleted as one edit, which undo brings back.
+      if (c) ta.setSelectionRange(c.start, c.end)
+      return false
+    }
+    if (e.shiftKey || e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false
+    const c = chips.find((c) => (e.key === 'ArrowLeft' ? c.end : c.start) === at)
+    if (!c) return false
+    const to = e.key === 'ArrowLeft' ? c.start : c.end
+    ta.setSelectionRange(to, to)
+    caret = to
+    e.preventDefault()
+    return true
   }
 
   function submit(mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
-    const msg = text.trim()
+    const msg = serialize(text, chips).trim()
     const images = tab.attachments
     if (!msg && !images.length) return
     if (images.length && !tab.imagesAllowed) {
@@ -144,9 +306,9 @@
       tab.toast('error', t('composer.messageTooLarge', { size: bytes(size), limit: bytes(FRAME_LIMIT) }))
       return
     }
-    if (msg) history.unshift(msg)
+    if (msg) history.unshift({ text, chips })
     histPos = -1
-    text = ''
+    setDraft('')
     tab.attachments = []
     queueMicrotask(resize)
     void tab.send(msg, mode, images)
@@ -165,28 +327,37 @@
   }
 
   function complete(cmd: any) {
-    text = '/' + cmd.name + ' '
+    setDraft('/' + cmd.name + ' ')
     ta.focus()
   }
 
+  function recall(i: number) {
+    histPos = i
+    const h = i >= 0 ? history[i] : { text: '', chips: [] }
+    setDraft(h.text, h.chips)
+  }
+
   function key(e: KeyboardEvent) {
-    if (mentionOpen) {
+    const count = modelOpen ? options.length : mentionOpen ? hits.length : 0
+    if (count) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        msel = (msel + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length
+        msel = (msel + (e.key === 'ArrowDown' ? 1 : count - 1)) % count
         e.preventDefault()
         return
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
-        chooseMention(hits[msel])
+        if (modelOpen) chooseModel(options[msel])
+        else chooseMention(hits[msel])
         e.preventDefault()
         return
       }
       if (e.key === 'Escape') {
-        dismissed = mention!.start
+        dismissed = popStart
         e.preventDefault()
         return
       }
     }
+    if (chipKey(e)) return
     if (slash.length) {
       if (e.key === 'ArrowDown') {
         sel = (sel + 1) % slash.length
@@ -218,7 +389,7 @@
       // through the editor keeps Ctrl+Z able to bring the text back.
       e.preventDefault()
       ta.select()
-      if (!document.execCommand('delete')) text = ''
+      if (!document.execCommand('delete')) setDraft('')
       histPos = -1
       return
     }
@@ -228,12 +399,10 @@
       return
     }
     if (e.key === 'ArrowUp' && !text.includes('\n') && ta.selectionStart === 0 && history.length) {
-      histPos = Math.min(histPos + 1, history.length - 1)
-      text = history[histPos]
+      recall(Math.min(histPos + 1, history.length - 1))
       e.preventDefault()
     } else if (e.key === 'ArrowDown' && histPos >= 0 && !text.includes('\n')) {
-      histPos--
-      text = histPos >= 0 ? history[histPos] : ''
+      recall(histPos - 1)
       e.preventDefault()
     }
   }
@@ -308,6 +477,17 @@
         {/each}
       </div>
     {/if}
+    {#if modelOpen}
+      <div class="slash mention" style:left="{popLeft}px" role="listbox" aria-label={t('composer.modelMentions')}>
+        {#each options as o, i (o.selector)}
+          <button class="srow" class:sel={i === msel} role="option" aria-selected={i === msel} onmouseenter={() => (msel = i)} onmousedown={(e) => e.preventDefault()} onclick={() => chooseModel(o)}>
+            <span class="faint ico mono">^</span>
+            <span class="ellipsis">{o.name}</span>
+            <span class="faint mono ellipsis">{o.selector}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     {#if tab.attachments.length}
       <div class="thumbs">
         {#each tab.attachments as a, i (i)}
@@ -321,14 +501,15 @@
       </div>
     {/if}
     <div class="input">
+      {#if chipParts.length}
+        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each chipParts as p, i (i)}{#if p.chip}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
+      {/if}
       <textarea
         data-composer
         bind:this={ta}
         bind:value={text}
-        oninput={() => {
-          resize()
-          syncCaret()
-        }}
+        oninput={edited}
+        onscroll={() => mirror && (mirror.scrollTop = ta.scrollTop)}
         onkeydown={key}
         onkeyup={syncCaret}
         onclick={syncCaret}
@@ -466,6 +647,33 @@
     line-height: 1.55;
     max-height: 260px;
     user-select: text;
+  }
+  /* Draws the chips under the textarea's text: the same text, wrapped the same way, only the chips seen. */
+  .mirror {
+    position: absolute;
+    inset: 0;
+    padding: 12px 14px 4px 30px;
+    font-size: var(--fs-prose);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    overflow: hidden;
+    color: transparent;
+    pointer-events: none;
+  }
+  /* Both keep room for the textarea's scrollbar, so their text wraps alike. */
+  .mirror,
+  textarea {
+    scrollbar-gutter: stable;
+  }
+  .mirror mark {
+    color: transparent;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+    border-radius: 3px;
+  }
+  textarea {
+    position: relative;
   }
   textarea::placeholder {
     color: var(--text-faint);

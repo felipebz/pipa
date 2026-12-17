@@ -1,0 +1,46 @@
+package agent
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+)
+
+func TestMentionNames(t *testing.T) {
+	rich := json.RawMessage(`["compare ",{"type":"model","selector":"fake/fake-deep-model:high","name":"Fake Deep Model · high","agent":"m1"}," with ",{"type":"model","selector":"fake/fake-text-model","name":"Fake Text Model","agent":"m2"},", and ^nope/x stays literal",{"type":"image","n":1}]`)
+	for _, c := range []struct {
+		text string
+		rich json.RawMessage
+		want string
+	}{
+		{"compare ^fake/fake-deep-model:high with ^fake/fake-text-model, and ^nope/x stays literal", rich,
+			"compare Fake Deep Model · high with Fake Text Model, and ^nope/x stays literal"},
+		// Not registered: the text as typed.
+		{"use ^fake/fake-text-model", nil, "use ^fake/fake-text-model"},
+		{"use ^fake/fake-text-model", json.RawMessage(`["use ^fake/fake-text-model"]`), "use ^fake/fake-text-model"},
+		// A token inside a longer selector is not the mention.
+		{"^p/ab ^p/a", json.RawMessage(`[{"type":"model","selector":"p/a","name":"A"}]`), "^p/ab A"},
+		{`ask <MDL id="1" agent="m1" name="GPT &amp; Co"/> and <model agent="m2" name="Claude"/>`, nil, "ask GPT & Co and Claude"},
+		{`<MDL agent="x" name="no"/>`, nil, `<MDL agent="x" name="no"/>`},
+	} {
+		if got := MentionNames(c.text, c.rich); got != c.want {
+			t.Errorf("MentionNames(%q) = %q, want %q", c.text, got, c.want)
+		}
+	}
+}
+
+// A prompt's model mentions are found and shown by their names, as the
+// conversation shows them, and not by the text of their tokens.
+func TestSearchFindsMentionsByName(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "s.jsonl")
+	writeFile(t, file, `{"type":"message","id":"a","message":{"role":"user","content":[{"type":"text","text":"ask ^fake/fake-deep-model:high to review"}],"richText":["ask ",{"type":"model","selector":"fake/fake-deep-model:high","name":"Fake Deep Model · high","agent":"m1"}," to review"],"timestamp":5}}`+"\n")
+	sessions := []SessionSummary{{File: file}}
+	found := search(t, sessions, "deep model", SearchOptions{PerSession: 5})
+	if len(found) != 1 || len(found[0].Hits) != 1 || found[0].Hits[0].Text != "ask Fake Deep Model · high to review" {
+		t.Fatalf("results for the name = %+v", found)
+	}
+	if found := search(t, sessions, "fake-deep-model", SearchOptions{PerSession: 5}); len(found) != 0 {
+		t.Fatalf("results for the token = %+v", found)
+	}
+}

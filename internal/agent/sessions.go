@@ -148,8 +148,9 @@ func readSummary(path string) (SessionSummary, bool) {
 			Content      json.RawMessage `json:"content"`
 			ShortSummary string          `json:"shortSummary"`
 			Message      *struct {
-				Role    string          `json:"role"`
-				Content json.RawMessage `json:"content"`
+				Role     string          `json:"role"`
+				Content  json.RawMessage `json:"content"`
+				RichText json.RawMessage `json:"richText"`
 			} `json:"message"`
 		}
 		if json.Unmarshal(line, &rec) != nil {
@@ -185,7 +186,7 @@ func readSummary(path string) (SessionSummary, bool) {
 			}
 		case "message":
 			if s.Preview == "" && rec.Message != nil && rec.Message.Role == "user" {
-				s.Preview = firstLine(contentText(rec.Message.Content), 140)
+				s.Preview = firstLine(MentionNames(contentText(rec.Message.Content), rec.Message.RichText), 140)
 			}
 		}
 		if s.ID != "" && s.Preview != "" {

@@ -11,7 +11,7 @@ func TestTrimEntries(t *testing.T) {
 		{"type":"model_change","id":"m0","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","model":"fake/fake-model"},
 		{"type":"message","id":"u1","parentId":"m0","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"first\n question"},{"type":"image","data":"AAAA","mimeType":"image/png"}],"attribution":"user","timestamp":1767225601000}},
 		{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T00:00:02.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"` + strings.Repeat("x", 200) + `"}],"timestamp":1767225602000}},
-		{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-01-01T00:00:03.000Z","message":{"role":"user","content":"plain string","timestamp":1767225603000}},
+		{"type":"message","id":"u2","parentId":"a1","timestamp":"2026-01-01T00:00:03.000Z","message":{"role":"user","content":"plain string ^fake/fake-text-model","richText":["plain string ",{"type":"model","selector":"fake/fake-text-model","name":"Fake Text Model","agent":"m1"}],"timestamp":1767225603000}},
 		{"type":"branch_summary","id":"b1","parentId":"a1","timestamp":"2026-01-01T00:00:04.000Z","summary":"We tried B."},
 		{"type":"label","id":"lab1","parentId":"b1","timestamp":"2026-01-01T00:00:05.000Z","targetId":"u1","label":"start"},
 		{"type":"label","id":"lab2","parentId":"lab1","timestamp":"2026-01-01T00:00:06.000Z","targetId":"u2"}
@@ -33,8 +33,8 @@ func TestTrimEntries(t *testing.T) {
 	if a := e[2]; a.Role != "assistant" || len([]rune(a.Text)) != entryTextMax+1 || !strings.HasSuffix(a.Text, "…") {
 		t.Errorf("assistant text not clipped: %q", a.Text)
 	}
-	if e[3].Text != "plain string" {
-		t.Errorf("string content: %+v", e[3])
+	if e[3].Text != "plain string Fake Text Model" {
+		t.Errorf("string content with a model mention: %+v", e[3])
 	}
 	if e[4].Text != "We tried B." {
 		t.Errorf("summary: %+v", e[4])

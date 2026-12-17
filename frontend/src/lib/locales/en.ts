@@ -55,6 +55,7 @@ const en = {
   'tree.compaction': 'Compaction',
   'tree.current': 'current',
   'composer.mentions': 'Files and folders',
+  'composer.modelMentions': 'Models',
   'composer.queuedNow': 'now',
   'composer.queuedLater': 'later',
   'composer.placeholder': 'Ask omp anything…',

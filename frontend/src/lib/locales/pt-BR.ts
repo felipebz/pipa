@@ -49,6 +49,7 @@ const ptBR: Record<Key, string> = {
   'tree.compaction': 'Compactação',
   'tree.current': 'atual',
   'composer.mentions': 'Arquivos e pastas',
+  'composer.modelMentions': 'Modelos',
   'composer.queuedNow': 'agora',
   'composer.queuedLater': 'depois',
   'composer.placeholder': 'Pergunte ou peça algo ao omp…',

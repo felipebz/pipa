@@ -156,7 +156,7 @@ func (x *SessionIndex) Refresh() bool {
 // sessionCacheVersion changes with the cache's format and whenever
 // readSummary reads sessions differently: a cache of another version is
 // ignored.
-const sessionCacheVersion = 1
+const sessionCacheVersion = 2
 
 type sessionCache struct {
 	Version int             `json:"version"`
