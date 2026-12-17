@@ -15,6 +15,8 @@ export interface Msg {
   attribution?: string
   customType?: string
   display?: boolean
+  /** fileMention: the files omp read for the @ mentions of the next prompt */
+  files?: { path: string; skippedReason?: string }[]
 }
 
 export interface ToolRun {
@@ -63,6 +65,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     attribution: m?.attribution,
     customType: m?.customType,
     display: m?.display,
+    files: Array.isArray(m?.files) ? m.files.map((f: any) => ({ path: String(f?.path ?? ''), skippedReason: f?.skippedReason })) : undefined,
   }
 }
 

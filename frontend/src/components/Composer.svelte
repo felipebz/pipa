@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
-  import { call } from '../lib/bridge'
+  import { call, svc } from '../lib/bridge'
+  import { insertMention, mentionAt } from '../lib/mentions'
+  import { caretOffset } from '../lib/caret'
   import { bytes, money, tokens } from '../lib/format'
   import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams } from '../lib/images'
   import Icon from './Icon.svelte'
@@ -66,6 +68,62 @@
     sel = 0
   })
 
+  // @ mentions: the files and folders matching what follows the @ at the caret.
+  let caret = $state(0)
+  let hits = $state<{ path: string; dir: boolean }[]>([])
+  let msel = $state(0)
+  /** the @ whose popup Esc closed; it stays closed while the caret is in that mention */
+  let dismissed = $state<number | null>(null)
+  let popLeft = $state(0)
+  const mention = $derived(tab.blocked ? null : mentionAt(text, caret))
+  const mentionOpen = $derived(!!mention && dismissed !== mention.start && hits.length > 0)
+  let searches = 0
+
+  function syncCaret() {
+    if (ta) caret = ta.selectionStart
+  }
+
+  $effect(() => {
+    const m = mention
+    if (!m || dismissed === m.start) {
+      if (!m) dismissed = null
+      hits = []
+      return
+    }
+    const n = ++searches
+    const timer = setTimeout(() => {
+      svc.MentionCandidates(tab.id, m.query).then(
+        (r) => {
+          if (n !== searches) return
+          hits = r ?? []
+          msel = 0
+        },
+        () => n === searches && (hits = []),
+      )
+    }, 60)
+    return () => clearTimeout(timer)
+  })
+
+  // The popup sits over the @, kept inside the box.
+  $effect(() => {
+    if (!mentionOpen || !ta || !mention) return
+    const box = ta.closest('.box') as HTMLElement
+    const x = caretOffset(ta, mention.start).left + ta.getBoundingClientRect().left - box.getBoundingClientRect().left
+    popLeft = Math.max(0, Math.min(x - 8, box.clientWidth - 440))
+  })
+
+  function chooseMention(hit: { path: string; dir: boolean }) {
+    if (!mention) return
+    const r = insertMention(text, mention, hit.path, hit.dir)
+    text = r.text
+    caret = r.caret
+    queueMicrotask(() => {
+      ta.focus()
+      ta.setSelectionRange(r.caret, r.caret)
+      resize()
+    })
+  }
+
   function resize() {
     if (!ta) return
     ta.style.height = 'auto'
@@ -111,6 +169,23 @@
   }
 
   function key(e: KeyboardEvent) {
+    if (mentionOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        msel = (msel + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length
+        e.preventDefault()
+        return
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
+        chooseMention(hits[msel])
+        e.preventDefault()
+        return
+      }
+      if (e.key === 'Escape') {
+        dismissed = mention!.start
+        e.preventDefault()
+        return
+      }
+    }
     if (slash.length) {
       if (e.key === 'ArrowDown') {
         sel = (sel + 1) % slash.length
@@ -211,6 +286,17 @@
         {/each}
       </div>
     {/if}
+    {#if mentionOpen}
+      <div class="slash mention" style:left="{popLeft}px" role="listbox" aria-label={t('composer.mentions')}>
+        {#each hits as h, i (h.path)}
+          {@const cut = h.path.lastIndexOf('/') + 1}
+          <button class="srow" class:sel={i === msel} role="option" aria-selected={i === msel} onmouseenter={() => (msel = i)} onmousedown={(e) => e.preventDefault()} onclick={() => chooseMention(h)}>
+            <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
+            <span class="mono ellipsis"><span class="faint">{h.path.slice(0, cut)}</span>{h.path.slice(cut)}{h.dir ? '/' : ''}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     {#if tab.attachments.length}
       <div class="thumbs">
         {#each tab.attachments as a, i (i)}
@@ -228,8 +314,14 @@
         data-composer
         bind:this={ta}
         bind:value={text}
-        oninput={resize}
+        oninput={() => {
+          resize()
+          syncCaret()
+        }}
         onkeydown={key}
+        onkeyup={syncCaret}
+        onclick={syncCaret}
+        onselect={syncCaret}
         onpaste={paste}
         rows="1"
         placeholder={tab.busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
@@ -488,6 +580,18 @@
   }
   .srow.sel {
     background: var(--bg-active);
+  }
+  .mention {
+    right: auto;
+    width: 440px;
+    max-width: 100%;
+  }
+  .mention .srow {
+    align-items: center;
+  }
+  .ico {
+    display: flex;
+    flex: none;
   }
   .backdrop {
     position: fixed;

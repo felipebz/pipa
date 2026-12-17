@@ -22,6 +22,7 @@ const ptBR: Record<Key, string> = {
   'chat.working': 'Trabalhando…',
   'chat.jump': '↓ Ir para o fim',
 
+  'composer.mentions': 'Arquivos e pastas',
   'composer.queuedNow': 'agora',
   'composer.queuedLater': 'depois',
   'composer.placeholder': 'Pergunte ou peça algo ao omp…',
@@ -70,6 +71,9 @@ const ptBR: Record<Key, string> = {
   'md.caution': 'Cuidado',
   'md.insight': 'Observação',
   'md.details': 'Detalhes',
+  'message.mentionBinary': 'binário, não lido',
+  'message.mentionTooLarge': 'grande demais, não lido',
+  'message.attached': 'Anexou:',
   'message.internal': 'Mensagem interna do omp',
   'message.attachment': 'anexo',
   'message.thinkingLive': 'Pensando…',

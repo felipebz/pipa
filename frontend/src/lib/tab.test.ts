@@ -380,6 +380,20 @@ describe('sending images', () => {
   })
 })
 
+test('the files omp read for @ mentions follow the prompt, live and reopened', async () => {
+  for (const name of ['mention', 'reopen-mention']) {
+    const tab = await play(name)
+    const msgs = tab.transcript.messages
+    const i = msgs.findIndex((m) => m.role === 'fileMention')
+    expect(msgs[i - 1]?.role, name).toBe('user')
+    expect(msgs[i].files, name).toEqual([
+      { path: 'notes.md', skippedReason: undefined },
+      { path: 'my docs/plan.md', skippedReason: undefined },
+      { path: 'blob.bin', skippedReason: 'tooLarge' },
+    ])
+  }
+})
+
 test('reopen loads the saved transcript', async () => {
   const tab = await play('reopen-edit')
   expect(tab.loading).toBe(false)

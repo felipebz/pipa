@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/felipebz/pipa/internal/agent"
+	"github.com/felipebz/pipa/internal/fileindex"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -79,15 +80,17 @@ type AppInfo struct {
 
 // OmpService is the bridge between the UI and the omp processes.
 type OmpService struct {
-	mu      sync.Mutex
-	tabs    map[string]*agent.Tab
+	mu   sync.Mutex
+	tabs map[string]*agent.Tab
+	// indexes holds each tab's folder listing for @ mentions.
+	indexes map[string]*fileindex.Index
 	nextID  atomic.Uint64
 	state   *persisted
 	closing closeGate
 }
 
 func NewOmpService() *OmpService {
-	return &OmpService{tabs: map[string]*agent.Tab{}, state: loadPersisted()}
+	return &OmpService{tabs: map[string]*agent.Tab{}, indexes: map[string]*fileindex.Index{}, state: loadPersisted()}
 }
 
 func (s *OmpService) ServiceShutdown() error {
@@ -192,6 +195,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile string) (TabInfo, error) 
 	}
 	s.mu.Lock()
 	s.tabs[id] = tab
+	s.indexes[id] = fileindex.New(cwd)
 	s.mu.Unlock()
 	s.state.addRecent(cwd, tab.Profile)
 	return TabInfo{ID: id, Cwd: cwd, Profile: tab.Profile, State: trimState(state)}, nil
@@ -202,10 +206,24 @@ func (s *OmpService) CloseTab(id string) {
 	s.mu.Lock()
 	tab := s.tabs[id]
 	delete(s.tabs, id)
+	delete(s.indexes, id)
 	s.mu.Unlock()
 	if tab != nil {
 		tab.Close()
 	}
+}
+
+// MentionCandidates lists the files and folders of a tab's folder that match
+// query, best first, for @ mentions: paths relative to the folder, with
+// forward slashes.
+func (s *OmpService) MentionCandidates(id, query string) ([]fileindex.Entry, error) {
+	s.mu.Lock()
+	ix := s.indexes[id]
+	s.mu.Unlock()
+	if ix == nil {
+		return nil, fmt.Errorf("no tab %s", id)
+	}
+	return ix.Search(query, 50), nil
 }
 
 // RestartTab starts omp again in a tab whose process stopped for good.

@@ -246,7 +246,8 @@ describe('incremental streaming stays consistent', () => {
       check(msg, end.get(id), done, `${name} frame ${n} (${ev?.type ?? e.type})`)
       if (e.type === 'message_end') {
         expect(msg.streaming).toBe(false)
-        expect(msg.content).toEqual(end.get(id))
+        // A message without content (fileMention) has an empty one.
+        expect(msg.content).toEqual(end.get(id) ?? [])
       }
     })
   })

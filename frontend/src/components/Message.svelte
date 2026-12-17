@@ -8,6 +8,9 @@
   import Tail from './Tail.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import { dataUrl } from '../lib/images'
+  import { getContext } from 'svelte'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { svc, errorText } from '../lib/bridge'
 
   let {
     msg,
@@ -26,6 +29,11 @@
   const images = $derived(Array.isArray(msg.content) ? msg.content.filter((b: any) => b?.type === 'image') : [])
   let copied = $state(false)
   let viewing = $state<string | null>(null)
+
+  const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
+  function openMentioned(path: string) {
+    if (conversation) svc.OpenPath(conversation.cwd(), path).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
+  }
 
   function copyAll() {
     void navigator.clipboard.writeText(contentText(msg.content))
@@ -78,6 +86,20 @@
       </div>
     {/if}
   </div>
+{:else if msg.role === 'fileMention' && msg.files?.length}
+  <div class="mentioned faint">
+    {t('message.attached')}
+    {#each msg.files as f, i (i)}
+      <span
+        ><button
+          class="link mono"
+          onclick={() => openMentioned(f.path)}
+          title={f.skippedReason ? t(f.skippedReason === 'tooLarge' ? 'message.mentionTooLarge' : 'message.mentionBinary') : f.path}
+          >{f.path}</button
+        >{#if f.skippedReason}*{/if}{#if i < msg.files.length - 1},{/if}</span
+      >
+    {/each}
+  </div>
 {:else if msg.role === 'command'}
   <pre class="note command mono selectable">{msg.content}</pre>
 {:else if msg.role === 'error'}
@@ -94,6 +116,22 @@
 {/if}
 
 <style>
+  .mentioned {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 6px;
+    /* right under the prompt it belongs to */
+    margin: -8px 0 16px;
+    font-size: var(--fs-xs);
+  }
+  .mentioned .link {
+    color: var(--accent-2);
+    font-size: inherit;
+  }
+  .mentioned .link:hover {
+    text-decoration: underline;
+  }
   .user {
     display: flex;
     justify-content: flex-end;

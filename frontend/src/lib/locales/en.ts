@@ -28,6 +28,7 @@ const en = {
   'chat.jump': '↓ Jump to latest',
 
   // Composer
+  'composer.mentions': 'Files and folders',
   'composer.queuedNow': 'now',
   'composer.queuedLater': 'later',
   'composer.placeholder': 'Ask omp anything…',
@@ -78,6 +79,9 @@ const en = {
   'md.caution': 'Caution',
   'md.insight': 'Insight',
   'md.details': 'Details',
+  'message.mentionBinary': 'binary, not read',
+  'message.mentionTooLarge': 'too large, not read',
+  'message.attached': 'Attached:',
   'message.internal': 'Internal omp message',
   'message.attachment': 'attachment',
   'message.thinkingLive': 'Thinking…',

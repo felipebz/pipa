@@ -1,0 +1,128 @@
+package fileindex
+
+import (
+	"bufio"
+	"os"
+	"path"
+	"strings"
+)
+
+// rule is one line of a .gitignore, scoped to the folder the file is in.
+type rule struct {
+	// base is the folder of the .gitignore, relative to the index root ("" at the root).
+	base     string
+	segs     []string
+	negate   bool
+	dirOnly  bool
+	anchored bool
+}
+
+// parseIgnore reads the rules of a .gitignore (or .git/info/exclude) whose
+// patterns are relative to base. A missing file has no rules.
+func parseIgnore(file, base string) []rule {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var rules []rule
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		if r, ok := parseRule(sc.Text(), base); ok {
+			rules = append(rules, r)
+		}
+	}
+	return rules
+}
+
+func parseRule(line, base string) (rule, bool) {
+	line = strings.TrimRight(line, "\r")
+	// Trailing spaces are ignored unless escaped.
+	for strings.HasSuffix(line, " ") && !strings.HasSuffix(line, `\ `) {
+		line = line[:len(line)-1]
+	}
+	if line == "" || strings.HasPrefix(line, "#") {
+		return rule{}, false
+	}
+	r := rule{base: base}
+	if strings.HasPrefix(line, "!") {
+		r.negate = true
+		line = line[1:]
+	} else if strings.HasPrefix(line, `\!`) || strings.HasPrefix(line, `\#`) {
+		line = line[1:]
+	}
+	if strings.HasSuffix(line, "/") {
+		r.dirOnly = true
+		line = strings.TrimRight(line, "/")
+	}
+	if strings.HasPrefix(line, "/") {
+		r.anchored = true
+		line = strings.TrimLeft(line, "/")
+	}
+	if strings.Contains(line, "/") {
+		r.anchored = true
+	}
+	if line == "" {
+		return rule{}, false
+	}
+	r.segs = strings.Split(line, "/")
+	return r, true
+}
+
+// match reports whether the rule matches rel (slash-separated, relative to the index root).
+func (r rule) match(rel string, dir bool) bool {
+	if r.dirOnly && !dir {
+		return false
+	}
+	sub := rel
+	if r.base != "" {
+		if !strings.HasPrefix(rel, r.base+"/") {
+			return false
+		}
+		sub = rel[len(r.base)+1:]
+	}
+	if !r.anchored {
+		// A pattern without a slash matches the name at any depth.
+		ok, _ := path.Match(r.segs[0], path.Base(sub))
+		return ok
+	}
+	return matchSegs(r.segs, strings.Split(sub, "/"))
+}
+
+// matchSegs matches path segments against pattern segments, where "**"
+// stands for any number of segments.
+func matchSegs(pat, segs []string) bool {
+	for len(pat) > 0 {
+		if pat[0] == "**" {
+			rest := pat[1:]
+			if len(rest) == 0 {
+				return true
+			}
+			for i := 0; i <= len(segs); i++ {
+				if matchSegs(rest, segs[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(segs) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(pat[0], segs[0]); !ok {
+			return false
+		}
+		pat, segs = pat[1:], segs[1:]
+	}
+	return len(segs) == 0
+}
+
+// ignored applies rules in order; the last one that matches decides.
+func ignored(rules []rule, rel string, dir bool) bool {
+	out := false
+	for _, r := range rules {
+		if r.match(rel, dir) {
+			out = !r.negate
+		}
+	}
+	return out
+}
