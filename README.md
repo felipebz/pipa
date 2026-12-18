@@ -16,7 +16,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Search the messages of saved conversations from the list's filter.
 - Streaming chat with reasoning and Markdown with syntax highlighting.
 - Tool cards: shell output, edit diffs, written files, searches, and more.
-- Subagent panel: live list of agents spawned by the `task` tool, their transcripts in real time, steering and cancellation.
+- Subagent panel: live list of agents spawned by the `task` tool, with the model and reasoning level each runs on and its task, their transcripts in real time, steering and cancellation.
 - Tool approvals show what they approve (an edit's diff, the file a write makes, the whole shell command, the code a nested call runs in, the subagents a task starts, which then run without asking) and mark the waiting tool card; `ask` forms and extension dialogs too.
 - The tab's tool approval mode in the header, with Yolo flagged; change it for that tab only or as the profile's default, and forget what "Ask and remember" remembered.
 - Model picker with roles, reasoning level, context usage, and cost.

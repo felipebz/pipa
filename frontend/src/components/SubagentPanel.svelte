@@ -10,7 +10,9 @@
   import { addNote } from '../lib/transcript'
   import { setContext } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
-  import { approvalWaits, type ApprovalWaits } from '../lib/permission'
+  import { approvalWaits, taskItems, type ApprovalWaits } from '../lib/permission'
+  import { subagentRun } from '../lib/subagents'
+  import Markdown from './Markdown.svelte'
 
   let {
     tab,
@@ -62,6 +64,17 @@
     if (Array.isArray(out) && out.length) return String(out[out.length - 1])
     return s.description ?? s.assignment ?? s.task ?? ''
   }
+
+  // What the parent's task call asked for this subagent: its model, effort,
+  // isolation and task text, for subagents whose progress does not say.
+  const spawn = $derived.by(() => {
+    if (!current?.parentToolCallId) return undefined
+    const items = taskItems(tab.transcript.tools[current.parentToolCallId]?.args)
+    return items.find((i) => i.name === current.id) ?? items[current.index]
+  })
+  const info = $derived(current ? subagentRun(current.progress, spawn, current.transcript) : null)
+  // The assignment as the parent wrote it; omp's `task` wraps it in its template.
+  const taskText = $derived(current ? (current.assignment ?? spawn?.text ?? current.task ?? '') : '')
 
   $effect(() => {
     if (selected) void tab.loadSubagentTranscript(selected)
@@ -123,16 +136,25 @@
     <div class="detail">
       <div class="meta">
         <span class="chip mono">{current.agent || 'task'}</span>
+        {#if info?.model}
+          <span class="chip mono model ellipsis" class:fallback={info.fallback} title={info.fallback ? t('subagents.fallback', { asked: info.askedModel ?? '' }) : info.model}>{info.model}</span>
+        {/if}
+        {#if info?.thinking}<span class="faint small">{t('subagents.thinking', { level: info.thinking })}</span>{/if}
+        {#if info?.isolated}<span class="faint small">{t('subagents.isolated')}</span>{/if}
         <span class="faint small">{elapsed(current)}</span>
         {#if current.progress?.cost}<span class="faint small">{money(current.progress.cost)}</span>{/if}
-        {#if current.progress?.contextTokens}<span class="faint small">{t('subagents.contextTokens', { n: tokens(current.progress.contextTokens) })}</span>{/if}
+        {#if info?.contextTokens}
+          <span class="faint small">
+            {info.contextWindow ? t('subagents.contextOf', { n: tokens(info.contextTokens), max: tokens(info.contextWindow) }) : t('subagents.contextTokens', { n: tokens(info.contextTokens) })}
+          </span>
+        {/if}
         <span class="spacer"></span>
         {#if running(current)}<button class="btn danger" onclick={() => cancel(current.id)}>{t('subagents.cancel')}</button>{/if}
       </div>
-      {#if current.assignment || current.task}
-        <details class="assignment">
+      {#if taskText}
+        <details class="assignment" open>
           <summary>{t('subagents.task')}</summary>
-          <div class="selectable">{current.assignment ?? current.task}</div>
+          <div class="task-body"><Markdown text={taskText} /></div>
         </details>
       {/if}
       <div class="tbox">
@@ -260,7 +282,8 @@
   .meta {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
     padding: 8px 12px;
     flex: none;
   }
@@ -274,11 +297,28 @@
     cursor: pointer;
     color: var(--text-faint);
   }
-  .assignment div {
-    white-space: pre-wrap;
-    max-height: 140px;
+  /* The task as the parent wrote it, rendered: a card of its own, set apart
+     from the transcript below; up to a third of the panel, then it scrolls. */
+  .task-body {
+    max-height: 34vh;
     overflow: auto;
-    padding-top: 4px;
+    margin-top: 4px;
+    padding: 6px 12px 8px;
+    color: var(--text);
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--accent-2);
+    border-radius: var(--radius);
+  }
+  .assignment[open] {
+    margin-bottom: 10px;
+  }
+  .model {
+    min-width: 0;
+    max-width: 220px;
+  }
+  .model.fallback {
+    color: var(--warn);
   }
   .tbox {
     flex: 1;

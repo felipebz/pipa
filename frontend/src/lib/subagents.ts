@@ -25,6 +25,9 @@ export interface HistorySubagent {
   startedAt: number
   durationMs?: number
   cost?: number
+  /** the model it ran on and its reasoning level, as its progress says */
+  model?: string
+  thinking?: string
 }
 
 type Rec = Record<string, unknown>
@@ -72,6 +75,8 @@ export function subagentsFromHistory(messages: unknown[]): HistorySubagent[] {
           startedAt: at,
           durationMs: background ? undefined : num(p.durationMs),
           cost: background ? undefined : num(p.cost),
+          model: str(p.resolvedModel),
+          thinking: str(p.resolvedThinkingLevel),
         })
       }
       for (const r of recs(details.results)) {
@@ -91,6 +96,8 @@ export function subagentsFromHistory(messages: unknown[]): HistorySubagent[] {
           startedAt: at,
           durationMs: num(r.durationMs) ?? prev?.durationMs,
           cost: (isRec(usage?.cost) ? num(usage.cost.total) : undefined) ?? prev?.cost,
+          model: str(r.resolvedModel) ?? str(r.model) ?? prev?.model,
+          thinking: str(r.resolvedThinkingLevel) ?? prev?.thinking,
         })
       }
     } else if (m.role === 'custom' && m.customType === 'async-result' && isRec(details)) {
@@ -107,4 +114,38 @@ export function subagentsFromHistory(messages: unknown[]): HistorySubagent[] {
     }
   }
   return [...byId.values()]
+}
+
+/** What a subagent runs with, as its panel shows it. */
+export interface SubagentRun {
+  /** the model it ran on; omp's choice when the task did not name one */
+  model?: string
+  /** omp fell back to another model than the one asked for */
+  fallback: boolean
+  thinking?: string
+  /** the model and effort the task asked for, when it did */
+  askedModel?: string
+  askedEffort?: string
+  isolated: boolean
+  contextTokens?: number
+  contextWindow?: number
+}
+
+/**
+ * A subagent's model and reasoning: what omp resolved (its progress), else
+ * the model of its last reply, else what the task asked for.
+ */
+export function subagentRun(progress: unknown, spawn: { model?: string; effort?: string; isolated: boolean } | undefined, transcript: { messages: { role: string; model?: string }[] }): SubagentRun {
+  const p = isRec(progress) ? progress : {}
+  const replied = transcript.messages.findLast((m) => m.role === 'assistant' && m.model)?.model
+  return {
+    model: str(p.resolvedModel) ?? replied ?? spawn?.model,
+    fallback: p.resolvedModelIsFallback === true,
+    thinking: str(p.resolvedThinkingLevel) ?? spawn?.effort,
+    askedModel: spawn?.model,
+    askedEffort: spawn?.effort,
+    isolated: spawn?.isolated ?? false,
+    contextTokens: num(p.contextTokens),
+    contextWindow: num(p.contextWindow),
+  }
 }

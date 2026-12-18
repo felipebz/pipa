@@ -279,14 +279,15 @@ export class TabState {
       for (const s of list?.subagents ?? list ?? []) this.upsertSubagent(s)
       for (const h of subagentsFromHistory(msgs ?? [])) {
         if (this.subagents[h.id]) continue
-        const { durationMs, cost, startedAt, ...rest } = h
+        const { durationMs, cost, model, thinking, startedAt, ...rest } = h
         this.subagents[h.id] = {
           ...rest,
           fromHistory: true,
           transcript: newTranscript(),
           startedAt,
           endedAt: durationMs != null ? startedAt + durationMs : undefined,
-          progress: { durationMs, cost },
+          // The fields the live progress has for them.
+          progress: { durationMs, cost, resolvedModel: model, resolvedThinkingLevel: thinking },
         }
       }
     } catch (e) {

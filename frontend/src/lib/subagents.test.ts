@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { history } from './__fixtures__/recordings'
-import { subagentsFromHistory } from './subagents'
+import { subagentRun, subagentsFromHistory } from './subagents'
 
 test('background tasks take their final status from the async-result message', () => {
   const list = subagentsFromHistory(history('reopen-subagents'))
@@ -46,4 +46,33 @@ test('foreground tasks take status, duration and cost from details.results', () 
     { id: 'Broken', agent: 'explore', status: 'failed', durationMs: 2500, cost: 0.03, parentToolCallId: 'call_1', startedAt: 1000 },
     { id: 'Stopped', agent: 'explore', status: 'aborted', durationMs: 2500, cost: 0.03, parentToolCallId: 'call_1', startedAt: 1000 },
   ])
+})
+
+test('a foreground task keeps the model and reasoning it ran with', () => {
+  const list = subagentsFromHistory([
+    {
+      role: 'toolResult', toolName: 'task', toolCallId: 'call_1', timestamp: 1000,
+      details: { results: [{ index: 0, id: 'Ok', agent: 'task', exitCode: 0, resolvedModel: 'anthropic/claude-x', resolvedThinkingLevel: 'high' }] },
+    },
+  ])
+  expect(list.map(({ model, thinking }) => ({ model, thinking }))).toEqual([{ model: 'anthropic/claude-x', thinking: 'high' }])
+})
+
+describe('what a subagent runs with', () => {
+  const none = { messages: [] }
+  test("omp's resolved model and reasoning win over what the task asked", () => {
+    const run = subagentRun(
+      { resolvedModel: 'p/b', resolvedThinkingLevel: 'low', resolvedModelIsFallback: true, contextTokens: 1200, contextWindow: 200000 },
+      { model: 'p/a', effort: 'hi', isolated: true },
+      none,
+    )
+    expect(run).toEqual({ model: 'p/b', fallback: true, thinking: 'low', askedModel: 'p/a', askedEffort: 'hi', isolated: true, contextTokens: 1200, contextWindow: 200000 })
+  })
+
+  test('without progress: the model of its last reply, else what the task asked', () => {
+    const replies = { messages: [{ role: 'assistant', model: 'p/old' }, { role: 'user' }, { role: 'assistant', model: 'p/new' }] }
+    expect(subagentRun(undefined, { model: 'p/a', effort: 'med', isolated: false }, replies)).toMatchObject({ model: 'p/new', thinking: 'med', fallback: false })
+    expect(subagentRun(undefined, { model: 'p/a', isolated: false }, none)).toMatchObject({ model: 'p/a', thinking: undefined })
+    expect(subagentRun(undefined, undefined, none)).toMatchObject({ model: undefined, isolated: false })
+  })
 })
