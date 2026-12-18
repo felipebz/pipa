@@ -697,7 +697,10 @@ export class TabState {
         this.busy = true
         this.tracker.sent()
       }
-      await call(this.id, 'prompt', promptParams(text, images, mode))
+      const r = (await call(this.id, 'prompt', promptParams(text, images, mode))) as { agentInvoked?: boolean } | null
+      // A slash command omp ran itself (/shake, /compact) starts no turn, so no
+      // frame says it is over.
+      if (r?.agentInvoked === false) void this.refresh()
     } catch (e) {
       addNote(this.transcript, 'error', errorText(e))
       void this.refresh()
