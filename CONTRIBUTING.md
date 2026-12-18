@@ -17,7 +17,7 @@ XDG_CONFIG_HOME=/tmp/omp-dev/config PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_
 
 With named omp profiles, open the tab with the default one: `PI_CODING_AGENT_DIR` moves only that one.
 
-To look at a real conversation in such a pipa, copy it with `node frontend/scripts/copy-session.mjs <session.jsonl> <agent dir> <throwaway folder>`, never by hand. omp leases a session by its id across the machine, whatever the agent folder: while a plain copy is open, the omp that has the original open moves the real conversation to a new file.
+Reproduce a problem with the fake model in a throwaway folder, adding a message it understands when none fits. Only when that cannot show it, look at a real conversation: copy it with `node frontend/scripts/copy-session.mjs <session.jsonl> <agent dir> <throwaway folder>`, never by hand. omp leases a session by its id across the machine, whatever the agent folder: while a plain copy is open, the omp that has the original open moves the real conversation to a new file.
 
 ## Recording a test scenario
 
