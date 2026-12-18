@@ -753,8 +753,9 @@ describe('changes', () => {
         list(file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '1')),
         list(file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '2')),
       ]
-      for (const r of reads) vi.mocked(svc.Changes).mockResolvedValueOnce(r)
-      const tab = new TabState('tab-1', '/work/proj', {})
+      // Only this tab gets the reads: a tab from an earlier test may still read on a real timer.
+      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-changes' ? reads.shift()! : list())) as typeof svc.Changes)
+      const tab = new TabState('tab-changes', '/work/proj', {})
       tab.refreshChanges(0)
       await vi.runAllTimersAsync()
 
@@ -780,7 +781,7 @@ describe('changes', () => {
       expect([...tab.agentWritten].sort()).toEqual(['fmt.go', 'gen.go'])
     } finally {
       vi.useRealTimers()
-      vi.mocked(svc.Changes).mockReset()
+      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
     }
   })
 })
