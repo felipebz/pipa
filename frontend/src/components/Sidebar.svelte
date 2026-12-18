@@ -14,6 +14,7 @@
   let {
     tabs,
     active,
+    opening,
     sessions,
     folder,
     bucket,
@@ -32,6 +33,8 @@
   }: {
     tabs: TabState[]
     active: string | null
+    /** the saved conversation being opened, null for none */
+    opening: string | null
     sessions: any[]
     folder: string
     /** The folder omp keeps the active tab's sessions in. */
@@ -274,6 +277,7 @@
       <div
         class="item"
         class:asking={confirming === s.file}
+        class:opening={!!opening && samePath(opening, s.file)}
         role="button"
         tabindex="0"
         onclick={() => editing !== s.file && confirming !== s.file && busy !== s.file && onOpenSession(s)}
@@ -332,7 +336,7 @@
             </div>
           {/if}
         </div>
-        {#if busy === s.file}
+        {#if busy === s.file || (opening && samePath(opening, s.file))}
           <Kite size={10} flying />
         {:else if editing !== s.file && confirming !== s.file}
           <span class="actions">
@@ -491,7 +495,8 @@
   .item:hover,
   .item:focus-visible,
   .item:has(:focus-visible),
-  .item.asking {
+  .item.asking,
+  .item.opening {
     --row-bg: var(--bg-hover);
     background: var(--row-bg);
   }
@@ -499,6 +504,9 @@
     --row-bg: var(--bg-active);
     background: var(--row-bg);
     box-shadow: inset 2px 0 var(--accent);
+  }
+  .item.opening {
+    box-shadow: inset 2px 0 var(--accent-2);
   }
   /* Shown over the end of the row instead of keeping room for it. */
   .actions {

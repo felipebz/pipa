@@ -19,7 +19,7 @@
     type SessionSummary,
   } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
-  import { dirname, samePath, shortPath } from './lib/paths'
+  import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
   import { defaultNotifySettings, route, type AttentionEvent, type NotifySettings } from './lib/attention'
@@ -52,7 +52,8 @@
   let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
   const multiProfile = $derived(showProfiles(profiles))
   let info = $state<any>({})
-  let opening = $state(false)
+  /** the tab being opened: omp starting and, for a saved conversation, reading it */
+  let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
   let globalError = $state('')
   /** the side panel on show: subagents, the changes, side questions, or none */
   let side = $state<'subagents' | 'changes' | 'btw' | null>('subagents')
@@ -176,7 +177,8 @@
     // now: the draft in the composer is the active tab's until the new tab shows.
     const prev = active
     const replace = !!sessionFile && !!prev && untouched(prev)
-    opening = true
+    const known = sessionFile ? sessions.find((s) => samePath(s.file, sessionFile)) : undefined
+    opening = { cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) }
     globalError = ''
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile)
@@ -195,7 +197,7 @@
       globalError = errorText(e)
       if (active) active.toast('error', globalError)
     } finally {
-      opening = false
+      opening = null
       void refreshLists()
     }
   }
@@ -434,6 +436,7 @@
     <Sidebar
       {tabs}
       active={activeId}
+      opening={opening?.file ?? null}
       {sessions}
       folder={active?.cwd ?? ''}
       bucket={dirname(active?.state?.sessionFile ?? '')}
@@ -573,7 +576,12 @@
       <ConfirmClose busy={closing} onQuit={() => void svc.Quit()} onCancel={() => (closing = null)} />
     {/if}
     {#if opening}
-      <div class="opening"><Kite size={10} flying /> {t('app.starting')}</div>
+      <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
+      <div class="opening" role="status">
+        <Kite size={22} flying />
+        <div class="title ellipsis">{opening.file ? t('app.openingConversation', { title: opening.title }) : t('app.starting')}</div>
+        <div class="faint mono small ellipsis">{shortPath(opening.cwd, info.home ?? '')}</div>
+      </div>
     {/if}
     {#if active && !chooser}
       <div class="dropzone" class:show={dragging}>
@@ -738,16 +746,22 @@
   }
   .opening {
     position: absolute;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
+    inset: 0;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 8px;
-    background: var(--bg-elev2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 8px 14px;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 40px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
     z-index: 60;
+  }
+  .opening .title {
+    max-width: 100%;
+    font-size: var(--fs-prose);
+  }
+  .opening .small {
+    max-width: 100%;
+    font-size: var(--fs-xs);
   }
 </style>

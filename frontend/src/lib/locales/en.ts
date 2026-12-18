@@ -15,6 +15,7 @@ const en = {
   'app.reopen': 'Reopen',
   'app.openLink': 'Open link',
   'app.starting': 'Starting omp…',
+  'app.openingConversation': 'Opening {title}…',
   'app.pickFolder': 'Open project',
   'app.restarting': 'omp stopped; restarting (attempt {attempt} of {max})…',
   'app.restartingManual': 'Restarting omp…',

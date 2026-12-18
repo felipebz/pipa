@@ -11,6 +11,7 @@ const ptBR: Record<Key, string> = {
   'app.reopen': 'Reabrir',
   'app.openLink': 'Abrir link',
   'app.starting': 'Iniciando omp…',
+  'app.openingConversation': 'Abrindo {title}…',
   'app.pickFolder': 'Abrir projeto',
   'app.restarting': 'O omp caiu; reiniciando (tentativa {attempt} de {max})…',
   'app.restartingManual': 'Reiniciando o omp…',
