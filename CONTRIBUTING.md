@@ -10,8 +10,10 @@ Install the requirements listed in the [README](README.md). `wails3 dev` runs pi
 
 ```sh
 go run ./tools/fakemodel -agent-dir /tmp/omp-dev/agent &
-PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_OMP_ARGS="--model fake/fake-model" ./bin/pipa /tmp/some-project
+XDG_CONFIG_HOME=/tmp/omp-dev/config PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_OMP_ARGS="--model fake/fake-model" ./bin/pipa /tmp/some-project
 ```
+
+`XDG_CONFIG_HOME` (`APPDATA` on Windows) keeps pipa's own settings apart: it saves the open tabs there, and a test run would replace yours.
 
 With named omp profiles, open the tab with the default one: `PI_CODING_AGENT_DIR` moves only that one.
 

@@ -1,6 +1,16 @@
 // Thin typed layer over the Go service bindings.
 import { Events } from '@wailsio/runtime'
-import { OmpService, type DroppedImage, type SearchBatch, type SearchScope } from '../../bindings/github.com/felipebz/pipa'
+import {
+  OmpService,
+  type DroppedImage,
+  type DroppedTab,
+  type RestoredTabs,
+  type SavedTab,
+  type SavedTabs,
+  type SearchBatch,
+  type SearchScope,
+  type TabInfo,
+} from '../../bindings/github.com/felipebz/pipa'
 import type { SearchHit, SearchResult, SessionSummary } from '../../bindings/github.com/felipebz/pipa/internal/agent'
 
 export type Json = any
@@ -56,7 +66,7 @@ export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
 
-export type { DroppedImage, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary }
+export type { DroppedImage, DroppedTab, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedImage[]) => void): () => void {

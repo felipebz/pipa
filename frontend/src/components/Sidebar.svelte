@@ -10,6 +10,7 @@
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
+  import PrefsMenu from './PrefsMenu.svelte'
 
   let {
     tabs,
@@ -393,6 +394,7 @@
     <select class="lang" aria-label={tr('sidebar.language')} title={tr('sidebar.language')} value={i18n.locale} onchange={(e) => setLocale(e.currentTarget.value as Locale)}>
       {#each LOCALES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
     </select>
+    <PrefsMenu />
   </div>
 </nav>
 

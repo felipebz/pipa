@@ -1,4 +1,4 @@
-import { call, errorText, svc } from './bridge'
+import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
 import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, type ContextMark, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
@@ -32,6 +32,9 @@ interface RemovedQueued {
   images?: ImageContent[]
   imagesDropped?: boolean
 }
+
+/** The panels beside a tab's conversation. */
+export type SidePanel = 'subagents' | 'changes' | 'btw'
 
 export interface UiRequest {
   id: string
@@ -191,6 +194,10 @@ export class TabState {
 
   /** the omp profile the tab runs, "" for the default */
   profile: string
+  /** the side panel the tab shows, null for none */
+  side = $state<SidePanel | null>('subagents')
+  /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
+  dormant = $state.raw<SavedTab | null>(null)
 
   constructor(id: string, cwd: string, state: any, profile = '') {
     this.id = id
@@ -202,6 +209,7 @@ export class TabState {
   }
 
   get title(): string {
+    if (this.dormant) return this.dormant.title || t('tab.newConversation')
     if (this.state?.sessionName) return this.state.sessionName
     const first = this.transcript.messages.find((m) => m.role === 'user')
     if (first) return truncate(mentionText(contentText(first.content), first.mentions).split('\n')[0], 48)
@@ -677,6 +685,7 @@ export class TabState {
    * burst of edits or a focus change costs one git run.
    */
   refreshChanges(delay = 300, byAgent = false) {
+    if (this.dormant) return
     this.changesByAgent ||= byAgent
     clearTimeout(this.changesTimer)
     this.changesTimer = setTimeout(() => void this.readChanges(), delay)

@@ -15,10 +15,13 @@
     onSessionsChanged,
     errorText,
     type DroppedImage,
+    type DroppedTab,
     type SearchHit,
     type SessionSummary,
+    type TabInfo,
   } from './lib/bridge'
   import { TabState } from './lib/tab.svelte'
+  import { dormantTabs, snapshot } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
@@ -55,8 +58,6 @@
   /** the tab being opened: omp starting and, for a saved conversation, reading it */
   let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
   let globalError = $state('')
-  /** the side panel on show: subagents, the changes, side questions, or none */
-  let side = $state<'subagents' | 'changes' | 'btw' | null>('subagents')
   let selectedSub = $state<string | null>(null)
   let sidebarOpen = $state(true)
   /** the conversation tree of the active tab is open */
@@ -74,7 +75,55 @@
     void svc.CloseSeen()
     const working = tabs.filter((t) => t.working || t.ui.length > 0)
     if (working.length) closing = working
-    else void svc.Quit()
+    else void quit()
+  }
+
+  async function quit() {
+    await saveTabs()
+    void svc.Quit()
+  }
+
+  // The open tabs are saved after each change, for the next start to reopen
+  // them: not only at exit, which a crash or a shutdown skips.
+  /** the saved tabs are back in the window: saving before would forget them */
+  let restored = $state(false)
+  let savedTabs = ''
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  $effect(() => {
+    const data = JSON.stringify(snapshot(tabs, activeId))
+    if (!restored || data === savedTabs) return
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => void saveTabs(), 500)
+    return () => clearTimeout(saveTimer)
+  })
+
+  async function saveTabs() {
+    clearTimeout(saveTimer)
+    const data = snapshot(tabs, activeId)
+    const text = JSON.stringify(data)
+    if (!restored || text === savedTabs) return
+    savedTabs = text
+    try {
+      await svc.SaveTabs(data)
+    } catch {
+      savedTabs = ''
+    }
+  }
+
+  /** saved tabs that could not come back, said once a tab shows */
+  let dropped = $state<DroppedTab[]>([])
+  $effect(() => {
+    if (!dropped.length || !restored) return
+    const text = t('restore.dropped', { tabs: dropped.map(droppedText).join('; ') })
+    if (active && !active.dormant) active.toast('warning', text)
+    else if (tabs.length) return
+    else globalError = text
+    dropped = []
+  })
+
+  function droppedText(d: DroppedTab): string {
+    const name = d.title || basename(d.cwd)
+    return `${name} (${t(`restore.reason.${d.reason === 'profile' || d.reason === 'session' ? d.reason : 'folder'}`, { profile: d.profile })})`
   }
 
   // Frames for tabs that are still opening are held until the tab exists.
@@ -95,8 +144,15 @@
   }
 
   async function renameTab(tab: TabState, title: string) {
-    await call(tab.id, 'set_session_name', { name: title })
-    await tab.refresh()
+    if (tab.dormant) {
+      // Not started: its saved conversation takes the name.
+      if (!tab.dormant.session) return
+      const named = await svc.RenameSession(tab.dormant.session, title)
+      tab.dormant = { ...tab.dormant, title: named || title }
+    } else {
+      await call(tab.id, 'set_session_name', { name: title })
+      await tab.refresh()
+    }
     void refreshLists()
   }
 
@@ -126,9 +182,7 @@
       useSystemLocale(i.locale)
       if (i.ompError) globalError = i.ompError
     })
-    void (async () => {
-      for (const dir of (await svc.StartupFolders()) ?? []) await openTab(dir, '', await svc.FolderProfile(dir))
-    })()
+    void reopenTabs()
     void svc.NotifySettings().then((s) => (notifySettings = s))
     void refreshFocus()
     const offFrames = onFrames((id, frames) => {
@@ -165,6 +219,72 @@
     }
   })
 
+  /**
+   * Puts back the tabs open at the last exit, each in its place but none
+   * started: the one on show starts now, the others when they first show.
+   * Folders on the command line open after them.
+   */
+  async function reopenTabs() {
+    const r = await svc.RestoreTabs().catch(() => null)
+    const saved = r ? dormantTabs(r) : []
+    tabs.push(...saved)
+    const folders = (await svc.StartupFolders()) ?? []
+    if (!folders.length && r && r.active >= 0) activeId = saved[r.active]?.id ?? null
+    dropped = r?.dropped ?? []
+    restored = true
+    for (const dir of folders) await openTab(dir, '', await svc.FolderProfile(dir))
+  }
+
+  /** A tab for a started omp, given the frames that came before it. */
+  function adopt(r: TabInfo): TabState {
+    const tab = new TabState(r.id, r.cwd, r.state, r.profile)
+    tab.onAttention = (e) => void attend(tab, e)
+    for (const f of pending.get(r.id) ?? []) tab.handle(f)
+    pending.delete(r.id)
+    void tab.loadApproval()
+    return tab
+  }
+
+  /** why a reopened tab failed to start, by tab id: it waits for a retry */
+  let wakeFailed = $state<Record<string, string>>({})
+
+  // A reopened tab starts its omp the first time it shows.
+  $effect(() => {
+    const tab = active
+    if (tab?.dormant && !opening && !wakeFailed[tab.id]) untrack(() => void wake(tab))
+  })
+
+  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
+  async function wake(tab: TabState) {
+    const s = tab.dormant!
+    opening = { cwd: s.cwd, file: s.session ?? '', title: tab.title }
+    try {
+      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
+      const woken = adopt(r)
+      woken.side = tab.side
+      const i = tabs.findIndex((x) => x.id === tab.id)
+      if (i < 0) {
+        // Closed while it started.
+        void svc.CloseTab(r.id)
+        return
+      }
+      tabs[i] = woken
+      if (activeId === tab.id) activeId = woken.id
+      if (s.session) await woken.loadHistory()
+      else void woken.refresh()
+    } catch (e) {
+      wakeFailed = { ...wakeFailed, [tab.id]: errorText(e) }
+    } finally {
+      opening = null
+      void refreshLists()
+    }
+  }
+
+  function retryWake(tab: TabState) {
+    const { [tab.id]: _, ...rest } = wakeFailed
+    wakeFailed = rest
+  }
+
   async function openTab(cwd: string, sessionFile = '', profile = '') {
     if (opening) return
     chooser = null
@@ -176,20 +296,16 @@
     // A past conversation opened over a new one nobody used yet takes its place. Decided
     // now: the draft in the composer is the active tab's until the new tab shows.
     const prev = active
-    const replace = !!sessionFile && !!prev && untouched(prev)
+    const replace = !!sessionFile && !!prev && !prev.dormant && untouched(prev)
     const known = sessionFile ? sessions.find((s) => samePath(s.file, sessionFile)) : undefined
     opening = { cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) }
     globalError = ''
     try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile)
-      const tab = new TabState(r.id, r.cwd, r.state, r.profile)
-      tab.onAttention = (e) => void attend(tab, e)
+      const r = await svc.OpenTab(cwd, sessionFile, profile, '')
+      const tab = adopt(r)
       tabs.push(tab)
       activeId = tab.id
       selectedSub = null
-      for (const f of pending.get(r.id) ?? []) tab.handle(f)
-      pending.delete(r.id)
-      void tab.loadApproval()
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
       if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id)
@@ -330,7 +446,7 @@
   })
 
   function openSubagent(id: string) {
-    side = 'subagents'
+    if (active) active.side = 'subagents'
     selectedSub = id
   }
 
@@ -346,8 +462,8 @@
       void closeTab(activeId)
     } else if (k === 'b') {
       sidebarOpen = !sidebarOpen
-    } else if (k === 'j') {
-      side = side === 'subagents' ? null : 'subagents'
+    } else if (k === 'j' && active) {
+      active.side = active.side === 'subagents' ? null : 'subagents'
     } else if (/^[1-9]$/.test(k) && tabs[Number(k) - 1]) {
       activeId = tabs[Number(k) - 1].id
     } else {
@@ -360,7 +476,7 @@
   $effect(() => {
     const want = active?.sideRequest
     if (!want) return
-    side = want
+    active!.side = want
     active!.sideRequest = null
   })
 
@@ -369,7 +485,7 @@
   $effect(() => {
     if (active && active.subagentList.length && !seenSubs.has(active.id)) {
       seenSubs.add(active.id)
-      if (side !== 'changes' && side !== 'btw') side = 'subagents'
+      if (active.side !== 'changes' && active.side !== 'btw') active.side = 'subagents'
     }
   })
 
@@ -381,7 +497,7 @@
   // the files' bytes (attachDropped).
   let dragDepth = 0
   let dragging = $state(false)
-  const fileDrag = (e: DragEvent) => !!active && !chooser && !!e.dataTransfer?.types.includes('Files')
+  const fileDrag = (e: DragEvent) => !!active && !active.dormant && !chooser && !!e.dataTransfer?.types.includes('Files')
 
   function dragEnter(e: DragEvent) {
     if (!fileDrag(e)) return
@@ -472,6 +588,14 @@
         onOpen={(s) => openTab(s.cwd, s.file, s.profile)}
         onBack={() => (chooser = null)}
       />
+    {:else if active?.dormant}
+      <!-- A reopened tab starting its omp: the opening overlay shows; a failed start waits here for a retry. -->
+      {#if wakeFailed[active.id]}
+        <div class="closed wake">
+          <span class="selectable">{t('restore.failed', { error: wakeFailed[active.id] })}</span>
+          <button class="btn" onclick={() => retryWake(active)}>{t('app.reopen')}</button>
+        </div>
+      {/if}
     {:else if active}
       <header class="head">
         {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
@@ -485,15 +609,15 @@
         {/each}
         <button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
         <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
-        <button class="chip" class:on={side === 'btw'} onclick={() => (side = side === 'btw' ? null : 'btw')} title={t('btw.hint')}>
+        <button class="chip" class:on={active.side === 'btw'} onclick={() => (active.side = active.side === 'btw' ? null : 'btw')} title={t('btw.hint')}>
           {t('btw.chip')}
           {#if active.btwRunning}<span class="count">…</span>{/if}
         </button>
-        <button class="chip" class:on={side === 'changes'} onclick={() => (side = side === 'changes' ? null : 'changes')} title={t('changes.hint')}>
+        <button class="chip" class:on={active.side === 'changes'} onclick={() => (active.side = active.side === 'changes' ? null : 'changes')} title={t('changes.hint')}>
           {t('changes.title')}
           {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}<span class="faint">{active.changes?.repo ? active.shownChanges.length : active.touched.size}</span>{/if}
         </button>
-        <button class="chip" class:on={side === 'subagents'} onclick={() => (side = side === 'subagents' ? null : 'subagents')} title={t('app.subagentsHint')}>
+        <button class="chip" class:on={active.side === 'subagents'} onclick={() => (active.side = active.side === 'subagents' ? null : 'subagents')} title={t('app.subagentsHint')}>
           {t('app.subagents')}
           {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
         </button>
@@ -531,15 +655,15 @@
           {/if}
           {#key active.id}<Composer tab={active} />{/key}
         </div>
-        {#if side === 'subagents'}
-          <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (side = null)} />
-        {:else if side === 'changes'}
+        {#if active.side === 'subagents'}
+          <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (active.side = null)} />
+        {:else if active.side === 'changes'}
           {#key active.id}
-            <ChangesPanel tab={active} onClose={() => (side = null)} />
+            <ChangesPanel tab={active} onClose={() => (active.side = null)} />
           {/key}
-        {:else if side === 'btw'}
+        {:else if active.side === 'btw'}
           {#key active.id}
-            <BtwPanel tab={active} onClose={() => (side = null)} />
+            <BtwPanel tab={active} onClose={() => (active.side = null)} />
           {/key}
         {/if}
       </div>
@@ -569,11 +693,11 @@
         onCancel={() => (picking = null)}
       />
     {/if}
-    {#if treeOpen && active && !chooser}
+    {#if treeOpen && active && !active.dormant && !chooser}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
     {#if closing}
-      <ConfirmClose busy={closing} onQuit={() => void svc.Quit()} onCancel={() => (closing = null)} />
+      <ConfirmClose busy={closing} onQuit={() => void quit()} onCancel={() => (closing = null)} />
     {/if}
     {#if opening}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
@@ -681,6 +805,9 @@
     color: var(--err);
     padding: 6px;
     font-size: var(--fs-sm);
+  }
+  .closed.wake {
+    margin: auto;
   }
   .restarting {
     max-width: 804px;

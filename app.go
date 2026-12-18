@@ -86,7 +86,9 @@ type OmpService struct {
 	indexes map[string]*fileindex.Index
 	nextID  atomic.Uint64
 	state   *persisted
-	closing closeGate
+	// tabsFile keeps the open tabs for the next start (tabs.go).
+	tabsFile tabsFile
+	closing  closeGate
 	// win and notes show attention outside the window (attention.go).
 	win   *application.WebviewWindow
 	notes notifier
@@ -106,6 +108,9 @@ func NewOmpService() *OmpService {
 		state:    loadPersisted(),
 		sessions: agent.NewSessionIndex(),
 		overlay:  writeOverlay(),
+	}
+	if s.state.path != "" {
+		s.tabsFile.path = filepath.Join(filepath.Dir(s.state.path), "tabs.json")
 	}
 	s.sessions.Load(sessionsCache())
 	return s
@@ -192,7 +197,8 @@ func (s *OmpService) Profiles() []agent.Profile {
 
 // OpenTab starts omp in cwd with profile ("" for the default). With
 // sessionFile it resumes that session, in the profile that saved it.
-func (s *OmpService) OpenTab(cwd, sessionFile, profile string) (TabInfo, error) {
+// approval is the tab's own approval mode, "" for its profile's.
+func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInfo, error) {
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
 	}
@@ -207,12 +213,15 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile string) (TabInfo, error) 
 	if profile != "" && !agent.ValidProfile(profile) {
 		return TabInfo{}, fmt.Errorf("invalid omp profile: %q", profile)
 	}
+	if approval != "" && !agent.ValidApprovalMode(approval) {
+		return TabInfo{}, fmt.Errorf("unknown approval mode %q", approval)
+	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx := context.Background()
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
 	}
@@ -550,6 +559,8 @@ type persisted struct {
 	Notify *NotifySettings `json:"notify,omitempty"`
 	// Window is nil until the window is first closed.
 	Window *windowSize `json:"window,omitempty"`
+	// ReopenTabs is nil until the option is first changed: on by default.
+	ReopenTabs *bool `json:"reopenTabs,omitempty"`
 }
 
 func loadPersisted() *persisted {
