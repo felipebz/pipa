@@ -46,8 +46,11 @@
 
   let selected = $state<string | null>(null)
   const current = $derived(rows.find((r) => r.path === selected))
-  let diff = $state<{ lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string } | null>(null)
-  const html = $derived(diff ? highlightDiff(diff.lines, langForPath(selected ?? '')) : [])
+  // The diff read last, with the file it is of: until the selected file's
+  // arrives, the previous one is not shown under its name.
+  let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string } | null>(null)
+  const diff = $derived(loaded && loaded.path === selected ? loaded : null)
+  const html = $derived(diff ? highlightDiff(diff.lines, langForPath(diff.path)) : [])
   let confirming = $state<string | null>(null)
   let reverting = $state(false)
   // Any file can be reverted: the confirmation sits over its diff, which is what decides, not who wrote it.
@@ -65,7 +68,7 @@
     }
     if (cardDiffs) {
       const abs = path.startsWith('/') || /^[A-Za-z]:\//.test(path) ? path : `${cwd}/${path}`
-      diff = { lines: cardDiffs.get(abs) ?? [] }
+      loaded = { path, lines: cardDiffs.get(abs) ?? [] }
       return
     }
     let stale = false
@@ -73,9 +76,9 @@
       .FileDiff(tab.id, path)
       .then((d) => {
         if (stale) return
-        diff = { lines: d.text ? parseUnified(d.text) : [], binary: d.binary, tooLarge: d.tooLarge, crlf: d.text.includes('\r\n') }
+        loaded = { path, lines: d.text ? parseUnified(d.text) : [], binary: d.binary, tooLarge: d.tooLarge, crlf: d.text.includes('\r\n') }
       })
-      .catch((e) => !stale && (diff = { lines: [], error: errorText(e) }))
+      .catch((e) => !stale && (loaded = { path, lines: [], error: errorText(e) }))
     return () => (stale = true)
   })
 
@@ -193,7 +196,7 @@
       {/if}
       <div class="body">
         {#if !diff}
-          <p class="empty faint">{t('changes.loading')}</p>
+          <p class="empty faint loading">{t('changes.loading')}</p>
         {:else if diff.error}
           <p class="empty err">{diff.error}</p>
         {:else if diff.binary}
@@ -284,6 +287,18 @@
     padding: 18px 10px;
     font-size: var(--fs-sm);
     margin: 0;
+  }
+  /* A diff that comes in a moment flashes no loading note. */
+  .loading {
+    animation: appear 0s 0.2s both;
+  }
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
+    to {
+      visibility: visible;
+    }
   }
   .err {
     color: var(--err);
