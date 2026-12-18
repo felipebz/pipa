@@ -1,0 +1,271 @@
+<script lang="ts">
+  import type { TabState } from '../lib/tab.svelte'
+  import { t } from '../lib/i18n.svelte'
+  import { tokens } from '../lib/format'
+  import { commandLine, modesOf, type ContextMode } from '../lib/context'
+  import { markKind } from '../lib/transcript'
+
+  let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
+
+  const ctx = $derived(tab.state?.contextUsage)
+  // The modes come from omp (get_available_commands), not from a list here.
+  const compactModes = $derived(modesOf(tab.commands, 'compact'))
+  const shakeModes = $derived(modesOf(tab.commands, 'shake'))
+  const handoff = $derived(modesOf(tab.commands, 'handoff') !== null)
+  const block = $derived(tab.contextBlock)
+
+  let showModes = $state(false)
+  /** the compact mode, or the handoff, whose focus field is open */
+  let focusing = $state<{ command: 'compact' | 'handoff'; mode?: string } | null>(null)
+  let focus = $state('')
+  let confirmClear = $state(false)
+
+  function run(command: 'compact' | 'shake' | 'handoff', mode?: string, f?: string) {
+    const kind = command === 'compact' ? markKind(mode) : command
+    void tab.contextCommand(kind, commandLine(command, mode, f), mode)
+    onClose()
+  }
+
+  function pick(m: ContextMode) {
+    if (m.focus) {
+      focusing = { command: 'compact', mode: m.name }
+      focus = ''
+    } else {
+      run('compact', m.name)
+    }
+  }
+
+  function clear() {
+    void tab.clearContext()
+    onClose()
+  }
+
+  function focusKey(e: KeyboardEvent) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (focusing && !block) run(focusing.command, focusing.mode, focus)
+    } else if (e.key === 'Escape') {
+      e.stopPropagation()
+      focusing = null
+    }
+  }
+
+  function autofocus(el: HTMLInputElement) {
+    el.focus()
+  }
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="backdrop" onclick={onClose}></div>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" onkeydown={(e) => e.key === 'Escape' && onClose()}>
+  <div class="head">
+    <span class="title">{t('context.title')}</span>
+    {#if ctx}
+      <span class="faint">{t('context.usage', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow), pct: Math.round(ctx.percent ?? 0) })}</span>
+    {/if}
+  </div>
+  {#if block}<div class="block faint">{block}</div>{/if}
+
+  {#if compactModes}
+    <div class="section">
+      <div class="row">
+        <button class="btn primary" disabled={!!block} title={block ?? t('context.compactHint')} onclick={() => run('compact')}>{t('context.compact')}</button>
+        {#if compactModes.length}
+          <button class="link faint" onclick={() => (showModes = !showModes)} aria-expanded={showModes}>{t('context.modes')} {showModes ? '▴' : '▾'}</button>
+        {/if}
+      </div>
+      <div class="hint faint">{t('context.compactHint')}</div>
+      {#if showModes}
+        <div class="modes">
+          {#each compactModes as m (m.name)}
+            <button class="mode" disabled={!!block} title={block ?? m.description} onclick={() => pick(m)}>
+              <span class="mono">{m.name}</span>
+              {#if m.description}<span class="faint">{m.description}</span>{/if}
+            </button>
+            {#if focusing?.command === 'compact' && focusing.mode === m.name}
+              <div class="focus">
+                <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} use:autofocus />
+                <button class="btn" disabled={!!block} onclick={() => run('compact', m.name, focus)}>{t('context.run')}</button>
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if shakeModes}
+    <div class="section">
+      <div class="row">
+        <span class="name">{t('context.shake')}</span>
+        {#each shakeModes.length ? shakeModes : [{ name: '', description: undefined }] as m (m.name)}
+          <button class="btn" disabled={!!block} title={block ?? m.description} onclick={() => run('shake', m.name || undefined)}>{m.name || t('context.run')}</button>
+        {/each}
+      </div>
+      <div class="hint faint">{t('context.shakeHint')}</div>
+    </div>
+  {/if}
+
+  {#if handoff}
+    <div class="section">
+      <div class="row">
+        <span class="name">{t('context.handoff')}</span>
+        {#if focusing?.command === 'handoff'}
+          <div class="focus grow">
+            <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} use:autofocus />
+            <button class="btn" disabled={!!block} onclick={() => run('handoff', undefined, focus)}>{t('context.run')}</button>
+          </div>
+        {:else}
+          <button class="btn" disabled={!!block} title={block ?? t('context.handoffHint')} onclick={() => ((focusing = { command: 'handoff' }), (focus = ''))}>{t('context.handoff')}…</button>
+        {/if}
+      </div>
+      <div class="hint faint">{t('context.handoffHint')}</div>
+    </div>
+  {/if}
+
+  <div class="section">
+    {#if confirmClear}
+      <div class="confirm">{t('context.clearConfirm')}</div>
+      <div class="row end">
+        <button class="btn" onclick={() => (confirmClear = false)}>{t('context.cancel')}</button>
+        <button class="btn danger" disabled={!!block} title={block ?? undefined} onclick={clear}>{t('context.clear')}</button>
+      </div>
+    {:else}
+      <div class="row">
+        <button class="btn" disabled={!!block} title={block ?? t('context.clearHint')} onclick={() => (confirmClear = true)}>{t('context.clear')}…</button>
+      </div>
+      <div class="hint faint">{t('context.clearHint')}</div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+  }
+  .ctxmenu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    right: 0;
+    width: 360px;
+    max-width: calc(100vw - 24px);
+    max-height: 70vh;
+    overflow: auto;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    z-index: 41;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    font-size: var(--fs-sm);
+    cursor: default;
+  }
+  .head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px 8px;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .head .faint {
+    font-size: var(--fs-xs);
+  }
+  .block {
+    padding: 0 12px 8px;
+    font-size: var(--fs-xs);
+  }
+  .section {
+    padding: 10px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .row.end {
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+  .name {
+    min-width: 64px;
+    color: var(--text);
+  }
+  .hint {
+    margin-top: 4px;
+    font-size: var(--fs-xs);
+  }
+  .btn {
+    height: 26px;
+    padding: 0 10px;
+    font-size: var(--fs-sm);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .btn.danger:not(:disabled) {
+    color: var(--err);
+  }
+  .link {
+    font-size: var(--fs-xs);
+    padding: 2px 4px;
+  }
+  .link:hover {
+    color: var(--text);
+  }
+  .modes {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mode {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    padding: 5px 8px;
+    text-align: left;
+    border-radius: var(--radius);
+  }
+  .mode:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .mode:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .mode .faint {
+    font-size: var(--fs-xs);
+  }
+  .focus {
+    display: flex;
+    gap: 6px;
+    margin: 2px 0 6px 8px;
+  }
+  .focus.grow {
+    flex: 1;
+    margin: 0;
+  }
+  .focus input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    padding: 0 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+  }
+  .confirm {
+    line-height: 1.5;
+  }
+</style>

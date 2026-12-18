@@ -29,6 +29,19 @@ type EntrySummary struct {
 	// TargetID and Label belong to label entries; no label clears the target's.
 	TargetID string  `json:"targetId,omitempty"`
 	Label    *string `json:"label,omitempty"`
+	// Mark and Anchor belong to a shake's entry (custom shake-delta-v1): what
+	// it did to the context, shown in the conversation after Anchor, the entry
+	// that was the leaf when it ran.
+	Mark   *ShakeMark `json:"mark,omitempty"`
+	Anchor string     `json:"anchor,omitempty"`
+}
+
+// ShakeMark is the marker omp records with a shake, as its TUI shows it.
+type ShakeMark struct {
+	Method       string `json:"method"`
+	TokensBefore int64  `json:"tokensBefore,omitempty"`
+	TokensAfter  int64  `json:"tokensAfter,omitempty"`
+	TokensFreed  int64  `json:"tokensFreed,omitempty"`
 }
 
 // SessionEntries is a session's tree as entries in append order, and its leaf.
@@ -59,15 +72,17 @@ const entryTextMax = 160
 func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 	var in struct {
 		Entries []struct {
-			ID        string          `json:"id"`
-			ParentID  *string         `json:"parentId"`
-			Type      string          `json:"type"`
-			Timestamp string          `json:"timestamp"`
-			Message   json.RawMessage `json:"message"`
-			Summary   string          `json:"summary"`
-			Content   json.RawMessage `json:"content"`
-			TargetID  string          `json:"targetId"`
-			Label     *string         `json:"label"`
+			ID         string          `json:"id"`
+			ParentID   *string         `json:"parentId"`
+			Type       string          `json:"type"`
+			Timestamp  string          `json:"timestamp"`
+			Message    json.RawMessage `json:"message"`
+			Summary    string          `json:"summary"`
+			Content    json.RawMessage `json:"content"`
+			TargetID   string          `json:"targetId"`
+			Label      *string         `json:"label"`
+			CustomType string          `json:"customType"`
+			Data       json.RawMessage `json:"data"`
 		} `json:"entries"`
 		LeafID string `json:"leafId"`
 	}
@@ -105,6 +120,18 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 			s.Text = clip(text)
 		case "label":
 			s.TargetID, s.Label = e.TargetID, e.Label
+		case "custom":
+			if e.CustomType == "shake-delta-v1" {
+				var d struct {
+					Marker *ShakeMark `json:"marker"`
+					Anchor struct {
+						EntryID string `json:"entryId"`
+					} `json:"anchor"`
+				}
+				if json.Unmarshal(e.Data, &d) == nil && d.Marker != nil {
+					s.Mark, s.Anchor = d.Marker, d.Anchor.EntryID
+				}
+			}
 		}
 		out.Entries = append(out.Entries, s)
 	}

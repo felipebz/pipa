@@ -12,6 +12,7 @@
   import { getContext } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
+  import { markText } from '../lib/context'
 
   let {
     msg,
@@ -69,7 +70,9 @@
   }
 </script>
 
-{#if msg.role === 'user' && msg.attribution === 'agent'}
+{#if msg.mark}
+  <div class="mark" role="separator"><span>{markText(msg.mark)}</span></div>
+{:else if msg.role === 'user' && msg.attribution === 'agent'}
   <details class="sys">
     <summary>{t('message.internal')}</summary>
     <div class="sys-body selectable">{userText}</div>
@@ -163,6 +166,20 @@
 {/if}
 
 <style>
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 14px 0;
+    color: var(--text-faint);
+    font: var(--fs-xs)/1.4 var(--mono);
+  }
+  .mark::before,
+  .mark::after {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--border);
+  }
   .uactions {
     display: flex;
     justify-content: flex-end;

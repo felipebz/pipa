@@ -24,6 +24,7 @@
   import ImageViewer from './ImageViewer.svelte'
   import TodoPanel from './TodoPanel.svelte'
   import ModelPicker from './ModelPicker.svelte'
+  import ContextMenu from './ContextMenu.svelte'
 
   import { untrack } from 'svelte'
 
@@ -36,6 +37,7 @@
   let ta: HTMLTextAreaElement
   let showModels = $state(false)
   let showThinking = $state(false)
+  let showContext = $state(false)
   let levels = $state<string[]>([])
   let sel = $state(0)
   let histPos = -1
@@ -560,10 +562,20 @@
       </div>
       <span class="spacer"></span>
       {#if ctx}
-        <span class="meter" title={t('composer.context', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow) })}>
-          <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
-          <span class="faint">{Math.round(ctxPct)}%</span>
-        </span>
+        <div class="pop ctxpop">
+          <button
+            class="meter"
+            class:on={showContext}
+            onclick={() => (showContext = !showContext)}
+            title={t('composer.context', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow) })}
+            aria-haspopup="dialog"
+            aria-expanded={showContext}
+          >
+            <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
+            <span class="faint">{tab.contextRunning ? '…' : `${Math.round(ctxPct)}%`}</span>
+          </button>
+          {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
+        </div>
       {/if}
       {#if cost}<span class="faint cost">{money(cost)}</span>{/if}
       {#if tab.busy}
@@ -783,12 +795,22 @@
     height: 30px;
     color: var(--text);
   }
+  .bar > .ctxpop {
+    flex-shrink: 0;
+  }
   .meter {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    height: 24px;
+    padding: 0 6px;
+    margin-right: 2px;
+    border-radius: var(--radius);
     font-size: var(--fs-xs);
-    margin-right: 6px;
+  }
+  .meter:hover,
+  .meter.on {
+    background: var(--bg-hover);
   }
   .track {
     width: 54px;

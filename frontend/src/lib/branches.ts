@@ -2,6 +2,8 @@
 // conversation needs from it: which entry a transcript message is, the other
 // branches at a prompt, and the newest point of each branch.
 
+import { markOf, type ContextMark } from './transcript'
+
 /** An entry as the Go side trims it (EntrySummary). */
 export interface Entry {
   id: string
@@ -17,6 +19,9 @@ export interface Entry {
   images?: number
   targetId?: string
   label?: string | null
+  /** a shake's marker, shown after the anchor entry (the leaf when it ran) */
+  mark?: { method: string; tokensBefore?: number; tokensAfter?: number; tokensFreed?: number } | null
+  anchor?: string
 }
 
 /** A row of the tree view. */
@@ -92,6 +97,20 @@ export class SessionTree {
     const ids = this.byMessage.get(`${msg.role}:${msg.timestamp}`)
     if (!ids) return undefined
     return ids.find((id) => this.path.has(id)) ?? ids[ids.length - 1]
+  }
+
+  /**
+   * The shakes on the active path, by the message entry they follow: the
+   * anchor, or the nearest message above it. Oldest first.
+   */
+  marksAfter(): Map<string, ContextMark[]> {
+    const out = new Map<string, ContextMark[]>()
+    for (const e of this.byId.values()) {
+      if (!e.mark || !e.anchor || !this.path.has(e.id)) continue
+      const at = this.byId.get(e.anchor)?.type === 'message' ? e.anchor : this.messageParent(e.anchor)
+      if (at) out.set(at, [...(out.get(at) ?? []), markOf(e.mark)])
+    }
+    return out
   }
 
   /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */

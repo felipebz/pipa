@@ -1,6 +1,6 @@
 import { call, errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
-import { addNote, applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
+import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, type ContextMark, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
 import { mentionText, type ModelChip } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
@@ -115,6 +115,14 @@ export class TabState {
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
   private entryLoad: Promise<void> = Promise.resolve()
+  /** a context action (compact, shake, handoff, clear) runs: the context menu waits for it */
+  contextRunning = $state(false)
+  /**
+   * The context action in progress, from the menu or a typed command, until
+   * its command_output: its kind, mode and context tokens before, and whether
+   * it changed the context (a compaction result or a shake's marker came).
+   */
+  private ctxOp: { kind: ContextMark['kind']; mode?: string; before?: number; ok: boolean } | null = null
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
@@ -218,6 +226,7 @@ export class TabState {
 
   async loadHistory() {
     this.loading = true
+    const entries = this.loadEntries(true)
     try {
       const msgs = (await svc.Messages(this.id)) as any[]
       this.transcript = fromHistory(msgs ?? [])
@@ -240,7 +249,15 @@ export class TabState {
     } finally {
       this.loading = false
     }
-    void this.loadEntries(true)
+    // Shakes are in the entries only: their dividers go after the messages they followed.
+    await entries
+    const marks = this.tree.marksAfter()
+    if (marks.size) {
+      insertMarks(this.transcript, (m) => {
+        const id = this.tree.entryOf(m)
+        return id ? marks.get(id) : undefined
+      })
+    }
     void this.refresh(true)
   }
 
@@ -561,6 +578,15 @@ export class TabState {
     if (todos === 'reload') void this.refresh()
     else if (todos === 'clear') void this.refresh().then(() => this.hideClosedTodos())
     else if (todos) this.setTodos(todos, true)
+    // A shake's marker message only tells the shake worked: its divider comes
+    // with the command's output, with the context tokens after. A shake typed
+    // in the composer takes its before from the marker: by now get_state may
+    // already count the context shaken.
+    if (frame.type?.startsWith('message_') && frame.message?.role === 'custom' && frame.message.customType === MARKER && frame.message.details?.trigger === 'shake') {
+      this.ctxOp ??= { kind: 'shake', before: frame.message.details.tokensBefore ?? this.contextTokens, ok: false }
+      this.ctxOp.ok = true
+      return
+    }
     if (applyEvent(this.transcript, frame)) {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
         addNote(this.transcript, 'error', frame.message.errorMessage || t('tab.modelError'))
@@ -605,7 +631,8 @@ export class TabState {
         this.commands = frame.commands ?? []
         break
       case 'command_output':
-        addNote(this.transcript, 'command', frame.text ?? '')
+        if (this.ctxOp) void this.finishContextOp(frame.text ?? '')
+        else addNote(this.transcript, 'command', frame.text ?? '')
         break
       case 'notice':
         this.toast(frame.level ?? 'info', frame.message ?? '')
@@ -617,12 +644,24 @@ export class TabState {
         this.toast('warning', t('tab.eventDropped'))
         break
       case 'auto_compaction_start':
-      case 'manual_compaction_start':
         this.activity = t('tab.compacting')
         break
+      case 'manual_compaction_start':
+        this.activity = t('tab.compacting')
+        this.ctxOp ??= { kind: markKind(frame.mode), mode: frame.mode, before: this.contextTokens, ok: false }
+        break
       case 'auto_compaction_end':
+        this.activity = ''
+        void this.refresh()
+        break
       case 'manual_compaction_end':
         this.activity = ''
+        if (this.ctxOp && frame.result) this.ctxOp.ok = true
+        // An abort may come without output: the action is over all the same.
+        if (frame.aborted) {
+          this.ctxOp = null
+          this.contextRunning = false
+        }
         void this.refresh()
         break
       case 'auto_retry_start':
@@ -705,6 +744,76 @@ export class TabState {
       addNote(this.transcript, 'error', errorText(e))
       void this.refresh()
     }
+  }
+
+  /** The context tokens get_state last gave. */
+  get contextTokens(): number | undefined {
+    return this.state?.contextUsage?.tokens
+  }
+
+  /** Why the context actions cannot run now, or null. */
+  get contextBlock(): string | null {
+    if (this.blocked) return t('context.closed')
+    if (this.contextRunning) return t('context.running')
+    if (this.working || this.loading || this.moving) return t('context.busy')
+    return null
+  }
+
+  /**
+   * Runs a context command omp runs itself (/compact, /shake, /handoff). Its
+   * divider comes with its output (finishContextOp), the tokens before read now.
+   */
+  async contextCommand(kind: ContextMark['kind'], command: string, mode?: string) {
+    if (this.contextBlock) return
+    this.contextRunning = true
+    await this.refresh()
+    if (this.working) {
+      this.contextRunning = false
+      this.toast('warning', t('context.busy'))
+      return
+    }
+    this.ctxOp = { kind, mode, before: this.contextTokens, ok: false }
+    try {
+      await call(this.id, 'prompt', promptParams(command, [], 'prompt'))
+    } catch (e) {
+      this.ctxOp = null
+      this.contextRunning = false
+      this.toast('error', errorText(e))
+    }
+  }
+
+  /** Clears the model's context; the session and its transcript stay. */
+  async clearContext() {
+    if (this.contextBlock) return
+    this.contextRunning = true
+    try {
+      await this.refresh()
+      const before = this.contextTokens
+      await call(this.id, 'clear_context')
+      await this.refresh()
+      addMark(this.transcript, { kind: 'clear', before, after: this.contextTokens })
+    } catch (e) {
+      this.toast('error', errorText(e))
+    } finally {
+      this.contextRunning = false
+    }
+  }
+
+  /**
+   * Ends the context action in progress at its command_output: a divider when
+   * it changed the context, with the tokens after; else its output, which
+   * says why (nothing to compact, no thinking blocks, an error).
+   */
+  private async finishContextOp(text: string) {
+    const op = this.ctxOp!
+    this.ctxOp = null
+    if (op.ok) {
+      await this.refresh()
+      addMark(this.transcript, { kind: op.kind, mode: op.mode, before: op.before, after: this.contextTokens })
+    } else {
+      addNote(this.transcript, 'command', text)
+    }
+    this.contextRunning = false
   }
 
   async abort() {

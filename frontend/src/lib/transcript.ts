@@ -21,6 +21,51 @@ export interface Msg {
   files?: { path: string; skippedReason?: string }[]
   /** a prompt's ^ model mentions omp registered, from its richText */
   mentions?: ModelMention[]
+  /** a divider for a change to the model's context: compaction, shake, clear */
+  mark?: ContextMark
+}
+
+/** What a context action did: a divider in the conversation. */
+export interface ContextMark {
+  kind: 'compact' | 'shake' | 'handoff' | 'clear'
+  /** the compaction mode (`/compact <mode>`) or the method omp recorded */
+  mode?: string
+  /** context tokens before and after */
+  before?: number
+  after?: number
+  /** tokens freed, when omp records that instead of an after */
+  freed?: number
+}
+
+/** The custom message omp shows a shake or an idle compaction with. */
+export const MARKER = 'idle-compaction-marker'
+
+/** The kind of mark for a compaction method. */
+export function markKind(method: string | undefined): ContextMark['kind'] {
+  return method === 'shake' ? 'shake' : method === 'handoff' ? 'handoff' : 'compact'
+}
+
+/**
+ * The mark omp records: a marker (`{method, tokensBefore, tokensAfter?,
+ * tokensFreed?}`), as a shake's custom message and entry carry it, or a
+ * compaction summary. An after it lacks is not worked out from tokensFreed:
+ * omp counts the two differently, so the freed tokens show instead.
+ */
+export function markOf(m: { method?: string; tokensBefore?: number; tokensAfter?: number; tokensFreed?: number }): ContextMark {
+  const kind = markKind(m.method)
+  return {
+    kind,
+    mode: kind === 'compact' ? m.method : undefined,
+    before: m.tokensBefore || undefined,
+    after: m.tokensAfter ?? undefined,
+    freed: m.tokensAfter == null ? m.tokensFreed || undefined : undefined,
+  }
+}
+
+function messageMark(m: any): ContextMark | undefined {
+  if (m?.role === 'compactionSummary') return markOf(m)
+  if (m?.role === 'custom' && m.customType === MARKER && m.details) return markOf(m.details)
+  return undefined
 }
 
 export interface ToolRun {
@@ -71,6 +116,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     display: m?.display,
     files: Array.isArray(m?.files) ? m.files.map((f: any) => ({ path: String(f?.path ?? ''), skippedReason: f?.skippedReason })) : undefined,
     mentions: registeredMentions(m?.richText),
+    mark: messageMark(m),
   }
 }
 
@@ -237,6 +283,31 @@ export function addNote(t: Transcript, role: 'command' | 'error' | 'info', text:
   const key = `n${++t.seq}`
   t.index[key] = t.messages.length
   t.messages.push({ key, role, content: text, streaming: false, timestamp: Date.now() })
+}
+
+/** Appends a divider for what a context action did. */
+export function addMark(t: Transcript, mark: ContextMark) {
+  const key = `n${++t.seq}`
+  t.index[key] = t.messages.length
+  t.messages.push({ key, role: 'contextMark', content: '', streaming: false, timestamp: Date.now(), mark })
+}
+
+/**
+ * Puts dividers the session's entries record after the messages they follow:
+ * marksAfter gives those of a message, oldest first.
+ */
+export function insertMarks(t: Transcript, marksAfter: (m: Msg) => ContextMark[] | undefined) {
+  const out: Msg[] = []
+  for (const m of t.messages) {
+    out.push(m)
+    for (const mark of marksAfter(m) ?? []) {
+      out.push({ key: `n${++t.seq}`, role: 'contextMark', content: '', streaming: false, timestamp: m.timestamp, mark })
+    }
+  }
+  if (out.length === t.messages.length) return
+  t.messages = out
+  t.index = {}
+  out.forEach((m, i) => (t.index[m.key] = i))
 }
 
 /** Marks messages still streaming as finished (after an abort or crash). */

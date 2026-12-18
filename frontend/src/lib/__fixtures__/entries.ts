@@ -9,6 +9,8 @@ interface RawEntry {
   summary?: string
   targetId?: string
   label?: string
+  customType?: string
+  data?: { marker?: Entry['mark']; anchor?: { entryId?: string } }
 }
 
 /** get_entries cut down as the Go side does (entries.go), for the fields the tree reads. */
@@ -33,6 +35,7 @@ export function trimEntries(data: unknown): { entries: Entry[]; leafId: string }
       text: e.type === 'message' ? text(e.message?.content).slice(0, 160) : e.summary,
       targetId: e.targetId,
       label: e.label,
+      ...(e.customType === 'shake-delta-v1' && e.data?.marker ? { mark: e.data.marker, anchor: e.data.anchor?.entryId } : {}),
     })),
   }
 }

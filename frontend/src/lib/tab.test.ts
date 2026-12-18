@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { frames, names, recording, type Line } from './__fixtures__/recordings'
 import { call, svc } from './bridge'
 import { TabState, TODO_HIDE_MS } from './tab.svelte'
-import { newTranscript } from './transcript'
+import { markKind, newTranscript, type ContextMark } from './transcript'
+import { modesOf } from './context'
 import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
 import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
@@ -28,6 +29,22 @@ vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
 
 beforeEach(() => vi.clearAllMocks())
 
+const CONTEXT_COMMAND = /^\/(compact|shake|handoff)\b/
+
+/**
+ * Where a context menu action starts, for the command line at i: the
+ * get_state and get_session_stats it sends right before its command, with no
+ * frame in between. A command typed in the composer has no such read.
+ */
+function contextAction(lines: Line[], i: number): number | null {
+  const sent: number[] = []
+  for (let j = i - 1; j >= 0 && sent.length < 2; j--) {
+    if (!lines[j].pipa) return null
+    if (lines[j].pipa === 'sent') sent.unshift(j)
+  }
+  return sent.length === 2 && lines[sent[0]].command === 'get_state' && lines[sent[1]].command === 'get_session_stats' ? sent[0] : null
+}
+
 /**
  * Replays a recording through TabState: frames go to handle(), and each
  * command the UI sent is repeated through the TabState method that sends it.
@@ -38,8 +55,14 @@ beforeEach(() => vi.clearAllMocks())
 async function play(name: string, at?: (tab: TabState, line: Line, n: number) => void): Promise<TabState> {
   const lines = recording(name)
   let pos = 0
+  // An action that reads get_state before its command (the context menu's)
+  // replays from that read: `from` is where the next response is looked for.
+  let from: number | null = null
   const next = (command: string) => {
-    const r = lines.slice(pos).find((l) => l.pipa === 'response' && l.command === command)
+    const start = from ?? pos
+    const i = lines.findIndex((l, j) => j >= start && l.pipa === 'response' && l.command === command)
+    if (from != null && i >= 0) from = i + 1
+    const r = i >= 0 ? lines[i] : undefined
     if (r?.error) throw new Error(r.error)
     return r?.data
   }
@@ -60,10 +83,27 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           if (previous !== 'cancel_subagent') await tab.cancelSubagents()
           break
         case 'prompt': {
+          const message = String(p.message)
+          const start = contextAction(lines, pos)
+          if (start != null && CONTEXT_COMMAND.test(message)) {
+            // The context menu: refresh, then the command.
+            const [name, word] = message.slice(1).split(' ')
+            const modes = modesOf(tab.commands, name) ?? []
+            const mode = modes.some((m) => m.name === word) ? word : undefined
+            from = start
+            await tab.contextCommand(name === 'compact' ? markKind(mode) : (name as ContextMark['kind']), message, mode)
+            from = null
+            break
+          }
           const mode = p.streamingBehavior === 'steer' || p.streamingBehavior === 'followUp' ? p.streamingBehavior : 'prompt'
-          await tab.send(String(p.message), mode, fromContent(p.images as ImageContent[] | undefined))
+          await tab.send(message, mode, fromContent(p.images as ImageContent[] | undefined))
           break
         }
+        case 'clear_context':
+          from = contextAction(lines, pos)
+          await tab.clearContext()
+          from = null
+          break
         case 'abort_and_restore_queue':
           await tab.abort()
           break
@@ -666,5 +706,63 @@ describe('changes', () => {
       vi.useRealTimers()
       vi.mocked(svc.Changes).mockReset()
     }
+  })
+})
+
+describe('context actions', () => {
+  const marks = (tab: TabState) => tab.transcript.messages.filter((m) => m.mark).map((m) => m.mark)
+  const commandNotes = (tab: TabState) => tab.transcript.messages.filter((m) => m.role === 'command').map((m) => m.content)
+
+  test('the menu leaves a divider with the context before and after; an action that changed nothing shows its output', async () => {
+    const tab = await play('context')
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message).filter((m) => m.startsWith('/'))).toEqual([
+      '/shake elide',
+      '/shake thinking',
+      '/compact',
+      '/shake',
+    ])
+    expect(marks(tab)).toEqual([
+      { kind: 'shake', mode: 'elide', before: 14710, after: 10809 },
+      { kind: 'compact', mode: undefined, before: 10809, after: 11456 },
+    ])
+    // The shake and the compaction's own outputs give way to their dividers.
+    expect(commandNotes(tab)).toEqual(['No thinking blocks in the model context.', 'Nothing to shake.'])
+    expect(tab.contextRunning).toBe(false)
+    expect(tab.contextBlock).toBeNull()
+  })
+
+  test('a reopened conversation shows the compaction and the shake its session recorded, then handoff and clear add theirs', async () => {
+    let loaded: (ContextMark | undefined)[] = []
+    let before = ''
+    const tab = await play('reopen-context', (t, l) => {
+      if (l.pipa === 'sent' && l.command === 'get_messages') {
+        loaded = marks(t)
+        const msgs = t.transcript.messages
+        const shake = msgs.findIndex((m) => m.mark?.kind === 'shake')
+        before = `${msgs[0].mark?.kind}|${msgs[shake - 1]?.role}`
+      }
+    })
+    expect(loaded).toEqual([
+      { kind: 'compact', mode: 'soft', before: 14795, after: 11481, freed: undefined },
+      { kind: 'shake', mode: undefined, before: 14710, after: undefined, freed: 3901 },
+    ])
+    // The compaction's summary opens the context; the shake follows the message that was last when it ran.
+    expect(before).toBe('compact|assistant')
+    expect(marks(tab).slice(2)).toEqual([
+      { kind: 'handoff', mode: undefined, before: 10554, after: 11273 },
+      { kind: 'clear', before: 11273, after: 11135 },
+    ])
+    expect(vi.mocked(call).mock.calls.some((c) => c[1] === 'clear_context')).toBe(true)
+    expect(tab.contextRunning).toBe(false)
+  })
+
+  test('waits while the agent works instead of queueing the command', async () => {
+    const tab = new TabState('tab-1', '/work/proj', { contextUsage: { tokens: 1000, contextWindow: 200000, percent: 0.5 } })
+    tab.busy = true
+    expect(tab.contextBlock).toBe('context.busy')
+    await tab.contextCommand('compact', '/compact')
+    await tab.clearContext()
+    expect(vi.mocked(call)).not.toHaveBeenCalled()
+    expect(marks(tab)).toEqual([])
   })
 })

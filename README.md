@@ -19,6 +19,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Subagent panel: live list of agents spawned by the `task` tool, their transcripts in real time, steering and cancellation.
 - Tool approvals, `ask` forms, and extension dialogs.
 - Model picker with roles, reasoning level, context usage, and cost.
+- Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
 - Steer the agent mid-response or queue messages for later.
 - Attach images by pasting, dropping or picking them; large ones are scaled down before sending.
 - `/` commands with autocomplete, `@` to mention files and `^` to tag a model for subagents.
