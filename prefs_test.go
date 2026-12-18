@@ -1,0 +1,55 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPreferences(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pipa", "state.json")
+	s := &OmpService{state: &persisted{path: path}}
+	if got := s.Preferences(); got != (Preferences{ReopenTabs: true, Notify: defaultNotifySettings}) {
+		t.Fatalf("defaults: %+v", got)
+	}
+
+	off := false
+	got := s.SetPreferences(PreferencesChange{ReopenTabs: &off})
+	if got.ReopenTabs || got.Notify != defaultNotifySettings {
+		t.Fatalf("after turning reopening off: %+v", got)
+	}
+	quiet := NotifySettings{Enabled: true, Error: true}
+	got = s.SetPreferences(PreferencesChange{Notify: &quiet})
+	if got.ReopenTabs || got.Notify != quiet {
+		t.Fatalf("a change to notifications kept reopening off: %+v", got)
+	}
+
+	// Both land in state.json, in the fields the earlier versions wrote.
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved persisted
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.ReopenTabs == nil || *saved.ReopenTabs || saved.Notify == nil || *saved.Notify != quiet {
+		t.Fatalf("saved: %s", b)
+	}
+	s = &OmpService{state: &persisted{path: path}}
+	_ = json.Unmarshal(b, s.state)
+	if got := s.Preferences(); got != (Preferences{Notify: quiet}) {
+		t.Fatalf("read back: %+v", got)
+	}
+}
+
+func TestConfigVersion(t *testing.T) {
+	cfg := "version: '3'\n\ninfo:\n  productName: \"pipa\" # name\n  version: \"1.2.3\" # The application version\n\nios:\n  version: \"9\"\n"
+	if got := configVersion([]byte(cfg)); got != "1.2.3" {
+		t.Fatalf("got %q", got)
+	}
+	if version == "" {
+		t.Fatal("build/config.yml has no info.version")
+	}
+}

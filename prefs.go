@@ -1,0 +1,98 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	_ "embed"
+	"errors"
+	"path/filepath"
+	"strings"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// Preferences are pipa's own settings, kept in state.json. The UI language
+// stays in the webview's storage: it is read before the Go side answers.
+type Preferences struct {
+	ReopenTabs bool           `json:"reopenTabs"`
+	Notify     NotifySettings `json:"notify"`
+}
+
+// PreferencesChange sets the preferences it names and leaves the others.
+type PreferencesChange struct {
+	ReopenTabs *bool           `json:"reopenTabs,omitempty"`
+	Notify     *NotifySettings `json:"notify,omitempty"`
+}
+
+var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
+
+func (s *OmpService) Preferences() Preferences {
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	return s.state.preferences()
+}
+
+// SetPreferences applies a change, saves it and returns the preferences after it.
+func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	if c.ReopenTabs != nil {
+		s.state.ReopenTabs = c.ReopenTabs
+	}
+	if c.Notify != nil {
+		s.state.Notify = c.Notify
+	}
+	s.state.save()
+	return s.state.preferences()
+}
+
+// preferences fills in the defaults of what was never changed; the caller holds mu.
+func (p *persisted) preferences() Preferences {
+	out := Preferences{ReopenTabs: p.ReopenTabs == nil || *p.ReopenTabs, Notify: defaultNotifySettings}
+	if p.Notify != nil {
+		out.Notify = *p.Notify
+	}
+	return out
+}
+
+//go:embed build/config.yml
+var buildConfig []byte
+
+// version is the application version in build/config.yml.
+var version = configVersion(buildConfig)
+
+// configVersion reads info.version from the build config.
+func configVersion(b []byte) string {
+	inInfo := false
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.HasPrefix(line, " ") {
+			inInfo = strings.HasPrefix(line, "info:")
+			continue
+		}
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if inInfo && ok && key == "version" {
+			value, _, _ = strings.Cut(value, "#")
+			return strings.Trim(strings.TrimSpace(value), `"'`)
+		}
+	}
+	return ""
+}
+
+// configDir is the folder pipa keeps its state in, "" when there is none.
+func (s *OmpService) configDir() string {
+	if s.state.path == "" {
+		return ""
+	}
+	return filepath.Dir(s.state.path)
+}
+
+// OpenConfigDir shows pipa's config folder in the file manager.
+func (s *OmpService) OpenConfigDir() error {
+	dir := s.configDir()
+	if dir == "" {
+		return errors.New("no config folder")
+	}
+	return application.Get().Env.OpenFileManager(dir, false)
+}

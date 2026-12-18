@@ -14,6 +14,7 @@
     onFocusChanged,
     onSessionsChanged,
     errorText,
+    type AppInfo,
     type DroppedImage,
     type DroppedTab,
     type SearchHit,
@@ -25,7 +26,8 @@
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
-  import { defaultNotifySettings, route, type AttentionEvent, type NotifySettings } from './lib/attention'
+  import { route, type AttentionEvent } from './lib/attention'
+  import { loadPrefs, prefs, setPrefs } from './lib/prefs.svelte'
   import { truncate } from './lib/format'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
@@ -41,7 +43,8 @@
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import Kite from './components/Kite.svelte'
-  import NotifyMenu from './components/NotifyMenu.svelte'
+  import Settings from './components/Settings.svelte'
+  import Icon from './components/Icon.svelte'
   import ApprovalMenu from './components/ApprovalMenu.svelte'
 
   let tabs = $state<TabState[]>([])
@@ -54,7 +57,7 @@
   /** a folder just opened, showing its conversations before anything starts */
   let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
   const multiProfile = $derived(showProfiles(profiles))
-  let info = $state<any>({})
+  let info = $state<Partial<AppInfo>>({})
   /** the tab being opened: omp starting and, for a saved conversation, reading it */
   let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
   let globalError = $state('')
@@ -66,7 +69,7 @@
   let closing = $state<TabState[] | null>(null)
   /** the window has the focus: events of the tab on show need no mark */
   let focused = $state(true)
-  let notifySettings = $state<NotifySettings>(defaultNotifySettings)
+  let settingsOpen = $state(false)
 
   const active = $derived(tabs.find((t) => t.id === activeId))
 
@@ -183,7 +186,7 @@
       if (i.ompError) globalError = i.ompError
     })
     void reopenTabs()
-    void svc.NotifySettings().then((s) => (notifySettings = s))
+    void loadPrefs()
     void refreshFocus()
     const offFrames = onFrames((id, frames) => {
       const tab = tabs.find((t) => t.id === id)
@@ -396,7 +399,7 @@
 
   async function attend(tab: TabState, e: AttentionEvent) {
     await refreshFocus()
-    const r = route(e, focused, tab.id === activeId && !chooser, notifySettings)
+    const r = route(e, focused, tab.id === activeId && !chooser, prefs.notify)
     if (!r.mark) return
     tab.attention = e.kind
     if (r.system) void svc.Notify(tab.id, tab.title, attentionText(e)).catch(() => {})
@@ -420,11 +423,6 @@
     chooser = null
     activeId = id
     void refreshFocus()
-  }
-
-  function setNotify(s: NotifySettings) {
-    notifySettings = s
-    void svc.SetNotifySettings(s)
   }
 
   // Looking at a tab clears what it had for you.
@@ -454,7 +452,11 @@
     const mod = e.ctrlKey || e.metaKey
     if (!mod || picking) return
     const k = e.key.toLowerCase()
-    if (k === 't') {
+    if (k === ',') {
+      settingsOpen = !settingsOpen
+    } else if (settingsOpen) {
+      return
+    } else if (k === 't') {
       newConversation()
     } else if (k === 'o') {
       void openFolder()
@@ -559,6 +561,7 @@
       home={info.home ?? ''}
       {profiles}
       version={info.ompVersion ?? ''}
+      onSettings={() => (settingsOpen = true)}
       onSelect={(id) => {
         activeId = id
         selectedSub = null
@@ -624,7 +627,15 @@
         {#key active.id}
           <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.loadApproval())} />
         {/key}
-        <NotifyMenu settings={notifySettings} onChange={setNotify} />
+        <button
+          class="chip"
+          aria-pressed={prefs.notify.enabled}
+          aria-label={t('notify.toggle')}
+          title={t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}
+          onclick={() => void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } })}
+        >
+          <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
+        </button>
       </header>
       <div class="body">
         <div class="center">
@@ -698,6 +709,9 @@
     {/if}
     {#if closing}
       <ConfirmClose busy={closing} onQuit={() => void quit()} onCancel={() => (closing = null)} />
+    {/if}
+    {#if settingsOpen}
+      <Settings {info} onClose={() => (settingsOpen = false)} />
     {/if}
     {#if opening}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->

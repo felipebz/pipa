@@ -2,6 +2,7 @@
 import { Events } from '@wailsio/runtime'
 import {
   OmpService,
+  type AppInfo,
   type DroppedImage,
   type DroppedTab,
   type RestoredTabs,
@@ -66,7 +67,7 @@ export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
 
-export type { DroppedImage, DroppedTab, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo }
+export type { AppInfo, DroppedImage, DroppedTab, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedImage[]) => void): () => void {

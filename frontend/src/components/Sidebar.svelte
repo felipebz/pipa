@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
-  import { t as tr, i18n, LOCALES, setLocale, type Locale } from '../lib/i18n.svelte'
+  import { t as tr } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
   import { errorText, onSearch, svc, type SearchHit, type SearchResult, type SessionSummary } from '../lib/bridge'
@@ -10,7 +10,6 @@
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
-  import PrefsMenu from './PrefsMenu.svelte'
 
   let {
     tabs,
@@ -22,6 +21,7 @@
     home,
     profiles,
     version,
+    onSettings,
     onSelect,
     onClose,
     onNew,
@@ -43,6 +43,7 @@
     home: string
     profiles: Profile[]
     version: string
+    onSettings: () => void
     onSelect: (id: string) => void
     onClose: (id: string) => void
     onNew: () => void
@@ -391,10 +392,9 @@
   <div class="foot faint">
     <span>{version ? `omp ${version}` : ''}</span>
     <span class="spacer"></span>
-    <select class="lang" aria-label={tr('sidebar.language')} title={tr('sidebar.language')} value={i18n.locale} onchange={(e) => setLocale(e.currentTarget.value as Locale)}>
-      {#each LOCALES as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
-    </select>
-    <PrefsMenu />
+    <button class="gear" aria-label={tr('settings.title')} title={tr('settings.open')} onclick={onSettings}>
+      <Icon name="settings" size={13} />
+    </button>
   </div>
 </nav>
 
@@ -717,27 +717,15 @@
     padding: 0 0 2px 18px;
     font-size: var(--fs-xs);
   }
-  .lang {
-    appearance: none;
-    -webkit-appearance: none;
-    background: transparent;
-    border: none;
+  .gear {
+    display: inline-flex;
+    padding: 3px;
     border-radius: var(--radius);
     color: inherit;
-    font: inherit;
-    font-size: var(--fs-xs);
-    padding: 2px 6px;
-    cursor: pointer;
-    outline: none;
-    text-align: right;
   }
-  .lang:hover,
-  .lang:focus-visible {
+  .gear:hover,
+  .gear:focus-visible {
     background: var(--bg-hover);
-    color: var(--text);
-  }
-  .lang option {
-    background: var(--bg-elev);
     color: var(--text);
   }
   .foot {

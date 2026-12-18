@@ -76,6 +76,11 @@ type AppInfo struct {
 	// Locale is the system language (LC_ALL, LC_MESSAGES or LANG), e.g.
 	// pt_BR.UTF-8. The UI picks its language from it unless the user chose one.
 	Locale string `json:"locale"`
+	// Version is pipa's; OmpPath the omp executable tabs run; ConfigDir the
+	// folder pipa keeps its state in.
+	Version   string `json:"version"`
+	OmpPath   string `json:"ompPath"`
+	ConfigDir string `json:"configDir"`
 }
 
 // OmpService is the bridge between the UI and the omp processes.
@@ -149,8 +154,8 @@ func (s *OmpService) ServiceShutdown() error {
 func (s *OmpService) Info() AppInfo {
 	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
-	info := AppInfo{AgentDir: agent.AgentDir(""), Home: home, Cwd: cwd, Locale: systemLocale()}
-	cmd := exec.Command(ompExecutable(), "--version")
+	info := AppInfo{AgentDir: agent.AgentDir(""), Home: home, Cwd: cwd, Locale: systemLocale(), Version: version, OmpPath: ompExecutable(), ConfigDir: s.configDir()}
+	cmd := exec.Command(info.OmpPath, "--version")
 	agent.HideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {

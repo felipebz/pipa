@@ -1,0 +1,24 @@
+// The settings dialog's sections, in the order its list shows them. A new
+// section is a component and an entry here.
+import type { Component } from 'svelte'
+import type { AppInfo } from '../../lib/bridge'
+import type { Key } from '../../lib/i18n.svelte'
+import General from './General.svelte'
+import Notifications from './Notifications.svelte'
+import About from './About.svelte'
+
+export interface SectionProps {
+  info: Partial<AppInfo>
+}
+
+export interface SettingsSection {
+  id: string
+  label: Key
+  component: Component<SectionProps>
+}
+
+export const SECTIONS: SettingsSection[] = [
+  { id: 'general', label: 'settings.general', component: General },
+  { id: 'notifications', label: 'settings.notifications', component: Notifications },
+  { id: 'about', label: 'settings.about', component: About },
+]

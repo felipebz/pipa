@@ -20,8 +20,6 @@ type NotifySettings struct {
 	Error   bool `json:"error"`
 }
 
-var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
-
 // TabActivated asks the UI to show a tab: its notification was clicked.
 type TabActivated struct {
 	Tab string `json:"tab"`
@@ -67,14 +65,6 @@ func (s *OmpService) WindowFocused() bool {
 	return s.win != nil && s.win.IsFocused()
 }
 
-func (s *OmpService) NotifySettings() NotifySettings {
-	return s.state.notifySettings()
-}
-
-func (s *OmpService) SetNotifySettings(n NotifySettings) {
-	s.state.setNotifySettings(n)
-}
-
 // Notify shows a system notification for a tab; clicking it shows the tab.
 func (s *OmpService) Notify(tab, title, body string) error {
 	if s.notes == nil {
@@ -112,18 +102,3 @@ func (s *OmpService) SetPending(n int) {
 	s.notes.badge(n)
 }
 
-func (p *persisted) notifySettings() NotifySettings {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.Notify == nil {
-		return defaultNotifySettings
-	}
-	return *p.Notify
-}
-
-func (p *persisted) setNotifySettings(n NotifySettings) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.Notify = &n
-	p.save()
-}

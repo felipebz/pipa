@@ -69,25 +69,10 @@ func (s *OmpService) SaveTabs(t SavedTabs) error {
 // RestoreTabs reads the tabs open when pipa last ran, when reopening them is
 // on: those whose folder, conversation and profile still exist, and the rest.
 func (s *OmpService) RestoreTabs() RestoredTabs {
-	if !s.ReopenTabs() {
+	if !s.Preferences().ReopenTabs {
 		return RestoredTabs{Active: -1}
 	}
 	return restore(s.tabsFile.load(), exists, agent.Profiles())
-}
-
-// ReopenTabs tells whether the tabs open at the last exit reopen at a start.
-func (s *OmpService) ReopenTabs() bool {
-	s.state.mu.Lock()
-	defer s.state.mu.Unlock()
-	return s.state.ReopenTabs == nil || *s.state.ReopenTabs
-}
-
-// SetReopenTabs turns reopening the last tabs at a start on or off.
-func (s *OmpService) SetReopenTabs(on bool) {
-	s.state.mu.Lock()
-	defer s.state.mu.Unlock()
-	s.state.ReopenTabs = &on
-	s.state.save()
 }
 
 func exists(path string) bool {

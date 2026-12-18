@@ -12,7 +12,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 ## Features
 
 - Multiple conversations open at once, each backed by its own `omp` process.
-- The tabs open at exit come back at the next start, in order, with their side panel and approval mode; each starts its `omp` the first time it shows, and a goal that was running comes back paused. Off in the sidebar's preferences.
+- Reopens the tabs from the last run.
 - Browse and resume sessions saved by omp, filtered by folder (like `omp --resume`); the list follows changes on disk.
 - Search the messages of saved conversations from the list's filter.
 - Streaming chat with reasoning and Markdown with syntax highlighting.

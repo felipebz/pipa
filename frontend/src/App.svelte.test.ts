@@ -51,7 +51,7 @@ beforeEach(() => {
   started = []
   for (const k of Object.keys(go.overrides)) delete go.overrides[k]
   go.overrides.Info = async () => ({})
-  go.overrides.NotifySettings = async () => ({ enabled: true, done: true, waiting: true, error: true })
+  go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true } })
   go.overrides.OpenTab = async (cwd: string, session: string, profile: string, approval: string) => {
     started.push([cwd, session, profile, approval])
     const id = `tab-${started.length}`
@@ -146,4 +146,56 @@ test('the tabs are saved after a change, not before the saved ones are back', as
   expect(last.tabs.map((t) => t.cwd)).toEqual(['/a', '/b', '/c'])
   expect(last.active).toBe(0)
   expect(last.tabs[0].session).toBe('/s/a.jsonl')
+})
+
+test('the settings open from the gear and Ctrl+, and close with Esc or a click outside', async () => {
+  go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const dialog = () => document.querySelector('[role="dialog"][aria-labelledby="settings-title"]')
+  expect(dialog()).toBeNull()
+
+  ;(document.querySelector('.side .gear') as HTMLElement).click()
+  await settle()
+  expect(dialog()).not.toBeNull()
+  dialog()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await settle()
+  expect(dialog()).toBeNull()
+
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+  await settle()
+  expect(dialog()).not.toBeNull()
+  // Other shortcuts wait while it shows.
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true }))
+  await settle()
+  expect(started).toEqual([])
+  ;(document.querySelector('.scrim') as HTMLElement).click()
+  await settle()
+  expect(dialog()).toBeNull()
+
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', metaKey: true }))
+  await settle()
+  expect(dialog()).not.toBeNull()
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+  await settle()
+  expect(dialog()).toBeNull()
+})
+
+test('the bell turns the notifications on and off', async () => {
+  const changes: unknown[] = []
+  go.overrides.SetPreferences = async (c: { notify: object }) => {
+    changes.push(c)
+    return { reopenTabs: true, notify: c.notify }
+  }
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const bell = () => document.querySelector('.head [aria-label="notify.toggle"]') as HTMLElement
+  expect(bell().getAttribute('aria-pressed')).toBe('true')
+  bell().click()
+  await settle()
+  expect(changes).toEqual([{ notify: { enabled: false, done: true, waiting: true, error: true } }])
+  expect(bell().getAttribute('aria-pressed')).toBe('false')
 })
