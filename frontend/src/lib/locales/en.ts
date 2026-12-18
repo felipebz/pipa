@@ -106,6 +106,7 @@ const en = {
   'dialog.unsupported': 'Unsupported request: {method}',
   'dialog.dismiss': 'Dismiss',
   'dialog.queued': '+{n} queued',
+  'dialog.waiting': 'Waiting for your answer · {key} to answer',
   'form.other': 'Other…',
 
   // Messages

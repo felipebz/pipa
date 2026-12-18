@@ -99,6 +99,7 @@ const ptBR: Record<Key, string> = {
   'dialog.unsupported': 'Pedido não suportado: {method}',
   'dialog.dismiss': 'Dispensar',
   'dialog.queued': '+{n} na fila',
+  'dialog.waiting': 'Aguardando sua resposta · {key} para responder',
   'form.other': 'Outro…',
 
   'md.note': 'Nota',

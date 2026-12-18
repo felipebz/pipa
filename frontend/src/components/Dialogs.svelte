@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { TabState, UiRequest } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
@@ -13,12 +14,51 @@
   let value = $state('')
   let formEl = $state<HTMLFormElement>()
   let box = $state<HTMLDivElement>()
+  /** Whether focus is inside the request; keys answer it only then. */
+  let inside = $state(false)
+  /** When the request on screen appeared: a key pressed before it can't answer it. */
+  let shownAt = 0
 
-  // Take focus when a choice appears, so 1-9, Enter and Esc answer it.
+  /** A layer over the page (settings, a picker, a menu, the image viewer) takes the keys first. */
+  function layerOpen() {
+    return !!document.querySelector('.scrim, .backdrop, dialog[open], [aria-modal="true"], [role="dialog"]:not(.dialog)')
+  }
+
+  function editable(el: EventTarget | Element | null) {
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true
+    if (el instanceof HTMLInputElement) return !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(el.type)
+    return el instanceof HTMLElement && el.isContentEditable
+  }
+
+  /** Focus a request's field, or the request itself: never an option, so nothing is pre-selected for Enter. */
+  function focusRequest() {
+    if (!box || !req) return
+    const field =
+      req.method === 'input' || req.method === 'editor'
+        ? box.querySelector<HTMLElement>('input, textarea')
+        : req.method === 'form'
+          ? formEl?.querySelector<HTMLElement>('input, select, textarea')
+          : null
+    ;(field ?? box).focus()
+    inside = box.contains(document.activeElement)
+  }
+
+  // A request that appears (new, or back with its tab) takes focus, unless a layer is open or the
+  // user is typing elsewhere (the composer): then it only shows that it waits, with the shortcut to reach it.
   $effect(() => {
-    if (req && box && (req.method === 'select' || req.method === 'confirm')) {
-      box.querySelector<HTMLElement>('.opt, .btn.primary')?.focus()
-    }
+    const r = req
+    const el = box
+    if (!r || !el || (r.method === 'form' && !formEl)) return
+    untrack(() => {
+      shownAt = performance.now()
+      if (r.method === 'form' && formEl) {
+        formEl.innerHTML = formMarkup(r.html ?? '')
+        addOtherInputs(formEl)
+      }
+      const at = document.activeElement
+      if (layerOpen() || (at && !el.contains(at) && editable(at))) inside = el.contains(at)
+      else focusRequest()
+    })
   })
   let answers = $state<Record<string, { selected: string[]; custom: string }>>({})
 
@@ -33,14 +73,6 @@
         a[q.id] = { selected: rec ? [rec] : [], custom: '' }
       }
       answers = a
-    }
-  })
-
-  $effect(() => {
-    if (req?.method === 'form' && formEl) {
-      formEl.innerHTML = formMarkup(req.html ?? '')
-      addOtherInputs(formEl)
-      formEl.querySelector<HTMLElement>('input, select, textarea')?.focus()
     }
   })
 
@@ -79,16 +111,20 @@
     }
   }
 
+  /** Keys answer only a request that has focus, with nothing over it, from a fresh, unmodified press. */
   function keydown(e: KeyboardEvent) {
     if (!req) return
+    const stale = e.repeat || e.timeStamp < shownAt
+    if (stale || e.isComposing || e.defaultPrevented || layerOpen()) {
+      // A held Enter or Space must not click the option it lands on either.
+      if (stale && !editable(e.target) && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+      return
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === 'Escape') {
-      cancel()
       e.preventDefault()
-    } else if (
-      req.method === 'select' &&
-      /^[1-9]$/.test(e.key) &&
-      !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
-    ) {
+      cancel()
+    } else if (req.method === 'select' && /^[1-9]$/.test(e.key) && !e.shiftKey && !editable(e.target)) {
       const opt = req.options?.[Number(e.key) - 1]
       if (opt != null) {
         e.preventDefault()
@@ -96,12 +132,35 @@
       }
     }
   }
+
+  // Alt+↑ reaches a waiting request from anywhere (the composer included), unless a layer is open.
+  function jump(e: KeyboardEvent) {
+    if (!req || e.key !== 'ArrowUp' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || layerOpen()) return
+    e.preventDefault()
+    e.stopPropagation()
+    focusRequest()
+  }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydowncapture={jump} />
 
 {#if req}
-  <div class="dialog" class:approval={req.approval} class:wide={!!target} bind:this={box}>
+  {#key req.id}
+  <div
+    class="dialog"
+    class:approval={req.approval}
+    class:wide={!!target}
+    role="dialog"
+    aria-label={req.title ?? t('dialog.question')}
+    tabindex="-1"
+    bind:this={box}
+    onkeydown={keydown}
+    onfocusin={() => (inside = true)}
+    onfocusout={(e) => (inside = !!box?.contains(e.relatedTarget as Node | null))}
+  >
+    {#if !inside}
+      <button class="jump faint small" onclick={focusRequest}>{t('dialog.waiting', { key: 'Alt+↑' })}</button>
+    {/if}
     {#if req.method === 'select'}
       {#if req.approval}
         <div class="from faint small ellipsis">
@@ -134,14 +193,12 @@
     {:else if req.method === 'input' || req.method === 'editor'}
       <div class="title">{req.title}</div>
       {#if req.method === 'input'}
-        <!-- svelte-ignore a11y_autofocus -->
         <input
           class="field"
           type={req.secret ? 'password' : 'text'}
           bind:value
           placeholder={req.placeholder ?? ''}
-          autofocus
-          onkeydown={(e) => e.key === 'Enter' && answer({ value })}
+          onkeydown={(e) => e.key === 'Enter' && !e.isComposing && !e.repeat && e.timeStamp >= shownAt && answer({ value })}
         />
       {:else}
         <textarea class="field mono" rows="8" bind:value></textarea>
@@ -187,6 +244,7 @@
     {/if}
     {#if tab.ui.length > 1}<div class="faint small more">{t('dialog.queued', { n: tab.ui.length - 1 })}</div>{/if}
   </div>
+  {/key}
 {/if}
 
 <style>
@@ -198,6 +256,18 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 14px 16px;
+  }
+  .dialog:focus {
+    outline: none;
+  }
+  .jump {
+    display: block;
+    margin: -4px 0 8px;
+    padding: 2px 0;
+    color: var(--accent);
+  }
+  .jump:hover {
+    text-decoration: underline;
   }
   .dialog.wide {
     max-width: 960px;
