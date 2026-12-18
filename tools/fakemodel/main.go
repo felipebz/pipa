@@ -358,7 +358,8 @@ func script(req chatRequest) reply {
 		}}
 		if m := subRunRe.FindStringSubmatch(text); m != nil {
 			// One subagent that runs the command, which asks for approval in always-ask.
-			rep.args["tasks"] = []map[string]any{{"name": "Runner", "task": "run " + m[1], "solutionSpace": "Run it."}}
+			// Named so no fixture holds a word that is also a likely user or host name (CI runs as "runner").
+			rep.args["tasks"] = []map[string]any{{"name": "ShellStep", "task": "run " + m[1], "solutionSpace": "Run it."}}
 		}
 		if strings.Contains(lower, "slowly") {
 			for _, t := range rep.args["tasks"].([]map[string]any) {

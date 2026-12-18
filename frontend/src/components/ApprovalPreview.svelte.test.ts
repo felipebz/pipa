@@ -73,7 +73,7 @@ describe('approval preview', () => {
     expect(text('.prose .md')?.trim()).toBe('Sample project for testing the GUI.')
     const tasks = [...document.querySelectorAll('.task')]
     expect(tasks).toHaveLength(1)
-    expect(tasks[0].querySelector('.file')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Runner · task · permission.taskIn {"dir":"/work"}')
+    expect(tasks[0].querySelector('.file')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('ShellStep · task · permission.taskIn {"dir":"/work"}')
     expect(tasks[0].querySelector('.md')!.textContent!.trim()).toBe('run echo from-subagent')
     expect(document.querySelector('pre.code')).toBeNull()
   })

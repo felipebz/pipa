@@ -258,7 +258,7 @@ describe('dialogs', () => {
     // The answers are omp's options, as before.
     expect(vi.mocked(svc.Respond).mock.calls.map((c) => c[1]?.value)).toEqual(['Approve', 'Approve', 'Deny', 'Approve', 'Deny', 'Approve'])
     // A subagent's own calls ran without a request: omp asks only for the main agent's.
-    expect(tab.subagentList.map((s) => s.id)).toEqual(['Runner'])
+    expect(tab.subagentList.map((s) => s.id)).toEqual(['ShellStep'])
   })
 
   test('a request without a known call has no target, as from an omp before toolCallId', async () => {
