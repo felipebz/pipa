@@ -207,7 +207,8 @@ func TestRevert(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "old name.txt")); err != nil {
 		t.Errorf("rename not undone: %v", err)
 	}
-	want := []string{filepath.Join(dir, "staged new.txt"), filepath.Join(dir, "notes", "não rastreado.md")}
+	// Under r.Root, git's long-name path: on Windows t.TempDir() can be an 8.3 short name (RUNNER~1).
+	want := []string{filepath.Join(r.Root, "staged new.txt"), filepath.Join(r.Root, "notes", "não rastreado.md")}
 	if len(trashed) != 2 || trashed[0] != want[0] || trashed[1] != want[1] {
 		t.Errorf("trashed %v, want %v", trashed, want)
 	}
