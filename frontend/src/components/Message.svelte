@@ -36,6 +36,10 @@
   } = $props()
 
   const blocks = $derived(Array.isArray(msg.content) ? msg.content : [{ type: 'text', text: String(msg.content ?? '') }])
+  // A reply still on its way whose last block shows nothing yet: GPT models stream
+  // their reasoning as a thinking block without text, for as long as they think.
+  const last = $derived(blocks.at(-1))
+  const waiting = $derived(msg.streaming && !(last?.type === 'toolCall' || (last?.type === 'thinking' && last.thinking) || (last?.type === 'text' && last.text)))
   const userText = $derived(msg.role === 'user' ? contentText(msg.content) : '')
   // Fenced and inline code show as code; the rest as typed, with model mentions
   // as chips. The template keeps a prompt's parts on one line: the prompt keeps
@@ -135,7 +139,7 @@
         <ToolCard run={transcript.tools[b.id]} block={b} {subagents} {onOpenSubagent} />
       {/if}
     {/each}
-    {#if msg.streaming && blocks.length === 0}
+    {#if waiting}
       <div class="typing"><Tail /></div>
     {/if}
     {#if !msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && contentText(msg.content)}
