@@ -32,7 +32,6 @@ const ptBR: Record<Key, string> = {
   'branch.failed': 'Não foi possível mudar de ponto na conversa: {error}',
   'branch.edit': 'Editar',
   'branch.retry': 'Tentar de novo',
-  'branch.regenerate': 'Regenerar',
   'branch.fork': 'Ramificar em nova conversa',
   'branch.prev': 'Galho anterior',
   'branch.next': 'Próximo galho',

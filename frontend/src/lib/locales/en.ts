@@ -38,7 +38,6 @@ const en = {
   'branch.failed': 'Could not move in the conversation: {error}',
   'branch.edit': 'Edit',
   'branch.retry': 'Retry',
-  'branch.regenerate': 'Regenerate',
   'branch.fork': 'New conversation from here',
   'branch.prev': 'Previous branch',
   'branch.next': 'Next branch',

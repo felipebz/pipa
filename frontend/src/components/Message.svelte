@@ -149,7 +149,7 @@
         {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
         {#if msg.stopReason === 'aborted'}<span class="warn">· {t('message.aborted')}</span>{/if}
         {#if origin && tab?.tree.entryOf(origin)}
-          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.regenerate')}</button>
+          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.retry')}</button>
           {#if entry}<button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>{/if}
         {/if}
       </div>
