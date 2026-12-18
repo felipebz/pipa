@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { frames, names, recording, type Line } from './__fixtures__/recordings'
-import { call, svc } from './bridge'
-import { TabState, TODO_HIDE_MS } from './tab.svelte'
+import { call, svc, type SavedTab } from './bridge'
+import { TabState, TODO_HIDE_MS, reloadFreeTabs } from './tab.svelte'
+import { reloadAfterUpdate } from './ompUpdate.svelte'
 import type { AttentionEvent } from './attention'
 import { CONTINUATION } from './goal'
 import { injectOf, latestTurn, turnsOf } from './btw'
@@ -689,20 +690,47 @@ describe('restart after omp crashes', () => {
   test('new credentials in the profile: omp starts again once the tab is free, and says why', async () => {
     const tab = new TabState('tab-1', '/work/proj', {}, 'work')
     tab.handle({ type: 'agent_start' })
-    tab.credentialsStale = true
+    tab.reloadWanted = { kind: 'credentials' }
     // A reply runs: it would be lost.
     expect(tab.free).toBe(false)
     tab.handle({ type: 'session_settled' })
     expect(tab.free).toBe(true)
 
-    await tab.reloadCredentials()
+    await tab.reloadNow()
     expect(svc.ReloadTab).toHaveBeenCalledWith('tab-1')
-    expect(tab.credentialsStale).toBe(false)
+    expect(tab.reloadWanted).toBeNull()
     tab.onRestarting(1, 3, '')
     expect(tab.free).toBe(false)
     replayer.next = (command) => (command === 'get_messages' ? [] : undefined)
     await tab.onRestarted({ sessionFile: '/s/a.jsonl' }, false)
     expect(tab.transcript.messages.map((m) => [m.role, m.content])).toEqual([['info', 'accounts.tabReloaded']])
+  })
+
+  test('a new omp: idle tabs start it at once, a busy one once its reply ends; reopened and stopped tabs are left alone', async () => {
+    const idle = new TabState('tab-1', '/a', {})
+    const busy = new TabState('tab-2', '/b', {})
+    busy.handle({ type: 'agent_start' })
+    const reopened = new TabState('tab-3', '/c', {})
+    reopened.dormant = { cwd: '/c', profile: '' } as SavedTab
+    const stopped = new TabState('tab-4', '/d', {})
+    stopped.onClosed('omp exited: exit status 1')
+    const tabs = [idle, busy, reopened, stopped]
+
+    reloadAfterUpdate(tabs, '19.8.2')
+    const update = { kind: 'update', version: '19.8.2' }
+    expect(tabs.map((t) => t.reloadWanted)).toEqual([update, update, null, null])
+    reloadFreeTabs(tabs)
+    expect(vi.mocked(svc.ReloadTab).mock.calls).toEqual([['tab-1']])
+
+    busy.handle({ type: 'session_settled' })
+    reloadFreeTabs(tabs)
+    reloadFreeTabs(tabs)
+    expect(vi.mocked(svc.ReloadTab).mock.calls).toEqual([['tab-1'], ['tab-2']])
+
+    idle.onRestarting(1, 3, '')
+    replayer.next = (command) => (command === 'get_messages' ? [] : undefined)
+    await idle.onRestarted({ sessionFile: '/s/a.jsonl' }, false)
+    expect(idle.transcript.messages.map((m) => [m.role, m.content])).toEqual([['info', 'update.tabReloaded']])
   })
 
   test('after the last attempt fails the tab stays closed until reopened in place', async () => {

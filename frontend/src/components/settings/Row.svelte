@@ -1,14 +1,16 @@
 <script lang="ts">
   // One setting: its label and a short description, the control on the right.
+  // extra shows under the description, for what the setting has to say at length.
   import type { Snippet } from 'svelte'
 
-  let { label, description, id, off = false, children }: { label: string; description?: string; id?: string; off?: boolean; children: Snippet } = $props()
+  let { label, description, id, off = false, extra, children }: { label: string; description?: string; id?: string; off?: boolean; extra?: Snippet; children: Snippet } = $props()
 </script>
 
 <div class="row" class:off>
   <div class="text">
     <label class="label" for={id}>{label}</label>
     {#if description}<div class="description faint">{description}</div>{/if}
+    {#if extra}{@render extra()}{/if}
   </div>
   <div class="control">{@render children()}</div>
 </div>

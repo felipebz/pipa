@@ -29,6 +29,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Steer the agent mid-response or queue messages for later.
 - Attach images by pasting, dropping or picking them; large ones are scaled down before sending.
 - `/` commands with autocomplete, `@` to mention files and `^` to tag a model for subagents.
+- Keeps omp up to date: as pipa starts (at most every 6 hours) it checks for a new omp and offers it, or installs it with omp's `update.auto` on; open tabs move to the new version once idle. The settings' About section shows the last check and turns `update.auto` on and off.
 - English and Brazilian Portuguese UI, following the system locale and switchable from the sidebar.
 
 ## Requirements
@@ -101,7 +102,7 @@ In pipa, an active goal always continues on its own between turns: your `goal.co
 
 | Variable | Purpose |
 |---|---|
-| `PIPA_OMP` | Path to the omp binary |
+| `PIPA_OMP` | Path to the omp binary. pipa then neither checks for nor installs omp updates, taking it for a development build |
 | `PIPA_OMP_ARGS` | Extra arguments for each omp process (e.g. `--model ...`). A `--profile` here wins over the profile chosen in pipa for every tab |
 | `PI_CODING_AGENT_DIR` | State directory of omp's default profile (default `~/.omp/agent`), passed through to omp; named profiles ignore it |
 | `PIPA_RECORD` | Folder where each tab records its traffic with omp (`<tab>-<time>.ndjson`), for test fixtures; see [CONTRIBUTING](CONTRIBUTING.md#recording-a-test-scenario) |

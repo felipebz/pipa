@@ -23,6 +23,7 @@ func init() {
 	application.RegisterEvent[FocusChanged]("pipa:focus")
 	application.RegisterEvent[SessionsChanged]("pipa:sessions")
 	application.RegisterEvent[SearchBatch]("pipa:search")
+	application.RegisterEvent[OmpUpdateStatus]("pipa:omp-update")
 }
 
 func main() {

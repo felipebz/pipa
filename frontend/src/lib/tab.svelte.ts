@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
 import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, isBtwInject, type ContextMark, type Transcript } from './transcript'
@@ -36,6 +37,12 @@ interface RemovedQueued {
 
 /** The panels beside a tab's conversation. */
 export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
+
+/**
+ * Why omp starts again on the tab's session once nothing runs: a login or
+ * logout changed its profile's credentials, or omp was updated to version.
+ */
+export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string }
 
 /** /usage as the usage panel shows it: the report, the resets it can spend, and when it came. */
 export interface UsageView {
@@ -182,10 +189,10 @@ export class TabState {
   sideRequest = $state<SidePanel | null>(null)
   /** the tool approval mode */
   approval = $state.raw<Approval>({ profile: null, own: null })
-  /** the profile's credentials changed since omp started (a login or logout): it starts again once free */
-  credentialsStale = $state(false)
-  /** omp restarts to read the profile's credentials: the restart note says so */
-  private credentialsReload = false
+  /** omp has to start again once the tab is free, and why; null when it need not */
+  reloadWanted = $state.raw<ReloadReason | null>(null)
+  /** why omp is starting again at the tab's request: the restart note says so */
+  private reloading: ReloadReason | null = null
   /** the tab's own mode a restart is bringing in, '' going back to the profile's; null for no change */
   private approvalChange: ApprovalMode | '' | null = null
   private cancelTodoHide = () => {}
@@ -308,15 +315,16 @@ export class TabState {
     return !this.dormant && !this.blocked && !this.working && !this.loading && !this.moving && !this.contextRunning && !this.goalBusy && !this.btwRunning && this.ui.length === 0
   }
 
-  /** Starts omp again on the session for it to read its profile's credentials, which changed. */
-  async reloadCredentials() {
-    this.credentialsStale = false
-    this.credentialsReload = true
+  /** Starts omp again on the session, for what reloadWanted says. */
+  async reloadNow() {
+    const reason = this.reloadWanted
+    this.reloadWanted = null
+    this.reloading = reason
     try {
       await svc.ReloadTab(this.id)
     } catch (e) {
-      this.credentialsReload = false
-      this.toast('error', t('accounts.reloadFailed', { error: errorText(e) }))
+      this.reloading = null
+      this.toast('error', t(reason?.kind === 'update' ? 'update.reloadFailed' : 'accounts.reloadFailed', { error: errorText(e) }))
     }
   }
 
@@ -1236,9 +1244,9 @@ export class TabState {
   async onRestarted(state: unknown, newSession: boolean) {
     const lost = this.lostReply
     const change = this.approvalChange
-    const credentials = this.credentialsReload
+    const reload = this.reloading
     this.approvalChange = null
-    this.credentialsReload = false
+    this.reloading = null
     this.restarting = null
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
@@ -1247,10 +1255,11 @@ export class TabState {
     this.subagents = {}
     void this.loadApproval()
     await this.loadHistory()
-    // Asked for (an approval mode, new credentials): its note says why.
-    const asked = change !== null || credentials
+    // Asked for (an approval mode, new credentials, a new omp): its note says why.
+    const asked = change !== null || reload !== null
     if (!asked || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
     else if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
+    else if (reload?.kind === 'update') addNote(this.transcript, 'info', t('update.tabReloaded', { version: reload.version }))
     else addNote(this.transcript, 'info', t('accounts.tabReloaded'))
     // A tab started over before its first message loses nothing: no need to say so.
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
@@ -1299,6 +1308,15 @@ export class TabState {
       void this.loadEntries(true)
     }
   }
+}
+
+/**
+ * Starts omp again in each tab that wants it (new credentials, a new omp)
+ * and is free; a tab at work waits until it is done. Run in an effect, it
+ * runs again as they change.
+ */
+export function reloadFreeTabs(tabs: TabState[]) {
+  for (const t of tabs) if (t.reloadWanted && t.free) untrack(() => void t.reloadNow())
 }
 
 /** The machine-readable reason of a failed omp command ("session_busy"…), or "". */

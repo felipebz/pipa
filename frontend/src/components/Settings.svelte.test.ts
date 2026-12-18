@@ -19,6 +19,10 @@ const go = vi.hoisted(() => {
       { id: 'vscode', name: 'VS Code', available: false },
       { id: 'zed', name: 'Zed', available: true },
     ],
+    OmpAutoUpdate: async () => false,
+    SetOmpAutoUpdate: async (on: boolean) => void calls.push(['SetOmpAutoUpdate', on]),
+    CheckOmpUpdate: async () => void calls.push(['CheckOmpUpdate']),
+    InstallOmpUpdate: async () => void calls.push(['InstallOmpUpdate']),
   }
   return { calls, svc, reset: () => (prefs = initial()) }
 })
@@ -27,6 +31,7 @@ vi.mock('../lib/bridge', () => ({ svc: go.svc, errorText: String }))
 import Settings from './Settings.svelte'
 import { loadPrefs } from '../lib/prefs.svelte'
 import { setLocale } from '../lib/i18n.svelte'
+import { ompUpdates } from '../lib/ompUpdate.svelte'
 
 const INFO = { version: '0.1.0', ompVersion: '19.8.2', ompPath: '/bin/omp', configDir: '/cfg/pipa' }
 let cmp: Record<string, unknown> | null = null
@@ -35,6 +40,8 @@ let closed = 0
 beforeEach(async () => {
   go.calls.length = 0
   go.reset()
+  ompUpdates.status = { disabled: false, running: '', target: '', last: null }
+  ompUpdates.error = ''
   closed = 0
   setLocale('en')
   await loadPrefs()
@@ -151,4 +158,49 @@ test('the editor: automatic names what it found, a preset or a custom command is
     ['SetPreferences', { editor: { preset: 'custom', command: '' } }],
     ['SetPreferences', { editor: { preset: 'custom', command: 'hx {file}:{line}' } }],
   ])
+})
+
+const updates = () => document.querySelector('.updates')?.textContent ?? ''
+const button = (label: string) => [...document.querySelectorAll('.updates button')].find((b) => b.textContent === label) as HTMLElement | undefined
+
+test('About: the last update check, a check now, and omp’s update.auto', async () => {
+  section('About').click()
+  await settle()
+  expect(updates()).toContain('Not checked yet')
+  expect(box('set-auto-update').checked).toBe(false)
+  expect(button('Update')).toBeUndefined()
+
+  button('Check now')!.click()
+  await settle()
+  ompUpdates.status = { disabled: false, running: 'check', target: '', last: null }
+  await settle()
+  expect(updates()).toContain('Checking…')
+  expect(button('Check now')).toBeUndefined()
+
+  ompUpdates.status = { disabled: false, running: '', target: '', last: { at: Date.now(), result: 'available', version: '19.9.0' } }
+  await settle()
+  expect(updates()).toContain('Version 19.9.0 available')
+  button('Update')!.click()
+  await settle()
+
+  toggle(box('set-auto-update'))
+  await settle()
+  expect(go.calls).toEqual([['CheckOmpUpdate'], ['InstallOmpUpdate'], ['SetOmpAutoUpdate', true]])
+  expect(box('set-auto-update').checked).toBe(true)
+})
+
+test('About: a failed update shows omp’s last line', async () => {
+  ompUpdates.status = { disabled: false, running: '', target: '', last: { at: Date.now(), result: 'failed', message: 'Update failed: EACCES: permission denied' } }
+  section('About').click()
+  await settle()
+  expect(updates()).toContain('Failed')
+  expect(document.querySelector('.updates .error')?.textContent).toBe('Update failed: EACCES: permission denied')
+})
+
+test('About: an omp of its own (PIPA_OMP) is neither checked nor updated', async () => {
+  ompUpdates.status = { disabled: true, running: '', target: '', last: null }
+  section('About').click()
+  await settle()
+  expect(document.querySelector('.updates')).toBeNull()
+  expect(document.querySelector('.content')?.textContent).toContain('PIPA_OMP is set')
 })

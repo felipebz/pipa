@@ -1,10 +1,25 @@
 <script lang="ts">
-  import { svc, errorText } from '../../lib/bridge'
+  import { onMount } from 'svelte'
+  import { svc, errorText, type UpdateCheck } from '../../lib/bridge'
   import { t } from '../../lib/i18n.svelte'
+  import { stamp } from '../../lib/format'
+  import { ompUpdates } from '../../lib/ompUpdate.svelte'
   import type { SectionProps } from './sections'
+  import Row from './Row.svelte'
+  import Kite from '../Kite.svelte'
 
   let { info }: SectionProps = $props()
   let error = $state('')
+  /** omp's update.auto, null until read */
+  let auto = $state<boolean | null>(null)
+  let autoError = $state('')
+
+  const status = $derived(ompUpdates.status)
+  const last = $derived(status.last)
+
+  onMount(() => {
+    if (!ompUpdates.status.disabled) void readAuto()
+  })
 
   async function openConfig() {
     error = ''
@@ -14,6 +29,48 @@
       error = errorText(e)
     }
   }
+
+  async function readAuto() {
+    try {
+      auto = await svc.OmpAutoUpdate()
+    } catch (e) {
+      autoError = errorText(e)
+    }
+  }
+
+  async function setAuto(on: boolean) {
+    autoError = ''
+    auto = on
+    try {
+      await svc.SetOmpAutoUpdate(on)
+    } catch (e) {
+      autoError = errorText(e)
+      auto = !on
+    }
+  }
+
+  function outcome(c: UpdateCheck): string {
+    switch (c.result) {
+      case 'current':
+        return t('settings.update.current')
+      case 'available':
+        return t('settings.update.available', { version: c.version ?? '' })
+      case 'updated':
+        return t('settings.update.updated', { version: c.version ?? '' })
+      default:
+        return t('settings.update.failed')
+    }
+  }
+
+  const checkText = $derived(
+    status.running === 'update'
+      ? t('update.updating', { version: status.target })
+      : status.running
+        ? t('settings.checking')
+        : last
+          ? `${outcome(last)} · ${stamp(last.at)}`
+          : t('settings.neverChecked'),
+  )
 </script>
 
 <dl class="about">
@@ -32,6 +89,36 @@
   </dd>
 </dl>
 {#if error}<p class="error">{error}</p>{/if}
+
+<h3>{t('settings.updates')}</h3>
+{#if status.disabled}
+  <p class="faint note">{t('settings.updatesDisabled')}</p>
+{:else}
+  <div class="updates">
+    <Row label={t('settings.lastCheck')} description={checkText}>
+      {#snippet extra()}
+        {#if !status.running && last?.result === 'failed' && last.message}
+          <p class="error mono selectable">{last.message}</p>
+        {/if}
+        {#if ompUpdates.error}<p class="error">{ompUpdates.error}</p>{/if}
+      {/snippet}
+      {#if status.running}
+        <Kite size={12} flying />
+      {:else}
+        {#if last?.result === 'available'}
+          <button class="btn primary" onclick={() => void ompUpdates.install()}>{t('update.install')}</button>
+        {/if}
+        <button class="btn" onclick={() => void ompUpdates.check()}>{t('settings.checkNow')}</button>
+      {/if}
+    </Row>
+    <Row id="set-auto-update" label={t('settings.autoUpdate')} description={t('settings.autoUpdateHint')}>
+      {#snippet extra()}
+        {#if autoError}<p class="error">{autoError}</p>{/if}
+      {/snippet}
+      <input id="set-auto-update" type="checkbox" checked={auto ?? false} disabled={auto === null} onchange={(e) => void setAuto(e.currentTarget.checked)} />
+    </Row>
+  </div>
+{/if}
 
 <style>
   .about {
@@ -55,8 +142,25 @@
     display: block;
     margin-top: 8px;
   }
+  h3 {
+    margin: 22px 0 0;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text-dim);
+  }
+  .updates :global(.control) {
+    gap: 8px;
+  }
+  .note {
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+  }
   .error {
     color: var(--err);
     font-size: var(--fs-sm);
+  }
+  .updates .error {
+    margin: 4px 0 0;
+    word-break: break-word;
   }
 </style>

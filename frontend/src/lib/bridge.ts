@@ -5,6 +5,7 @@ import {
   type AppInfo,
   type DroppedImage,
   type DroppedTab,
+  type OmpUpdateStatus,
   type RestoredTabs,
   type SavedTab,
   type SavedTabs,
@@ -12,7 +13,7 @@ import {
   type SearchScope,
   type TabInfo,
 } from '../../bindings/github.com/felipebz/pipa'
-import type { SearchHit, SearchResult, SessionSummary } from '../../bindings/github.com/felipebz/pipa/internal/agent'
+import type { SearchHit, SearchResult, SessionSummary, UpdateCheck } from '../../bindings/github.com/felipebz/pipa/internal/agent'
 
 export type Json = any
 
@@ -62,6 +63,11 @@ export function onSessionsChanged(fn: () => void): () => void {
   return Events.On('pipa:sessions', () => fn())
 }
 
+/** omp's update status changed: a check or an install started or ended. */
+export function onOmpUpdate(fn: (status: OmpUpdateStatus) => void): () => void {
+  return Events.On('pipa:omp-update', (ev) => fn(ev.data))
+}
+
 /** A batch of results of the search with that id; the last one has done set. */
 export function onSearch(fn: (batch: SearchBatch) => void): () => void {
   return Events.On('pipa:search', (ev) => fn(ev.data))
@@ -72,7 +78,7 @@ export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
 
-export type { AppInfo, DroppedImage, DroppedTab, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo }
+export type { AppInfo, DroppedImage, DroppedTab, OmpUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedImage[]) => void): () => void {

@@ -45,9 +45,15 @@ func TestMain(m *testing.M) {
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
 // config-<profile>.yml and logs each run to config-calls; see fakeConfig.
+// As omp --version and omp update, see fakeUpdate.
 func fakeOmp(plan, dir string) int {
-	if len(os.Args) > 1 && os.Args[1] == "config" {
-		return fakeConfig(dir, os.Args[2:])
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "config":
+			return fakeConfig(dir, os.Args[2:])
+		case "--version", "update":
+			return fakeUpdate(dir, os.Args[1:])
+		}
 	}
 	modes := strings.Split(plan, ",")
 	previous, _ := filepath.Glob(filepath.Join(dir, "launch-*"))
@@ -262,9 +268,10 @@ func (f *fakeLogins) answer(send func(string), id, value string, cancelled bool)
 	send(fmt.Sprintf(`{"type":"response","id":%q,"command":"login","success":true,"data":{"providerId":"alpha"}}`, login))
 }
 
-// fakeConfig answers omp config get and set for tools.approvalMode. The mode
-// in PIPA_FAKE_PROJECT_MODE stands for a project config over the profile's;
-// PIPA_FAKE_OLD_OMP fails as an omp without the setting would.
+// fakeConfig answers omp config get and set for tools.approvalMode, and for
+// update.auto (fakeAutoUpdate). The mode in PIPA_FAKE_PROJECT_MODE stands
+// for a project config over the profile's; PIPA_FAKE_OLD_OMP fails as an omp
+// without the settings would.
 func fakeConfig(dir string, args []string) int {
 	profile := os.Getenv("OMP_PROFILE")
 	cwd, _ := os.Getwd()
@@ -272,8 +279,15 @@ func fakeConfig(dir string, args []string) int {
 		fmt.Fprintf(f, "%q %q %q\n", profile, cwd, args)
 		f.Close()
 	}
-	if os.Getenv("PIPA_FAKE_OLD_OMP") != "" || len(args) < 2 || args[1] != "tools.approvalMode" {
-		fmt.Fprintln(os.Stderr, "Error: Unknown setting: tools.approvalMode")
+	key := ""
+	if len(args) >= 2 {
+		key = args[1]
+	}
+	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && key == "update.auto" {
+		return fakeAutoUpdate(dir, profile, args)
+	}
+	if os.Getenv("PIPA_FAKE_OLD_OMP") != "" || key != "tools.approvalMode" {
+		fmt.Fprintln(os.Stderr, "Error: Unknown setting: "+key)
 		return 1
 	}
 	file := filepath.Join(dir, "config-"+profile+".yml")

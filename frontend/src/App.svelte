@@ -21,7 +21,8 @@
     type SessionSummary,
     type TabInfo,
   } from './lib/bridge'
-  import { TabState } from './lib/tab.svelte'
+  import { TabState, reloadFreeTabs } from './lib/tab.svelte'
+  import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
   import { dormantTabs, snapshot } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
@@ -75,6 +76,26 @@
   let focused = $state(true)
 
   const active = $derived(tabs.find((t) => t.id === activeId))
+  /** the toasts of the tab on show: none while a folder's conversations or a reopened tab starting show instead */
+  const tabToasts = $derived(!chooser && active && !active.dormant ? active.toasts : null)
+
+  function updateText(n: UpdateNotice): string {
+    switch (n.kind) {
+      case 'available':
+        return t('update.available', { version: n.version })
+      case 'updating':
+        return t('update.updating', { version: n.version })
+      case 'updated':
+        return t('update.updated', { version: n.version })
+      case 'failed':
+        return t('update.failed', { error: n.message })
+    }
+  }
+
+  function showUpdateDetails() {
+    ompUpdates.dismiss()
+    openSettings('about')
+  }
 
   // Closing ends every conversation: ask first when one is working or waits for an answer.
   function closeRequested() {
@@ -187,6 +208,8 @@
       info = i
       useSystemLocale(i.locale)
       if (i.ompError) globalError = i.ompError
+      // The update check at start; an omp that did not answer has nothing to update.
+      else void ompUpdates.start(i.ompVersion)
     })
     void reopenTabs()
     void loadPrefs()
@@ -212,10 +235,17 @@
     const offSessions = onSessionsChanged(refreshLists)
     // A login or logout reaches a running omp only when it starts again: see the effect below.
     const offAccounts = accounts.onCredentialsChanged((profile) => {
-      for (const t of tabs) if (t.profile === profile && !t.dormant) t.credentialsStale = true
+      for (const t of tabs) if (t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
+    })
+    // So does a new omp; the version About shows changes too.
+    const offUpdated = ompUpdates.onUpdated((version) => {
+      reloadAfterUpdate(tabs, version)
+      void svc.Info().then((i) => (info = i))
     })
     return () => {
       offAccounts()
+      offUpdated()
+      ompUpdates.stop()
       offFrames()
       offClosed()
       offRestarting()
@@ -230,11 +260,10 @@
     }
   })
 
-  // Each tab whose profile's credentials changed starts omp again on its
-  // session once nothing runs in it: a reply in progress would be lost.
-  $effect(() => {
-    for (const t of tabs) if (t.credentialsStale && t.free) untrack(() => void t.reloadCredentials())
-  })
+  // Each tab whose profile's credentials changed, or whose omp was updated,
+  // starts omp again on its session once nothing runs in it: a reply in
+  // progress would be lost.
+  $effect(() => reloadFreeTabs(tabs))
 
   /**
    * Puts back the tabs open at the last exit, each in its place but none
@@ -709,17 +738,29 @@
           {/key}
         {/if}
       </div>
+    {:else}
+      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(r) => chooseIn(r.dir, r.profile)} />
+    {/if}
+    {#if ompUpdates.notice || (tabToasts && tabToasts.length)}
       <div class="toasts">
-        {#each active.toasts as toast (toast.id)}
+        {#if ompUpdates.notice}
+          {@const n = ompUpdates.notice}
+          <div class="toast" class:error={n.kind === 'failed'} role="status">
+            {#if n.kind === 'updating'}<Kite size={10} flying />{/if}
+            <span class="selectable">{updateText(n)}</span>
+            {#if n.kind === 'available'}<button class="btn" onclick={() => void ompUpdates.install(true)}>{t('update.install')}</button>{/if}
+            {#if n.kind === 'failed'}<button class="btn" onclick={showUpdateDetails}>{t('update.details')}</button>{/if}
+            {#if n.kind !== 'updating'}<button class="x" onclick={() => ompUpdates.dismiss()}>✕</button>{/if}
+          </div>
+        {/if}
+        {#each tabToasts ?? [] as toast (toast.id)}
           <div class="toast {toast.level}">
             <span class="selectable">{toast.text}</span>
             {#if toast.url}<button class="btn" onclick={() => svc.OpenURL(toast.url!)}>{t('app.openLink')}</button>{/if}
-            <button class="x" onclick={() => active.dismiss(toast.id)}>✕</button>
+            <button class="x" onclick={() => active?.dismiss(toast.id)}>✕</button>
           </div>
         {/each}
       </div>
-    {:else}
-      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(r) => chooseIn(r.dir, r.profile)} />
     {/if}
     {#if picking}
       <ProfilePicker

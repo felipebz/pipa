@@ -53,16 +53,22 @@ func (t *Tab) SetProfileApprovalMode(ctx context.Context, mode string) error {
 
 // config runs omp config in the tab's folder and profile.
 func (t *Tab) config(ctx context.Context, args ...string) ([]byte, error) {
-	exe := t.opts.Executable
+	// The tab's profile, also when it came from a --profile in ExtraArgs.
+	env := append(slices.Clip(t.opts.Env), "OMP_PROFILE="+t.Profile)
+	return runCLI(ctx, t.opts.Executable, t.Cwd, env, 30*time.Second, append([]string{"config"}, args...)...)
+}
+
+// runCLI runs an omp command that answers and exits, in dir with env added,
+// and returns what it printed. A failure carries its stderr, or how it ended.
+func runCLI(ctx context.Context, exe, dir string, env []string, timeout time.Duration, args ...string) ([]byte, error) {
 	if exe == "" {
 		exe = "omp"
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, append([]string{"config"}, args...)...)
-	cmd.Dir = t.Cwd
-	// The tab's profile, also when it came from a --profile in ExtraArgs.
-	cmd.Env = append(append(os.Environ(), t.opts.Env...), "OMP_PROFILE="+t.Profile)
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
 	HideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {
@@ -70,7 +76,7 @@ func (t *Tab) config(ctx context.Context, args ...string) ([]byte, error) {
 		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
 			msg = strings.TrimSpace(string(ee.Stderr))
 		}
-		return nil, fmt.Errorf("omp config %s: %s", args[0], msg)
+		return nil, fmt.Errorf("omp %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
 	}
 	return out, nil
 }

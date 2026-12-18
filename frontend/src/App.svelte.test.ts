@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 // The Go service: each test says what RestoreTabs and StartupFolders give;
-// OpenTab starts a tab; anything else answers nothing.
+// OpenTab starts a tab; anything else answers nothing. emit sends the events
+// the UI listens to.
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: any[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, {
@@ -11,7 +12,8 @@ const go = vi.hoisted(() => {
   })
   /** each started tab's get_state */
   const states: Record<string, unknown> = {}
-  return { overrides, svc, states }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {} }
+  return { overrides, svc, states, emit }
 })
 vi.mock('./lib/bridge', () => {
   const off = () => () => {}
@@ -19,7 +21,10 @@ vi.mock('./lib/bridge', () => {
     svc: go.svc,
     call: async (tab: string, command: string) => (command === 'get_state' ? go.states[tab] : null),
     respond: async () => {},
-    onFrames: off,
+    onFrames: (fn: (tab: string, frames: unknown[]) => void) => {
+      go.emit.frames = fn
+      return () => {}
+    },
     onClosed: off,
     onRestarting: off,
     onRestarted: off,
@@ -29,6 +34,10 @@ vi.mock('./lib/bridge', () => {
     onSearch: off,
     onFocusChanged: off,
     onFilesDropped: off,
+    onOmpUpdate: (fn: (status: unknown) => void) => {
+      go.emit.update = fn
+      return () => {}
+    },
     errorText: String,
   }
 })
@@ -43,6 +52,9 @@ vi.mock('./lib/i18n.svelte', () => ({
 }))
 
 import App from './App.svelte'
+import { ompUpdates } from './lib/ompUpdate.svelte'
+
+const IDLE_UPDATES = { disabled: false, running: '', target: '', last: null }
 
 let app: Record<string, unknown> | null = null
 let started: string[][] = []
@@ -59,12 +71,14 @@ beforeEach(() => {
     return { id, cwd, profile, state: go.states[id] }
   }
   go.overrides.Messages = async () => [{ role: 'user', content: 'hello', timestamp: 1 }]
+  go.overrides.StartOmpUpdates = async () => IDLE_UPDATES
 })
 
 afterEach(() => {
   if (app) unmount(app)
   app = null
   document.body.innerHTML = ''
+  ompUpdates.dismiss()
 })
 
 async function settle() {
@@ -198,4 +212,60 @@ test('the bell turns the notifications on and off', async () => {
   await settle()
   expect(changes).toEqual([{ notify: { enabled: false, done: true, waiting: true, error: true } }])
   expect(bell().getAttribute('aria-pressed')).toBe('false')
+})
+
+const notice = () => document.querySelector('.toasts [role="status"]')
+
+test('an omp update: the notice follows it, idle tabs start the new omp, a busy one once its reply ends, reopened ones when they show', async () => {
+  const reloads: string[] = []
+  go.overrides.ReloadTab = async (id: string) => void reloads.push(id)
+  go.overrides.Info = async () => ({ ompVersion: '19.8.0' })
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  ;(document.querySelectorAll('.side .item')[1] as HTMLElement).click()
+  await settle()
+  // /c and /b run omp, /a waits to show; the agent works in /c.
+  expect(started.map(([cwd]) => cwd)).toEqual(['/c', '/b'])
+  go.emit.frames('tab-1', [{ type: 'agent_start' }])
+
+  go.emit.update({ ...IDLE_UPDATES, running: 'check' })
+  go.emit.update({ ...IDLE_UPDATES, running: 'update', target: '19.8.2' })
+  await settle()
+  expect(notice()?.textContent).toContain('update.updating {"version":"19.8.2"}')
+  go.emit.update({ ...IDLE_UPDATES, last: { at: 1, result: 'updated', version: '19.8.2' } })
+  await settle()
+  expect(notice()?.textContent).toContain('update.updated {"version":"19.8.2"}')
+  expect(reloads).toEqual(['tab-2'])
+
+  go.emit.frames('tab-1', [{ type: 'session_settled' }])
+  await settle()
+  expect(reloads).toEqual(['tab-2', 'tab-1'])
+  expect(started).toHaveLength(2)
+})
+
+test('a version found earlier is offered; the notice installs it and, when that fails, leads to About', async () => {
+  let installs = 0
+  go.overrides.InstallOmpUpdate = async () => void installs++
+  go.overrides.Info = async () => ({ ompVersion: '19.8.0' })
+  go.overrides.StartOmpUpdates = async () => ({ ...IDLE_UPDATES, last: { at: 1, result: 'available', version: '19.8.2' } })
+  go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  expect(notice()?.textContent).toContain('update.available {"version":"19.8.2"}')
+
+  ;[...notice()!.querySelectorAll('button')].find((b) => b.textContent === 'update.install')!.click()
+  await settle()
+  expect(installs).toBe(1)
+  go.emit.update({ ...IDLE_UPDATES, running: 'update', target: '19.8.2' })
+  go.emit.update({ ...IDLE_UPDATES, last: { at: 2, result: 'failed', message: 'Update failed: EACCES' } })
+  await settle()
+  expect(notice()?.textContent).toContain('update.failed {"error":"Update failed: EACCES"}')
+
+  ;[...notice()!.querySelectorAll('button')].find((b) => b.textContent === 'update.details')!.click()
+  await settle()
+  expect(notice()).toBeNull()
+  expect(document.querySelector('#settings-section')?.textContent).toBe('settings.about')
 })

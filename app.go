@@ -106,6 +106,8 @@ type OmpService struct {
 	overlay string
 	// accountsRun logs profiles in and out of providers (accounts.go).
 	accountsRun accountsRun
+	// updates checks for and installs omp's updates (update.go).
+	updates ompUpdates
 }
 
 func NewOmpService() *OmpService {
@@ -158,13 +160,10 @@ func (s *OmpService) Info() AppInfo {
 	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
 	info := AppInfo{AgentDir: agent.AgentDir(""), Home: home, Cwd: cwd, Locale: systemLocale(), Version: version, OmpPath: ompExecutable(), ConfigDir: s.configDir()}
-	cmd := exec.Command(info.OmpPath, "--version")
-	agent.HideConsole(cmd)
-	out, err := cmd.Output()
-	if err != nil {
+	if v, err := agent.OmpVersion(context.Background(), info.OmpPath); err != nil {
 		info.OmpError = "omp not found in PATH (" + err.Error() + ")"
 	} else {
-		info.OmpVersion = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "omp/"))
+		info.OmpVersion = v
 	}
 	return info
 }
@@ -571,6 +570,8 @@ type persisted struct {
 	ReopenTabs *bool `json:"reopenTabs,omitempty"`
 	// Editor is nil until an editor is chosen: the first one found in PATH.
 	Editor *EditorChoice `json:"editor,omitempty"`
+	// OmpUpdate is the last omp update check (update.go), nil before the first.
+	OmpUpdate *agent.UpdateCheck `json:"ompUpdate,omitempty"`
 }
 
 func loadPersisted() *persisted {
