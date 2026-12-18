@@ -104,6 +104,53 @@ export function toolSummary(name: string, args: any, status?: string): string {
   return first ? truncate(first.replace(/\s+/g, ' '), 120) : ''
 }
 
+/** The arguments each tool's header summary shows. */
+const SUMMARY_KEYS: Record<string, string[]> = {
+  bash: ['command'],
+  read: ['path'],
+  write: ['path'],
+  edit: ['input', 'path'],
+  grep: ['pattern', 'path'],
+  glob: ['pattern', 'query'],
+  find: ['pattern', 'query'],
+  web_search: ['query'],
+  eval: ['title', 'code', 'language'],
+  // its header shows the plan's progress, from the result
+  todo: [],
+}
+
+export interface ToolArg {
+  key: string
+  /** '' for a flag that is on; a list for a list of strings */
+  value: string | string[]
+}
+
+/**
+ * The arguments worth showing below a tool card's header: not what the
+ * header shows already, nor what is unset (null, false, empty).
+ */
+export function toolArgs(name: string, args: Record<string, unknown>): ToolArg[] {
+  let skip = SUMMARY_KEYS[name]
+  if (!skip) {
+    const first = Object.entries(args).find(([, v]) => typeof v === 'string')
+    skip = first ? [first[0]] : []
+  }
+  const out: ToolArg[] = []
+  for (const [key, v] of Object.entries(args)) {
+    if (skip.includes(key) || v == null || v === false || v === '' || (Array.isArray(v) && !v.length)) continue
+    if (v === true) out.push({ key, value: '' })
+    else if (typeof v === 'string' || typeof v === 'number') out.push({ key, value: String(v) })
+    else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) out.push({ key, value: v })
+    else out.push({ key, value: JSON.stringify(v, null, 2) })
+  }
+  return out
+}
+
+/** A path without the line selector read takes (`a.cs:10-20,40`, `a.cs:raw`). */
+export function withoutSelector(path: string): string {
+  return path.replace(/:(?:raw|[-+\d,]+)(?::raw)?$/, '')
+}
+
 export function resultText(r: any): string {
   if (!r) return ''
   if (typeof r === 'string') return r
@@ -270,6 +317,93 @@ export function findResult(d: FindDetails | undefined): FindResult | undefined {
     cost: s.cost ?? 0,
     apiMs: s.apiMs,
   }
+}
+
+export interface ListedLine {
+  num: string
+  text: string
+  /** a matching line; the others are context */
+  match: boolean
+}
+
+export interface ListedFile extends FindPath {
+  /** null where omp left lines out */
+  lines: (ListedLine | null)[]
+}
+
+export interface PathListing {
+  /** the files under each top folder omp named, relative to it */
+  groups: { root: string; files: ListedFile[] }[]
+  /** what omp says after the files: truncation, paging, limits */
+  notes: string[]
+}
+
+/**
+ * The files a grep or glob listed, read from its text: headings name folders
+ * (`# D:/src/`, `## sub/`) and files (`### a.cs`), a file's matching lines
+ * follow (`*31|text`, context `30|text`, `...` for a gap), and a glob lists
+ * file names under a folder heading. Undefined for a text with no files
+ * (nothing found, an error), shown as it is.
+ */
+export function pathListing(text: string): PathListing | undefined {
+  const groups: PathListing['groups'] = []
+  const notes: string[] = []
+  const dirs: string[] = []
+  let file: ListedFile | undefined
+  let afterBlank = false
+  const add = (rel: string) => {
+    const cut = rel.lastIndexOf('/') + 1
+    file = { path: dirs[0] + rel, dir: rel.slice(0, cut), file: rel.slice(cut), lines: [] }
+    groups.at(-1)!.files.push(file)
+  }
+  for (const line of text.split('\n')) {
+    const heading = /^(#+)\s+(.+)$/.exec(line)
+    if (heading) {
+      afterBlank = false
+      const level = heading[1].length
+      const name = heading[2].trim()
+      if (level === 1 || !groups.length) {
+        dirs.length = 0
+        groups.push({ root: name.endsWith('/') ? name : '', files: [] })
+        if (!name.endsWith('/')) {
+          dirs.push('')
+          add(name)
+          continue
+        }
+      }
+      if (name.endsWith('/')) {
+        dirs.length = level - 1
+        dirs[level - 1] = name
+        file = undefined
+      } else {
+        dirs.length = level - 1
+        add(dirs.slice(1).join('') + name)
+      }
+      continue
+    }
+    const row = /^\s*(\*?)\s*(\d+)\s*[|│](.*)$/.exec(line)
+    if (row && file && !afterBlank) {
+      file.lines.push({ num: row[2], text: row[3], match: row[1] === '*' })
+      continue
+    }
+    if (/^\s*(?:[|│]\s*)?(?:\.\.\.|…)\s*$/.test(line) && file && !afterBlank) {
+      if (file.lines.length && file.lines.at(-1) !== null) file.lines.push(null)
+      continue
+    }
+    if (!line.trim()) {
+      afterBlank = true
+      continue
+    }
+    // a glob's file, right under its folder
+    if (!afterBlank && !file && groups.length && dirs.length) {
+      add(dirs.slice(1).join('') + line.trim())
+      file = undefined
+      continue
+    }
+    notes.push(line.trim())
+  }
+  for (const f of groups.flatMap((g) => g.files)) if (f.lines.at(-1) === null) f.lines.pop()
+  return groups.some((g) => g.files.length) ? { groups: groups.filter((g) => g.files.length), notes } : undefined
 }
 
 export interface ImageBlock {

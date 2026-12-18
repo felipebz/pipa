@@ -8,7 +8,7 @@
   import { getContext, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { dataUrl } from '../lib/images'
@@ -59,7 +59,7 @@
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   // A file find matched, relative to the folder omp searched from.
   function openFound(path: string) {
-    const base = found?.cwd ?? conversation?.cwd()
+    const base = found?.cwd ?? details?.cwd ?? conversation?.cwd()
     if (!base) return
     svc.OpenPath(base, path).catch((e) => conversation?.fail(t('message.linkFailed', { error: errorText(e) })))
   }
@@ -67,7 +67,11 @@
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
   const stats = $derived(diff ? diffStats(diff) : null)
   // The file the tool works on names the language: edit takes it from its input.
-  const lang = $derived(langForPath(name === 'edit' ? toolSummary('edit', args) : args.path))
+  const lang = $derived(langForPath(name === 'edit' ? toolSummary('edit', args) : withoutSelector(args.path ?? '')))
+  const shownArgs = $derived(toolArgs(name, args))
+  const listing = $derived((name === 'grep' || name === 'glob') && status !== 'error' && output ? pathListing(output) : undefined)
+  const flags = $derived(shownArgs.filter((a) => a.value === ''))
+  const valued = $derived(shownArgs.filter((a) => a.value !== ''))
   // Until omp applies an edit, its input shows what it will change.
   const diffLines = $derived(diff ?? (name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null))
   const numbered = $derived(name === 'read' && status !== 'error' && output ? parseNumbered(output) : null)
@@ -274,10 +278,48 @@
           {/if}
         {/each}
       {:else}
-        {#if Object.keys(args).length}
-          <pre class="out mono args">{JSON.stringify(args, null, 2)}</pre>
+        {#if flags.length}
+          <div class="flags">{#each flags as f (f.key)}<span class="flag mono">{f.key}</span>{/each}</div>
         {/if}
-        {#if output}<pre class="out mono" class:err-out={status === 'error'}>{output}</pre>{/if}
+        {#if valued.length}
+          <dl class="args mono">
+            {#each valued as a (a.key)}
+              <dt>{a.key}</dt>
+              <dd>
+                {#if Array.isArray(a.value)}
+                  <ul>{#each a.value as v, i (i)}<li>{v}</li>{/each}</ul>
+                {:else if a.value.includes('\n')}<pre>{a.value}</pre>{:else}{a.value}{/if}
+              </dd>
+            {/each}
+          </dl>
+        {/if}
+        {#if listing}
+          <div class="find listing">
+            {#each listing.groups as g, gi (gi)}
+              {#if g.root}<div class="root mono ellipsis" title={g.root}>{g.root}</div>{/if}
+              {#each g.files as f (f.path)}
+                {@const hl = langForPath(f.file)}
+                <div class="hit mono">
+                  <div class="file">
+                    <button class="path ellipsis" title={f.path} onclick={() => openFound(f.path)}><span class="dir">{f.dir}</span><span class="name">{f.file}</span></button>
+                  </div>
+                  {#each f.lines as l, i (i)}
+                    {#if l}
+                      <div class="range" class:ctx={!l.match}><span class="lines">{l.num}</span><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
+                    {:else}
+                      <div class="range"><span class="lines">⋮</span></div>
+                    {/if}
+                  {/each}
+                </div>
+              {/each}
+            {/each}
+            {#each listing.notes as n, i (i)}<div class="stats mono faint">{n}</div>{/each}
+          </div>
+        {:else if output && name === 'read' && lang && status !== 'error'}
+          <pre class="out mono"><code class="hljs">{@html highlight(output, lang)}</code></pre>
+        {:else if output}
+          <pre class="out mono" class:err-out={status === 'error'}>{output}</pre>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -383,8 +425,44 @@
     color: var(--text);
     border-bottom: 1px solid var(--border-soft);
   }
-  pre.args {
+  /* the arguments the header does not show: flags that are on, then name and value */
+  .flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 2px 0 6px 10px;
+  }
+  .flag {
+    padding: 0 6px;
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    color: var(--text-dim);
+    font-size: var(--fs-xs);
+  }
+  .args {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 12px;
+    margin: 0 0 6px;
+    padding: 4px 10px;
+    font-size: var(--fs-sm);
+  }
+  .args dt {
     color: var(--text-faint);
+  }
+  .args dd {
+    margin: 0;
+    min-width: 0;
+    color: var(--text-dim);
+    overflow-wrap: anywhere;
+  }
+  .args ul {
+    margin: 0;
+    padding-left: 16px;
+  }
+  .args pre {
+    margin: 0;
+    white-space: pre-wrap;
   }
   .err-out {
     color: var(--err) !important;
@@ -612,6 +690,26 @@
     color: var(--text-dim);
     background: none;
     padding: 0;
+  }
+  /* a grep or glob: files under their top folder, the matching lines under each */
+  .listing .root {
+    margin: 4px 0 1px;
+    color: var(--text-faint);
+    font-size: var(--fs-xs);
+  }
+  .listing .hit {
+    padding: 1px 0;
+  }
+  .listing .range {
+    margin-left: 4px;
+    padding-left: 12px;
+  }
+  .listing .lines {
+    min-width: 3ch;
+    text-align: right;
+  }
+  .range.ctx .snippet {
+    opacity: 0.6;
   }
   .find .out-head {
     padding: 8px 0 2px;

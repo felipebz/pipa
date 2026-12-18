@@ -17,6 +17,7 @@
 //   - "write <path>" (at the start): a `write` call creating <path>
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
 //   - "read <path>" (at the start): a `read` call, which for an image file returns the image
+//   - "grep <pattern>" / "glob <pattern>" (at the start): a search in the project
 //   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
 //   - "ask" (at the start): an `ask` call with a question
 //   - "plan" (at the start): a `todo` list made and advanced over three calls,
@@ -87,6 +88,7 @@ var (
 	writeRe = regexp.MustCompile(`^write (\S+)`)
 	editRe  = regexp.MustCompile(`^edit (\S+)`)
 	readRe  = regexp.MustCompile(`^read (\S+)`)
+	grepRe  = regexp.MustCompile(`^(grep|glob) (\S+)`)
 	evalRe  = regexp.MustCompile(`^eval (py|js) (.+)`)
 	// "subagents run <cmd>": one subagent that runs <cmd>.
 	subRunRe = regexp.MustCompile(`(?i)\bsubagents? run (\S[^\n]*)`)
@@ -382,6 +384,9 @@ func script(req chatRequest) reply {
 	case evalRe.MatchString(text) && offered["eval"]:
 		m := evalRe.FindStringSubmatch(text)
 		return reply{tool: "eval", args: map[string]any{"language": m[1], "code": m[2], "title": "Run a snippet"}}
+	case grepRe.MatchString(text) && offered[grepRe.FindStringSubmatch(text)[1]]:
+		m := grepRe.FindStringSubmatch(text)
+		return reply{tool: m[1], args: map[string]any{"pattern": m[2]}}
 	case readRe.MatchString(text) && offered["read"]:
 		return reply{tool: "read", args: map[string]any{"path": readRe.FindStringSubmatch(text)[1]}}
 	case strings.HasPrefix(lower, "ask") && offered["ask"]:

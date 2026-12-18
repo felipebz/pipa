@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editPreview, evalCells, findResult, parsePartialJson, resultImages, toolSummary } from './tools'
+import { editPreview, evalCells, findResult, parsePartialJson, pathListing, resultImages, toolArgs, toolSummary, withoutSelector } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
 
@@ -139,5 +139,119 @@ describe('findResult', () => {
     expect(findResult({ timeout: { verified: 0, passages: 4 }, stats, hits: [] })).toBeUndefined()
     expect(findResult({ stats: { ...stats, listed: 0 }, hits: [] })).toBeUndefined()
     expect(findResult(undefined)).toBeUndefined()
+  })
+})
+
+describe('toolArgs', () => {
+  it('leaves out what the header shows and what is unset', () => {
+    const args = { case: true, gitignore: true, path: 'D:/src/a;D:/src/b', pattern: 'class A|class B', skip: null, limit: 0 }
+    expect(toolArgs('grep', args)).toEqual([
+      { key: 'case', value: '' },
+      { key: 'gitignore', value: '' },
+      { key: 'limit', value: '0' },
+    ])
+    expect(toolArgs('read', { path: 'D:/src/a.resx:10-20,40-42' })).toEqual([])
+  })
+
+  it('shows a list of strings as a list and anything else as JSON', () => {
+    const args = { items: null, list: null, op: 'done', phase: null, task: ['CT01 — configuração', 'CT02 — matriz'] }
+    expect(toolArgs('todo', args)).toEqual([
+      { key: 'op', value: 'done' },
+      { key: 'task', value: ['CT01 — configuração', 'CT02 — matriz'] },
+    ])
+    expect(toolArgs('todo', { op: 'init', list: [{ phase: 'Fix', items: ['a'] }] })).toEqual([
+      { key: 'op', value: 'init' },
+      { key: 'list', value: JSON.stringify([{ phase: 'Fix', items: ['a'] }], null, 2) },
+    ])
+  })
+
+  it('leaves out the first string of an unknown tool, which its header shows', () => {
+    expect(toolArgs('mcp__docs_search', { question: 'how', technologies: ['React'], limit: 5 })).toEqual([
+      { key: 'technologies', value: ['React'] },
+      { key: 'limit', value: '5' },
+    ])
+  })
+})
+
+describe('withoutSelector', () => {
+  it('drops the lines read takes, keeping a Windows drive', () => {
+    expect(withoutSelector('D:/src/Mensagem.resx:2053-2056,2161-2183')).toBe('D:/src/Mensagem.resx')
+    expect(withoutSelector('a.ts:50')).toBe('a.ts')
+    expect(withoutSelector('a.ts:-60')).toBe('a.ts')
+    expect(withoutSelector('a.ts:50+150')).toBe('a.ts')
+    expect(withoutSelector('a.ts:2-4:raw')).toBe('a.ts')
+    expect(withoutSelector('a.ts:raw')).toBe('a.ts')
+    expect(withoutSelector('C:/src/a.ts')).toBe('C:/src/a.ts')
+  })
+})
+
+describe('pathListing', () => {
+  it('reads a grep: folders, files, their lines and the gaps', () => {
+    const text = [
+      '# D:/src/Patio/',
+      '## Tests/',
+      '',
+      '### Controller/Standard/',
+      '#### CancelamentoTest.cs',
+      '*28|        public void Preparar()',
+      '...',
+      ' 43|        [Test]',
+      '*44|        public void Cancelar()',
+      '',
+      '### Lib/',
+      '#### ConsultaTest.cs',
+      '*20|        [Test]',
+      '...',
+      '',
+      'More than 10 matches in Tests/Lib/ConsultaTest.cs; grep keeps the first 10 per file.',
+    ].join('\n')
+    expect(pathListing(text)).toEqual({
+      groups: [
+        {
+          root: 'D:/src/Patio/',
+          files: [
+            {
+              path: 'D:/src/Patio/Tests/Controller/Standard/CancelamentoTest.cs',
+              dir: 'Tests/Controller/Standard/',
+              file: 'CancelamentoTest.cs',
+              lines: [
+                { num: '28', text: '        public void Preparar()', match: true },
+                null,
+                { num: '43', text: '        [Test]', match: false },
+                { num: '44', text: '        public void Cancelar()', match: true },
+              ],
+            },
+            { path: 'D:/src/Patio/Tests/Lib/ConsultaTest.cs', dir: 'Tests/Lib/', file: 'ConsultaTest.cs', lines: [{ num: '20', text: '        [Test]', match: true }] },
+          ],
+        },
+      ],
+      notes: ['More than 10 matches in Tests/Lib/ConsultaTest.cs; grep keeps the first 10 per file.'],
+    })
+  })
+
+  it('reads a glob: file names under their folders, in several roots', () => {
+    const text = '# D:/src/Balanca/\n## View/\nTelaLogin.resx\nTelaLogin.cs\n## Tests/\nBalanca.Tests.csproj\n# D:/other/\nREADME.md\n\nShowing files 1-20 of 43. Use skip=20 for the next page.'
+    const got = pathListing(text)!
+    expect(got.groups.map((g) => [g.root, g.files.map((f) => f.dir + f.file)])).toEqual([
+      ['D:/src/Balanca/', ['View/TelaLogin.resx', 'View/TelaLogin.cs', 'Tests/Balanca.Tests.csproj']],
+      ['D:/other/', ['README.md']],
+    ])
+    expect(got.groups[0].files[0].path).toBe('D:/src/Balanca/View/TelaLogin.resx')
+    expect(got.notes).toEqual(['Showing files 1-20 of 43. Use skip=20 for the next page.'])
+  })
+
+  it('takes the box-drawing bar too, and a relative root', () => {
+    const got = pathListing('# Driver/\n## Sessao.cs\n *59│        login = Esperar();\n    │...\n*103│            return x;')!
+    expect(got.groups[0].files[0]).toEqual({
+      path: 'Driver/Sessao.cs',
+      dir: '',
+      file: 'Sessao.cs',
+      lines: [{ num: '59', text: '        login = Esperar();', match: true }, null, { num: '103', text: '            return x;', match: true }],
+    })
+  })
+
+  it('leaves a text without files as it is', () => {
+    expect(pathListing('No matches found')).toBeUndefined()
+    expect(pathListing('Path not found: D:/src/a.cs')).toBeUndefined()
   })
 })
