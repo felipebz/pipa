@@ -4,6 +4,8 @@
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
+  import { promptParts } from '../lib/prompt'
+  import { highlight } from '../lib/markdown'
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
   import Tail from './Tail.svelte'
@@ -35,7 +37,10 @@
 
   const blocks = $derived(Array.isArray(msg.content) ? msg.content : [{ type: 'text', text: String(msg.content ?? '') }])
   const userText = $derived(msg.role === 'user' ? contentText(msg.content) : '')
-  const userParts = $derived(userText ? mentionParts(userText, msg.mentions) : [])
+  // Fenced and inline code show as code; the rest as typed, with model mentions
+  // as chips. The template keeps a prompt's parts on one line: the prompt keeps
+  // its white space, so any between tags would show.
+  const promptSegments = $derived(userText ? promptParts(userText) : [])
   const images = $derived(Array.isArray(msg.content) ? msg.content.filter((b: any) => b?.type === 'image') : [])
   let copied = $state(false)
   let viewing = $state<string | null>(null)
@@ -69,6 +74,13 @@
     copied = true
     setTimeout(() => (copied = false), 1200)
   }
+
+  function copyCode(e: MouseEvent, code: string) {
+    const button = e.currentTarget as HTMLElement
+    void navigator.clipboard.writeText(code)
+    button.textContent = t('message.copied')
+    setTimeout(() => (button.textContent = t('message.copy')), 1200)
+  }
 </script>
 
 {#if msg.mark}
@@ -84,7 +96,7 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {#each userParts as p, i (i)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else}{p.text}{/if}{/each}{#if images.length}<div class="shots" class:below={!!userText}>
+        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class="shots" class:below={!!userText}>
             {#each images as img, i (i)}
               <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
             {/each}
@@ -266,6 +278,19 @@
     color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
+  }
+  .prompt .code {
+    margin: 0.4em 0;
+    white-space: normal;
+  }
+  .prompt .code pre {
+    white-space: pre;
+  }
+  .prompt code.inline {
+    font: 0.86em var(--mono);
+    background: rgba(255, 255, 255, 0.07);
+    border-radius: var(--radius);
+    padding: 0.12em 0.3em;
   }
   .shots {
     display: flex;

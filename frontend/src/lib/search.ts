@@ -5,6 +5,7 @@
 import type { Msg } from './transcript'
 import { contentText } from './format'
 import { mentionText } from './modelMentions'
+import { promptText } from './prompt'
 import { markdownText } from './markdown'
 import { toolLabel, toolSummary } from './tools'
 import { Lru } from './lru'
@@ -43,7 +44,7 @@ const folds = new Lru<string, string>(5000)
  */
 export function searchText(msg: Msg): string {
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
-  if (msg.role === 'user') return mentionText(contentText(msg.content), msg.mentions)
+  if (msg.role === 'user') return promptText(mentionText(contentText(msg.content), msg.mentions))
   if (msg.role !== 'assistant') return contentText(msg.content)
   const out: string[] = []
   for (const b of msg.content) {
