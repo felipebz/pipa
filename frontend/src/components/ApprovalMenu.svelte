@@ -63,12 +63,20 @@
       <div class="menu" role="dialog" aria-label={t('approval.title')}>
         <div class="label faint">{t('approval.title')}</div>
         {#each APPROVAL_MODES as m (m)}
-          <button class="mode" class:picked={choice === m} class:yolo={m === 'yolo'} aria-pressed={choice === m} onclick={() => (picked = m)}>
+          <!-- Only the chosen mode explains itself; the others on hover. -->
+          <button
+            class="mode"
+            class:picked={choice === m}
+            class:yolo={m === 'yolo'}
+            aria-pressed={choice === m}
+            title={choice === m ? undefined : t(`approval.desc.${m}`)}
+            onclick={() => (picked = m)}
+          >
             <span class="name">
               {t(`approval.mode.${m}`)}
               {#if m === mode}<span class="faint small">· {t('approval.current')}</span>{/if}
             </span>
-            <span class="desc faint">{t(`approval.desc.${m}`)}</span>
+            {#if choice === m}<span class="desc faint">{t(`approval.desc.${m}`)}</span>{/if}
           </button>
         {/each}
         <div class="actions">
