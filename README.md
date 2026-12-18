@@ -21,6 +21,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Model picker with roles, reasoning level, context usage, and cost.
 - Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
 - Goal mode: set an objective (with an optional token budget) the agent keeps working toward over turns of its own; pause, resume or drop it from the bar above the composer, with dividers in the conversation when it is set, completed, out of budget or dropped.
+- Side questions (`/btw`) in a side panel: ask about the conversation without interrupting it, even mid-reply, in topics with follow-ups; the answer can draft an instruction to send to the conversation.
 - Steer the agent mid-response or queue messages for later.
 - Attach images by pasting, dropping or picking them; large ones are scaled down before sending.
 - `/` commands with autocomplete, `@` to mention files and `^` to tag a model for subagents.

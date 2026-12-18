@@ -22,6 +22,8 @@
 //   - an active goal (omp offers the `goal` tool): a step (a `bash` echo) for
 //     each of omp's hidden continuations, then a `goal` call completing it at
 //     the Nth ("N rounds" in the objective, else 3); "slowly" in it slows them
+//   - a /btw side question: the question back, with an <inject> block when
+//     omp asks for a prompt for the main conversation
 //   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
 //     an inline data: image and a web image (shown as a link, never fetched)
 //   - anything else: a streamed Markdown answer, preceded by streamed
@@ -276,6 +278,33 @@ const summaryAnswer = "## Goal\nTry pipa with the fake model.\n\n" +
 	"## Progress\n### Done\n- [x] Read the files and ran the commands asked for.\n\n" +
 	"## Next Steps\n1. Wait for the next request."
 
+var btwRe = regexp.MustCompile(`(?s)<btw>.*\nQuestion:\n(.*?)\n</btw>`)
+
+// btwReply answers omp's /btw side questions: the question back, and an
+// <inject> block with a prompt for the main conversation when omp asks for
+// one ("Steering:" in the prompt). "slowly" in the question streams it
+// slowly, to cancel it. ok is false for other requests.
+func btwReply(req chatRequest) (reply, bool) {
+	last := req.Messages[len(req.Messages)-1]
+	text := contentText(last.Content)
+	m := btwRe.FindStringSubmatch(text)
+	if last.Role != "user" || m == nil {
+		return reply{}, false
+	}
+	question := strings.TrimSpace(m[1])
+	turns := 0
+	for _, msg := range req.Messages {
+		if msg.Role == "user" && strings.Contains(contentText(msg.Content), "<btw>") {
+			turns++
+		}
+	}
+	answer := fmt.Sprintf("On the side (question %d of this topic): **%s**. The main reply is not affected.", turns, question)
+	if strings.Contains(text, "\nSteering:") {
+		answer += "\n\n<inject>Pause what you are doing and answer this first: " + question + "</inject>"
+	}
+	return reply{text: answer, slow: strings.Contains(strings.ToLower(question), "slowly")}, true
+}
+
 func script(req chatRequest) reply {
 	offered := map[string]bool{}
 	for _, t := range req.Tools {
@@ -287,6 +316,9 @@ func script(req chatRequest) reply {
 	last := req.Messages[len(req.Messages)-1]
 	if summaryRequest(req) {
 		return reply{text: summaryAnswer}
+	}
+	if rep, ok := btwReply(req); ok {
+		return rep
 	}
 	if rep, ok := planReply(req, offered); ok {
 		return rep

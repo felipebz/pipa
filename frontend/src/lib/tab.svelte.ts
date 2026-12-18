@@ -11,6 +11,7 @@ import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos
 import { repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import { parseContextReport, type ContextReport } from './context'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
+import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import type { Msg } from './transcript'
 
 /** Tools that may change files: their end reads the repository's changes again. */
@@ -146,6 +147,12 @@ export class TabState {
   goalBusy = $state(false)
   /** a completed goal's divider: it goes in when the goal's last turn ends, where omp records it */
   private goalDone: GoalMark | null = null
+  /** the session's side questions (/btw), newest topic first */
+  btw = $state.raw<BtwTopic[]>([])
+  /** the session btw was read for: another one has its own */
+  private btwSession = ''
+  /** a side panel the tab asks to show, as /btw does; App takes it */
+  sideRequest = $state<'btw' | null>(null)
   private cancelTodoHide = () => {}
   /** what changed in the tab's git repository; null until first read */
   changes = $state.raw<ChangeList | null>(null)
@@ -426,6 +433,12 @@ export class TabState {
       this.busy = !!this.state?.isStreaming || this.state?.isSettled === false
       this.setTodos(phasesFrom(this.state?.todoPhases), !load)
       this.setGoal(goalFrom(this.state?.goal), false)
+      // A new session (opened, reopened, started anew) has its own side questions.
+      const session = this.state?.sessionId ?? ''
+      if (session !== this.btwSession) {
+        this.btwSession = session
+        void this.loadBtw()
+      }
     } catch {
       /* tab may be closing */
     }
@@ -505,6 +518,59 @@ export class TabState {
       return false
     } finally {
       this.goalBusy = false
+    }
+  }
+
+  /** The side question running, if any: omp runs one at a time. */
+  get btwRunning(): BtwTopic | undefined {
+    return runningTopic(this.btw)
+  }
+
+  /** Reads the session's side questions, the TUI's included. */
+  async loadBtw() {
+    try {
+      const r = (await call(this.id, 'get_btw_history')) as { records?: unknown } | null
+      this.btw = topicsFrom(r?.records)
+    } catch {
+      /* an older omp, or the tab is closing */
+    }
+  }
+
+  /**
+   * Asks a side question: in a new topic, or a follow-up in topic. It runs
+   * beside a reply in progress and never enters the conversation. inject
+   * asks the model for a prompt for the main conversation too. Returns the
+   * topic it runs in.
+   */
+  async askBtw(question: string, topic?: string, inject = false): Promise<string | null> {
+    if (this.blocked || !question.trim()) return null
+    if (this.btwRunning) {
+      this.toast('warning', t('btw.busy'))
+      return null
+    }
+    try {
+      const r = (await call(this.id, 'btw', { question: question.trim(), ...(topic ? { recordId: topic } : {}), ...(inject ? { inject: true } : {}) })) as { record?: unknown } | null
+      const rec = topicsFrom([r?.record])[0]
+      if (!rec) return null
+      // Its frames may have come first and brought the answer further: keep that copy.
+      const have = this.btw.find((x) => x.id === rec.id)
+      const ahead = have && (have.followUps?.length ?? 0) >= (rec.followUps?.length ?? 0) && have.updatedAt >= rec.updatedAt
+      if (!ahead) this.btw = withTopic(this.btw, rec)
+      return rec.id
+    } catch (e) {
+      this.toast('error', t('btw.failed', { error: errorText(e) }))
+      return null
+    }
+  }
+
+  /** Stops the side question running. */
+  async cancelBtw() {
+    const r = this.btwRunning
+    if (!r) return
+    try {
+      await call(this.id, 'btw_cancel', { recordId: r.id })
+    } catch (e) {
+      this.toast('error', t('btw.failed', { error: errorText(e) }))
     }
   }
 
@@ -640,6 +706,13 @@ export class TabState {
 
   handle(frame: any) {
     const ev = this.tracker.frame(frame)
+    // Side questions never touch the conversation.
+    const btw = btwFrame(this.btw, frame)
+    if (btw) {
+      this.btw = btw
+      if (ev) this.onAttention(ev)
+      return
+    }
     if (ev) this.onAttention(ev)
     if (frame.type === 'agent_start') void this.readChanges()
     else if (frame.type === 'agent_end' || (frame.type === 'tool_execution_end' && CHANGING_TOOLS[frame.toolName])) this.refreshChanges(300, true)

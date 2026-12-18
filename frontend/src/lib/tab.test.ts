@@ -4,6 +4,7 @@ import { call, svc } from './bridge'
 import { TabState, TODO_HIDE_MS } from './tab.svelte'
 import type { AttentionEvent } from './attention'
 import { CONTINUATION } from './goal'
+import { injectOf, latestTurn, turnsOf } from './btw'
 import { markKind, newTranscript, type ContextMark, type Mark } from './transcript'
 import { modesOf } from './context'
 import { fromContent, type ImageContent } from './images'
@@ -74,6 +75,8 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
   let lastSent = ''
   /** recorded /context reads so far: the menu's and the tab's own */
   let reports = 0
+  /** recorded get_btw_history reads so far: the panel's and the tab's own */
+  let histories = 0
   for (; pos < lines.length; pos++) {
     const l = lines[pos]
     if (!l.pipa) tab.handle(l)
@@ -141,6 +144,19 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           if (p.op === 'create') await tab.createGoal(String(p.objective), p.token_budget as number | undefined)
           else await tab.goalCommand(p as { op: 'pause' | 'resume' | 'drop' })
           break
+        case 'btw':
+          await tab.askBtw(String(p.question), p.recordId as string | undefined, p.inject === true)
+          break
+        case 'btw_cancel':
+          await tab.cancelBtw()
+          break
+        case 'get_btw_history': {
+          // The panel reads the topics as it opens; the tab reads them itself when the session changes.
+          histories++
+          const sentByTab = vi.mocked(call).mock.calls.filter((c) => c[1] === 'get_btw_history').length
+          if (sentByTab < histories) await tab.loadBtw()
+          break
+        }
         // get_state, get_session_stats and get_subagents come from refresh() and
         // loadHistory(); the rest are sent by the Go side.
       }
@@ -902,6 +918,61 @@ describe('goal mode', () => {
     expect(planned.goalBlock).toBe('goal.plan')
     planned.closed = 'gone'
     expect(planned.goalBlock).toBe('goal.closed')
+    expect(vi.mocked(call)).not.toHaveBeenCalled()
+  })
+})
+
+describe('side questions', () => {
+  const questions = (tab: TabState) => tab.btw.map((r) => turnsOf(r).map((x) => `${x.status}: ${x.question}`))
+
+  test('run beside the conversation, never in it, even during a reply; one is cancelled; a suggested instruction is sent', async () => {
+    let duringReply = ''
+    const tab = await play('btw', (t, l) => {
+      const quick = t.btw.find((r) => r.question === 'quick one while you work')
+      if (l.type === 'btw_record' && quick?.status === 'complete' && !duringReply) duringReply = `${t.working}`
+    })
+    expect(questions(tab)).toEqual([
+      ['complete: quick one while you work'],
+      ['cancelled: answer slowly please'],
+      ['complete: what is the plan?', 'complete: and a steering prompt?'],
+    ])
+    // The question asked during the reply was answered while the agent still worked.
+    expect(duringReply).toBe('true')
+    expect(tab.transcript.messages.some((m) => contentText(m.content).includes('On the side'))).toBe(false)
+    const btwCalls = vi.mocked(call).mock.calls.filter((c) => c[1].startsWith('btw')).map((c) => c[1] + ' ' + JSON.stringify(c[2]))
+    expect(btwCalls).toEqual([
+      'btw {"question":"what is the plan?"}',
+      `btw {"question":"and a steering prompt?","recordId":"${tab.btw[2].id}","inject":true}`,
+      'btw {"question":"answer slowly please"}',
+      `btw_cancel {"recordId":"${tab.btw[1].id}"}`,
+      'btw {"question":"quick one while you work"}',
+    ])
+    // The instruction the follow-up drafted went to the conversation as a prompt.
+    const drafted = injectOf(latestTurn(tab.btw[2]))!
+    expect(drafted).toMatch(/^Pause what you are doing/)
+    expect(vi.mocked(call).mock.calls.some((c) => c[1] === 'prompt' && (c[2] as { message?: string }).message === drafted)).toBe(true)
+    expect(tab.btwRunning).toBeUndefined()
+  })
+
+  test('a reopened conversation lists its topics', async () => {
+    const tab = await play('reopen-btw')
+    expect(questions(tab)).toEqual([
+      ['complete: quick one while you work'],
+      ['cancelled: answer slowly please'],
+      ['complete: what is the plan?', 'complete: and a steering prompt?'],
+    ])
+    expect(injectOf(latestTurn(tab.btw[2]))).toMatch(/^Pause what you are doing/)
+  })
+
+  test('one at a time, and not while omp is down', async () => {
+    const running = { id: 'r1', question: 'q', answer: '', status: 'running', createdAt: 1, updatedAt: 1 } as const
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.btw = [running]
+    expect(await tab.askBtw('another')).toBeNull()
+    expect(tab.toasts.map((x) => x.text)).toEqual(['btw.busy'])
+    tab.btw = []
+    tab.closed = 'gone'
+    expect(await tab.askBtw('another')).toBeNull()
     expect(vi.mocked(call)).not.toHaveBeenCalled()
   })
 })

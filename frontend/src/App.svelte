@@ -30,6 +30,7 @@
   import Dialogs from './components/Dialogs.svelte'
   import SubagentPanel from './components/SubagentPanel.svelte'
   import ChangesPanel from './components/ChangesPanel.svelte'
+  import BtwPanel from './components/BtwPanel.svelte'
   import Welcome from './components/Welcome.svelte'
   import FolderScreen from './components/FolderScreen.svelte'
   import BranchTree from './components/BranchTree.svelte'
@@ -52,8 +53,8 @@
   let info = $state<any>({})
   let opening = $state(false)
   let globalError = $state('')
-  /** the side panel on show: subagents, the changes, or none */
-  let side = $state<'subagents' | 'changes' | null>('subagents')
+  /** the side panel on show: subagents, the changes, side questions, or none */
+  let side = $state<'subagents' | 'changes' | 'btw' | null>('subagents')
   let selectedSub = $state<string | null>(null)
   let sidebarOpen = $state(true)
   /** the conversation tree of the active tab is open */
@@ -351,12 +352,20 @@
     e.preventDefault()
   }
 
+  // A tab that asks for a panel (/btw in the composer) shows it.
+  $effect(() => {
+    const want = active?.sideRequest
+    if (!want) return
+    side = want
+    active!.sideRequest = null
+  })
+
   // A tab whose first subagent appears opens the panel once.
   let seenSubs = new Set<string>()
   $effect(() => {
     if (active && active.subagentList.length && !seenSubs.has(active.id)) {
       seenSubs.add(active.id)
-      if (side !== 'changes') side = 'subagents'
+      if (side !== 'changes' && side !== 'btw') side = 'subagents'
     }
   })
 
@@ -471,6 +480,10 @@
         {/each}
         <button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
         <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
+        <button class="chip" class:on={side === 'btw'} onclick={() => (side = side === 'btw' ? null : 'btw')} title={t('btw.hint')}>
+          {t('btw.chip')}
+          {#if active.btwRunning}<span class="count">…</span>{/if}
+        </button>
         <button class="chip" class:on={side === 'changes'} onclick={() => (side = side === 'changes' ? null : 'changes')} title={t('changes.hint')}>
           {t('changes.title')}
           {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}<span class="faint">{active.changes?.repo ? active.shownChanges.length : active.touched.size}</span>{/if}
@@ -515,6 +528,10 @@
         {:else if side === 'changes'}
           {#key active.id}
             <ChangesPanel tab={active} onClose={() => (side = null)} />
+          {/key}
+        {:else if side === 'btw'}
+          {#key active.id}
+            <BtwPanel tab={active} onClose={() => (side = null)} />
           {/key}
         {/if}
       </div>

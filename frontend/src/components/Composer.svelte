@@ -137,11 +137,13 @@
     if (tab.ui.length === 0) queueMicrotask(() => ta?.focus())
   })
 
+  // /btw is pipa's: it opens the side questions panel, and asks what follows it there.
+  const btwCommand = $derived({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
   const slash = $derived.by(() => {
     const m = /^\/(\S*)$/.exec(text)
     if (!m) return []
     const q = m[1].toLowerCase()
-    return tab.commands
+    return [btwCommand, ...tab.commands.filter((c: any) => c.name !== 'btw')]
       .filter((c: any) => c.name.toLowerCase().startsWith(q) || (c.aliases ?? []).some((a: string) => a.startsWith(q)))
       .slice(0, 12)
   })
@@ -310,6 +312,15 @@
     const msg = serialize(text, chips).trim()
     const images = tab.attachments
     if (!msg && !images.length) return
+    const btw = /^\/btw(?:\s+([\s\S]*))?$/.exec(msg)
+    if (btw && !images.length) {
+      history.unshift({ text, chips })
+      histPos = -1
+      setDraft('')
+      tab.sideRequest = 'btw'
+      if (btw[1]?.trim()) void tab.askBtw(btw[1])
+      return
+    }
     if (images.length && !tab.imagesAllowed) {
       tab.toast('error', t('composer.imagesUnsupported'))
       return
