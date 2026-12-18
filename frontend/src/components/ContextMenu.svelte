@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { tokens } from '../lib/format'
@@ -8,6 +9,17 @@
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
   const ctx = $derived(tab.state?.contextUsage)
+  const report = $derived(tab.contextReport)
+  const parts = $derived(report && 'parts' in report ? report : null)
+  // One color per category, in omp's order; the buffer is hatched and free room left empty.
+  const COLORS = ['var(--accent)', 'var(--accent-2)', '#8fa8ff', 'var(--warn)', '#c792ea', 'var(--ok)', 'var(--err)']
+  const colors = $derived.by(() => {
+    let n = 0
+    return parts?.parts.map((p) => (p.kind === 'used' ? COLORS[n++ % COLORS.length] : undefined)) ?? []
+  })
+
+  // omp gives the breakdown only as /context's text, read each time the menu opens.
+  onMount(() => void tab.loadContextReport())
   // The modes come from omp (get_available_commands), not from a list here.
   const compactModes = $derived(modesOf(tab.commands, 'compact'))
   const shakeModes = $derived(modesOf(tab.commands, 'shake'))
@@ -61,10 +73,33 @@
 <div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" onkeydown={(e) => e.key === 'Escape' && onClose()}>
   <div class="head">
     <span class="title">{t('context.title')}</span>
-    {#if ctx}
+    {#if parts}
+      <span class="faint">{t('context.breakdown', { pct: parts.percent, total: tokens(parts.window) })}</span>
+    {:else if !report && ctx}
       <span class="faint">{t('context.usage', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow), pct: Math.round(ctx.percent ?? 0) })}</span>
     {/if}
   </div>
+  {#if parts}
+    <div class="usage">
+      <div class="stack" role="img" aria-label={t('context.breakdown', { pct: parts.percent, total: tokens(parts.window) })}>
+        {#each parts.parts as p, i (i)}
+          <span class="seg {p.kind}" style:width="{(p.tokens / parts.window) * 100}%" style:background={colors[i]} title="{p.label}: {tokens(p.tokens)}"></span>
+        {/each}
+      </div>
+      <ul class="legend">
+        {#each parts.parts as p, i (i)}
+          <li>
+            <span class="sw {p.kind}" style:background={colors[i]}></span>
+            <span class="ellipsis">{p.label}</span>
+            <span class="faint">{tokens(p.tokens)}</span>
+          </li>
+        {/each}
+      </ul>
+      {#each parts.notes as n, i (i)}<div class="note faint">{n}</div>{/each}
+    </div>
+  {:else if report && 'raw' in report}
+    <pre class="raw mono">{report.raw}</pre>
+  {/if}
   {#if block}<div class="block faint">{block}</div>{/if}
 
   {#if compactModes}
@@ -178,6 +213,71 @@
   .block {
     padding: 0 12px 8px;
     font-size: var(--fs-xs);
+  }
+  .usage {
+    padding: 0 12px 10px;
+  }
+  .stack {
+    display: flex;
+    height: 10px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+  .seg {
+    min-width: 2px;
+  }
+  .seg + .seg {
+    border-left: 1px solid var(--bg-elev2);
+  }
+  .seg.buffer,
+  .sw.buffer {
+    background: repeating-linear-gradient(135deg, var(--text-faint) 0 2px, transparent 2px 5px);
+  }
+  .seg.free {
+    background: transparent;
+  }
+  .legend {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 14px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--fs-xs);
+  }
+  .legend li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .legend .faint {
+    margin-left: auto;
+  }
+  .sw {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+  }
+  .sw.free {
+    border: 1px solid var(--text-faint);
+  }
+  .note {
+    margin-top: 6px;
+    font-size: var(--fs-xs);
+  }
+  .raw {
+    margin: 0 12px 10px;
+    padding: 8px;
+    max-height: 200px;
+    overflow: auto;
+    font-size: var(--fs-xs);
+    white-space: pre;
+    background: var(--bg);
+    border-radius: var(--radius);
   }
   .section {
     padding: 10px 12px;

@@ -9,6 +9,7 @@ import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { parseContextReport, type ContextReport } from './context'
 import type { Msg } from './transcript'
 
 /** Tools that may change files: their end reads the repository's changes again. */
@@ -117,6 +118,10 @@ export class TabState {
   private entryLoad: Promise<void> = Promise.resolve()
   /** a context action (compact, shake, handoff, clear) runs: the context menu waits for it */
   contextRunning = $state(false)
+  /** /context's breakdown of the window, last read; the context menu shows it */
+  contextReport = $state.raw<ContextReport | null>(null)
+  /** /context commands sent whose output has not come: it goes to contextReport, not the chat */
+  private reportsPending = 0
   /**
    * The context action in progress, from the menu or a typed command, until
    * its command_output: its kind, mode and context tokens before, and whether
@@ -631,7 +636,12 @@ export class TabState {
         this.commands = frame.commands ?? []
         break
       case 'command_output':
-        if (this.ctxOp) void this.finishContextOp(frame.text ?? '')
+        // /context runs at once, even during a reply, so its output comes
+        // before that of an action sent after it.
+        if (this.reportsPending > 0) {
+          this.reportsPending--
+          this.contextReport = parseContextReport(frame.text ?? '')
+        } else if (this.ctxOp) void this.finishContextOp(frame.text ?? '')
         else addNote(this.transcript, 'command', frame.text ?? '')
         break
       case 'notice':
@@ -797,6 +807,7 @@ export class TabState {
     } finally {
       this.contextRunning = false
     }
+    void this.loadContextReport()
   }
 
   /**
@@ -814,6 +825,22 @@ export class TabState {
       addNote(this.transcript, 'command', text)
     }
     this.contextRunning = false
+    void this.loadContextReport()
+  }
+
+  /**
+   * Reads /context's breakdown again. omp gives it only as the command's
+   * text; it runs during a reply too. Not while an action runs: the action
+   * reads it when it ends.
+   */
+  async loadContextReport() {
+    if (this.blocked || this.contextRunning) return
+    this.reportsPending++
+    try {
+      await call(this.id, 'prompt', { message: '/context' })
+    } catch {
+      this.reportsPending--
+    }
   }
 
   async abort() {

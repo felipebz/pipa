@@ -32,3 +32,49 @@ export function markText(m: ContextMark): string {
   if (m.freed) return `${label}: ${t('mark.freed', { freed: tokens(m.freed) })}`
   return label
 }
+
+/** A share of the context window in /context's report. */
+export interface ContextPart {
+  label: string
+  tokens: number
+  /** what the context holds (one of omp's categories), the auto-compaction buffer, or free room */
+  kind: 'used' | 'buffer' | 'free'
+}
+
+/** /context's report: its rows, or its text as it came when that is not the format below. */
+export type ContextReport = { window: number; percent: number; parts: ContextPart[]; notes: string[] } | { raw: string }
+
+// omp's buildContextReportText (slash-commands/helpers/context-report.ts):
+//   Context window: 200000 tokens (5% used)
+//     System prompt    [░░░…] 1%  2945 tokens        one row per category, by its label
+//     Auto-compact buf [████…] 15%  30000 tokens
+//     Free             [███…] 80%  159663 tokens
+//   Snapcompact (estimated wire savings):           optional, with indented lines below
+// The two rows after the categories are named by that function itself.
+const HEADER = /^Context window: (\d+) tokens \((\d+)% used\)$/
+const ROW = /^ {2}(\S.*?)\s+\[[^\]]*\]\s+\d+%\s+(\d+) tokens$/
+const SPECIAL: Record<string, ContextPart['kind']> = { 'Auto-compact buf': 'buffer', Free: 'free' }
+
+/** Reads /context's output; any line it does not expect gives the raw text back. */
+export function parseContextReport(text: string): ContextReport {
+  const lines = text.replace(/\r/g, '').split('\n')
+  const head = HEADER.exec(lines[0]?.trim() ?? '')
+  if (!head) return { raw: text }
+  const parts: ContextPart[] = []
+  const notes: string[] = []
+  for (const line of lines.slice(1)) {
+    if (notes.length || line.startsWith('Snapcompact')) {
+      if (line.trim()) notes.push(line.trim())
+      continue
+    }
+    const row = ROW.exec(line)
+    if (!row) {
+      if (!line.trim()) continue
+      return { raw: text }
+    }
+    const label = row[1].trim()
+    parts.push({ label, tokens: Number(row[2]), kind: SPECIAL[label] ?? 'used' })
+  }
+  if (!parts.length) return { raw: text }
+  return { window: Number(head[1]), percent: Number(head[2]), parts, notes }
+}

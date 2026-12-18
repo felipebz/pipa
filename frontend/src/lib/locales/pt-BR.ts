@@ -258,6 +258,7 @@ const ptBR: Record<Key, string> = {
   'todo.status.abandoned': 'abandonada',
   'context.title': 'Contexto',
   'context.usage': '{used} de {total} tokens · {pct}%',
+  'context.breakdown': '{pct}% de {total} tokens em uso',
   'context.compact': 'Compactar',
   'context.compactHint': 'Resume a conversa até aqui para liberar contexto',
   'context.modes': 'Outros modos',

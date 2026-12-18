@@ -70,6 +70,8 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
 
   const tab = new TabState('tab-1', '/work/proj', next('get_state'))
   let lastSent = ''
+  /** recorded /context reads so far: the menu's and the tab's own */
+  let reports = 0
   for (; pos < lines.length; pos++) {
     const l = lines[pos]
     if (!l.pipa) tab.handle(l)
@@ -84,6 +86,14 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           break
         case 'prompt': {
           const message = String(p.message)
+          if (message === '/context') {
+            // The context menu reads /context when it opens; the tab reads it
+            // again itself after each action, which it has done by now.
+            reports++
+            const sentByTab = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && (c[2] as { message?: string })?.message === '/context').length
+            if (sentByTab < reports) await tab.loadContextReport()
+            break
+          }
           const start = contextAction(lines, pos)
           if (start != null && CONTEXT_COMMAND.test(message)) {
             // The context menu: refresh, then the command.
@@ -715,20 +725,53 @@ describe('context actions', () => {
 
   test('the menu leaves a divider with the context before and after; an action that changed nothing shows its output', async () => {
     const tab = await play('context')
-    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message).filter((m) => m.startsWith('/'))).toEqual([
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message).filter((m) => m.startsWith('/') && m !== '/context')).toEqual([
       '/shake elide',
-      '/shake thinking',
-      '/compact',
       '/shake',
+      '/compact',
     ])
     expect(marks(tab)).toEqual([
       { kind: 'shake', mode: 'elide', before: 14710, after: 10809 },
-      { kind: 'compact', mode: undefined, before: 10809, after: 11456 },
+      { kind: 'compact', mode: undefined, before: 11489, after: 11613 },
     ])
-    // The shake and the compaction's own outputs give way to their dividers.
-    expect(commandNotes(tab)).toEqual(['No thinking blocks in the model context.', 'Nothing to shake.'])
+    // The shake and the compaction's own outputs give way to their dividers;
+    // the typed /shake that found nothing shows what omp said.
+    expect(commandNotes(tab)).toEqual(['Nothing to shake.'])
     expect(tab.contextRunning).toBe(false)
     expect(tab.contextBlock).toBeNull()
+  })
+
+  test("/context's breakdown goes to the menu, never to the chat, is read during a reply, and again after each action", async () => {
+    const reads: { working: boolean; percent?: number }[] = []
+    const tab = await play('context', (t, l) => {
+      if (l.type === 'command_output' && l.text?.toString().startsWith('Context window:')) {
+        const r = t.contextReport
+        reads.push({ working: t.working, percent: r && 'percent' in r ? r.percent : undefined })
+      }
+    })
+    expect(tab.transcript.messages.some((m) => contentText(m.content).includes('Context window'))).toBe(false)
+    // Opened before the shake, twice after it, during the slow reply, then after the compaction.
+    expect(reads.map((r) => r.percent)).toEqual([7, 5, 5, 5, 6, 6, 6])
+    expect(reads.filter((r) => r.working)).toHaveLength(1)
+    // The tab reads it itself right after each action's divider.
+    const sent = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message)
+    expect(sent.filter((m) => m === '/context')).toHaveLength(7)
+    expect(sent.indexOf('/context', sent.indexOf('/shake elide'))).toBe(sent.indexOf('/shake elide') + 1)
+    expect(sent.indexOf('/context', sent.indexOf('/compact'))).toBe(sent.indexOf('/compact') + 1)
+    expect(tab.contextReport).toEqual({
+      window: 200000,
+      percent: 6,
+      parts: [
+        { label: 'System prompt', tokens: 2945, kind: 'used' },
+        { label: 'System tools', tokens: 6062, kind: 'used' },
+        { label: 'System context', tokens: 819, kind: 'used' },
+        { label: 'Skills', tokens: 1363, kind: 'used' },
+        { label: 'Messages', tokens: 424, kind: 'used' },
+        { label: 'Auto-compact buf', tokens: 30000, kind: 'buffer' },
+        { label: 'Free', tokens: 158387, kind: 'free' },
+      ],
+      notes: [],
+    })
   })
 
   test('a reopened conversation shows the compaction and the shake its session recorded, then handoff and clear add theirs', async () => {

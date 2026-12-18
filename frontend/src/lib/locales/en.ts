@@ -274,6 +274,7 @@ const en = {
   'todo.status.abandoned': 'abandoned',
   'context.title': 'Context',
   'context.usage': '{used} of {total} tokens · {pct}%',
+  'context.breakdown': '{pct}% of {total} tokens used',
   'context.compact': 'Compact',
   'context.compactHint': 'Summarize the conversation so far to free context',
   'context.modes': 'Other modes',
