@@ -1,0 +1,58 @@
+<script lang="ts">
+  // Numbered lines of a file, as a diff (+/-) or as read: what an edit changes
+  // or a read returned, in the tool cards and in the approval dialog.
+  import { highlightDiff, type DiffLine } from '../lib/tools'
+
+  let { lines, lang, html, header }: { lines: DiffLine[]; lang?: string; html?: string[]; header?: string } = $props()
+  const shown = $derived(html ?? highlightDiff(lines, lang))
+</script>
+
+<div class="diff mono">
+  {#if header}<div class="dl faint"><span class="ln"></span><span class="sg"></span><span class="tx">{header}</span></div>{/if}
+  {#each lines as l, i (i)}
+    <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
+      <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx hljs">{@html shown[i]}</span>
+    </div>
+  {/each}
+</div>
+
+<style>
+  .diff {
+    padding: 6px 0;
+    font-size: var(--fs-sm);
+    line-height: 1.55;
+  }
+  .dl {
+    display: flex;
+    white-space: pre;
+  }
+  .dl.a {
+    background: var(--add);
+  }
+  .dl.d {
+    background: var(--del);
+  }
+  .ln {
+    width: 44px;
+    text-align: right;
+    padding-right: 8px;
+    color: var(--text-faint);
+    flex: none;
+  }
+  .sg {
+    width: 14px;
+    flex: none;
+    color: var(--text-faint);
+  }
+  .dl.a .sg {
+    color: var(--ok);
+  }
+  .dl.d .sg {
+    color: var(--err);
+  }
+  .tx {
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding-right: 10px;
+  }
+</style>

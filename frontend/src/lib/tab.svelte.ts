@@ -13,6 +13,7 @@ import { parseContextReport, type ContextReport } from './context'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from './approval'
+import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
 
 /** Tools that may change files: their end reads the repository's changes again. */
@@ -232,6 +233,21 @@ export class TabState {
 
   get subagentList(): Subagent[] {
     return Object.values(this.subagents).sort((a, b) => b.startedAt - a.startedAt || a.index - b.index)
+  }
+
+  /** The call an approval request is about; null when it is not one or the call is unknown. */
+  approvalTargetOf(req: UiRequest): ApprovalTarget | null {
+    return approvalTarget(req, this.transcript, this.subagentList)
+  }
+
+  /** The ids of the calls the approval requests in the queue wait on. */
+  get awaitingApproval(): Set<string> {
+    const ids = new Set<string>()
+    for (const req of this.ui) {
+      const target = this.approvalTargetOf(req)
+      if (target) ids.add(target.run.id)
+    }
+    return ids
   }
 
   get runningSubagents(): number {

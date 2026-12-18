@@ -10,7 +10,9 @@
 // replies to omp's compaction and handoff requests with a short summary, and
 // to anything else by the conversation's last message:
 //   - a tool result: a short streamed summary of it
-//   - "subagents" or "parallel": a `task` call that fans out two subagents
+//   - "subagents" or "parallel": a `task` call that fans out two subagents;
+//     "subagents run <cmd>", one subagent that runs <cmd> (a subagent's task
+//     is read as a prompt, so the tools below work in subagents too)
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
 //   - "write <path>" (at the start): a `write` call creating <path>
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
@@ -86,6 +88,8 @@ var (
 	editRe  = regexp.MustCompile(`^edit (\S+)`)
 	readRe  = regexp.MustCompile(`^read (\S+)`)
 	evalRe  = regexp.MustCompile(`^eval (py|js) (.+)`)
+	// "subagents run <cmd>": one subagent that runs <cmd>.
+	subRunRe = regexp.MustCompile(`(?i)\bsubagents? run (\S[^\n]*)`)
 )
 
 func contentText(raw json.RawMessage) string {
@@ -338,6 +342,10 @@ func script(req chatRequest) reply {
 		return reply{text: "pong"}
 	}
 	text = userText(last.Content)
+	// A subagent gets its task under omp's assignment header: the task is the prompt.
+	if task, ok := strings.CutPrefix(text, "Complete assignment thoroughly:\n\n"); ok {
+		text = strings.TrimSpace(task)
+	}
 	lower := strings.ToLower(text)
 	switch {
 	case (strings.Contains(lower, "subagents") || strings.Contains(lower, "parallel")) && offered["task"]:
@@ -348,6 +356,10 @@ func script(req chatRequest) reply {
 				{"name": "ReviewTests", "task": "Review the test coverage.", "solutionSpace": "Read the code only."},
 			},
 		}}
+		if m := subRunRe.FindStringSubmatch(text); m != nil {
+			// One subagent that runs the command, which asks for approval in always-ask.
+			rep.args["tasks"] = []map[string]any{{"name": "Runner", "task": "run " + m[1], "solutionSpace": "Run it."}}
+		}
 		if strings.Contains(lower, "slowly") {
 			for _, t := range rep.args["tasks"].([]map[string]any) {
 				t["task"] = t["task"].(string) + " (slowly)"

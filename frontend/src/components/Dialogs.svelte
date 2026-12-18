@@ -2,10 +2,14 @@
   import type { TabState, UiRequest } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
+  import { requestHead } from '../lib/permission'
+  import ApprovalPreview from './ApprovalPreview.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
   const req = $derived<UiRequest | undefined>(tab.ui[0])
+  // An approval shows what it approves when its call is known; else only omp's text, as before.
+  const target = $derived(req ? tab.approvalTargetOf(req) : null)
   let value = $state('')
   let formEl = $state<HTMLFormElement>()
   let box = $state<HTMLDivElement>()
@@ -97,10 +101,20 @@
 <svelte:window onkeydown={keydown} />
 
 {#if req}
-  <div class="dialog" class:approval={req.approval} bind:this={box}>
+  <div class="dialog" class:approval={req.approval} class:wide={!!target} bind:this={box}>
     {#if req.method === 'select'}
+      {#if req.approval}
+        <div class="from faint small ellipsis">
+          {target?.subagent ? t('permission.fromSubagent', { tab: tab.title, agent: target.subagent.id }) : t('permission.fromTab', { tab: tab.title })}
+        </div>
+      {/if}
       <div class="title">{req.approval ? t('dialog.permission') : t('dialog.choose')}</div>
-      <div class="text selectable">{req.title}</div>
+      {#if target}
+        {#if !target.nested}<div class="text selectable">{requestHead(req.title ?? '')}</div>{/if}
+        <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} cwd={tab.cwd} />
+      {:else}
+        <div class="text selectable">{req.title}</div>
+      {/if}
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
           <button class="opt" onclick={() => answer({ value: opt })}>
@@ -184,6 +198,12 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 14px 16px;
+  }
+  .dialog.wide {
+    max-width: 960px;
+  }
+  .from {
+    margin-bottom: 4px;
   }
   .dialog.approval {
     border-color: color-mix(in srgb, var(--warn) 45%, transparent);

@@ -5,10 +5,10 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { getContext, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, editPreview, evalCells, highlightDiff, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, editPreview, evalCells, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
   import { dataUrl } from '../lib/images'
   import ImageViewer from './ImageViewer.svelte'
   import { duration } from '../lib/format'
@@ -16,6 +16,8 @@
   import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
   import { phasesFrom, progress } from '../lib/todos'
+  import DiffView from './DiffView.svelte'
+  import { approvalWaits, type ApprovalWaits } from '../lib/permission'
 
   let {
     run,
@@ -57,7 +59,6 @@
   const lang = $derived(langForPath(name === 'edit' ? toolSummary('edit', args) : args.path))
   // Until omp applies an edit, its input shows what it will change.
   const diffLines = $derived(diff ?? (name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null))
-  const diffHtml = $derived(diffLines ? highlightDiff(diffLines, lang) : [])
   const numbered = $derived(name === 'read' && status !== 'error' && output ? parseNumbered(output) : null)
   const numberedHtml = $derived(numbered ? highlightLines(numbered.lines.map((l) => l.text).join('\n'), lang) : [])
   // Shown even with the card closed: an image is what the tool was for. omp
@@ -98,9 +99,12 @@
     if (callId) toggled.set(callId, manual)
   }
   const open = $derived(manual ?? (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))
+  // An approval dialog waits on this call: its own request, or one of a call it runs.
+  const waits = getContext<ApprovalWaits | undefined>(approvalWaits)
+  const waiting = $derived(!!callId && !!waits?.(callId))
 </script>
 
-<div class="tool" class:error={status === 'error'}>
+<div class="tool" class:error={status === 'error'} class:waiting>
   <button class="head" onclick={toggle}>
     <span class="st">
       {#if status === 'running' || status === 'pending'}
@@ -113,6 +117,7 @@
     </span>
     <span class="name">{toolLabel(name)}</span>
     {#if run?.intent}<span class="intent ellipsis">{run.intent}</span>{/if}
+    {#if waiting}<span class="wait">{t('tool.awaitingApproval')}</span>{/if}
     <span class="sum mono ellipsis">{summary}</span>
     {#if stats}
       <span class="mono add">+{stats.add}</span><span class="mono del">−{stats.del}</span>
@@ -155,21 +160,10 @@
           </details>
         {/if}
       {:else if diffLines}
-        <div class="diff mono">
-          {#each diffLines as l, i (i)}
-            <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
-              <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx hljs">{@html diffHtml[i]}</span>
-            </div>
-          {/each}
-        </div>
+        <DiffView lines={diffLines} {lang} />
         {#if !diff && status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if numbered}
-        <div class="diff mono">
-          {#if numbered.header}<div class="dl faint"><span class="ln"></span><span class="sg"></span><span class="tx">{numbered.header}</span></div>{/if}
-          {#each numbered.lines as l, i (i)}
-            <div class="dl"><span class="ln">{l.num}</span><span class="sg"></span><span class="tx hljs">{@html numberedHtml[i]}</span></div>
-          {/each}
-        </div>
+        <DiffView lines={numbered.lines.map((l) => ({ kind: ' ' as const, num: l.num, text: l.text }))} html={numberedHtml} header={numbered.header} />
       {:else if name === 'write' && args.content}
         <pre class="out mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
         {#if status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
@@ -329,43 +323,16 @@
   .err-out {
     color: var(--err) !important;
   }
-  .diff {
-    padding: 6px 0;
-    font-size: var(--fs-sm);
-    line-height: 1.55;
+  .tool.waiting > .head {
+    box-shadow: inset 2px 0 var(--warn);
   }
-  .dl {
-    display: flex;
-    white-space: pre;
-  }
-  .dl.a {
-    background: var(--add);
-  }
-  .dl.d {
-    background: var(--del);
-  }
-  .ln {
-    width: 44px;
-    text-align: right;
-    padding-right: 8px;
-    color: var(--text-faint);
+  .wait {
     flex: none;
-  }
-  .sg {
-    width: 14px;
-    flex: none;
-    color: var(--text-faint);
-  }
-  .dl.a .sg {
-    color: var(--ok);
-  }
-  .dl.d .sg {
-    color: var(--err);
-  }
-  .tx {
-    white-space: pre-wrap;
-    word-break: break-word;
-    padding-right: 10px;
+    font: var(--fs-xs) var(--font);
+    color: var(--warn);
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+    border-radius: var(--radius);
+    padding: 0 6px;
   }
   .shots {
     display: flex;

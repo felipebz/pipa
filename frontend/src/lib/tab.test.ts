@@ -228,6 +228,47 @@ describe('dialogs', () => {
     expect(svc.Respond).toHaveBeenCalledWith('tab-1', { id: (pending[0] as { id: string }).id, value: 'Approve' })
   })
 
+  test('an approval request knows the call it approves, or the call a nested one runs in', async () => {
+    const seen: unknown[] = []
+    let waitingAfter: string[] = []
+    const tab = await play('approvals', (tab, l) => {
+      if (l.type === 'extension_ui_request' && l.method === 'select') {
+        const target = tab.approvalTargetOf(tab.ui[0])
+        seen.push({
+          tool: target?.run.name,
+          nested: target?.nested,
+          subagent: target?.subagent?.id,
+          waiting: [...tab.awaitingApproval].map((id) => tab.transcript.tools[id]?.name),
+          path: target?.run.args.path,
+          command: target?.run.args.command,
+        })
+      }
+      if (l.pipa === 'sent' && l.command === 'extension_ui_response') waitingAfter = [...tab.awaitingApproval]
+    })
+    expect(seen).toEqual([
+      { tool: 'write', nested: false, subagent: undefined, waiting: ['write'], path: 'notes.txt', command: undefined },
+      { tool: 'edit', nested: false, subagent: undefined, waiting: ['edit'], path: undefined, command: undefined },
+      { tool: 'bash', nested: false, subagent: undefined, waiting: ['bash'], path: undefined, command: 'ls -la && echo done' },
+      { tool: 'eval', nested: false, subagent: undefined, waiting: ['eval'], path: undefined, command: undefined },
+      // The write an eval cell asked for has no start frame: the request points at the eval.
+      { tool: 'eval', nested: true, subagent: undefined, waiting: ['eval'], path: undefined, command: undefined },
+      { tool: 'task', nested: false, subagent: undefined, waiting: ['task'], path: undefined, command: undefined },
+    ])
+    expect(waitingAfter).toEqual([])
+    // The answers are omp's options, as before.
+    expect(vi.mocked(svc.Respond).mock.calls.map((c) => c[1]?.value)).toEqual(['Approve', 'Approve', 'Deny', 'Approve', 'Deny', 'Approve'])
+    // A subagent's own calls ran without a request: omp asks only for the main agent's.
+    expect(tab.subagentList.map((s) => s.id)).toEqual(['Runner'])
+  })
+
+  test('a request without a known call has no target, as from an omp before toolCallId', async () => {
+    let target: unknown = 'unset'
+    await play('approval', (tab, l) => {
+      if (l.type === 'extension_ui_request' && l.method === 'select') target = tab.approvalTargetOf(tab.ui[0])
+    })
+    expect(target).toBeNull()
+  })
+
   test('ask form waits in ui until answered', async () => {
     let pending: unknown[] = []
     const tab = await play('ask', (tab, l) => {

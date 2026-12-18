@@ -1,0 +1,146 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { flushSync, mount, unmount } from 'svelte'
+
+vi.mock('../lib/i18n.svelte', () => ({
+  t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
+  tn: (key: string) => key,
+  has: () => false,
+  i18n: { locale: 'en' },
+}))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
+
+import ApprovalPreview from './ApprovalPreview.svelte'
+import Dialogs from './Dialogs.svelte'
+import ToolCard from './ToolCard.svelte'
+import { frames } from '../lib/__fixtures__/recordings'
+import { approvalWaits } from '../lib/permission'
+import type { ToolRun } from '../lib/transcript'
+import type { TabState, UiRequest } from '../lib/tab.svelte'
+
+/** The recorded calls and approval requests, by tool name. */
+const starts = frames('approvals').filter((f) => f.type === 'tool_execution_start')
+const requests = frames('approvals').filter((f) => f.type === 'extension_ui_request' && f.method === 'select') as unknown as UiRequest[]
+function call(name: string): ToolRun {
+  const f = starts.find((s) => s.toolName === name)!
+  return { id: String(f.toolCallId), name, args: f.args, status: 'pending' }
+}
+
+let app: Record<string, unknown> | null = null
+afterEach(() => {
+  if (app) unmount(app)
+  app = null
+  document.body.innerHTML = ''
+})
+function show(component: any, props: Record<string, unknown>, context?: Map<unknown, unknown>) {
+  app = mount(component, { target: document.body, props, context })
+  flushSync()
+  return (sel: string) => document.querySelector(sel)?.textContent ?? null
+}
+
+describe('approval preview', () => {
+  test('edit: the diff the card shows', () => {
+    const text = show(ApprovalPreview, { run: call('edit'), cwd: '/work' })
+    expect(text('.file')).toBe('notes.txt')
+    expect(text('.dl.d .tx')).toContain('return "hello"')
+    expect(text('.dl.a .tx')).toContain('return "hello, world"')
+  })
+
+  test('write: the path and the content', () => {
+    const text = show(ApprovalPreview, { run: call('write'), cwd: '/work' })
+    expect(text('.file')).toBe('notes.txt')
+    expect(text('pre.code')).toContain('func hello() string {')
+  })
+
+  test('bash: the whole command, wrapped, and where it runs', () => {
+    const text = show(ApprovalPreview, { run: call('bash'), cwd: '/work' })
+    expect(text('.file')).toBe('permission.in {"dir":"/work"}')
+    expect(text('pre.code.wrap')).toBe('$ ls -la && echo done')
+  })
+
+  test('a call inside eval: the request first, then the code it runs in', () => {
+    const nested = requests.find((r) => r.parentToolCallId)!
+    const text = show(ApprovalPreview, { run: call('eval'), nested: nested.title, cwd: '/work' })
+    expect(text('.asked pre')).toBe('Allow tool: write\nPath: inner.txt\nContent:\nfrom eval\n')
+    expect(text('.asked + .label')).toBe('permission.inside {"tool":"eval"}')
+    expect(text('pre.code')).toContain('await tool.write(')
+  })
+
+  test('task: a warning, then each subagent and its task as Markdown', () => {
+    const text = show(ApprovalPreview, { run: call('task'), cwd: '/work' })
+    expect(text('.warn')).toBe('permission.taskWarning')
+    expect(text('.label')).toBe('permission.taskContext')
+    expect(text('.prose .md')?.trim()).toBe('Sample project for testing the GUI.')
+    const tasks = [...document.querySelectorAll('.task')]
+    expect(tasks).toHaveLength(1)
+    expect(tasks[0].querySelector('.file')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Runner · task · permission.taskIn {"dir":"/work"}')
+    expect(tasks[0].querySelector('.md')!.textContent!.trim()).toBe('run echo from-subagent')
+    expect(document.querySelector('pre.code')).toBeNull()
+  })
+
+  test("task: a subagent's agent, model, effort and isolation, and its steps", () => {
+    const run: ToolRun = {
+      id: 't',
+      name: 'task',
+      status: 'pending',
+      args: { tasks: [{ name: 'Fix', agent: 'implementer', model: 'fast', effort: 'hi', isolated: true, steps: ['Read **main.go**', 'Fix it'] }] },
+    }
+    show(ApprovalPreview, { run, cwd: '/work' })
+    expect(document.querySelector('.task .file')!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
+      'Fix · implementer · fast · permission.taskEffort {"effort":"hi"} · permission.taskIsolated',
+    )
+    // Rendered, not raw: the bold markers are gone. (happy-dom's sanitizer keeps only the text.)
+    expect(document.querySelector('.task .md')!.textContent).toMatch(/Read main\.go\s+Fix it/)
+  })
+
+  test('other tools: their arguments', () => {
+    const text = show(ApprovalPreview, { run: { id: 'r', name: 'browser', status: 'pending', args: { url: 'https://example.com' } }, cwd: '/work' })
+    expect(JSON.parse(text('pre.code')!)).toEqual({ url: 'https://example.com' })
+  })
+})
+
+describe('approval dialog', () => {
+  const tab = (req: UiRequest, run: ToolRun | null) =>
+    ({
+      ui: [req],
+      title: 'My tab',
+      cwd: '/work',
+      approvalTargetOf: () => (run ? { run, nested: false } : null),
+      answer: vi.fn(),
+    }) as unknown as TabState
+
+  test('shows the preview above the same options, wider; answers as before', () => {
+    const t = tab(requests[0], call('write'))
+    const text = show(Dialogs, { tab: t })
+    expect(document.querySelector('.dialog.wide .preview')).not.toBeNull()
+    expect(text('.from')).toBe('permission.fromTab {"tab":"My tab"}')
+    expect(text('.text')).toBe('Allow tool: write')
+    const opts = [...document.querySelectorAll<HTMLButtonElement>('.opt span:not(.desc)')].map((s) => s.textContent)
+    expect(opts).toEqual(requests[0].options)
+    document.querySelectorAll<HTMLButtonElement>('.opt')[2].click()
+    expect(t.answer).toHaveBeenCalledWith(requests[0].id, { value: 'Deny' })
+  })
+
+  test('without a known call, as today', () => {
+    const text = show(Dialogs, { tab: tab(requests[0], null) })
+    expect(document.querySelector('.preview')).toBeNull()
+    expect(document.querySelector('.dialog.wide')).toBeNull()
+    expect(text('.text')).toBe(requests[0].title)
+  })
+})
+
+describe('tool card', () => {
+  test('says it awaits approval while a dialog waits on it', () => {
+    const run = call('bash')
+    let waiting = true
+    const text = show(ToolCard, { run }, new Map([[approvalWaits, (id: string) => waiting && id === run.id]]))
+    expect(text('.wait')).toBe('tool.awaitingApproval')
+    expect(document.querySelector('.tool.waiting')).not.toBeNull()
+    unmount(app!)
+    waiting = false
+    app = null
+    document.body.innerHTML = ''
+    show(ToolCard, { run }, new Map([[approvalWaits, () => waiting]]))
+    expect(document.querySelector('.wait')).toBeNull()
+  })
+})
