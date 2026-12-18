@@ -7,7 +7,8 @@
 // It writes <agent-dir>/models.yml declaring provider "fake" with three models,
 // fake-model (text and images), fake-text-model (text only) and
 // fake-deep-model (with thinking levels, for ^ mentions with a level), and
-// replies by the conversation's last message:
+// replies to omp's compaction and handoff requests with a short summary, and
+// to anything else by the conversation's last message:
 //   - a tool result: a short streamed summary of it
 //   - "subagents" or "parallel": a `task` call that fans out two subagents
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
@@ -27,6 +28,9 @@
 // "slowly" in a message (or in a subagent task) streams slowly, to try
 // steering and cancelling; in a write or edit message, it streams the
 // call's arguments slowly.
+//
+// It reports a request's size as its prompt tokens, so the context meter
+// moves as in a real conversation.
 package main
 
 import (
@@ -188,6 +192,20 @@ func planReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	return reply{text: answer, slow: slow}, true
 }
 
+// summaryRequest tells omp's compaction and handoff requests: their last
+// message asks for a summary in a format with a "## Goal" section. (After a
+// compaction, earlier messages carry such a summary too.)
+func summaryRequest(req chatRequest) bool {
+	last := req.Messages[len(req.Messages)-1]
+	return last.Role == "user" && strings.Contains(contentText(last.Content), "\n## Goal")
+}
+
+// summaryAnswer is a short summary in omp's format, so a compaction frees
+// context and a handoff is a valid document.
+const summaryAnswer = "## Goal\nTry pipa with the fake model.\n\n" +
+	"## Progress\n### Done\n- [x] Read the files and ran the commands asked for.\n\n" +
+	"## Next Steps\n1. Wait for the next request."
+
 func script(req chatRequest) reply {
 	offered := map[string]bool{}
 	for _, t := range req.Tools {
@@ -197,6 +215,9 @@ func script(req chatRequest) reply {
 		return reply{text: "pong"}
 	}
 	last := req.Messages[len(req.Messages)-1]
+	if summaryRequest(req) {
+		return reply{text: summaryAnswer}
+	}
 	if rep, ok := planReply(req, offered); ok {
 		return rep
 	}
@@ -289,7 +310,14 @@ func chunkText(s string) []string {
 	return out
 }
 
-var usage = map[string]int{"prompt_tokens": 1200, "completion_tokens": 85, "total_tokens": 1285}
+// usageFor reports the request's size as its prompt tokens, about four bytes
+// a token, so omp's context meter moves with the conversation and shrinks
+// when it is compacted.
+func usageFor(req chatRequest) map[string]int {
+	b, _ := json.Marshal(req.Messages)
+	prompt := 1000 + len(b)/4
+	return map[string]int{"prompt_tokens": prompt, "completion_tokens": 85, "total_tokens": prompt + 85}
+}
 
 func base() map[string]any {
 	return map[string]any{"id": "chatcmpl-fake", "object": "chat.completion.chunk", "created": 0, "model": "fake-model"}
@@ -316,6 +344,7 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rep := script(req)
+	usage := usageFor(req)
 	if !req.Stream {
 		msg := map[string]any{"role": "assistant", "content": rep.text}
 		finish := "stop"
