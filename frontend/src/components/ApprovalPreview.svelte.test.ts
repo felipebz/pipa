@@ -8,7 +8,7 @@ vi.mock('../lib/i18n.svelte', () => ({
   has: () => false,
   i18n: { locale: 'en' },
 }))
-vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
 
 import ApprovalPreview from './ApprovalPreview.svelte'
 import Dialogs from './Dialogs.svelte'

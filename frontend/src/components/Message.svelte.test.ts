@@ -8,7 +8,7 @@ vi.mock('../lib/i18n.svelte', () => ({
   has: () => false,
   i18n: { locale: 'en' },
 }))
-vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
 
 import Message from './Message.svelte'
 import { newTranscript, type Msg } from '../lib/transcript'

@@ -7,6 +7,7 @@ const go = vi.hoisted(() => {
   const pending = new Map<string, (d: { text: string; binary: boolean; tooLarge: boolean }) => void>()
   const svc = {
     FileDiff: (_tab: string, path: string) => new Promise((resolve) => pending.set(path, resolve)),
+    ExistingFiles: async () => [],
   }
   return { pending, svc }
 })
