@@ -32,6 +32,15 @@ export function relTime(iso: string | Date): string {
   return d.toLocaleDateString(i18n.locale, { day: '2-digit', month: 'short' })
 }
 
+/** When a message was sent: the time today, else the day and time, with the year when not this one. */
+export function stamp(ms: number, now = new Date()): string {
+  const d = new Date(ms)
+  const time = d.toLocaleTimeString(i18n.locale, { hour: '2-digit', minute: '2-digit' })
+  if (d.toDateString() === now.toDateString()) return time
+  const day = d.toLocaleDateString(i18n.locale, { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
+  return `${day}, ${time}`
+}
+
 /** Text of a message content field: a string or an array of blocks. */
 export function contentText(content: any): string {
   if (typeof content === 'string') return content

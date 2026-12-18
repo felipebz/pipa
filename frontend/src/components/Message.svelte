@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Msg, Transcript } from '../lib/transcript'
-  import { t } from '../lib/i18n.svelte'
+  import { i18n, t } from '../lib/i18n.svelte'
   import type { Subagent, TabState } from '../lib/tab.svelte'
-  import { contentText, tokens } from '../lib/format'
+  import { contentText, stamp, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
   import { promptParts } from '../lib/prompt'
   import { highlight } from '../lib/markdown'
@@ -147,6 +147,7 @@
         <button class="chip" onclick={copyAll}>{copied ? t('message.copied') : t('message.copy')}</button>
         {#if msg.model}<span class="faint">{msg.model}</span>{/if}
         {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
+        {#if msg.timestamp}<time class="faint" datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
         {#if msg.stopReason === 'aborted'}<span class="warn">· {t('message.aborted')}</span>{/if}
         {#if origin && tab?.tree.entryOf(origin)}
           <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.retry')}</button>
