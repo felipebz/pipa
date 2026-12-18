@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editPreview, evalCells, parsePartialJson, resultImages, toolSummary } from './tools'
+import { editPreview, evalCells, findResult, parsePartialJson, resultImages, toolSummary } from './tools'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
 
@@ -98,5 +98,46 @@ describe('resultImages', () => {
     expect(resultImages(result)).toEqual([])
     expect(resultImages(undefined)).toEqual([])
     expect(resultImages({ content: 'plain text' })).toEqual([])
+  })
+})
+
+describe('findResult', () => {
+  const stats = { listed: 59, judged: 59, filesRead: 20, filesVerified: 2, requests: 2, inputTokens: 19000, outputTokens: 1000, cost: 0.0004, apiMs: 638 }
+  const hit = (rel: string, ranges: { start: number; end: number; p: number; snippet: string }[], truncated = false) => ({ rel, contentScore: 0.96, nameScore: 0.2, ranges, linesSeen: 914, truncated })
+
+  it('lists the files, inside the folder searched, with their passages', () => {
+    const r = findResult({
+      cwd: 'D:\\work\\app',
+      scopePath: 'src/',
+      coverage: 'complete',
+      stats,
+      hits: [hit('src/pack/tela.pkb', [{ start: 1, end: 747, p: 0.96, snippet: 'PACKAGE BODY PACK_TELA IS' }, { start: 800, end: 800, p: 0.5, snippet: 'END;' }], true), hit('docs/a.md', [])],
+      lexicalFallback: [{ rel: 'src/b.ts', line: 12, snippet: 'const x' }],
+    })!
+    expect(r.hits.map((h) => [h.path, h.dir, h.file, h.seen, h.partial])).toEqual([
+      ['src/pack/tela.pkb', 'pack/', 'tela.pkb', 914, true],
+      ['docs/a.md', 'docs/', 'a.md', 914, false],
+    ])
+    expect(r.hits[0].ranges).toEqual([
+      { lines: '1-747', snippet: 'PACKAGE BODY PACK_TELA IS' },
+      { lines: '800', snippet: 'END;' },
+    ])
+    expect(r.literal).toEqual([{ path: 'src/b.ts', dir: '', file: 'b.ts', line: 12, snippet: 'const x' }])
+    expect(r.incomplete).toBeUndefined()
+    expect([r.cwd, r.scope, r.listed, r.read, r.requests, r.tokens]).toEqual(['D:\\work\\app', 'src/', 59, 20, 2, 20000])
+  })
+
+  it('says how far a search went when it may have missed files', () => {
+    expect(findResult({ coverage: 'complete', stats: { ...stats, filesVerified: 0 }, hits: [] })!.incomplete).toEqual({ kind: 'unverified', verified: 0, listed: 59 })
+    expect(findResult({ coverage: 'complete', stats: { ...stats, filesVerified: 59 }, hits: [] })!.incomplete).toBeUndefined()
+    expect(findResult({ coverage: 'partial', stats, hits: [hit('a', [])] })!.incomplete).toEqual({ kind: 'requests' })
+    expect(findResult({ coverage: 'partial', timeout: { verified: 3, passages: 8 }, stats, hits: [hit('a', [])] })!.incomplete).toEqual({ kind: 'timeout', verified: 3, passages: 8 })
+  })
+
+  it('leaves to the text the searches that judged nothing', () => {
+    expect(findResult({ coverage: 'unavailable', stats, hits: [] })).toBeUndefined()
+    expect(findResult({ timeout: { verified: 0, passages: 4 }, stats, hits: [] })).toBeUndefined()
+    expect(findResult({ stats: { ...stats, listed: 0 }, hits: [] })).toBeUndefined()
+    expect(findResult(undefined)).toBeUndefined()
   })
 })

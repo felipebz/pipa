@@ -8,10 +8,12 @@
   import { getContext, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, editPreview, evalCells, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
+  import { diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, resultImages, resultText, shellSteps, splitCommand, toolLabel, toolSummary } from '../lib/tools'
+  import { svc, errorText } from '../lib/bridge'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { dataUrl } from '../lib/images'
   import ImageViewer from './ImageViewer.svelte'
-  import { duration } from '../lib/format'
+  import { duration, tokens } from '../lib/format'
   import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
@@ -52,6 +54,15 @@
         : toolSummary(name, args, status),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
+  const found = $derived(name === 'find' && status !== 'error' ? findResult(details) : undefined)
+  const keywords = $derived(Array.isArray(args.grep_keywords) ? args.grep_keywords.filter((k: unknown): k is string => typeof k === 'string' && !!k) : [])
+  const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
+  // A file find matched, relative to the folder omp searched from.
+  function openFound(path: string) {
+    const base = found?.cwd ?? conversation?.cwd()
+    if (!base) return
+    svc.OpenPath(base, path).catch((e) => conversation?.fail(t('message.linkFailed', { error: errorText(e) })))
+  }
   let viewing = $state<string | null>(null)
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
   const stats = $derived(diff ? diffStats(diff) : null)
@@ -121,6 +132,10 @@
     <span class="sum mono ellipsis">{summary}</span>
     {#if stats}
       <span class="mono add">+{stats.add}</span><span class="mono del">−{stats.del}</span>
+    {/if}
+    {#if found}
+      {#if found.incomplete}<span class="wait">{t('tool.findPartial')}</span>{/if}
+      <span class="faint count">{found.hits.length ? tn('tool.findFiles', found.hits.length) : t('tool.findNothing')}</span>
     {/if}
     <span class="faint time">{elapsed}</span>
     <span class="chev" class:open>›</span>
@@ -192,6 +207,57 @@
           </div>
           {#if output}<pre class="out mono">{shellOut.text}</pre>{/if}
         {/if}
+      {:else if found}
+        <div class="find">
+          {#if (args.query ?? '').length > 60 || found.scope || keywords.length}
+            <div class="ask">
+              {#if (args.query ?? '').length > 60}<div class="query">{args.query}</div>{/if}
+              {#if found.scope || keywords.length}
+                <div class="terms">
+                  {#if found.scope}<span class="faint">{t('tool.findIn')}</span> <span class="mono scope">{found.scope}</span>{/if}
+                  {#each keywords as k (k)}<span class="kw mono">{k}</span>{/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
+          {#each found.hits as h (h.path)}
+            {@const hl = langForPath(h.file)}
+            <div class="hit mono" class:strong={h.score >= 0.8} class:mid={h.score >= 0.5 && h.score < 0.8}>
+              <div class="file">
+                <span class="bar" style:--s={h.score}></span>
+                <span class="score">{h.score.toFixed(2)}</span>
+                <button class="path ellipsis" title={h.path} onclick={() => openFound(h.path)}><span class="dir">{h.dir}</span><span class="name">{h.file}</span></button>
+                <span class="seen">{tn('tool.findSeen', h.seen)}{#if h.partial}<span title={t('tool.findPartialFile')}>{' · ' + t('tool.findPartial')}</span>{/if}</span>
+              </div>
+              {#each h.ranges as r, i (i)}
+                <div class="range"><span class="lines">:{r.lines}</span><code class="snippet hljs ellipsis">{@html highlight(r.snippet, hl)}</code></div>
+              {/each}
+            </div>
+          {/each}
+          {#if found.literal.length}
+            <div class="out-head mono"><span>{t('tool.findLiteral')}</span></div>
+            {#each found.literal as l, i (i)}
+              <div class="literal mono">
+                <button class="path ellipsis" title={l.path} onclick={() => openFound(l.path)}><span class="dir">{l.dir}</span><span class="name">{l.file}</span></button>
+                <span class="lines">:{l.line}</span>
+                <code class="snippet hljs ellipsis">{@html highlight(l.snippet, langForPath(l.file))}</code>
+              </div>
+            {/each}
+          {/if}
+          {#if found.incomplete}
+            <div class="note">
+              {#if found.incomplete.kind === 'timeout'}{t('tool.findTimeout', { verified: found.incomplete.verified, passages: found.incomplete.passages })}
+              {:else if found.incomplete.kind === 'requests'}{t('tool.findRequests')}
+              {:else}{t('tool.findUnverified', { verified: found.incomplete.verified, listed: found.incomplete.listed })}{/if}
+            </div>
+          {/if}
+          <div
+            class="stats mono faint"
+            title={t('tool.findCost', { tokens: tokens(found.tokens), api: duration(found.apiMs) })}
+          >
+            {t('tool.findStats', { listed: found.listed, read: found.read })} · {tn('tool.findRequestsN', found.requests)} · ${found.cost.toFixed(4)}
+          </div>
+        </div>
       {:else if name === 'eval'}
         {#each cells as cell, i (i)}
           {@const out = tail(cell.output)}
@@ -425,5 +491,138 @@
     font-weight: 600;
     font-size: var(--fs-sm);
     flex: none;
+  }
+  .count {
+    flex: none;
+    font-size: var(--fs-xs);
+  }
+  /* find: the files it matched, strongest first, each with its passages */
+  .find {
+    padding: 6px 12px 8px;
+    font-size: var(--fs-sm);
+  }
+  .ask {
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .query {
+    color: var(--text-dim);
+  }
+  .terms {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 3px;
+    font-size: var(--fs-xs);
+  }
+  .scope {
+    color: var(--text-dim);
+    margin-right: 4px;
+  }
+  .kw {
+    color: var(--text-dim);
+    background: var(--bg-elev);
+    border-radius: var(--radius);
+    padding: 0 5px;
+  }
+  /* how strongly the file matched: green, amber, then grey */
+  .hit {
+    --tone: var(--text-faint);
+    padding: 3px 0;
+    font-size: var(--fs-xs);
+  }
+  .hit.strong {
+    --tone: var(--ok);
+  }
+  .hit.mid {
+    --tone: var(--warn);
+  }
+  .file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 1.6;
+  }
+  .bar {
+    flex: none;
+    width: 36px;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--tone) calc(var(--s) * 100%), var(--border) 0);
+  }
+  .score {
+    flex: none;
+    color: var(--tone);
+  }
+  .path {
+    min-width: 0;
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+  }
+  .dir {
+    color: var(--text-faint);
+  }
+  .name {
+    color: var(--text);
+  }
+  .hit .name {
+    color: var(--tone);
+  }
+  .path:hover .name {
+    text-decoration: underline;
+  }
+  .seen {
+    margin-left: auto;
+    flex: none;
+    color: var(--text-faint);
+  }
+  /* its passages hang under the path, on a thread */
+  .range {
+    display: flex;
+    gap: 10px;
+    /* the thread under the bar's middle; the passage under the score */
+    margin-left: 17px;
+    padding: 1px 0 1px 26px;
+    border-left: 1px solid var(--border);
+    line-height: 1.6;
+  }
+  .literal {
+    display: flex;
+    align-items: baseline;
+    gap: 2px;
+    font-size: var(--fs-xs);
+    line-height: 1.6;
+  }
+  .literal .path {
+    flex: 0 1 auto;
+    font-size: var(--fs-xs);
+  }
+  .literal .snippet {
+    margin-left: 10px;
+  }
+  .lines {
+    flex: none;
+    color: var(--text-faint);
+  }
+  .snippet {
+    min-width: 0;
+    color: var(--text-dim);
+    background: none;
+    padding: 0;
+  }
+  .find .out-head {
+    padding: 8px 0 2px;
+  }
+  .note {
+    margin-top: 6px;
+    font-size: var(--fs-xs);
+    color: var(--warn);
+  }
+  .stats {
+    margin-top: 6px;
+    font-size: var(--fs-xs);
   }
 </style>

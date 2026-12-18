@@ -165,6 +165,113 @@ export function evalCells(
   ]
 }
 
+interface FindDetailsHit {
+  rel?: string
+  contentScore?: number
+  ranges?: { start?: number; end?: number; p?: number; snippet?: string }[]
+  linesSeen?: number
+  truncated?: boolean
+}
+
+/** The details of a find result, as omp records them. */
+export interface FindDetails {
+  hits?: FindDetailsHit[]
+  lexicalFallback?: { rel?: string; line?: number; snippet?: string }[]
+  /** complete, partial, unavailable */
+  coverage?: string
+  timeout?: { verified?: number; passages?: number }
+  scopePath?: string
+  cwd?: string
+  stats?: {
+    listed?: number
+    judged?: number
+    filesRead?: number
+    filesVerified?: number
+    windowsJudged?: number
+    requests?: number
+    failed?: number
+    expired?: number
+    inputTokens?: number
+    outputTokens?: number
+    cost?: number
+    apiMs?: number
+  }
+  elapsedMs?: number
+}
+
+/** A path to show: the folder inside the one searched, and the file's name. */
+export interface FindPath {
+  /** as omp gives it: relative to cwd, or absolute outside it */
+  path: string
+  /** ends in a slash; empty for a file right in the searched folder */
+  dir: string
+  file: string
+}
+
+export interface FindHit extends FindPath {
+  score: number
+  ranges: { lines: string; snippet: string }[]
+  /** lines omp judged */
+  seen: number
+  /** omp judged only part of the file */
+  partial: boolean
+}
+
+export interface FindResult {
+  cwd?: string
+  scope?: string
+  hits: FindHit[]
+  literal: (FindPath & { line: number; snippet: string })[]
+  /** why the search may have missed files: a timeout, failed requests, files left unverified */
+  incomplete?: { kind: 'timeout'; verified: number; passages: number } | { kind: 'requests' } | { kind: 'unverified'; verified: number; listed: number }
+  listed: number
+  read: number
+  requests: number
+  tokens: number
+  cost: number
+  apiMs?: number
+}
+
+/**
+ * A find result to show as a list of files. Undefined when omp found
+ * nothing to judge (no eligible files, the judge unavailable, a timeout
+ * before any passage): its text tells why, and is shown as it is.
+ */
+export function findResult(d: FindDetails | undefined): FindResult | undefined {
+  const s = d?.stats
+  if (!d || !s || !Array.isArray(d.hits) || !s.listed || d.coverage === 'unavailable' || d.timeout?.verified === 0) return undefined
+  const scope = d.scopePath || undefined
+  const place = (path: string): FindPath => {
+    const shown = scope && path.startsWith(scope) && path.length > scope.length ? path.slice(scope.length) : path
+    const cut = shown.lastIndexOf('/') + 1
+    return { path, dir: shown.slice(0, cut), file: shown.slice(cut) }
+  }
+  const hits = d.hits.map((h) => ({
+    ...place(h.rel ?? ''),
+    score: h.contentScore ?? 0,
+    ranges: (h.ranges ?? []).map((r) => ({ lines: r.start === r.end ? `${r.start}` : `${r.start}-${r.end}`, snippet: r.snippet ?? '' })),
+    seen: h.linesSeen ?? 0,
+    partial: !!h.truncated,
+  }))
+  let incomplete: FindResult['incomplete']
+  if (d.timeout?.verified) incomplete = { kind: 'timeout', verified: d.timeout.verified, passages: d.timeout.passages ?? 0 }
+  else if (d.coverage === 'partial') incomplete = { kind: 'requests' }
+  else if (!hits.length && (s.filesVerified ?? 0) < s.listed) incomplete = { kind: 'unverified', verified: s.filesVerified ?? 0, listed: s.listed }
+  return {
+    cwd: d.cwd,
+    scope,
+    hits,
+    literal: (d.lexicalFallback ?? []).map((l) => ({ ...place(l.rel ?? ''), line: l.line ?? 0, snippet: l.snippet ?? '' })),
+    incomplete,
+    listed: s.listed,
+    read: s.filesRead ?? 0,
+    requests: s.requests ?? 0,
+    tokens: (s.inputTokens ?? 0) + (s.outputTokens ?? 0),
+    cost: s.cost ?? 0,
+    apiMs: s.apiMs,
+  }
+}
+
 export interface ImageBlock {
   type: 'image'
   mimeType: string
