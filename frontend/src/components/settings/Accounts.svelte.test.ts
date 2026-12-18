@@ -169,6 +169,23 @@ test('a logout says what still connects the provider', async () => {
   expect(changed).toEqual(['work'])
 })
 
+test("a connected provider of the tab's profile opens its usage in the tab; not one of another profile", async () => {
+  unmount(cmp!)
+  const shown: unknown[] = []
+  cmp = mount(Settings, { target: document.body, props: { info: {}, section: 'accounts', profile: 'work', onUsage: (p: { id: string; name: string }) => shown.push(p), onClose: () => {} } })
+  go.state.alpha = [{ credentialId: 7, label: 'user@example.test', detail: '', type: 'oauth', active: true }]
+  await settle()
+  expect(button(provider('Gamma'), 'Usage')).toBeUndefined()
+  button(provider('Alpha'), 'Usage').click()
+  expect(shown).toEqual([{ id: 'alpha', name: 'Alpha' }])
+
+  const select = document.getElementById('acc-profile') as HTMLSelectElement
+  select.value = ''
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  expect(button(provider('Alpha'), 'Usage')).toBeUndefined()
+})
+
 test('another profile lists its own providers; closing the dialog ends the process', async () => {
   const select = document.getElementById('acc-profile') as HTMLSelectElement
   select.value = ''

@@ -9,7 +9,8 @@ import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
-import { parseContextReport, type ContextReport } from './context'
+import { modesOf, parseContextReport, type ContextReport } from './context'
+import { parseResetList, parseUsageReport, usageLimitOf, type ResetAccount, type UsageLimitState, type UsageReport } from './usage'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from './approval'
@@ -34,7 +35,16 @@ interface RemovedQueued {
 }
 
 /** The panels beside a tab's conversation. */
-export type SidePanel = 'subagents' | 'changes' | 'btw'
+export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
+
+/** /usage as the usage panel shows it: the report, the resets it can spend, and when it came. */
+export interface UsageView {
+  report: UsageReport
+  /** the accounts /usage reset lists, when the report mentions saved resets */
+  resets: ResetAccount[] | null
+  /** when the text came: omp's "resets in 2h" counts from here */
+  at: number
+}
 
 export interface UiRequest {
   id: string
@@ -127,8 +137,20 @@ export class TabState {
   contextRunning = $state(false)
   /** /context's breakdown of the window, last read; the context menu shows it */
   contextReport = $state.raw<ContextReport | null>(null)
-  /** /context commands sent whose output has not come: it goes to contextReport, not the chat */
-  private reportsPending = 0
+  /**
+   * Commands sent for their output (/context, /usage), oldest first: omp
+   * runs typed input in order, so each command_output goes to the oldest,
+   * not to the chat.
+   */
+  private outputs: ((text: string) => void)[] = []
+  /** /usage, last read; the usage panel shows it */
+  usage = $state.raw<UsageView | null>(null)
+  /** /usage is being read */
+  usageLoading = $state(false)
+  /** what the last /usage reset said */
+  usageNotice = $state('')
+  /** the login provider the usage panel scrolls to, from Settings > Accounts */
+  usageFocus = $state<{ id: string; name: string } | null>(null)
   /**
    * The context action in progress, from the menu or a typed command, until
    * its command_output: its kind, mode and context tokens before, and whether
@@ -156,8 +178,8 @@ export class TabState {
   btw = $state.raw<BtwTopic[]>([])
   /** the session btw was read for: another one has its own */
   private btwSession = ''
-  /** a side panel the tab asks to show, as /btw does; App takes it */
-  sideRequest = $state<'btw' | null>(null)
+  /** a side panel the tab asks to show, as /btw and the context menu do; App takes it */
+  sideRequest = $state<SidePanel | null>(null)
   /** the tool approval mode */
   approval = $state.raw<Approval>({ profile: null, own: null })
   /** the profile's credentials changed since omp started (a login or logout): it starts again once free */
@@ -849,6 +871,10 @@ export class TabState {
         this.looping = true
         this.activity = ''
         break
+      case 'turn_end':
+        // omp has no event for a usage limit reached: get_state says it, read each turn.
+        void this.refresh()
+        break
       case 'agent_end':
         this.looping = false
         if (frame.isTerminal !== false || frame.yielded) settle(this.transcript)
@@ -889,12 +915,10 @@ export class TabState {
         this.commands = frame.commands ?? []
         break
       case 'command_output':
-        // /context runs at once, even during a reply, so its output comes
-        // before that of an action sent after it.
-        if (this.reportsPending > 0) {
-          this.reportsPending--
-          this.contextReport = parseContextReport(frame.text ?? '')
-        } else if (this.ctxOp) void this.finishContextOp(frame.text ?? '')
+        // /context and /usage run at once, even during a reply, so their
+        // output comes before that of an action sent after them.
+        if (this.outputs.length) this.outputs.shift()!(frame.text ?? '')
+        else if (this.ctxOp) void this.finishContextOp(frame.text ?? '')
         else addNote(this.transcript, 'command', frame.text ?? '')
         break
       case 'notice':
@@ -1088,12 +1112,74 @@ export class TabState {
    */
   async loadContextReport() {
     if (this.blocked || this.contextRunning) return
-    this.reportsPending++
-    try {
-      await call(this.id, 'prompt', { message: '/context' })
-    } catch {
-      this.reportsPending--
+    await this.promptFor('/context', (text) => (this.contextReport = parseContextReport(text)))
+  }
+
+  /**
+   * Sends a command whose output goes to `take`, not to the chat. A command
+   * that failed to send, or that omp handed to the model, gives none.
+   */
+  private async promptFor(message: string, take: (text: string) => void): Promise<boolean> {
+    this.outputs.push(take)
+    const drop = () => {
+      const i = this.outputs.indexOf(take)
+      if (i >= 0) this.outputs.splice(i, 1)
     }
+    try {
+      const r = (await call(this.id, 'prompt', { message })) as { agentInvoked?: boolean } | null
+      if (r?.agentInvoked) drop()
+      return !r?.agentInvoked
+    } catch {
+      drop()
+      return false
+    }
+  }
+
+  /** A command's output, once it comes; null when it gives none. */
+  private commandText(message: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      void this.promptFor(message, resolve).then((sent) => sent || resolve(null))
+    })
+  }
+
+  /** omp offers /usage, and /usage reset when `reset`. */
+  hasUsage(reset = false): boolean {
+    const modes = modesOf(this.commands, 'usage')
+    return !!modes && (!reset || modes.some((m) => m.name === 'reset'))
+  }
+
+  /**
+   * Reads /usage again, and the accounts /usage reset lists when the report
+   * mentions saved resets: only that listing names the credential a reset
+   * spends. Runs during a reply too.
+   */
+  async loadUsage() {
+    if (this.blocked || this.usageLoading || !this.hasUsage()) return
+    this.usageLoading = true
+    try {
+      const text = await this.commandText('/usage')
+      if (text == null) return
+      const at = Date.now()
+      const report = parseUsageReport(text)
+      const banked = report.kind === 'providers' && report.providers.some((p) => p.resets.length)
+      const list = banked && this.hasUsage(true) ? await this.commandText('/usage reset') : null
+      this.usage = { report, resets: list == null ? null : parseResetList(list), at }
+    } finally {
+      this.usageLoading = false
+    }
+  }
+
+  /** Spends a saved reset of the account `target` names (`<provider>/<credential id>`), then reads /usage again. */
+  async spendReset(target: string) {
+    if (this.blocked || !this.hasUsage(true)) return
+    const text = await this.commandText(`/usage reset ${target}`)
+    this.usageNotice = text ?? ''
+    await this.loadUsage()
+  }
+
+  /** The account in use past its limit, as get_state last gave it. */
+  get usageLimit(): UsageLimitState | null {
+    return usageLimitOf(this.state?.usageLimit)
   }
 
   async abort() {

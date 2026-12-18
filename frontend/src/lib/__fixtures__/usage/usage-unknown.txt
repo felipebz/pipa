@@ -1,0 +1,7 @@
+```
+Usage (1m ago)
+
+Anthropic
+- Session — 5 hours
+  first@example.test → 83% used, resets 14:00
+```

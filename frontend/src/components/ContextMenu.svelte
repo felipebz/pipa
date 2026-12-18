@@ -52,6 +52,11 @@
     onClose()
   }
 
+  function openUsage() {
+    tab.sideRequest = 'usage'
+    onClose()
+  }
+
   function focusKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -101,6 +106,15 @@
     <pre class="raw mono">{report.raw}</pre>
   {/if}
   {#if block}<div class="block faint">{block}</div>{/if}
+
+  {#if tab.hasUsage()}
+    <div class="section">
+      <div class="row">
+        <button class="btn" onclick={openUsage}>{t('usage.open')}…</button>
+      </div>
+      <div class="hint faint">{t('usage.openHint')}</div>
+    </div>
+  {/if}
 
   {#if compactModes}
     <div class="section">

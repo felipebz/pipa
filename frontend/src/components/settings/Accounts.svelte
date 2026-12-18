@@ -7,7 +7,7 @@
   import type { SectionProps } from './sections'
   import Row from './Row.svelte'
 
-  let { profile }: SectionProps = $props()
+  let { profile, onUsage }: SectionProps = $props()
   let profiles = $state<Profile[]>([])
   let code = $state('')
   let copied = $state(false)
@@ -97,6 +97,9 @@
         <span class="state" class:on={p.authenticated}>
           {p.authenticated ? t('accounts.connected') : p.available ? t('accounts.notConnected') : t('accounts.unavailable')}
         </span>
+        {#if onUsage && p.authenticated && accounts.profile === profile}
+          <button class="btn ghost" title={t('usage.openHint')} onclick={() => onUsage({ id: p.id, name: p.name })}>{t('usage.title')}</button>
+        {/if}
         <button class="btn" disabled={!p.available || !!accounts.login} onclick={() => void accounts.start(p)}>{t('accounts.login')}</button>
       </div>
       {#each p.accounts as a (a.credentialId)}

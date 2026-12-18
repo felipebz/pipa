@@ -36,6 +36,8 @@
   import SubagentPanel from './components/SubagentPanel.svelte'
   import ChangesPanel from './components/ChangesPanel.svelte'
   import BtwPanel from './components/BtwPanel.svelte'
+  import UsagePanel from './components/UsagePanel.svelte'
+  import { limitText } from './lib/usage'
   import Welcome from './components/Welcome.svelte'
   import FolderScreen from './components/FolderScreen.svelte'
   import BranchTree from './components/BranchTree.svelte'
@@ -455,6 +457,14 @@
     }
   })
 
+  /** Settings > Accounts: the provider's usage, in the panel of the tab on show. */
+  function showUsage(provider: { id: string; name: string }) {
+    if (!active) return
+    closeSettings()
+    active.usageFocus = provider
+    active.side = 'usage'
+  }
+
   function openSubagent(id: string) {
     if (active) active.side = 'subagents'
     selectedSub = id
@@ -623,6 +633,10 @@
         {#each Object.entries(active.statuses) as [k, v] (k)}
           <span class="status faint ellipsis" title={k}>{v}</span>
         {/each}
+        {#if active.usageLimit}
+          {@const limit = limitText(active.usageLimit)}
+          <button class="chip limit ellipsis" onclick={() => (active.side = 'usage')} title={limit}>{limit}</button>
+        {/if}
         <button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
         <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
         <button class="chip" class:on={active.side === 'btw'} onclick={() => (active.side = active.side === 'btw' ? null : 'btw')} title={t('btw.hint')}>
@@ -689,6 +703,10 @@
           {#key active.id}
             <BtwPanel tab={active} onClose={() => (active.side = null)} />
           {/key}
+        {:else if active.side === 'usage'}
+          {#key active.id}
+            <UsagePanel tab={active} onClose={() => (active.side = null)} />
+          {/key}
         {/if}
       </div>
       <div class="toasts">
@@ -724,7 +742,7 @@
       <ConfirmClose busy={closing} onQuit={() => void quit()} onCancel={() => (closing = null)} />
     {/if}
     {#if settingsDialog.section}
-      <Settings {info} section={settingsDialog.section} profile={active?.profile ?? ''} onClose={closeSettings} />
+      <Settings {info} section={settingsDialog.section} profile={active?.profile ?? ''} onUsage={active && !active.dormant && active.hasUsage() ? showUsage : undefined} onClose={closeSettings} />
     {/if}
     {#if opening}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
@@ -779,6 +797,11 @@
   .status {
     font-size: var(--fs-xs);
     max-width: 220px;
+  }
+  .chip.limit {
+    max-width: 280px;
+    font-size: var(--fs-xs);
+    color: var(--warn);
   }
   .dropzone {
     position: absolute;

@@ -1,0 +1,330 @@
+// /usage as omp gives it: the text of the command, read into providers,
+// accounts and limits; the saved resets /usage reset lists; and the state
+// get_state gives while the account in use is past its limit.
+
+import { i18n, t } from './i18n.svelte'
+import { stamp } from './format'
+
+/** One limit of one account, as a row of /usage. */
+export interface UsageLimit {
+  title: string
+  /** the window omp names beside the title ("5 hours", "Monthly"), when it names one */
+  window?: string
+  account: string
+  /** the amount as omp writes it: "83.00% used (17.0% left)", "$12.50 left" */
+  amount: string
+  /** used share, 0 to 1, when the text gives one */
+  fraction?: number
+  /** the account the tab's session uses */
+  inUse: boolean
+  /** when the window resets, from the moment the text came: "resets" or the provider's word, and the wait as omp writes it ("2h") */
+  reset?: { label: string; left: string; ms: number; unit: DurationUnit }
+  /** the share of the usage by model, in percent */
+  models: { name: string; percent: number }[]
+  notes: string[]
+}
+
+/** An account's saved rate-limit resets, as the report mentions them. */
+export interface UsageResets {
+  account: string
+  text: string
+  details: string[]
+}
+
+export interface UsageProvider {
+  name: string
+  /** models whose usage this provider reports */
+  models: string[]
+  notes: string[]
+  limits: UsageLimit[]
+  /** accounts that report no limits */
+  empty: string[]
+  resets: UsageResets[]
+}
+
+/**
+ * /usage's report: providers and their limits; "local" when no provider
+ * reports usage and omp gave the session's tokens instead; or the text as it
+ * came when it is not the format below.
+ */
+export type UsageReport =
+  | { kind: 'providers'; age?: string; providers: UsageProvider[]; extra: string[] }
+  | { kind: 'local' }
+  | { kind: 'raw'; raw: string }
+
+type DurationUnit = 's' | 'm' | 'h' | 'd'
+const UNIT_MS: Record<DurationUnit, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }
+
+// omp's renderUsageReports (slash-commands/helpers/usage-report.ts), in a code fence:
+//   Usage (3m ago)
+//                                                        blank line between providers
+//   Anthropic                                            provider, by its display name
+//     Models with usage data                             optional, with the models indented below
+//       anthropic/claude-opus-5
+//     Limits are shared with claude.ai.                  provider notes
+//   - first@example.test: 1 saved rate-limit reset — available — /usage reset to spend
+//     soonest expires in 12d (2026-12-30)
+//   - Session — 5 hours                                  a limit: title — window
+//     first@example.test: 83.00% used (17.0% left)  ← in use by this session
+//     [████████████████████░░░░] 83%                     the bar; no percent for allowances, dots when unknown
+//     resets in 2h                                       or the provider's word: "renews in 9d"
+//     Share of usage by model:
+//       claude-opus-5: 70%
+//     Extra usage on                                     the limit's notes, joined by " • "
+//   - second@example.test: no limits reported
+// After the fence, lines such as "Session spend" may follow.
+const HEAD = /^Usage(?: \((\d+[smhd]) ago\))?$/
+const NO_LIMITS = /^- (.+): no limits reported$/
+const RESETS = /^- (.+): (\d+ saved rate-limit resets? — .+) — \/usage reset to spend$/
+const ACCOUNT = /^ {2}(.*): ((?:unknown|\$?[\d.,]+).*?)( {2}← in use by this session)?$/
+const BAR = /^ {2}\[([█░·]*)\](?: (\d+)%)?$/
+const RESET = /^ {2}(.+) in (\d+)([smhd])$/
+const MODEL = /^ {4}(.+): (\d+(?:\.\d+)?)%$/
+const USED = /^(\d+(?:\.\d+)?)% used/
+
+/** Reads /usage's output; any line it does not expect gives the raw text back. */
+export function parseUsageReport(text: string): UsageReport {
+  const raw: UsageReport = { kind: 'raw', raw: text }
+  const all = text.replace(/\r/g, '').trim()
+  if (/^Usage\nInput tokens: \d+/.test(all)) return { kind: 'local' }
+  if (!all.startsWith('```\n')) return raw
+  const end = all.indexOf('\n```', 4)
+  if (end < 0) return raw
+  const lines = all.slice(4, end).split('\n')
+  const extra = all
+    .slice(end + 4)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  const head = HEAD.exec(lines[0] ?? '')
+  if (!head) return raw
+
+  const providers: UsageProvider[] = []
+  let provider: UsageProvider | null = null
+  /** the limit being read, with the lines of it read so far */
+  let limit: { row: UsageLimit; account: boolean; bar: boolean; models: boolean } | null = null
+  let resets: UsageResets | null = null
+  let inModelList = false
+  // A limit ends complete: its account line and its bar both came.
+  const close = () => {
+    if (limit && (!limit.account || !limit.bar)) return false
+    limit = null
+    resets = null
+    return true
+  }
+
+  for (const line of lines.slice(1)) {
+    if (!line.trim()) continue
+    if (!line.startsWith(' ') && !line.startsWith('- ')) {
+      if (!close()) return raw
+      provider = { name: line, models: [], notes: [], limits: [], empty: [], resets: [] }
+      providers.push(provider)
+      inModelList = false
+      continue
+    }
+    if (!provider) return raw
+    if (line.startsWith('- ')) {
+      if (!close()) return raw
+      inModelList = false
+      const none = NO_LIMITS.exec(line)
+      const banked = RESETS.exec(line)
+      if (none) provider.empty.push(none[1])
+      else if (banked) {
+        resets = { account: banked[1], text: banked[2], details: [] }
+        provider.resets.push(resets)
+      } else {
+        const body = line.slice(2)
+        const dash = body.indexOf(' — ')
+        const row: UsageLimit = {
+          title: dash < 0 ? body : body.slice(0, dash),
+          window: dash < 0 ? undefined : body.slice(dash + 3),
+          account: '',
+          amount: '',
+          inUse: false,
+          models: [],
+          notes: [],
+        }
+        provider.limits.push(row)
+        limit = { row, account: false, bar: false, models: false }
+      }
+      continue
+    }
+    if (limit) {
+      const l = limit.row
+      if (!limit.account) {
+        const m = ACCOUNT.exec(line)
+        if (!m) return raw
+        l.account = m[1]
+        l.amount = m[2]
+        l.inUse = !!m[3]
+        limit.account = true
+        continue
+      }
+      if (!limit.bar) {
+        const m = BAR.exec(line)
+        if (!m) return raw
+        l.fraction = barFraction(m[1], m[2], l.amount)
+        limit.bar = true
+        continue
+      }
+      if (limit.models) {
+        const m = MODEL.exec(line)
+        if (m) {
+          l.models.push({ name: m[1], percent: Number(m[2]) })
+          continue
+        }
+        limit.models = false
+      }
+      const reset = !l.reset && !l.models.length && !l.notes.length ? RESET.exec(line) : null
+      if (reset) {
+        const unit = reset[3] as DurationUnit
+        l.reset = { label: reset[1], left: reset[2] + unit, ms: Number(reset[2]) * UNIT_MS[unit], unit }
+      } else if (line === '  Share of usage by model:') limit.models = true
+      else if (line.startsWith('  ') && !line.startsWith('   ')) l.notes.push(...line.trim().split(' • '))
+      else return raw
+      continue
+    }
+    if (resets) {
+      if (!line.startsWith('  ') || line.startsWith('   ')) return raw
+      resets.details.push(line.trim())
+      continue
+    }
+    // The provider's own lines, before its accounts.
+    if (line === '  Models with usage data') inModelList = true
+    else if (inModelList && line.startsWith('    ') && line.trim()) provider.models.push(line.trim())
+    else if (line.startsWith('  ') && !line.startsWith('   ')) {
+      inModelList = false
+      provider.notes.push(line.trim())
+    } else return raw
+  }
+  if (!close() || !providers.length) return raw
+  return { kind: 'providers', age: head[1], providers, extra }
+}
+
+/** One account's limits under a provider, with whether the session uses it. */
+export interface UsageAccount {
+  account: string
+  inUse: boolean
+  limits: UsageLimit[]
+}
+
+/** A provider's limits by account, in the report's order: each account named once. */
+export function byAccount(limits: readonly UsageLimit[]): UsageAccount[] {
+  const groups = new Map<string, UsageAccount>()
+  for (const l of limits) {
+    const g = groups.get(l.account)
+    if (g) {
+      g.limits.push(l)
+      g.inUse ||= l.inUse
+    } else groups.set(l.account, { account: l.account, inUse: l.inUse, limits: [l] })
+  }
+  return [...groups.values()]
+}
+
+/** A limit's amount when it says more than its percent: "$12.50 left", not "83.00% used (17.0% left)". */
+export function amountNote(l: UsageLimit): string | undefined {
+  return l.fraction !== undefined && /^[\d.]+% used \([\d.]+% (?:left|remaining)\)$/.test(l.amount) ? undefined : l.amount
+}
+
+/** The used share a bar shows: its percent, else the amount's "N% used", else its filled cells; none for a dotted bar. */
+function barFraction(cells: string, percent: string | undefined, amount: string): number | undefined {
+  if (percent) return Number(percent) / 100
+  const used = USED.exec(amount)
+  if (used) return Number(used[1]) / 100
+  if (!cells || cells.includes('·')) return undefined
+  return [...cells].filter((c) => c === '█').length / [...cells].length
+}
+
+/**
+ * Whether a report's provider section is a login provider. The report names
+ * providers by their connected name ("OpenAI Codex"), the login list by
+ * their sign-in name ("ChatGPT Plus/Pro (Codex Subscription)") and id
+ * ("openai-codex"): the connected name is mostly the id in words.
+ */
+export function sameProvider(section: string, login: { id: string; name: string }): boolean {
+  const s = section.toLowerCase()
+  const name = login.name.toLowerCase()
+  return s === name || s.replace(/[\s.]+/g, '-') === login.id || name.startsWith(`${s} (`)
+}
+
+/** An account /usage reset lists, with the target that spends one of its resets. */
+export interface ResetAccount {
+  label: string
+  provider: string
+  /** `<provider>/<credential id>`, what /usage reset takes */
+  target: string
+  saved: number
+  usable: number
+  /** what omp says of its resets: expiry, why none is usable */
+  detail: string
+  active: boolean
+}
+
+// omp's formatResetUsageAccountLine (slash-commands/helpers/reset-usage.ts):
+//   - first@example.test [Anthropic · anthropic/3]: 1 saved, 1 usable now, expires 2026-12-30T00:00:00Z (active)
+//   - third@example.test [OpenAI Codex · openai-codex/12]: unavailable (error)
+const RESET_ROW = /^- (.+) \[(.+) · ([\w.-]+\/\d+)\]: (.+?)( \(active\))?$/
+const COUNTS = /^(\d+) saved, (\d+) usable now/
+
+/** Reads /usage reset's listing; null when it is not that listing. */
+export function parseResetList(text: string): ResetAccount[] | null {
+  const lines = text.replace(/\r/g, '').trim().split('\n')
+  if (lines[0] !== 'Saved rate-limit resets:') return null
+  const out: ResetAccount[] = []
+  for (const line of lines.slice(1)) {
+    if (!line.startsWith('- ')) continue
+    const m = RESET_ROW.exec(line)
+    if (!m) return null
+    const counts = COUNTS.exec(m[4])
+    out.push({
+      label: m[1],
+      provider: m[2],
+      target: m[3],
+      saved: counts ? Number(counts[1]) : 0,
+      usable: counts ? Number(counts[2]) : 0,
+      detail: m[4],
+      active: !!m[5],
+    })
+  }
+  return out
+}
+
+/** The state of the account in use past its limit, as get_state gives it. */
+export type UsageLimitState =
+  | { stage: 'low_priority'; resetsAtSec: number; allowanceLeftPercent?: number }
+  | { stage: 'wrap_up'; extraUsage: boolean; resetsAtSec?: number }
+
+/** get_state's usageLimit when it has the shape above. */
+export function usageLimitOf(v: unknown): UsageLimitState | null {
+  if (!v || typeof v !== 'object') return null
+  const o = v as Record<string, unknown>
+  const at = typeof o.resetsAtSec === 'number' ? o.resetsAtSec : undefined
+  if (o.stage === 'low_priority' && at !== undefined) {
+    return { stage: 'low_priority', resetsAtSec: at, allowanceLeftPercent: typeof o.allowanceLeftPercent === 'number' ? o.allowanceLeftPercent : undefined }
+  }
+  if (o.stage === 'wrap_up') return { stage: 'wrap_up', extraUsage: o.extraUsage === true, resetsAtSec: at }
+  return null
+}
+
+/** The header's word for a limit state: "Limit reached, low priority until 15:40 · 62% allowance left". */
+export function limitText(s: UsageLimitState, now = new Date()): string {
+  const until = s.resetsAtSec !== undefined ? stamp(s.resetsAtSec * 1000, now) : undefined
+  if (s.stage === 'low_priority') {
+    const head = t('usage.lowPriority', { until: until ?? '' })
+    return s.allowanceLeftPercent !== undefined ? `${head} · ${t('usage.allowanceLeft', { pct: s.allowanceLeftPercent })}` : head
+  }
+  const head = until ? t('usage.wrapUpUntil', { until }) : t('usage.wrapUp')
+  return s.extraUsage ? `${head} · ${t('usage.extraUsage')}` : head
+}
+
+/**
+ * When a reset comes, in local time, from the moment the text came. omp
+ * rounds the wait (2h, 4d), so hours give "~15:40" and days only the day.
+ */
+export function resetWhen(reset: { ms: number; unit: DurationUnit }, at: number): string {
+  const d = new Date(at + reset.ms)
+  if (reset.unit === 'd') return d.toLocaleDateString(i18n.locale, { weekday: 'short', day: 'numeric', month: 'short' })
+  const time = d.toLocaleTimeString(i18n.locale, { hour: '2-digit', minute: '2-digit' })
+  const day = d.toDateString() === new Date(at).toDateString() ? '' : `${d.toLocaleDateString(i18n.locale, { weekday: 'short' })} `
+  return `${reset.unit === 'h' ? '~' : ''}${day}${time}`
+}

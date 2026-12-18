@@ -1,0 +1,44 @@
+```
+Usage (3m ago)
+
+Anthropic
+  Models with usage data
+    anthropic/claude-opus-5
+    anthropic/claude-sonnet-5
+  Limits are shared with claude.ai.
+- first@example.test: 1 saved rate-limit reset — available — /usage reset to spend
+  soonest expires in 12d (2026-12-30)
+- Session — 5 hours
+  first@example.test: 83.00% used (17.0% left)  ← in use by this session
+  [████████████████████░░░░] 83%
+  resets in 2h
+- Weekly — 7 days
+  first@example.test: 41.00% used (59.0% left)  ← in use by this session
+  [██████████░░░░░░░░░░░░░░] 41%
+  resets in 4d
+  Share of usage by model:
+    claude-opus-5: 70%
+    claude-sonnet-5: 30%
+- Session — 5 hours
+  second@example.test (Team): 5.00% used (95.0% left)
+  [█░░░░░░░░░░░░░░░░░░░░░░░] 5%
+  resets in 4h
+  Extra usage on
+
+GitHub Copilot
+- Premium requests — Monthly
+  third@example.test: 120.00 requests used
+  [························]
+  renews in 9d
+- Credits
+  third@example.test: $12.50 left
+  [························]
+
+Google AI Ultra
+- Allowance
+  fourth@example.test: 37.5% used (62.5% remaining)
+  [█████████░░░░░░░░░░░░░░░]
+```
+
+Session spend
+AI credits (reported): 4.2500

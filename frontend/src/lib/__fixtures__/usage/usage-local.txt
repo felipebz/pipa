@@ -1,0 +1,8 @@
+Usage
+Input tokens: 1200
+Output tokens: 340
+Cache read tokens: 0
+Cache write tokens: 0
+Total tokens: 1540
+Premium requests: 0
+Cost: $0.004100

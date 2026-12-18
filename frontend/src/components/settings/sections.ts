@@ -13,6 +13,8 @@ export interface SectionProps {
   info: Partial<AppInfo>
   /** the omp profile of the tab on show, "" for the default */
   profile: string
+  /** shows a provider's usage in the tab on show; absent when no tab can */
+  onUsage?: (provider: { id: string; name: string }) => void
 }
 
 export interface SettingsSection {

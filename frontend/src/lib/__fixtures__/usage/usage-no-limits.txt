@@ -1,0 +1,12 @@
+```
+Usage (30s ago)
+
+Anthropic
+- Session
+  second@example.test: 100.00% used (0.0% left)
+  [████████████████████████] 100%
+  resets in 40m
+
+Z.ai
+- first@example.test: no limits reported
+```

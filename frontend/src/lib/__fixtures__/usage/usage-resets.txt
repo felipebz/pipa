@@ -1,0 +1,6 @@
+Saved rate-limit resets:
+- first@example.test [Anthropic · anthropic/3]: 1 saved, 1 usable now, expires 2026-12-30T00:00:00Z (active)
+- third@example.test [OpenAI Codex · openai-codex/12]: 2 saved, 0 usable now (cooldown until 2026-12-19T08:00:00Z)
+- second@example.test · Team [Anthropic · anthropic/7]: 0 saved, 0 usable now
+
+Spend one with `/usage reset <provider>/<credential id>` or `/usage reset <provider>/active`.
