@@ -1,0 +1,122 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { flushSync, mount, unmount } from 'svelte'
+
+vi.mock('../lib/i18n.svelte', () => ({
+  t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
+  tn: (key: string) => key,
+}))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
+
+import ApprovalMenu from './ApprovalMenu.svelte'
+import type { TabState } from '../lib/tab.svelte'
+import { effectiveMode, type Approval, type ApprovalMode } from '../lib/approval'
+
+/** The parts of a tab the menu reads and calls. */
+function fakeTab(approval: Approval, working = false) {
+  const tab = $state({
+    approval,
+    working,
+    blocked: false,
+    get approvalMode() {
+      return effectiveMode(this.approval)
+    },
+    setTabApproval: vi.fn(async (_m: ApprovalMode | '') => {}),
+    setProfileApproval: vi.fn(async (_m: ApprovalMode) => true),
+    forgetApprovals: vi.fn(async () => {}),
+  })
+  return tab
+}
+
+let app: Record<string, unknown> | null = null
+afterEach(() => {
+  if (app) unmount(app)
+  app = null
+  document.body.innerHTML = ''
+})
+
+function show(tab: ReturnType<typeof fakeTab>, onProfileChanged = () => {}) {
+  app = mount(ApprovalMenu, { target: document.body, props: { tab: tab as unknown as TabState, onProfileChanged } })
+  flushSync()
+  return {
+    chip: () => document.querySelector<HTMLButtonElement>('button.chip'),
+    button: (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.menu button')].find((b) => b.textContent!.trim().startsWith(label)),
+    click(el: HTMLElement | null | undefined) {
+      el!.click()
+      flushSync()
+    },
+  }
+}
+
+describe('approval chip', () => {
+  test('shows the mode, yolo as a warning', () => {
+    const tab = fakeTab({ profile: 'yolo', own: null })
+    const ui = show(tab)
+    expect(ui.chip()!.textContent).toContain('approval.mode.yolo')
+    expect(ui.chip()!.classList.contains('yolo')).toBe(true)
+    expect(ui.chip()!.title).toBe('approval.yoloHint')
+
+    tab.approval = { profile: 'write', own: null }
+    flushSync()
+    expect(ui.chip()!.classList.contains('yolo')).toBe(false)
+    expect(ui.chip()!.title).toBe('approval.hint {"mode":"approval.mode.write"}')
+    expect(ui.chip()!.textContent).not.toContain('approval.own')
+  })
+
+  test("is hidden when omp cannot say, and shows a tab's own mode", () => {
+    const tab = fakeTab({ profile: null, own: null })
+    const ui = show(tab)
+    expect(ui.chip()).toBeNull()
+    tab.approval = { profile: null, own: 'always-ask' }
+    flushSync()
+    expect(ui.chip()!.textContent).toContain('approval.mode.always-ask')
+    expect(ui.chip()!.textContent).toContain('approval.own')
+  })
+})
+
+describe('approval menu', () => {
+  test('lists the four modes and sets one for the tab or the profile', async () => {
+    const tab = fakeTab({ profile: 'yolo', own: null })
+    const changed = vi.fn()
+    const ui = show(tab, changed)
+    ui.click(ui.chip())
+    const modes = [...document.querySelectorAll('.menu .mode .name')].map((n) => n.textContent!.trim().split(' ')[0])
+    expect(modes).toEqual(['approval.mode.always-ask', 'approval.mode.always-ask-cached', 'approval.mode.write', 'approval.mode.yolo'])
+    expect(document.querySelector('.mode.picked .name')!.textContent).toContain('approval.mode.yolo')
+    // Only the current mode is picked: setting it for the tab alone is still a change.
+    ui.click(document.querySelectorAll<HTMLButtonElement>('.menu .mode')[0])
+    ui.click(ui.button('approval.thisTab'))
+    expect(tab.setTabApproval).toHaveBeenCalledWith('always-ask')
+    expect(document.querySelector('.menu')).toBeNull()
+
+    ui.click(ui.chip())
+    ui.click(document.querySelectorAll<HTMLButtonElement>('.menu .mode')[2])
+    ui.click(ui.button('approval.profile'))
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled())
+    expect(tab.setProfileApproval).toHaveBeenCalledWith('write')
+  })
+
+  test('restarts no tab that works; a tab with its own mode can go back', () => {
+    const tab = fakeTab({ profile: 'yolo', own: 'write' }, true)
+    const ui = show(tab)
+    ui.click(ui.chip())
+    expect(ui.button('approval.thisTab')!.disabled).toBe(true)
+    expect(ui.button('approval.reset')!.disabled).toBe(true)
+    tab.working = false
+    flushSync()
+    ui.click(ui.button('approval.reset'))
+    expect(tab.setTabApproval).toHaveBeenCalledWith('')
+  })
+
+  test('offers to forget remembered approvals in Ask and remember only', () => {
+    const tab = fakeTab({ profile: 'write', own: null })
+    const ui = show(tab)
+    ui.click(ui.chip())
+    expect(ui.button('approval.forget')).toBeUndefined()
+    expect(ui.button('approval.reset')).toBeUndefined()
+    tab.approval = { profile: 'always-ask-cached', own: null }
+    flushSync()
+    ui.click(ui.button('approval.forget'))
+    expect(tab.forgetApprovals).toHaveBeenCalled()
+  })
+})

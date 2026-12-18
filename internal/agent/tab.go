@@ -72,6 +72,9 @@ type Options struct {
 	// resume does: a goal that was running comes back paused. Restarts switch
 	// to the tab's session instead.
 	Resume string
+	// ApprovalMode is the tab's own tools.approvalMode (--approval-mode),
+	// over its profile's; "" for the profile's. SetApprovalMode changes it.
+	ApprovalMode string
 }
 
 // Tab is one conversation tab and the omp process serving it, which it
@@ -96,6 +99,9 @@ type Tab struct {
 	closed  bool
 	// noOverlay: omp would not start with the config overlay; restarts skip it.
 	noOverlay bool
+	// relaunching: the process ends because SetApprovalMode asked for a new
+	// one, not because it crashed.
+	relaunching bool
 	// sessionFile is the last session omp reported, for restarts.
 	sessionFile string
 	// done closes when the current supervisor ends.
@@ -159,13 +165,14 @@ func (t *Tab) launch(ctx context.Context, resume string) (*process, error) {
 	if t.noOverlay {
 		overlay = ""
 	}
+	mode := t.opts.ApprovalMode
 	t.mu.Unlock()
-	p, err := t.start(ctx, overlay, resume)
+	p, err := t.start(ctx, overlay, resume, mode)
 	if err == nil || overlay == "" || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
 		return p, err
 	}
 	t.rec.mark("overlay-dropped", map[string]any{"overlay": overlay, "error": err.Error()})
-	p, err = t.start(ctx, "", resume)
+	p, err = t.start(ctx, "", resume, mode)
 	if err == nil {
 		t.mu.Lock()
 		t.noOverlay = true
@@ -174,9 +181,9 @@ func (t *Tab) launch(ctx context.Context, resume string) (*process, error) {
 	return p, err
 }
 
-// start runs one omp process, with the config overlay and the session to
-// resume when they are not "".
-func (t *Tab) start(ctx context.Context, overlay, resume string) (*process, error) {
+// start runs one omp process, with the config overlay, the session to
+// resume and the approval mode when they are not "".
+func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process, error) {
 	exe := t.opts.Executable
 	if exe == "" {
 		exe = "omp"
@@ -187,6 +194,9 @@ func (t *Tab) start(ctx context.Context, overlay, resume string) (*process, erro
 	}
 	if resume != "" {
 		args = append(args, "--resume", resume)
+	}
+	if mode != "" {
+		args = append(args, "--approval-mode", mode)
 	}
 	cmd := exec.Command(exe, append(args, t.opts.ExtraArgs...)...)
 	cmd.Dir = t.opts.Cwd
@@ -355,6 +365,39 @@ func (t *Tab) Respond(raw map[string]any) error {
 	return p.client.Send(variant)
 }
 
+// ApprovalMode is the tab's own approval mode, "" when it follows its profile's.
+func (t *Tab) ApprovalMode() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.opts.ApprovalMode
+}
+
+// SetApprovalMode starts omp again on the tab's session with its own
+// approval mode, or with its profile's for "". It restarts as Restart does,
+// and later restarts after a crash keep the mode.
+func (t *Tab) SetApprovalMode(mode string) error {
+	t.mu.Lock()
+	if t.closed {
+		t.mu.Unlock()
+		return ErrTabClosed
+	}
+	t.opts.ApprovalMode = mode
+	p, stopped := t.proc, t.stopped
+	if p != nil {
+		t.relaunching = true
+	}
+	t.mu.Unlock()
+	switch {
+	case stopped:
+		return t.Restart()
+	case p == nil:
+		// Restarting already: the next process takes the mode.
+		return nil
+	}
+	// The supervisor sees the stream end and starts the new process at once.
+	return p.client.Close()
+}
+
 // Restart starts omp again after it could not be restarted on its own, on
 // the same tab and session, reporting progress to the sink as after a crash.
 func (t *Tab) Restart() error {
@@ -407,17 +450,24 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			reason = p.stop()
 			t.mu.Lock()
 			t.proc = nil
-			closed := t.closed
+			closed, relaunch := t.closed, t.relaunching
+			t.relaunching = false
 			t.mu.Unlock()
 			if closed {
 				return
 			}
-			t.rec.mark("crash", map[string]any{"reason": reason})
-			if time.Since(p.started) >= stableAfter {
-				failures = 0
+			if relaunch {
+				// Asked for, as Restart is: at once, and not a failure.
+				t.rec.mark("relaunch", map[string]any{"approvalMode": t.ApprovalMode()})
+				failures, manual, reason = 0, true, ""
+			} else {
+				t.rec.mark("crash", map[string]any{"reason": reason})
+				if time.Since(p.started) >= stableAfter {
+					failures = 0
+				}
+				manual = false
 			}
 			p = nil
-			manual = false
 		}
 		failures++
 		if failures > len(restartDelays) {

@@ -39,6 +39,7 @@
   import ConfirmClose from './components/ConfirmClose.svelte'
   import Kite from './components/Kite.svelte'
   import NotifyMenu from './components/NotifyMenu.svelte'
+  import ApprovalMenu from './components/ApprovalMenu.svelte'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -186,6 +187,7 @@
       selectedSub = null
       for (const f of pending.get(r.id) ?? []) tab.handle(f)
       pending.delete(r.id)
+      void tab.loadApproval()
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
       if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id)
@@ -492,6 +494,9 @@
           {t('app.subagents')}
           {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
         </button>
+        {#key active.id}
+          <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.loadApproval())} />
+        {/key}
         <NotifyMenu settings={notifySettings} onChange={setNotify} />
       </header>
       <div class="body">

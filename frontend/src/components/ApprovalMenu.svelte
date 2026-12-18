@@ -1,0 +1,191 @@
+<script lang="ts">
+  // The tab's tool approval mode in the header, and the menu that changes it:
+  // for this tab only (omp restarts with its own mode) or as the profile's default.
+  import { t } from '../lib/i18n.svelte'
+  import { APPROVAL_MODES, type ApprovalMode } from '../lib/approval'
+  import type { TabState } from '../lib/tab.svelte'
+  import Icon from './Icon.svelte'
+
+  let { tab, onProfileChanged }: { tab: TabState; onProfileChanged: () => void } = $props()
+  let open = $state(false)
+  let picked = $state<ApprovalMode | null>(null)
+  let saving = $state(false)
+  let root = $state<HTMLElement>()
+
+  const mode = $derived(tab.approvalMode)
+  const choice = $derived(picked ?? mode)
+  // A restart now would lose the reply in progress.
+  const canRestart = $derived(!tab.working && !tab.blocked)
+
+  function toggle() {
+    open = !open
+    picked = null
+  }
+
+  async function thisTab(m: ApprovalMode | '') {
+    open = false
+    await tab.setTabApproval(m)
+  }
+
+  async function profileDefault(m: ApprovalMode) {
+    saving = true
+    const ok = await tab.setProfileApproval(m)
+    saving = false
+    if (ok) {
+      open = false
+      onProfileChanged()
+    }
+  }
+
+  function outside(e: PointerEvent) {
+    if (open && !root?.contains(e.target as Node)) open = false
+  }
+</script>
+
+<svelte:window onpointerdown={outside} onkeydown={(e) => e.key === 'Escape' && (open = false)} />
+
+{#if mode}
+  <div class="wrap" bind:this={root}>
+    <button
+      class="chip"
+      class:on={open}
+      class:yolo={mode === 'yolo'}
+      aria-haspopup="true"
+      aria-expanded={open}
+      title={mode === 'yolo' ? t('approval.yoloHint') : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
+      onclick={toggle}
+    >
+      <Icon name={mode === 'yolo' ? 'alert' : 'shield'} size={13} />
+      {t(`approval.mode.${mode}`)}
+      {#if tab.approval.own}<span class="own">{t('approval.own')}</span>{/if}
+    </button>
+    {#if open}
+      <div class="menu" role="dialog" aria-label={t('approval.title')}>
+        <div class="label faint">{t('approval.title')}</div>
+        {#each APPROVAL_MODES as m (m)}
+          <button class="mode" class:picked={choice === m} class:yolo={m === 'yolo'} aria-pressed={choice === m} onclick={() => (picked = m)}>
+            <span class="name">
+              {t(`approval.mode.${m}`)}
+              {#if m === mode}<span class="faint small">· {t('approval.current')}</span>{/if}
+            </span>
+            <span class="desc faint">{t(`approval.desc.${m}`)}</span>
+          </button>
+        {/each}
+        <div class="actions">
+          <button
+            class="btn"
+            disabled={!choice || !canRestart || choice === tab.approval.own}
+            title={canRestart ? t('approval.thisTabHint') : t('approval.busyHint')}
+            onclick={() => choice && thisTab(choice)}>{t('approval.thisTab')}</button
+          >
+          <button
+            class="btn primary"
+            disabled={!choice || saving}
+            title={t('approval.profileHint')}
+            onclick={() => choice && profileDefault(choice)}>{t('approval.profile')}</button
+          >
+        </div>
+        {#if tab.approval.own}
+          <div class="extra">
+            <span class="faint small">{t('approval.ownNote')}</span>
+            <button class="btn ghost" disabled={!canRestart} title={canRestart ? t('approval.resetHint') : t('approval.busyHint')} onclick={() => thisTab('')}>
+              {t('approval.reset')}
+            </button>
+          </div>
+        {/if}
+        {#if mode === 'always-ask-cached'}
+          <div class="extra">
+            <button class="btn ghost" title={t('approval.forgetHint')} onclick={() => ((open = false), tab.forgetApprovals())}>{t('approval.forget')}</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .wrap {
+    position: relative;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .chip.yolo {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+  }
+  .own {
+    font-size: var(--fs-xs);
+    padding: 0 5px;
+    border-radius: var(--radius);
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+  .menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 360px;
+    padding: 8px 0;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    z-index: 41;
+  }
+  .label {
+    padding: 4px 14px 6px;
+    font-size: var(--fs-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .mode {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 14px 6px 12px;
+    text-align: left;
+    border-left: 2px solid transparent;
+  }
+  .mode:hover {
+    background: var(--bg-hover);
+  }
+  .mode.picked {
+    border-left-color: var(--accent);
+    background: var(--bg-hover);
+  }
+  .mode.yolo .name {
+    color: var(--warn);
+  }
+  .name {
+    font-size: var(--fs-md);
+  }
+  .desc,
+  .small {
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+  }
+  .actions,
+  .extra {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 8px 14px 0;
+  }
+  .actions {
+    margin-top: 6px;
+    border-top: 1px solid var(--border-soft);
+  }
+  .extra {
+    justify-content: space-between;
+  }
+  .extra:only-child,
+  .extra > .btn:only-child {
+    margin-left: auto;
+  }
+</style>

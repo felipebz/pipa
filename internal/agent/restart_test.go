@@ -41,7 +41,13 @@ func TestMain(m *testing.M) {
 // with it: the fake writes goal-turn-n. set_session_name writes the name to
 // name-n and, with PIPA_FAKE_SIBLING set, moves the session there as omp
 // does when another process owns it.
+//
+// As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
+// config-<profile>.yml and logs each run to config-calls; see fakeConfig.
 func fakeOmp(plan, dir string) int {
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		return fakeConfig(dir, os.Args[2:])
+	}
 	modes := strings.Split(plan, ",")
 	previous, _ := filepath.Glob(filepath.Join(dir, "launch-*"))
 	n := len(previous) + 1
@@ -108,6 +114,42 @@ func fakeOmp(plan, dir string) int {
 			fmt.Fprintln(os.Stderr, "fake omp: crashed again")
 			return 4
 		}
+	}
+	return 0
+}
+
+// fakeConfig answers omp config get and set for tools.approvalMode. The mode
+// in PIPA_FAKE_PROJECT_MODE stands for a project config over the profile's;
+// PIPA_FAKE_OLD_OMP fails as an omp without the setting would.
+func fakeConfig(dir string, args []string) int {
+	profile := os.Getenv("OMP_PROFILE")
+	cwd, _ := os.Getwd()
+	if f, err := os.OpenFile(filepath.Join(dir, "config-calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintf(f, "%q %q %q\n", profile, cwd, args)
+		f.Close()
+	}
+	if os.Getenv("PIPA_FAKE_OLD_OMP") != "" || len(args) < 2 || args[1] != "tools.approvalMode" {
+		fmt.Fprintln(os.Stderr, "Error: Unknown setting: tools.approvalMode")
+		return 1
+	}
+	file := filepath.Join(dir, "config-"+profile+".yml")
+	switch args[0] {
+	case "get":
+		value := "yolo"
+		if b, err := os.ReadFile(file); err == nil {
+			value = string(b)
+		}
+		if p := os.Getenv("PIPA_FAKE_PROJECT_MODE"); p != "" {
+			value = p
+		}
+		fmt.Printf(`{"key":"tools.approvalMode","value":%q,"type":"enum"}`+"\n", value)
+	case "set":
+		if len(args) < 3 || !ValidApprovalMode(args[2]) {
+			fmt.Fprintln(os.Stderr, "Error: Invalid value")
+			return 1
+		}
+		_ = os.WriteFile(file, []byte(args[2]), 0o644)
+		fmt.Println("✓ Set tools.approvalMode = " + args[2])
 	}
 	return 0
 }

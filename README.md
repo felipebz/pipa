@@ -18,6 +18,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Tool cards: shell output, edit diffs, written files, searches, and more.
 - Subagent panel: live list of agents spawned by the `task` tool, their transcripts in real time, steering and cancellation.
 - Tool approvals, `ask` forms, and extension dialogs.
+- The tab's tool approval mode in the header, with Yolo flagged; change it for that tab only or as the profile's default, and forget what "Ask and remember" remembered.
 - Model picker with roles, reasoning level, context usage, and cost.
 - Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
 - Goal mode: set an objective (with an optional token budget) the agent keeps working toward over turns of its own; pause, resume or drop it from the bar above the composer, with dividers in the conversation when it is set, completed, out of budget or dropped.

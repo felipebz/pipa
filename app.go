@@ -263,6 +263,61 @@ func (s *OmpService) RestartTab(id string) error {
 	return tab.Restart()
 }
 
+// ApprovalInfo is a tab's tool approval mode: its own when it has one, else
+// its profile's.
+type ApprovalInfo struct {
+	// Profile is tools.approvalMode in the tab's profile, under its project's
+	// config; "" when omp could not say (an omp without the setting).
+	Profile string `json:"profile"`
+	// Own is the mode the tab runs with over Profile, "" for none.
+	Own string `json:"own"`
+}
+
+// ApprovalMode reads a tab's approval mode from omp's config.
+func (s *OmpService) ApprovalMode(id string) (ApprovalInfo, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return ApprovalInfo{}, err
+	}
+	return approvalInfo(tab), nil
+}
+
+// approvalInfo reads tab's mode; an omp that cannot say leaves Profile "".
+func approvalInfo(tab *agent.Tab) ApprovalInfo {
+	info := ApprovalInfo{Own: tab.ApprovalMode()}
+	if mode, err := tab.ProfileApprovalMode(context.Background()); err == nil {
+		info.Profile = mode
+	}
+	return info
+}
+
+// SetTabApprovalMode starts omp again on the tab's session with mode as its
+// own approval mode, or with its profile's for "".
+func (s *OmpService) SetTabApprovalMode(id, mode string) error {
+	if mode != "" && !agent.ValidApprovalMode(mode) {
+		return fmt.Errorf("unknown approval mode %q", mode)
+	}
+	tab, err := s.tab(id)
+	if err != nil {
+		return err
+	}
+	return tab.SetApprovalMode(mode)
+}
+
+// SetProfileApprovalMode writes mode to the config of the tab's profile and
+// reads the tab's mode back: a project config over the profile's keeps its
+// own value.
+func (s *OmpService) SetProfileApprovalMode(id, mode string) (ApprovalInfo, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return ApprovalInfo{}, err
+	}
+	if err := tab.SetProfileApprovalMode(context.Background(), mode); err != nil {
+		return ApprovalInfo{}, err
+	}
+	return approvalInfo(tab), nil
+}
+
 // Call sends any RPC command to a tab and returns its response data.
 func (s *OmpService) Call(id, command string, params map[string]any) (json.RawMessage, error) {
 	tab, err := s.tab(id)

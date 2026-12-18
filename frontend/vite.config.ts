@@ -39,4 +39,6 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [csp(), svelte(), wails("./bindings")],
+  // Tests mount components as the page does, with Svelte's browser build.
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
 });
