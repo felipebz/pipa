@@ -30,6 +30,11 @@ export function onFrames(fn: (tab: string, frames: Json[]) => void): () => void 
   return Events.On('omp:frames', (ev: any) => fn(ev.data.tab, ev.data.frames))
 }
 
+/** A step of a login in the Accounts section: an extension_ui_request (open_url, notify, input). */
+export function onAccountsUi(fn: (request: Json) => void): () => void {
+  return Events.On('accounts:ui', (ev: any) => fn(ev.data))
+}
+
 export function onClosed(fn: (tab: string, reason: string) => void): () => void {
   return Events.On('omp:closed', (ev: any) => fn(ev.data.tab, ev.data.reason))
 }

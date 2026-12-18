@@ -22,6 +22,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Tool approvals show what they approve (an edit's diff, the file a write makes, the whole shell command, the code a nested call runs in, the subagents a task starts, which then run without asking) and mark the waiting tool card; `ask` forms and extension dialogs too.
 - The tab's tool approval mode in the header, with Yolo flagged; change it for that tab only or as the profile's default, and forget what "Ask and remember" remembered.
 - Model picker with roles, reasoning level, context usage, and cost.
+- Log in and out of the providers' accounts (OAuth) from the settings, per omp profile.
 - Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
 - Goal mode: set an objective (with an optional token budget) the agent keeps working toward over turns of its own; pause, resume or drop it from the bar above the composer, with dividers in the conversation when it is set, completed, out of budget or dropped.
 - Side questions (`/btw`) in a side panel: ask about the conversation without interrupting it, even mid-reply, in topics with follow-ups; the answer can draft an instruction to send to the conversation.

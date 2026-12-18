@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,18 +77,38 @@ func fakeOmp(plan, dir string) int {
 	if i := slices.Index(os.Args, "--resume"); i > 0 && i+1 < len(os.Args) {
 		session = os.Args[i+1]
 	}
+	logins := fakeLogins{dir: dir, profile: profile}
 	for in.Scan() {
 		var cmd struct {
-			ID          string `json:"id"`
-			Type        string `json:"type"`
-			SessionPath string `json:"sessionPath"`
-			Name        string `json:"name"`
+			ID           string `json:"id"`
+			Type         string `json:"type"`
+			SessionPath  string `json:"sessionPath"`
+			Name         string `json:"name"`
+			ProviderID   string `json:"providerId"`
+			CredentialID int64  `json:"credentialId"`
+			Value        string `json:"value"`
+			Cancelled    bool   `json:"cancelled"`
 		}
 		if json.Unmarshal(in.Bytes(), &cmd) != nil {
 			continue
 		}
+		if cmd.Type == "extension_ui_response" {
+			logins.answer(send, cmd.ID, cmd.Value, cmd.Cancelled)
+			continue
+		}
+		if cmd.Type == "login" {
+			logins.start(send, cmd.ID, cmd.ProviderID)
+			continue
+		}
 		data := "{}"
 		switch cmd.Type {
+		case "get_login_providers", "get_logout_accounts", "logout":
+			var err string
+			data, err = logins.command(cmd.Type, cmd.ProviderID, cmd.CredentialID)
+			if err != "" {
+				send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":false,"error":%q}`, cmd.ID, cmd.Type, err))
+				continue
+			}
 		case "crash":
 			fmt.Fprintln(os.Stderr, "fake omp: boom")
 			return 3
@@ -116,6 +137,129 @@ func fakeOmp(plan, dir string) int {
 		}
 	}
 	return 0
+}
+
+// fakeLogins is the fake omp's login commands. Each profile's credentials
+// live in accounts-<profile>.json in the fake's dir, shared by its processes
+// as omp's credential store is. The providers:
+//   - alpha: opens a URL, reports progress, asks for the code and logs in
+//     when it is "code-123"
+//   - beta: asks for secret input first, which RPC refuses
+//   - gamma: not available
+//
+// With PIPA_FAKE_ALPHA_KEY set, an environment variable keeps alpha logged in;
+// PIPA_FAKE_LOGIN_URL replaces the link alpha's login opens.
+type fakeLogins struct {
+	dir, profile string
+	// pending is the login waiting for its input: the command id and the
+	// input request's.
+	pending, input string
+}
+
+type fakeAccount struct {
+	CredentialID int64  `json:"credentialId"`
+	Provider     string `json:"provider"`
+	Label        string `json:"label"`
+	Detail       string `json:"detail"`
+	Type         string `json:"type"`
+	Active       bool   `json:"active"`
+}
+
+func (f *fakeLogins) file() string { return filepath.Join(f.dir, "accounts-"+f.profile+".json") }
+
+func (f *fakeLogins) stored() []fakeAccount {
+	var out []fakeAccount
+	if b, err := os.ReadFile(f.file()); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+func (f *fakeLogins) save(accounts []fakeAccount) {
+	b, _ := json.Marshal(accounts)
+	_ = os.WriteFile(f.file(), b, 0o644)
+}
+
+func (f *fakeLogins) envKey(provider string) bool {
+	return provider == "alpha" && os.Getenv("PIPA_FAKE_ALPHA_KEY") != ""
+}
+
+func (f *fakeLogins) authenticated(provider string) bool {
+	return f.envKey(provider) || slices.ContainsFunc(f.stored(), func(a fakeAccount) bool { return a.Provider == provider })
+}
+
+// command answers the commands that respond at once: the data, or an error.
+func (f *fakeLogins) command(kind, provider string, credential int64) (string, string) {
+	switch kind {
+	case "get_login_providers":
+		type row struct {
+			ID            string `json:"id"`
+			Name          string `json:"name"`
+			Available     bool   `json:"available"`
+			Authenticated bool   `json:"authenticated"`
+		}
+		rows := []row{{"alpha", "Alpha", true, f.authenticated("alpha")}, {"beta", "Beta", true, f.authenticated("beta")}, {"gamma", "Gamma", false, false}}
+		b, _ := json.Marshal(map[string]any{"providers": rows})
+		return string(b), ""
+	case "get_logout_accounts":
+		accounts := slices.DeleteFunc(f.stored(), func(a fakeAccount) bool { return a.Provider != provider })
+		b, _ := json.Marshal(map[string]any{"accounts": accounts})
+		return string(b), ""
+	}
+	accounts := f.stored()
+	i := slices.IndexFunc(accounts, func(a fakeAccount) bool { return a.Provider == provider && a.CredentialID == credential })
+	if i < 0 {
+		return "", fmt.Sprintf("Credential %d is not stored for %s", credential, provider)
+	}
+	accounts = slices.Delete(accounts, i, i+1)
+	f.save(accounts)
+	result := map[string]any{}
+	if slices.ContainsFunc(accounts, func(a fakeAccount) bool { return a.Provider == provider }) {
+		result["remainingSource"] = "another stored credential"
+	} else if f.envKey(provider) {
+		result["remainingSource"] = "ALPHA_API_KEY"
+	}
+	b, _ := json.Marshal(result)
+	return string(b), ""
+}
+
+// start begins a login, which answers only once its flow ends.
+func (f *fakeLogins) start(send func(string), id, provider string) {
+	fail := func(msg string) {
+		send(fmt.Sprintf(`{"type":"response","id":%q,"command":"login","success":false,"error":%q}`, id, msg))
+	}
+	switch provider {
+	case "alpha":
+		launch := cmp.Or(os.Getenv("PIPA_FAKE_LOGIN_URL"), "http://127.0.0.1:1455/start")
+		send(fmt.Sprintf(`{"type":"extension_ui_request","id":"u1","method":"open_url","url":"https://login.example.test/authorize?client=pipa","launchUrl":%q,"instructions":"Sign in, then paste the code shown."}`, launch))
+		send(`{"type":"extension_ui_request","id":"u2","method":"notify","message":"Waiting for the browser…","notifyType":"info"}`)
+		send(`{"type":"extension_ui_request","id":"u3","method":"input","title":"Paste the authorization code","placeholder":"code"}`)
+		f.pending, f.input = id, "u3"
+	case "beta":
+		fail("Provider 'beta' requires secret input, which is not supported in RPC mode. Use the terminal UI to log in.")
+	default:
+		fail("Unknown OAuth provider: " + provider)
+	}
+}
+
+// answer finishes the login waiting for this input.
+func (f *fakeLogins) answer(send func(string), id, value string, cancelled bool) {
+	if f.pending == "" || id != f.input {
+		return
+	}
+	login := f.pending
+	f.pending, f.input = "", ""
+	if cancelled || value != "code-123" {
+		send(fmt.Sprintf(`{"type":"response","id":%q,"command":"login","success":false,"error":"Invalid authorization code"}`, login))
+		return
+	}
+	accounts := f.stored()
+	next := int64(1)
+	for _, a := range accounts {
+		next = max(next, a.CredentialID+1)
+	}
+	f.save(append(accounts, fakeAccount{CredentialID: next, Provider: "alpha", Label: fmt.Sprintf("user%d@example.test", next), Detail: "Pro plan", Type: "oauth", Active: true}))
+	send(fmt.Sprintf(`{"type":"response","id":%q,"command":"login","success":true,"data":{"providerId":"alpha"}}`, login))
 }
 
 // fakeConfig answers omp config get and set for tools.approvalMode. The mode

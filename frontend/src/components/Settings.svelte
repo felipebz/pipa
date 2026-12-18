@@ -1,16 +1,26 @@
 <script lang="ts">
   // The settings dialog: the sections on the left, the chosen one on the right.
   // Changes apply at once.
+  import { onDestroy } from 'svelte'
   import { t } from '../lib/i18n.svelte'
   import type { AppInfo } from '../lib/bridge'
+  import { accounts } from '../lib/accounts.svelte'
   import { SECTIONS } from './settings/sections'
 
-  let { info, onClose }: { info: Partial<AppInfo>; onClose: () => void } = $props()
-  let current = $state(SECTIONS[0].id)
+  let {
+    info,
+    section: initial = SECTIONS[0].id,
+    profile = '',
+    onClose,
+  }: { info: Partial<AppInfo>; section?: string; profile?: string; onClose: () => void } = $props()
+  // svelte-ignore state_referenced_locally
+  let current = $state(initial)
   const section = $derived(SECTIONS.find((s) => s.id === current) ?? SECTIONS[0])
 
   let box: HTMLElement
   $effect(() => box?.focus())
+  // The Accounts section's omp lives as long as the dialog: switching sections keeps a login going.
+  onDestroy(() => accounts.close())
 
   function keydown(e: KeyboardEvent) {
     if (e.key !== 'Escape') return
@@ -41,7 +51,7 @@
     </nav>
     <section class="content" aria-labelledby="settings-section">
       <h2 id="settings-section">{t(section.label)}</h2>
-      <section.component {info} />
+      <section.component {info} {profile} />
     </section>
   </div>
 </div>

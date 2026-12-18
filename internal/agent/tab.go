@@ -198,9 +198,30 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	if mode != "" {
 		args = append(args, "--approval-mode", mode)
 	}
-	cmd := exec.Command(exe, append(args, t.opts.ExtraArgs...)...)
-	cmd.Dir = t.opts.Cwd
-	cmd.Env = append(os.Environ(), t.opts.Env...)
+	p, err := startProcess(ctx, exe, append(args, t.opts.ExtraArgs...), t.opts.Cwd, t.opts.Env)
+	if err != nil {
+		return nil, err
+	}
+
+	// Full subagent events power the live transcript in the subagent panel;
+	// delta projection keeps the main stream small.
+	if _, err := t.callOn(ctx, p, "set_subagent_subscription", map[string]any{"level": "events"}); err != nil {
+		p.stop()
+		return nil, err
+	}
+	if _, err := t.callOn(ctx, p, "set_event_filter", map[string]any{"events": nil, "messageUpdates": "delta"}); err != nil {
+		p.stop()
+		return nil, err
+	}
+	return p, nil
+}
+
+// startProcess runs omp with args in dir, env added to pipa's, until it is
+// ready, in a process tree that ends with it.
+func startProcess(ctx context.Context, exe string, args []string, dir string, env []string) (*process, error) {
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
 	stderr := &stderrTail{}
 	cmd.Stderr = stderr
 	HideConsole(cmd)
@@ -228,19 +249,7 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 		tree.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	p := &process{client: client, cmd: cmd, stderr: stderr, tree: tree, started: time.Now()}
-
-	// Full subagent events power the live transcript in the subagent panel;
-	// delta projection keeps the main stream small.
-	if _, err := t.callOn(ctx, p, "set_subagent_subscription", map[string]any{"level": "events"}); err != nil {
-		p.stop()
-		return nil, err
-	}
-	if _, err := t.callOn(ctx, p, "set_event_filter", map[string]any{"events": nil, "messageUpdates": "delta"}); err != nil {
-		p.stop()
-		return nil, err
-	}
-	return p, nil
+	return &process{client: client, cmd: cmd, stderr: stderr, tree: tree, started: time.Now()}, nil
 }
 
 // Call sends one command and returns its response data. It fails at once
@@ -318,42 +327,7 @@ func (t *Tab) Messages(ctx context.Context) ([]omprpc.AgentMessage, error) {
 // Respond answers an extension_ui_request. The response is the JSON object
 // the protocol expects, minus `type`.
 func (t *Tab) Respond(raw map[string]any) error {
-	msg := make(map[string]any, len(raw)+1)
-	maps.Copy(msg, raw)
-	msg["type"] = "extension_ui_response"
-	b, err := json.Marshal(msg)
-	if err != nil {
-		return err
-	}
-	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(b, &probe); err != nil {
-		return err
-	}
-	var variant omprpc.RpcInboundVariant
-	switch {
-	case probe["cancelled"] != nil:
-		var v omprpc.CancelUiResponse
-		err = json.Unmarshal(b, &v)
-		variant = v
-	case probe["confirmed"] != nil:
-		var v omprpc.ConfirmUiResponse
-		err = json.Unmarshal(b, &v)
-		variant = v
-	case probe["answers"] != nil:
-		var v omprpc.AnswersUiResponse
-		err = json.Unmarshal(b, &v)
-		variant = v
-	case probe["data"] != nil:
-		var v omprpc.DataUiResponse
-		err = json.Unmarshal(b, &v)
-		variant = v
-	case probe["value"] != nil:
-		var v omprpc.ValueUiResponse
-		err = json.Unmarshal(b, &v)
-		variant = v
-	default:
-		return errors.New("unknown UI response shape")
-	}
+	variant, err := uiResponse(raw)
 	if err != nil {
 		return err
 	}
@@ -363,6 +337,43 @@ func (t *Tab) Respond(raw map[string]any) error {
 	}
 	t.rec.sent("extension_ui_response", raw)
 	return p.client.Send(variant)
+}
+
+// uiResponse turns the JSON object an extension_ui_response carries, minus
+// `type`, into the frame omp expects.
+func uiResponse(raw map[string]any) (omprpc.RpcInboundVariant, error) {
+	msg := make(map[string]any, len(raw)+1)
+	maps.Copy(msg, raw)
+	msg["type"] = "extension_ui_response"
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return nil, err
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(b, &probe); err != nil {
+		return nil, err
+	}
+	switch {
+	case probe["cancelled"] != nil:
+		return decodeAs[omprpc.CancelUiResponse](b)
+	case probe["confirmed"] != nil:
+		return decodeAs[omprpc.ConfirmUiResponse](b)
+	case probe["answers"] != nil:
+		return decodeAs[omprpc.AnswersUiResponse](b)
+	case probe["data"] != nil:
+		return decodeAs[omprpc.DataUiResponse](b)
+	case probe["value"] != nil:
+		return decodeAs[omprpc.ValueUiResponse](b)
+	}
+	return nil, errors.New("unknown UI response shape")
+}
+
+func decodeAs[T omprpc.RpcInboundVariant](b []byte) (omprpc.RpcInboundVariant, error) {
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 // ApprovalMode is the tab's own approval mode, "" when it follows its profile's.
@@ -376,12 +387,26 @@ func (t *Tab) ApprovalMode() string {
 // approval mode, or with its profile's for "". It restarts as Restart does,
 // and later restarts after a crash keep the mode.
 func (t *Tab) SetApprovalMode(mode string) error {
+	return t.reload(func() { t.opts.ApprovalMode = mode })
+}
+
+// Reload starts omp again on the tab's session, as SetApprovalMode does. omp
+// reads a profile's credentials as it starts: logins and logouts another
+// process made reach a running one only once it uses them in a request.
+func (t *Tab) Reload() error {
+	return t.reload(nil)
+}
+
+// reload applies change, under the lock, and replaces the process.
+func (t *Tab) reload(change func()) error {
 	t.mu.Lock()
 	if t.closed {
 		t.mu.Unlock()
 		return ErrTabClosed
 	}
-	t.opts.ApprovalMode = mode
+	if change != nil {
+		change()
+	}
 	p, stopped := t.proc, t.stopped
 	if p != nil {
 		t.relaunching = true

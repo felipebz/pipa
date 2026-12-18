@@ -44,6 +44,8 @@
   import ConfirmClose from './components/ConfirmClose.svelte'
   import Kite from './components/Kite.svelte'
   import Settings from './components/Settings.svelte'
+  import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
+  import { accounts } from './lib/accounts.svelte'
   import Icon from './components/Icon.svelte'
   import ApprovalMenu from './components/ApprovalMenu.svelte'
 
@@ -69,7 +71,6 @@
   let closing = $state<TabState[] | null>(null)
   /** the window has the focus: events of the tab on show need no mark */
   let focused = $state(true)
-  let settingsOpen = $state(false)
 
   const active = $derived(tabs.find((t) => t.id === activeId))
 
@@ -207,7 +208,12 @@
     window.addEventListener('blur', refreshFocus)
     // The Go side watches the session folders.
     const offSessions = onSessionsChanged(refreshLists)
+    // A login or logout reaches a running omp only when it starts again: see the effect below.
+    const offAccounts = accounts.onCredentialsChanged((profile) => {
+      for (const t of tabs) if (t.profile === profile && !t.dormant) t.credentialsStale = true
+    })
     return () => {
+      offAccounts()
       offFrames()
       offClosed()
       offRestarting()
@@ -220,6 +226,12 @@
       window.removeEventListener('blur', refreshFocus)
       offSessions()
     }
+  })
+
+  // Each tab whose profile's credentials changed starts omp again on its
+  // session once nothing runs in it: a reply in progress would be lost.
+  $effect(() => {
+    for (const t of tabs) if (t.credentialsStale && t.free) untrack(() => void t.reloadCredentials())
   })
 
   /**
@@ -453,8 +465,9 @@
     if (!mod || picking) return
     const k = e.key.toLowerCase()
     if (k === ',') {
-      settingsOpen = !settingsOpen
-    } else if (settingsOpen) {
+      if (settingsDialog.section) closeSettings()
+      else openSettings()
+    } else if (settingsDialog.section) {
       return
     } else if (k === 't') {
       newConversation()
@@ -561,7 +574,7 @@
       home={info.home ?? ''}
       {profiles}
       version={info.ompVersion ?? ''}
-      onSettings={() => (settingsOpen = true)}
+      onSettings={() => openSettings()}
       onSelect={(id) => {
         activeId = id
         selectedSub = null
@@ -710,8 +723,8 @@
     {#if closing}
       <ConfirmClose busy={closing} onQuit={() => void quit()} onCancel={() => (closing = null)} />
     {/if}
-    {#if settingsOpen}
-      <Settings {info} onClose={() => (settingsOpen = false)} />
+    {#if settingsDialog.section}
+      <Settings {info} section={settingsDialog.section} profile={active?.profile ?? ''} onClose={closeSettings} />
     {/if}
     {#if opening}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->

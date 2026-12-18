@@ -160,6 +160,10 @@ export class TabState {
   sideRequest = $state<'btw' | null>(null)
   /** the tool approval mode */
   approval = $state.raw<Approval>({ profile: null, own: null })
+  /** the profile's credentials changed since omp started (a login or logout): it starts again once free */
+  credentialsStale = $state(false)
+  /** omp restarts to read the profile's credentials: the restart note says so */
+  private credentialsReload = false
   /** the tab's own mode a restart is bringing in, '' going back to the profile's; null for no change */
   private approvalChange: ApprovalMode | '' | null = null
   private cancelTodoHide = () => {}
@@ -275,6 +279,23 @@ export class TabState {
   /** The composer is closed: omp stopped, or is restarting. */
   get blocked(): boolean {
     return !!this.closed || !!this.restarting
+  }
+
+  /** Nothing runs or waits for an answer: omp can start again without losing anything. */
+  get free(): boolean {
+    return !this.dormant && !this.blocked && !this.working && !this.loading && !this.moving && !this.contextRunning && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+  }
+
+  /** Starts omp again on the session for it to read its profile's credentials, which changed. */
+  async reloadCredentials() {
+    this.credentialsStale = false
+    this.credentialsReload = true
+    try {
+      await svc.ReloadTab(this.id)
+    } catch (e) {
+      this.credentialsReload = false
+      this.toast('error', t('accounts.reloadFailed', { error: errorText(e) }))
+    }
   }
 
   async loadHistory() {
@@ -1129,7 +1150,9 @@ export class TabState {
   async onRestarted(state: unknown, newSession: boolean) {
     const lost = this.lostReply
     const change = this.approvalChange
+    const credentials = this.credentialsReload
     this.approvalChange = null
+    this.credentialsReload = false
     this.restarting = null
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
@@ -1138,10 +1161,13 @@ export class TabState {
     this.subagents = {}
     void this.loadApproval()
     await this.loadHistory()
-    if (change === null || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
-    else addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
+    // Asked for (an approval mode, new credentials): its note says why.
+    const asked = change !== null || credentials
+    if (!asked || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
+    else if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
+    else addNote(this.transcript, 'info', t('accounts.tabReloaded'))
     // A tab started over before its first message loses nothing: no need to say so.
-    if (newSession && (change === null || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
+    if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
   }
 
   /** omp stopped and could not be restarted. */

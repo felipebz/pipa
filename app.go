@@ -104,6 +104,8 @@ type OmpService struct {
 	stop     context.CancelFunc
 	// overlay is the omp config overlay every tab runs with (overlay.go), "" without one.
 	overlay string
+	// accountsRun logs profiles in and out of providers (accounts.go).
+	accountsRun accountsRun
 }
 
 func NewOmpService() *OmpService {
@@ -134,6 +136,7 @@ func (s *OmpService) ServiceShutdown() error {
 	if s.stop != nil {
 		s.stop()
 	}
+	s.CloseAccounts()
 	_ = s.sessions.Save(sessionsCache())
 	s.mu.Lock()
 	tabs := make([]*agent.Tab, 0, len(s.tabs))

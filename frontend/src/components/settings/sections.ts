@@ -6,10 +6,13 @@ import type { Key } from '../../lib/i18n.svelte'
 import General from './General.svelte'
 import Editor from './Editor.svelte'
 import Notifications from './Notifications.svelte'
+import Accounts from './Accounts.svelte'
 import About from './About.svelte'
 
 export interface SectionProps {
   info: Partial<AppInfo>
+  /** the omp profile of the tab on show, "" for the default */
+  profile: string
 }
 
 export interface SettingsSection {
@@ -22,5 +25,6 @@ export const SECTIONS: SettingsSection[] = [
   { id: 'general', label: 'settings.general', component: General },
   { id: 'editor', label: 'settings.editor', component: Editor },
   { id: 'notifications', label: 'settings.notifications', component: Notifications },
+  { id: 'accounts', label: 'settings.accounts', component: Accounts },
   { id: 'about', label: 'settings.about', component: About },
 ]

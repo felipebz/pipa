@@ -24,6 +24,7 @@ vi.mock('./bridge', () => ({
     Respond: vi.fn(async () => {}),
     SubagentTranscript: vi.fn(async () => []),
     RestartTab: vi.fn(async () => {}),
+    ReloadTab: vi.fn(async () => {}),
     Changes: vi.fn(async () => ({ repo: false, root: "", prefix: "", files: [] })),
     ApprovalMode: vi.fn(async () => ({ profile: 'yolo', own: '' })),
     SetTabApprovalMode: vi.fn(async () => {}),
@@ -683,6 +684,25 @@ describe('restart after omp crashes', () => {
       ['info', 'tab.restarted'],
       ['error', 'tab.restartedNewSession'],
     ])
+  })
+
+  test('new credentials in the profile: omp starts again once the tab is free, and says why', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {}, 'work')
+    tab.handle({ type: 'agent_start' })
+    tab.credentialsStale = true
+    // A reply runs: it would be lost.
+    expect(tab.free).toBe(false)
+    tab.handle({ type: 'session_settled' })
+    expect(tab.free).toBe(true)
+
+    await tab.reloadCredentials()
+    expect(svc.ReloadTab).toHaveBeenCalledWith('tab-1')
+    expect(tab.credentialsStale).toBe(false)
+    tab.onRestarting(1, 3, '')
+    expect(tab.free).toBe(false)
+    replayer.next = (command) => (command === 'get_messages' ? [] : undefined)
+    await tab.onRestarted({ sessionFile: '/s/a.jsonl' }, false)
+    expect(tab.transcript.messages.map((m) => [m.role, m.content])).toEqual([['info', 'accounts.tabReloaded']])
   })
 
   test('after the last attempt fails the tab stays closed until reopened in place', async () => {

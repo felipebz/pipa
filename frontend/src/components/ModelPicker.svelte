@@ -2,6 +2,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { call, errorText } from '../lib/bridge'
+  import { openSettings } from '../lib/settings.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -70,6 +71,18 @@
   <div class="list">
     {#if error}
       <div class="msg err">{error}</div>
+    {:else if !loading && rows.length === 0 && !query}
+      <!-- No model at all: no provider is logged in. -->
+      <div class="msg">
+        <div class="faint">{t('models.noProvider')}</div>
+        <button
+          class="btn primary login"
+          onclick={() => {
+            onClose()
+            openSettings('accounts')
+          }}>{t('models.logIn')}</button
+        >
+      </div>
     {:else if !loading && rows.length === 0}
       <div class="msg faint">{t('models.none')}</div>
     {/if}
@@ -166,5 +179,8 @@
   }
   .err {
     color: var(--err);
+  }
+  .login {
+    margin-top: 8px;
   }
 </style>
