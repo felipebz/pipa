@@ -38,6 +38,25 @@ describe('AttentionTracker', () => {
     expect(events('queue-abort')).toEqual([])
   })
 
+  it('waits through the turns omp continues a goal with, and says how the goal ended', () => {
+    // Paused mid-turn (that turn ends the reply), resumed until complete; the next one runs out of budget.
+    expect(events('goal').map((e) => e.goal ?? e.kind)).toEqual(['done', 'complete', 'budget-limited'])
+  })
+
+  it('ends a goal turn omp does not continue when the session settles', () => {
+    // An omp without the overlay leaves the goal active after each turn.
+    const tr = new AttentionTracker()
+    const goal = { id: 'g1', objective: 'Ship it', status: 'active', tokensUsed: 10 }
+    const seen = [
+      { type: 'goal_updated', goal, state: { enabled: true, mode: 'active', goal } },
+      { type: 'agent_start' },
+      { type: 'agent_end', yielded: true, messages: [{ role: 'assistant', stopReason: 'stop' }] },
+      { type: 'session_settled' },
+      { type: 'session_settled' },
+    ].map((f) => tr.frame(f))
+    expect(seen).toEqual([null, null, null, { kind: 'done', detail: '' }, null])
+  })
+
   it('reports a failed reply once, with the provider message', () => {
     const tr = new AttentionTracker()
     tr.frame({ type: 'agent_start' })

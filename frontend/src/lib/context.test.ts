@@ -21,6 +21,16 @@ describe('dividers', () => {
     expect(markOf({ method: 'handoff', tokensBefore: 9000, tokensAfter: 4000 })).toMatchObject({ kind: 'handoff', mode: undefined, after: 4000, freed: undefined })
     expect(markOf({ method: 'snapcompact', tokensBefore: 9000, tokensAfter: 4000 })).toMatchObject({ kind: 'compact', mode: 'snapcompact' })
   })
+
+  test("say what happened to a goal, with its budget when set and what it used when it ended", () => {
+    const goal = { kind: 'goal', objective: 'Ship the parser', tokensUsed: 41_500, timeUsedSeconds: 75 } as const
+    expect(markText({ ...goal, status: 'set', tokensUsed: 0, timeUsedSeconds: 0 })).toBe('goal.mark.set(Ship the parser)')
+    expect(markText({ ...goal, status: 'set', tokensUsed: 0, timeUsedSeconds: 0, tokenBudget: 50_000 })).toBe('goal.mark.set(Ship the parser) · goal.budgetOf(50k)')
+    expect(markText({ ...goal, status: 'complete' })).toBe('goal.mark.complete(Ship the parser) · goal.tokens(42k) · 1m15s')
+    expect(markText({ ...goal, status: 'budget-limited', tokenBudget: 40_000, timeUsedSeconds: 0 })).toBe('goal.mark.budget-limited(Ship the parser) · goal.tokens(42k / 40k)')
+    // A long objective is cut.
+    expect(markText({ ...goal, status: 'dropped', objective: 'x'.repeat(100) })).toMatch(/^goal\.mark\.dropped\(x{80}…\)/)
+  })
 })
 
 describe('menu commands', () => {

@@ -2,6 +2,7 @@
 // plain objects so they work on Svelte $state proxies and in tests alike.
 
 import { registeredMentions, type ModelMention } from './modelMentions'
+import type { GoalMark } from './goal'
 
 export interface Msg {
   key: string
@@ -21,9 +22,12 @@ export interface Msg {
   files?: { path: string; skippedReason?: string }[]
   /** a prompt's ^ model mentions omp registered, from its richText */
   mentions?: ModelMention[]
-  /** a divider for a change to the model's context: compaction, shake, clear */
-  mark?: ContextMark
+  /** a divider: a change to the model's context (compaction, shake, clear) or to the goal */
+  mark?: Mark
 }
+
+/** A divider's facts. */
+export type Mark = ContextMark | GoalMark
 
 /** What a context action did: a divider in the conversation. */
 export interface ContextMark {
@@ -285,8 +289,8 @@ export function addNote(t: Transcript, role: 'command' | 'error' | 'info', text:
   t.messages.push({ key, role, content: text, streaming: false, timestamp: Date.now() })
 }
 
-/** Appends a divider for what a context action did. */
-export function addMark(t: Transcript, mark: ContextMark) {
+/** Appends a divider for what a context action or a goal did. */
+export function addMark(t: Transcript, mark: Mark) {
   const key = `n${++t.seq}`
   t.index[key] = t.messages.length
   t.messages.push({ key, role: 'contextMark', content: '', streaming: false, timestamp: Date.now(), mark })
@@ -294,15 +298,15 @@ export function addMark(t: Transcript, mark: ContextMark) {
 
 /**
  * Puts dividers the session's entries record after the messages they follow:
- * marksAfter gives those of a message, oldest first.
+ * marksAfter gives those of a message, oldest first; first, those before
+ * every message.
  */
-export function insertMarks(t: Transcript, marksAfter: (m: Msg) => ContextMark[] | undefined) {
-  const out: Msg[] = []
+export function insertMarks(t: Transcript, marksAfter: (m: Msg) => Mark[] | undefined, first: Mark[] = []) {
+  const divider = (mark: Mark, timestamp?: number): Msg => ({ key: `n${++t.seq}`, role: 'contextMark', content: '', streaming: false, timestamp, mark })
+  const out: Msg[] = first.map((mark) => divider(mark, t.messages[0]?.timestamp))
   for (const m of t.messages) {
     out.push(m)
-    for (const mark of marksAfter(m) ?? []) {
-      out.push({ key: `n${++t.seq}`, role: 'contextMark', content: '', streaming: false, timestamp: m.timestamp, mark })
-    }
+    for (const mark of marksAfter(m) ?? []) out.push(divider(mark, m.timestamp))
   }
   if (out.length === t.messages.length) return
   t.messages = out

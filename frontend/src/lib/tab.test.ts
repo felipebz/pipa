@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { frames, names, recording, type Line } from './__fixtures__/recordings'
 import { call, svc } from './bridge'
 import { TabState, TODO_HIDE_MS } from './tab.svelte'
-import { markKind, newTranscript, type ContextMark } from './transcript'
+import type { AttentionEvent } from './attention'
+import { CONTINUATION } from './goal'
+import { markKind, newTranscript, type ContextMark, type Mark } from './transcript'
 import { modesOf } from './context'
 import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
@@ -134,6 +136,10 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           break
         case 'set_todos':
           await tab.editTodos(phasesFrom(p.phases))
+          break
+        case 'goal':
+          if (p.op === 'create') await tab.createGoal(String(p.objective), p.token_budget as number | undefined)
+          else await tab.goalCommand(p as { op: 'pause' | 'resume' | 'drop' })
           break
         // get_state, get_session_stats and get_subagents come from refresh() and
         // loadHistory(); the rest are sent by the Go side.
@@ -775,7 +781,7 @@ describe('context actions', () => {
   })
 
   test('a reopened conversation shows the compaction and the shake its session recorded, then handoff and clear add theirs', async () => {
-    let loaded: (ContextMark | undefined)[] = []
+    let loaded: (Mark | undefined)[] = []
     let before = ''
     const tab = await play('reopen-context', (t, l) => {
       if (l.pipa === 'sent' && l.command === 'get_messages') {
@@ -807,5 +813,95 @@ describe('context actions', () => {
     await tab.clearContext()
     expect(vi.mocked(call)).not.toHaveBeenCalled()
     expect(marks(tab)).toEqual([])
+  })
+})
+
+describe('goal mode', () => {
+  const goalMarks = (tab: TabState) => tab.transcript.messages.flatMap((m) => (m.mark?.kind === 'goal' ? [`${m.mark.status}: ${m.mark.objective}`] : []))
+  const continuations = (tab: TabState) => tab.transcript.messages.filter((m) => m.role === 'custom' && m.customType === CONTINUATION).length
+  const recorded = (name: string) => frames(name).filter((f) => f.type === 'message_start' && f.message?.customType === CONTINUATION).length
+
+  test('a goal runs on its own turn after turn; pause and resume stop and restart it; it ends complete, then the next out of budget and dropped', async () => {
+    const events: AttentionEvent[] = []
+    const afterCommand: string[] = []
+    const tab = await play('goal', (t, l, n) => {
+      if (n === 0) t.onAttention = (e) => events.push(e)
+      if (l.pipa === 'response' && l.command === 'goal') afterCommand.push(t.goal?.goal.status ?? 'none')
+    })
+    expect(goalMarks(tab)).toEqual([
+      'set: Organize the notes slowly in 6 rounds',
+      'complete: Organize the notes slowly in 6 rounds',
+      'set: Index the docs in 9 rounds',
+      'budget-limited: Index the docs in 9 rounds',
+      'dropped: Index the docs in 9 rounds',
+    ])
+    // Create, pause, resume; create with a budget; drop.
+    expect(afterCommand).toEqual(['active', 'paused', 'active', 'active', 'none'])
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'goal').map((c) => c[2])).toEqual([
+      { op: 'create', objective: 'Organize the notes slowly in 6 rounds' },
+      { op: 'pause' },
+      { op: 'resume' },
+      { op: 'create', objective: 'Index the docs in 9 rounds', token_budget: 25000 },
+      { op: 'drop' },
+    ])
+    // omp's hidden prompts continue the goal: a divider each, never a message of the user's.
+    expect(continuations(tab)).toBe(recorded('goal'))
+    expect(continuations(tab)).toBeGreaterThan(6)
+    expect(tab.transcript.messages.some((m) => m.role === 'user')).toBe(false)
+    // The completed goal's divider closes its last turn, after the agent's last words.
+    const msgs = tab.transcript.messages
+    const done = msgs.findIndex((m) => m.mark?.kind === 'goal' && m.mark.status === 'complete')
+    expect(contentText(msgs[done - 1].content)).toBe('The goal is complete.')
+    // Turns a goal continues are not the end of a reply: the pause's, the completion and the budget are.
+    expect(events.map((e) => e.goal ?? e.kind)).toEqual(['done', 'complete', 'budget-limited'])
+    expect(tab.goal).toBeNull()
+    expect(tab.goalBlock).toBeNull()
+    expect(tab.title).toBe('Organize the notes slowly in 6 rounds')
+  })
+
+  test("a reopened conversation shows its goals' dividers from the session, and the goal it was running comes back paused", async () => {
+    let loaded: string[] = []
+    let first = ''
+    let paused = ''
+    let block: string | null = null
+    const tab = await play('reopen-goal', (t, l) => {
+      if (l.pipa === 'sent' && l.command === 'get_messages') {
+        loaded = goalMarks(t)
+        first = t.transcript.messages[0]?.mark?.kind ?? ''
+        paused = `${t.goal?.goal.status}/${t.goal?.enabled}`
+        block = t.goalBlock
+      }
+    })
+    expect(loaded).toEqual([
+      'set: Tidy the notes in 2 rounds',
+      'complete: Tidy the notes in 2 rounds',
+      'set: Index the docs in 9 rounds',
+      'budget-limited: Index the docs in 9 rounds',
+      'dropped: Index the docs in 9 rounds',
+      'set: Write the report slowly in 30 rounds',
+    ])
+    // The first goal opens the conversation, before any message.
+    expect(first).toBe('goal')
+    expect(paused).toBe('paused/false')
+    expect(block).toBe('goal.exists')
+    // Resumed, it went on for two turns; then it was dropped.
+    expect(goalMarks(tab).slice(loaded.length)).toEqual(['dropped: Write the report slowly in 30 rounds'])
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'goal').map((c) => c[2])).toEqual([{ op: 'resume' }, { op: 'drop' }])
+    expect(continuations(tab)).toBeGreaterThan(recorded('reopen-goal'))
+    expect(tab.goal).toBeNull()
+  })
+
+  test('a goal cannot be set over another, in plan mode, or while omp is down', async () => {
+    const goal = { id: 'g1', objective: 'Ship it', status: 'paused', tokensUsed: 10, timeUsedSeconds: 1, createdAt: 1, updatedAt: 1 }
+    const tab = new TabState('tab-1', '/work/proj', { goal: { enabled: false, mode: 'active', goal } })
+    expect(tab.goalBlock).toBe('goal.exists')
+    expect(await tab.createGoal('Another')).toBe(false)
+    const planned = new TabState('tab-2', '/work/proj', {})
+    planned.entries = [{ id: 'm1', type: 'mode_change', time: '2026-01-01T00:00:00Z', mode: 'plan' }]
+    planned.leafId = 'm1'
+    expect(planned.goalBlock).toBe('goal.plan')
+    planned.closed = 'gone'
+    expect(planned.goalBlock).toBe('goal.closed')
+    expect(vi.mocked(call)).not.toHaveBeenCalled()
   })
 })

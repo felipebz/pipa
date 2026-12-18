@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,14 +90,39 @@ func TestRenameSessionRunsOmpInTheSessionsProfile(t *testing.T) {
 	if got != "New name" {
 		t.Errorf("returned %q", got)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "switch-1")); string(b) != file {
-		t.Errorf("switch_session to %q", b)
+	// omp opens the conversation at start, not by switching a running process to it.
+	if got := launchedProfile(t, dir, 1); !strings.HasSuffix(got, fmt.Sprintf("%q", []string{"--mode", "rpc-ui", "--no-title", "--resume", file})) {
+		t.Errorf("fake omp saw %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "switch-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("switch_session sent: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "name-1")); string(b) != "New name" {
 		t.Errorf("set_session_name with %q", b)
 	}
 	if got := launchedProfile(t, dir, 1); !strings.HasPrefix(got, `true "work" `) {
 		t.Errorf("fake omp saw %s", got)
+	}
+}
+
+func TestRenameSessionLeavesItsGoalPaused(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"type":"mode_change","id":"g1","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","mode":"goal","data":{"goal":{"id":"g","objective":"Ship it","status":"active","tokensUsed":10,"timeUsedSeconds":1,"createdAt":1,"updatedAt":1}}}` + "\n")
+	f.Close()
+	opts, dir := fakeOptions(t)
+	if _, err := RenameSession(context.Background(), opts, file, "New name"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "goal-turn-1")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the rename's omp went on with the goal: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "name-1")); string(b) != "New name" {
+		t.Errorf("set_session_name with %q", b)
 	}
 }
 

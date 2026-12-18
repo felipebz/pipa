@@ -1,0 +1,158 @@
+<script lang="ts">
+  // The composer's "Objective" chip: sets a goal omp's agent then works
+  // toward on its own, with an optional token budget.
+  import type { TabState } from '../lib/tab.svelte'
+  import { t } from '../lib/i18n.svelte'
+
+  let { tab }: { tab: TabState } = $props()
+
+  let open = $state(false)
+  let objective = $state('')
+  let budget = $state<number | null>(null)
+
+  const block = $derived(tab.goalBlock)
+  const budgetOk = $derived(budget == null || (Number.isInteger(budget) && budget > 0))
+  const ready = $derived(!block && !tab.goalBusy && !!objective.trim() && budgetOk)
+
+  async function start() {
+    if (!ready) return
+    if (await tab.createGoal(objective, budget ?? undefined)) {
+      open = false
+      objective = ''
+      budget = null
+    }
+  }
+
+  function keys(e: KeyboardEvent) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      void start()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      open = false
+    }
+  }
+
+  function autofocus(el: HTMLTextAreaElement) {
+    el.focus()
+  }
+</script>
+
+<div class="pop goalpop">
+  <button class="chip" class:on={open} disabled={!!block} title={block ?? t('goal.setHint')} aria-haspopup="dialog" aria-expanded={open} onclick={() => (open = !open)}>
+    <span class="ico">◎</span><span>{t('goal.chip')}</span>
+  </button>
+  {#if open && !block}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="backdrop" onclick={() => (open = false)}></div>
+    <div class="setter" role="dialog" aria-label={t('goal.set')}>
+      <div class="title">{t('goal.set')}</div>
+      <textarea rows="3" placeholder={t('goal.objectivePlaceholder')} bind:value={objective} onkeydown={keys} use:autofocus></textarea>
+      <label class="budget">
+        <span class="faint">{t('goal.budget')}</span>
+        <input type="number" min="1" step="1000" placeholder={t('goal.budgetPlaceholder')} bind:value={budget} onkeydown={keys} class:bad={!budgetOk} />
+      </label>
+      <div class="hint faint">{t('goal.setExplain')}</div>
+      <div class="actions">
+        <button class="btn" onclick={() => (open = false)}>{t('goal.cancel')}</button>
+        <button class="btn primary" disabled={!ready} onclick={start}>{t('goal.start')}</button>
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .goalpop {
+    position: relative;
+    min-width: 0;
+  }
+  .chip {
+    max-width: 100%;
+  }
+  .chip > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .ico {
+    color: var(--accent);
+  }
+  .chip:disabled .ico {
+    color: inherit;
+  }
+  .chip.on {
+    background: var(--bg-hover);
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+  }
+  .setter {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 41;
+    width: 380px;
+    max-width: calc(100vw - 24px);
+    padding: 10px 12px 12px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    font-size: var(--fs-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .title {
+    font-weight: 600;
+  }
+  textarea,
+  input {
+    width: 100%;
+    padding: 6px 8px;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    resize: vertical;
+  }
+  textarea:focus,
+  input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  input.bad {
+    border-color: var(--err);
+  }
+  .budget {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: var(--fs-xs);
+  }
+  .hint {
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .btn {
+    height: 26px;
+    padding: 0 12px;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+</style>

@@ -68,7 +68,10 @@ func RenameSession(ctx context.Context, opts Options, file, title string) (strin
 		return "", err
 	}
 	prof, _ := ProfileOf(file)
-	opts.ID, opts.Profile, opts.RecordDir = "rename", prof.Name, ""
+	// omp opens the session as it starts, as `omp --resume` does: a goal it
+	// was working on stays paused, where switching this short-lived process
+	// to it would start a goal turn and cut it off.
+	opts.ID, opts.Profile, opts.RecordDir, opts.Resume = "rename", prof.Name, "", file
 	opts.Cwd = ""
 	if s, ok := readSummary(file); ok {
 		if st, err := os.Stat(s.Cwd); err == nil && st.IsDir() {
@@ -86,20 +89,10 @@ func RenameSession(ctx context.Context, opts Options, file, title string) (strin
 	}
 	defer tab.Close()
 
-	data, err := tab.Call(ctx, "switch_session", map[string]any{"sessionPath": file})
-	if err != nil {
-		return "", err
-	}
-	var switched struct {
-		Cancelled bool `json:"cancelled"`
-	}
-	if json.Unmarshal(data, &switched) == nil && switched.Cancelled {
-		return "", errors.New("omp did not open the conversation")
-	}
 	if _, err := tab.Call(ctx, "set_session_name", map[string]any{"name": title}); err != nil {
 		return "", err
 	}
-	data, err = tab.Call(ctx, "get_state", nil)
+	data, err := tab.Call(ctx, "get_state", nil)
 	if err != nil {
 		return "", err
 	}

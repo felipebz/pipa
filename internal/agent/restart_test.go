@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -30,12 +31,16 @@ func TestMain(m *testing.M) {
 //   - dead: exits with status 2 before ready
 //   - slow: never gets ready
 //   - crashsoon: exits with status 4 right after answering get_state
+//   - noconfig: exits with status 2 before ready when given --config, as
+//     an omp without overlays would; serves otherwise
 //
 // In every serving mode the "crash" command exits with status 3, and "ping"
 // sends a notice frame before its response. get_state reports the session
-// switch_session opened, else PIPA_FAKE_SESSION. set_session_name writes the
-// name to name-n and, with PIPA_FAKE_SIBLING set, moves the session there as
-// omp does when another process owns it.
+// --resume or switch_session opened, else PIPA_FAKE_SESSION. As omp does,
+// switching a running process to a session whose goal is active goes on
+// with it: the fake writes goal-turn-n. set_session_name writes the name to
+// name-n and, with PIPA_FAKE_SIBLING set, moves the session there as omp
+// does when another process owns it.
 func fakeOmp(plan, dir string) int {
 	modes := strings.Split(plan, ",")
 	previous, _ := filepath.Glob(filepath.Join(dir, "launch-*"))
@@ -51,12 +56,20 @@ func fakeOmp(plan, dir string) int {
 	case "slow":
 		time.Sleep(time.Minute)
 		return 0
+	case "noconfig":
+		if slices.Contains(os.Args[1:], "--config") {
+			fmt.Fprintln(os.Stderr, "fake omp: unknown option --config")
+			return 2
+		}
 	}
 	send := func(line string) { _, _ = os.Stdout.WriteString(line + "\n") }
 	send(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 64<<10), 1<<20)
 	session, name := os.Getenv("PIPA_FAKE_SESSION"), ""
+	if i := slices.Index(os.Args, "--resume"); i > 0 && i+1 < len(os.Args) {
+		session = os.Args[i+1]
+	}
 	for in.Scan() {
 		var cmd struct {
 			ID          string `json:"id"`
@@ -79,6 +92,9 @@ func fakeOmp(plan, dir string) int {
 		case "switch_session":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switch-%d", n)), []byte(cmd.SessionPath), 0o644)
 			session = cmd.SessionPath
+			if goalActive(session) {
+				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("goal-turn-%d", n)), nil, 0o644)
+			}
 		case "set_session_name":
 			name = strings.TrimSpace(cmd.Name)
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("name-%d", n)), []byte(name), 0o644)
@@ -94,6 +110,26 @@ func fakeOmp(plan, dir string) int {
 		}
 	}
 	return 0
+}
+
+// goalActive reports whether a session's last mode change left a goal
+// running, as omp reads it when it opens the session.
+func goalActive(file string) bool {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	active := false
+	for line := range strings.SplitSeq(string(b), "\n") {
+		var e struct {
+			Type string `json:"type"`
+			Mode string `json:"mode"`
+		}
+		if json.Unmarshal([]byte(line), &e) == nil && e.Type == "mode_change" {
+			active = e.Mode == "goal"
+		}
+	}
+	return active
 }
 
 type event struct {
@@ -411,5 +447,53 @@ func TestCloseDoesNotRestart(t *testing.T) {
 	sink.none(t)
 	if n := launches(t, dir); n != 1 {
 		t.Fatalf("want 1 launch, got %d", n)
+	}
+}
+
+func TestTabPassesConfigOverlayAndResume(t *testing.T) {
+	overlay := filepath.Join(t.TempDir(), "overlay.yml")
+	session := filepath.Join(t.TempDir(), "session.jsonl")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(plan string) (*Tab, *testSink, string) {
+		dir := t.TempDir()
+		sink := newTestSink()
+		tab, err := Start(context.Background(), Options{
+			ID: "tab-1", Cwd: dir, Executable: exe, ConfigOverlay: overlay, Resume: session,
+			Env: []string{"PIPA_FAKE_OMP=" + plan, "PIPA_FAKE_OMP_DIR=" + dir},
+		}, sink)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(tab.Close)
+		return tab, sink, dir
+	}
+	args := func(a ...string) string {
+		return fmt.Sprintf("%q", append([]string{"--mode", "rpc-ui", "--no-title"}, a...))
+	}
+
+	_, _, dir := start("ok")
+	if got, want := launchedProfile(t, dir, 1), args("--config", overlay, "--resume", session); !strings.HasSuffix(got, want) {
+		t.Errorf("fake omp saw %s, want %s", got, want)
+	}
+
+	// An omp that will not start with the overlay opens the tab without it,
+	// and its restarts do not try it again; they switch to the session
+	// rather than resume it.
+	fastRestarts(t, time.Millisecond)
+	tab, sink, dir := start("noconfig")
+	if n := launches(t, dir); n != 2 {
+		t.Fatalf("want a launch with the overlay and one without, got %d", n)
+	}
+	if got, want := launchedProfile(t, dir, 2), args("--resume", session); !strings.HasSuffix(got, want) {
+		t.Errorf("second launch: %s, want %s", got, want)
+	}
+	crash(t, tab)
+	sink.next(t, "restarting")
+	sink.next(t, "restarted")
+	if got, want := launchedProfile(t, dir, 3), args(); !strings.HasSuffix(got, want) {
+		t.Errorf("restart: %s, want %s", got, want)
 	}
 }

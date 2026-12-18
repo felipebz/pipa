@@ -20,6 +20,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Tool approvals, `ask` forms, and extension dialogs.
 - Model picker with roles, reasoning level, context usage, and cost.
 - Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
+- Goal mode: set an objective (with an optional token budget) the agent keeps working toward over turns of its own; pause, resume or drop it from the bar above the composer, with dividers in the conversation when it is set, completed, out of budget or dropped.
 - Steer the agent mid-response or queue messages for later.
 - Attach images by pasting, dropping or picking them; large ones are scaled down before sending.
 - `/` commands with autocomplete, `@` to mention files and `^` to tag a model for subagents.
@@ -86,6 +87,10 @@ Renaming goes through omp, so the new title shows in `omp --resume` too. Deletin
 ## omp profiles
 
 Each tab runs one [omp profile](https://github.com/can1357/oh-my-pi/blob/main/docs/config-usage.md#profiles): the default one or a folder in `~/.omp/profiles/<name>/agent`. With more than one profile, opening a folder or starting a new conversation asks which profile to use, suggesting the one last used in that folder (or the current tab's). The tab header, the open tabs and the conversation list show a colored badge with the profile's name, and the list can be filtered by profile. A saved conversation reopens in the profile that saved it.
+
+## Goals
+
+In pipa, an active goal always continues on its own between turns: your `goal.continuationModes` setting does not apply. With an omp too old for that, the goal stops at the end of each turn until you send a message.
 
 ## Environment variables
 

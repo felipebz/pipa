@@ -34,6 +34,20 @@ type EntrySummary struct {
 	// that was the leaf when it ran.
 	Mark   *ShakeMark `json:"mark,omitempty"`
 	Anchor string     `json:"anchor,omitempty"`
+	// Mode belongs to mode_change entries: the session's mode from there on
+	// ("goal", "goal_paused", "plan", "none"…). Goal is the goal such an
+	// entry records, or the one a goal-completed entry (custom) reports.
+	Mode string      `json:"mode,omitempty"`
+	Goal *GoalRecord `json:"goal,omitempty"`
+}
+
+// GoalRecord is a goal as omp records it in a session.
+type GoalRecord struct {
+	Objective       string  `json:"objective"`
+	Status          string  `json:"status,omitempty"`
+	TokensUsed      int64   `json:"tokensUsed"`
+	TokenBudget     *int64  `json:"tokenBudget,omitempty"`
+	TimeUsedSeconds float64 `json:"timeUsedSeconds"`
 }
 
 // ShakeMark is the marker omp records with a shake, as its TUI shows it.
@@ -83,6 +97,7 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 			Label      *string         `json:"label"`
 			CustomType string          `json:"customType"`
 			Data       json.RawMessage `json:"data"`
+			Mode       string          `json:"mode"`
 		} `json:"entries"`
 		LeafID string `json:"leafId"`
 	}
@@ -120,8 +135,17 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 			s.Text = clip(text)
 		case "label":
 			s.TargetID, s.Label = e.TargetID, e.Label
+		case "mode_change":
+			s.Mode = e.Mode
+			var d struct {
+				Goal *GoalRecord `json:"goal"`
+			}
+			if json.Unmarshal(e.Data, &d) == nil && d.Goal != nil && d.Goal.Objective != "" {
+				s.Goal = d.Goal
+			}
 		case "custom":
-			if e.CustomType == "shake-delta-v1" {
+			switch e.CustomType {
+			case "shake-delta-v1":
 				var d struct {
 					Marker *ShakeMark `json:"marker"`
 					Anchor struct {
@@ -130,6 +154,12 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 				}
 				if json.Unmarshal(e.Data, &d) == nil && d.Marker != nil {
 					s.Mark, s.Anchor = d.Marker, d.Anchor.EntryID
+				}
+			case "goal-completed":
+				var g GoalRecord
+				if json.Unmarshal(e.Data, &g) == nil && g.Objective != "" {
+					g.Status = "complete"
+					s.Goal = &g
 				}
 			}
 		}

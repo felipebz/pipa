@@ -65,6 +65,13 @@ type Options struct {
 	Profile   string
 	Env       []string // added to the process environment
 	RecordDir string   // when set, the tab's traffic is recorded there
+	// ConfigOverlay is an omp config file passed with --config, over the
+	// user's config. An omp that will not start with it runs without it.
+	ConfigOverlay string
+	// Resume is a session file omp opens as it starts (--resume), as its own
+	// resume does: a goal that was running comes back paused. Restarts switch
+	// to the tab's session instead.
+	Resume string
 }
 
 // Tab is one conversation tab and the omp process serving it, which it
@@ -87,6 +94,8 @@ type Tab struct {
 	// stopped: omp could not be restarted and no supervisor runs.
 	stopped bool
 	closed  bool
+	// noOverlay: omp would not start with the config overlay; restarts skip it.
+	noOverlay bool
 	// sessionFile is the last session omp reported, for restarts.
 	sessionFile string
 	// done closes when the current supervisor ends.
@@ -128,7 +137,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	}
 	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
-	p, err := t.launch(ctx)
+	p, err := t.launch(ctx, opts.Resume)
 	if err != nil {
 		t.cancel()
 		rec.close()
@@ -139,14 +148,47 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	return t, nil
 }
 
-// launch starts an omp process and subscribes to the frames the UI needs.
-func (t *Tab) launch(ctx context.Context) (*process, error) {
+// launch starts an omp process, on the session file resume when it is not
+// "", and subscribes to the frames the UI needs. When omp exits before
+// ready with the config overlay, it runs again without it: an older omp
+// without --config, or a setting it rejects, still opens the tab (its goals
+// do not continue on their own).
+func (t *Tab) launch(ctx context.Context, resume string) (*process, error) {
+	t.mu.Lock()
+	overlay := t.opts.ConfigOverlay
+	if t.noOverlay {
+		overlay = ""
+	}
+	t.mu.Unlock()
+	p, err := t.start(ctx, overlay, resume)
+	if err == nil || overlay == "" || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+		return p, err
+	}
+	t.rec.mark("overlay-dropped", map[string]any{"overlay": overlay, "error": err.Error()})
+	p, err = t.start(ctx, "", resume)
+	if err == nil {
+		t.mu.Lock()
+		t.noOverlay = true
+		t.mu.Unlock()
+	}
+	return p, err
+}
+
+// start runs one omp process, with the config overlay and the session to
+// resume when they are not "".
+func (t *Tab) start(ctx context.Context, overlay, resume string) (*process, error) {
 	exe := t.opts.Executable
 	if exe == "" {
 		exe = "omp"
 	}
-	args := append([]string{"--mode", "rpc-ui", "--no-title"}, t.opts.ExtraArgs...)
-	cmd := exec.Command(exe, args...)
+	args := []string{"--mode", "rpc-ui", "--no-title"}
+	if overlay != "" {
+		args = append(args, "--config", overlay)
+	}
+	if resume != "" {
+		args = append(args, "--resume", resume)
+	}
+	cmd := exec.Command(exe, append(args, t.opts.ExtraArgs...)...)
 	cmd.Dir = t.opts.Cwd
 	cmd.Env = append(os.Environ(), t.opts.Env...)
 	stderr := &stderrTail{}
@@ -417,7 +459,7 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 // relaunch starts omp again on the last session the tab knew. A session
 // without a file yet cannot be reopened, so omp starts a new one (fresh).
 func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
-	p, err = t.launch(t.ctx)
+	p, err = t.launch(t.ctx, "")
 	if err != nil {
 		return nil, nil, false, err
 	}

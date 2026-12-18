@@ -2,7 +2,8 @@
 // conversation needs from it: which entry a transcript message is, the other
 // branches at a prompt, and the newest point of each branch.
 
-import { markOf, type ContextMark } from './transcript'
+import { markOf, type Mark } from './transcript'
+import { goalMarks, type GoalRecord } from './goal'
 
 /** An entry as the Go side trims it (EntrySummary). */
 export interface Entry {
@@ -22,6 +23,10 @@ export interface Entry {
   /** a shake's marker, shown after the anchor entry (the leaf when it ran) */
   mark?: { method: string; tokensBefore?: number; tokensAfter?: number; tokensFreed?: number } | null
   anchor?: string
+  /** a mode_change's mode ("goal", "goal_paused", "plan", "none"…) */
+  mode?: string
+  /** the goal a mode_change records, or the one a goal-completed entry reports */
+  goal?: GoalRecord | null
 }
 
 /** A row of the tree view. */
@@ -100,17 +105,31 @@ export class SessionTree {
   }
 
   /**
-   * The shakes on the active path, by the message entry they follow: the
-   * anchor, or the nearest message above it. Oldest first.
+   * The dividers the active path records, by the message entry they follow
+   * ("" for before the first): shakes after their anchor, goal changes after
+   * the nearest message above them. Oldest first.
    */
-  marksAfter(): Map<string, ContextMark[]> {
-    const out = new Map<string, ContextMark[]>()
-    for (const e of this.byId.values()) {
-      if (!e.mark || !e.anchor || !this.path.has(e.id)) continue
+  marksAfter(): Map<string, Mark[]> {
+    const path = [...this.path].reverse().flatMap((id) => this.byId.get(id) ?? [])
+    const found: { pos: number; at: string; mark: Mark }[] = []
+    path.forEach((e, pos) => {
+      if (!e.mark || !e.anchor) return
       const at = this.byId.get(e.anchor)?.type === 'message' ? e.anchor : this.messageParent(e.anchor)
-      if (at) out.set(at, [...(out.get(at) ?? []), markOf(e.mark)])
-    }
+      if (at) found.push({ pos, at, mark: markOf(e.mark) })
+    })
+    for (const { at: pos, mark } of goalMarks(path)) found.push({ pos, at: this.messageParent(path[pos].id), mark })
+    const out = new Map<string, Mark[]>()
+    for (const f of found.sort((a, b) => a.pos - b.pos)) out.set(f.at, [...(out.get(f.at) ?? []), f.mark])
     return out
+  }
+
+  /** The mode the active path is in: its last mode_change's, "" without one. */
+  get mode(): string {
+    for (const id of this.path) {
+      const e = this.byId.get(id)
+      if (e?.type === 'mode_change') return e.mode ?? ''
+    }
+    return ''
   }
 
   /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */

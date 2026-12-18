@@ -95,6 +95,8 @@ type OmpService struct {
 	sessions *agent.SessionIndex
 	search   searchRun
 	stop     context.CancelFunc
+	// overlay is the omp config overlay every tab runs with (overlay.go), "" without one.
+	overlay string
 }
 
 func NewOmpService() *OmpService {
@@ -103,6 +105,7 @@ func NewOmpService() *OmpService {
 		indexes:  map[string]*fileindex.Index{},
 		state:    loadPersisted(),
 		sessions: agent.NewSessionIndex(),
+		overlay:  writeOverlay(),
 	}
 	s.sessions.Load(sessionsCache())
 	return s
@@ -206,15 +209,12 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile string) (TabInfo, error) 
 	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx := context.Background()
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD")}, eventSink{s})
+	// omp resumes the session as it starts, as `omp --resume` does: a goal it
+	// was working on comes back paused, where switching a running process to
+	// it would go on with it at once.
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
-	}
-	if sessionFile != "" {
-		if _, err := tab.Call(ctx, "switch_session", map[string]any{"sessionPath": sessionFile}); err != nil {
-			tab.Close()
-			return TabInfo{}, err
-		}
 	}
 	state, err := tab.Call(ctx, "get_state", nil)
 	if err != nil {

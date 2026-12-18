@@ -13,7 +13,7 @@ export interface Line {
   error?: string
   type?: string
   messageId?: string
-  message?: { role?: string; content?: unknown }
+  message?: { role?: string; content?: unknown; customType?: string }
   assistantMessageEvent?: { type: string; contentIndex?: number }
   /** subagent_event: the subagent's id and its own session event */
   payload?: { id: string; event?: Line; [key: string]: unknown }

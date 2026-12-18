@@ -23,6 +23,8 @@
   import Kite from './Kite.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import TodoPanel from './TodoPanel.svelte'
+  import GoalBar from './GoalBar.svelte'
+  import GoalSetter from './GoalSetter.svelte'
   import ModelPicker from './ModelPicker.svelte'
   import ContextMenu from './ContextMenu.svelte'
 
@@ -441,6 +443,7 @@
 </script>
 
 <div class="wrap">
+  <GoalBar {tab} />
   <TodoPanel {tab} />
   {#if tab.queue.steering.length || tab.queue.followUp.length}
     <div class="queue">
@@ -560,6 +563,7 @@
           </div>
         {/if}
       </div>
+      <GoalSetter {tab} />
       <span class="spacer"></span>
       {#if ctx}
         <div class="pop ctxpop">

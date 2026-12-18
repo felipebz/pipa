@@ -284,7 +284,7 @@
 
   function attentionText(e: AttentionEvent): string {
     const detail = truncate(e.detail, 160)
-    if (e.kind === 'done') return t('notify.done')
+    if (e.kind === 'done') return t(e.goal === 'complete' ? 'notify.goalComplete' : e.goal === 'budget-limited' ? 'notify.goalBudget' : 'notify.done')
     if (e.kind === 'waiting') {
       if (e.approval) return t('notify.approval', { what: detail })
       return detail ? t('notify.question', { what: detail }) : t('notify.answer')

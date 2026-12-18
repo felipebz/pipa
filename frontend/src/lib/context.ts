@@ -1,9 +1,9 @@
-// The context menu's actions as omp offers them, and the dividers they leave
-// in the conversation.
+// The context menu's actions as omp offers them, and the text of the
+// conversation's dividers: what a context action or a goal did.
 
 import { t } from './i18n.svelte'
-import { tokens } from './format'
-import type { ContextMark } from './transcript'
+import { duration, tokens, truncate } from './format'
+import type { Mark } from './transcript'
 
 /** A mode of a context command: one of its subcommands in get_available_commands. */
 export interface ContextMode {
@@ -25,12 +25,25 @@ export function commandLine(name: string, mode?: string, focus?: string): string
   return ['/' + name, mode, focus?.trim()].filter(Boolean).join(' ')
 }
 
-/** A divider's text: what ran, and the context tokens before and after. */
-export function markText(m: ContextMark): string {
+/** A divider's text: what ran, and the context tokens before and after; or what happened to a goal, and what it took. */
+export function markText(m: Mark): string {
+  if (m.kind === 'goal') {
+    const head = t(`goal.mark.${m.status}`, { objective: truncate(m.objective, 80) })
+    if (m.status === 'set') return m.tokenBudget ? `${head} · ${t('goal.budgetOf', { budget: tokens(m.tokenBudget) })}` : head
+    const spent = [t('goal.tokens', { tokens: goalTokens(m) })]
+    if (m.timeUsedSeconds) spent.push(duration(m.timeUsedSeconds * 1000))
+    return `${head} · ${spent.join(' · ')}`
+  }
   const label = t(`mark.${m.kind}`) + (m.mode && m.mode !== m.kind ? ` · ${m.mode}` : '')
   if (m.before != null && m.after != null) return `${label}: ${t('mark.tokens', { before: tokens(m.before), after: tokens(m.after) })}`
   if (m.freed) return `${label}: ${t('mark.freed', { freed: tokens(m.freed) })}`
   return label
+}
+
+/** A goal's tokens used, of its budget when it has one: "12k" or "12k / 50k". */
+export function goalTokens(g: { tokensUsed?: number; tokenBudget?: number | null }): string {
+  const used = tokens(g.tokensUsed ?? 0)
+  return g.tokenBudget ? `${used} / ${tokens(g.tokenBudget)}` : used
 }
 
 /** A share of the context window in /context's report. */

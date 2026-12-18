@@ -16,13 +16,16 @@ func TestTrimEntries(t *testing.T) {
 		{"type":"label","id":"lab1","parentId":"b1","timestamp":"2026-01-01T00:00:05.000Z","targetId":"u1","label":"start"},
 		{"type":"label","id":"lab2","parentId":"lab1","timestamp":"2026-01-01T00:00:06.000Z","targetId":"u2"},
 		{"type":"custom","customType":"shake-delta-v1","id":"s1","parentId":"lab2","timestamp":"2026-01-01T00:00:07.000Z","data":{"at":1,"ops":[{"replacement":"AAAA"}],"anchor":{"entryId":"a1","tokensRemoved":900},"marker":{"method":"shake","trigger":"shake","tokensBefore":4000,"tokensFreed":900}}},
-		{"type":"custom","customType":"tool_execution_start","id":"x1","parentId":"s1","timestamp":"2026-01-01T00:00:08.000Z","data":{"toolName":"read"}}
+		{"type":"custom","customType":"tool_execution_start","id":"x1","parentId":"s1","timestamp":"2026-01-01T00:00:08.000Z","data":{"toolName":"read"}},
+		{"type":"mode_change","id":"g1","parentId":"x1","timestamp":"2026-01-01T00:00:09.000Z","mode":"goal","data":{"goal":{"id":"15f","objective":"Ship it","status":"budget-limited","tokensUsed":700,"tokenBudget":600,"timeUsedSeconds":3,"createdAt":1,"updatedAt":2}}},
+		{"type":"mode_change","id":"g2","parentId":"g1","timestamp":"2026-01-01T00:00:10.000Z","mode":"none"},
+		{"type":"custom","customType":"goal-completed","id":"g3","parentId":"g2","timestamp":"2026-01-01T00:00:11.000Z","data":{"objective":"Ship it","tokensUsed":900,"timeUsedSeconds":4}}
 	]}`)
 	got, err := trimEntries(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.LeafID != "lab1" || len(got.Entries) != 9 {
+	if got.LeafID != "lab1" || len(got.Entries) != 12 {
 		t.Fatalf("leaf %q, %d entries", got.LeafID, len(got.Entries))
 	}
 	e := got.Entries
@@ -52,6 +55,15 @@ func TestTrimEntries(t *testing.T) {
 	}
 	if e[8].Mark != nil {
 		t.Errorf("other custom entry has a mark: %+v", e[8])
+	}
+	if g := e[9]; g.Mode != "goal" || g.Goal == nil || g.Goal.Objective != "Ship it" || g.Goal.Status != "budget-limited" || g.Goal.TokensUsed != 700 || g.Goal.TokenBudget == nil || *g.Goal.TokenBudget != 600 {
+		t.Errorf("goal mode change: %+v %+v", g, g.Goal)
+	}
+	if g := e[10]; g.Mode != "none" || g.Goal != nil {
+		t.Errorf("mode change without a goal: %+v", g)
+	}
+	if g := e[11]; g.Goal == nil || *g.Goal != (GoalRecord{Objective: "Ship it", Status: "complete", TokensUsed: 900, TimeUsedSeconds: 4}) {
+		t.Errorf("goal completed: %+v", g)
 	}
 	// The trimmed entries carry no content.
 	b, _ := json.Marshal(got)

@@ -19,7 +19,9 @@
 //   - "ask" (at the start): an `ask` call with a question
 //   - "plan" (at the start): a `todo` list made and advanced over three calls,
 //     leaving two tasks open; then "finish the plan" closes them
-//   - a message with images: "I got N image(s)." and its text
+//   - an active goal (omp offers the `goal` tool): a step (a `bash` echo) for
+//     each of omp's hidden continuations, then a `goal` call completing it at
+//     the Nth ("N rounds" in the objective, else 3); "slowly" in it slows them
 //   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
 //     an inline data: image and a web image (shown as a link, never fetched)
 //   - anything else: a streamed Markdown answer, preceded by streamed
@@ -192,6 +194,74 @@ func planReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	return reply{text: answer, slow: slow}, true
 }
 
+var (
+	objectiveRe = regexp.MustCompile(`(?s)<objective>\s*(.*?)\s*</objective>`)
+	roundsRe    = regexp.MustCompile(`(\d+) rounds?`)
+)
+
+// goalReply works on an active goal, once the goal tool is offered. For each
+// of omp's hidden continuations it runs a step, a `bash` call echoing it (omp
+// stops continuing a goal whose turn made no new tool call), then says the
+// step is done; at the Nth ("N rounds" in the objective, else 3) it calls
+// `goal({op:"complete"})` instead, and closes with a line once omp took the
+// tool away. The budget-limit steer gets a wrap-up line. ok is false outside
+// a goal.
+func goalReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	last := req.Messages[len(req.Messages)-1]
+	if last.Role == "tool" && len(req.Messages) > 1 {
+		for _, c := range req.Messages[len(req.Messages)-2].ToolCalls {
+			if c.Function.Name == "goal" {
+				return reply{text: "The goal is complete."}, true
+			}
+		}
+	}
+	if !offered["goal"] {
+		return reply{}, false
+	}
+	if last.Role == "user" && strings.Contains(contentText(last.Content), "Active goal token budget reached.") {
+		return reply{text: "The token budget ran out: I stop here, with the next step still open."}, true
+	}
+	// The continuation this turn answers, and how many of this objective's
+	// came before it (a session may hold earlier goals).
+	turn := -1
+	for i, m := range req.Messages {
+		if m.Role == "user" && strings.Contains(contentText(m.Content), "Continue active goal.") {
+			turn = i
+		}
+	}
+	if turn < 0 {
+		return reply{}, false
+	}
+	objectiveOf := func(m chatMessage) string {
+		if m := objectiveRe.FindStringSubmatch(contentText(m.Content)); m != nil {
+			return m[1]
+		}
+		return ""
+	}
+	objective := objectiveOf(req.Messages[turn])
+	step := 0
+	for _, m := range req.Messages[:turn+1] {
+		if m.Role == "user" && strings.Contains(contentText(m.Content), "Continue active goal.") && objectiveOf(m) == objective {
+			step++
+		}
+	}
+	rounds := 3
+	if m := roundsRe.FindStringSubmatch(objective); m != nil {
+		fmt.Sscan(m[1], &rounds)
+	}
+	slow := strings.Contains(strings.ToLower(objective), "slowly")
+	if last.Role == "tool" {
+		return reply{text: fmt.Sprintf("Step %d of %d done.", step, rounds), slow: slow}, true
+	}
+	if last.Role != "user" || turn != len(req.Messages)-1 {
+		return reply{}, false
+	}
+	if step >= rounds {
+		return reply{tool: "goal", slow: slow, args: map[string]any{"op": "complete"}}, true
+	}
+	return reply{tool: "bash", slow: slow, args: map[string]any{"command": fmt.Sprintf("echo step %d of %d", step, rounds)}}, true
+}
+
 // summaryRequest tells omp's compaction and handoff requests: their last
 // message asks for a summary in a format with a "## Goal" section. (After a
 // compaction, earlier messages carry such a summary too.)
@@ -219,6 +289,9 @@ func script(req chatRequest) reply {
 		return reply{text: summaryAnswer}
 	}
 	if rep, ok := planReply(req, offered); ok {
+		return rep
+	}
+	if rep, ok := goalReply(req, offered); ok {
 		return rep
 	}
 	text := contentText(last.Content)

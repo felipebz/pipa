@@ -13,6 +13,7 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
   import { markText } from '../lib/context'
+  import { CONTINUATION } from '../lib/goal'
 
   let {
     msg,
@@ -72,6 +73,8 @@
 
 {#if msg.mark}
   <div class="mark" role="separator"><span>{markText(msg.mark)}</span></div>
+{:else if msg.role === 'custom' && msg.customType === CONTINUATION}
+  <div class="mark cont" role="separator"><span>↻ {t('goal.continued')}</span></div>
 {:else if msg.role === 'user' && msg.attribution === 'agent'}
   <details class="sys">
     <summary>{t('message.internal')}</summary>
@@ -179,6 +182,10 @@
     content: '';
     flex: 1;
     border-top: 1px solid var(--border);
+  }
+  .mark.cont {
+    margin: 8px 0;
+    opacity: 0.7;
   }
   .uactions {
     display: flex;

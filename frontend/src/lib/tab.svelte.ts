@@ -10,6 +10,7 @@ import { AttentionTracker, type AttentionEvent, type AttentionKind } from './att
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import { parseContextReport, type ContextReport } from './context'
+import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import type { Msg } from './transcript'
 
 /** Tools that may change files: their end reads the repository's changes again. */
@@ -139,6 +140,12 @@ export class TabState {
   todoHidden = $state(false)
   /** the todo panel shows one line */
   todoCollapsed = $state(false)
+  /** omp's goal for the session, null without one */
+  goal = $state.raw<GoalState | null>(null)
+  /** a goal command (create, pause, resume, drop) is on its way */
+  goalBusy = $state(false)
+  /** a completed goal's divider: it goes in when the goal's last turn ends, where omp records it */
+  private goalDone: GoalMark | null = null
   private cancelTodoHide = () => {}
   /** what changed in the tab's git repository; null until first read */
   changes = $state.raw<ChangeList | null>(null)
@@ -178,12 +185,17 @@ export class TabState {
     this.state = state ?? {}
     this.profile = profile
     this.setTodos(phasesFrom(this.state.todoPhases), false)
+    this.goal = goalFrom(this.state.goal)
   }
 
   get title(): string {
     if (this.state?.sessionName) return this.state.sessionName
     const first = this.transcript.messages.find((m) => m.role === 'user')
     if (first) return truncate(mentionText(contentText(first.content), first.mentions).split('\n')[0], 48)
+    // A conversation that is all goal turns: its objective.
+    const mark = this.transcript.messages.find((m) => m.mark?.kind === 'goal')?.mark
+    const objective = this.goal?.goal.objective ?? (mark?.kind === 'goal' ? mark.objective : '')
+    if (objective) return truncate(objective.split('\n')[0], 48)
     return t('tab.newConversation')
   }
 
@@ -254,14 +266,19 @@ export class TabState {
     } finally {
       this.loading = false
     }
-    // Shakes are in the entries only: their dividers go after the messages they followed.
+    // Shakes and goal changes are in the entries only: their dividers go after
+    // the messages they followed.
     await entries
     const marks = this.tree.marksAfter()
     if (marks.size) {
-      insertMarks(this.transcript, (m) => {
-        const id = this.tree.entryOf(m)
-        return id ? marks.get(id) : undefined
-      })
+      insertMarks(
+        this.transcript,
+        (m) => {
+          const id = this.tree.entryOf(m)
+          return id ? marks.get(id) : undefined
+        },
+        marks.get(''),
+      )
     }
     void this.refresh(true)
   }
@@ -408,6 +425,7 @@ export class TabState {
       }
       this.busy = !!this.state?.isStreaming || this.state?.isSettled === false
       this.setTodos(phasesFrom(this.state?.todoPhases), !load)
+      this.setGoal(goalFrom(this.state?.goal), false)
     } catch {
       /* tab may be closing */
     }
@@ -442,6 +460,52 @@ export class TabState {
     if (!this.todos.length || !closed(this.todos)) return
     this.cancelTodoHide()
     this.todoHidden = true
+  }
+
+  /**
+   * Takes omp's goal state. Seen live, a change leaves its divider (a
+   * completion's waits for the turn to end); a dropped goal is gone.
+   */
+  private setGoal(next: GoalState | null, live: boolean) {
+    const mark = live ? goalChange(this.goal, next) : null
+    if (mark?.status === 'complete') this.goalDone = mark
+    else if (mark) addMark(this.transcript, mark)
+    this.goal = next?.goal.status === 'dropped' ? null : next
+  }
+
+  /** Why a goal cannot be set now, or null. */
+  get goalBlock(): string | null {
+    if (this.blocked) return t('goal.closed')
+    if (this.goal) return t('goal.exists')
+    if (this.tree.mode === 'plan') return t('goal.plan')
+    return null
+  }
+
+  /** Sets a goal: the agent starts on it at once, or after the reply in progress. */
+  async createGoal(objective: string, tokenBudget?: number): Promise<boolean> {
+    if (this.goalBlock || !objective.trim()) return false
+    return this.goalCommand({ op: 'create', objective: objective.trim(), ...(tokenBudget ? { token_budget: tokenBudget } : {}) })
+  }
+
+  /**
+   * Runs omp's goal command. Its answer may come before or after the
+   * goal_updated it caused; a drop's (no goal) is left to that frame, which
+   * carries the dropped goal for the divider.
+   */
+  async goalCommand(params: { op: 'create' | 'pause' | 'resume' | 'drop'; objective?: string; token_budget?: number }): Promise<boolean> {
+    if (this.blocked) return false
+    this.goalBusy = true
+    try {
+      const r = (await call(this.id, 'goal', params)) as { state?: unknown } | null
+      const next = goalFrom(r?.state)
+      if (next) this.setGoal(next, true)
+      return true
+    } catch (e) {
+      this.toast('error', t('goal.failed', { error: errorText(e) }))
+      return false
+    } finally {
+      this.goalBusy = false
+    }
   }
 
   /** Replaces the todo list with the user's edit; not while the agent works, which would race it. */
@@ -607,6 +671,10 @@ export class TabState {
       case 'agent_end':
         this.looping = false
         if (frame.isTerminal !== false || frame.yielded) settle(this.transcript)
+        if (this.goalDone) {
+          addMark(this.transcript, this.goalDone)
+          this.goalDone = null
+        }
         void this.refresh()
         break
       case 'prompt_result':
@@ -629,9 +697,13 @@ export class TabState {
       case 'model_changed':
       case 'thinking_level_changed':
       case 'session_info_update':
-      case 'goal_updated':
         void this.refresh()
         break
+      case 'goal_updated': {
+        const g = frame.goal
+        this.setGoal(goalFrom(frame.state ?? (g ? { enabled: g.status === 'active' || g.status === 'budget-limited', mode: 'active', goal: g } : null)), true)
+        break
+      }
       case 'available_commands_update':
         this.commands = frame.commands ?? []
         break

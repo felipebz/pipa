@@ -12,6 +12,8 @@ export interface AttentionEvent {
   approval?: boolean
   /** error: omp stopped for good */
   stopped?: boolean
+  /** done: the turn ended a goal, completed or out of budget */
+  goal?: 'complete' | 'budget-limited'
 }
 
 export interface NotifySettings {
@@ -31,6 +33,12 @@ export class AttentionTracker {
   private turnDone = false
   private asked = new Set<string>()
   private closed = false
+  /** the session's goal as omp last reported it */
+  private goal: { id: string; status: string; enabled: boolean } | null = null
+  /** the goal just completed or ran out of budget: the next end says so */
+  private goalNews: AttentionEvent['goal']
+  /** a turn ended with the goal active: omp continues it, and the session settling is the end */
+  private goalEnd = false
 
   /** The user sent a prompt: what ends it is a new event. */
   sent() {
@@ -46,17 +54,37 @@ export class AttentionTracker {
     switch (f.type) {
       case 'agent_start':
         this.turnDone = false
+        this.goalEnd = false
         return null
+      case 'goal_updated': {
+        const g = f.state?.goal ?? f.goal
+        if ((g?.status === 'complete' || g?.status === 'budget-limited') && this.goal && this.goal.id === g.id && this.goal.status !== g.status) this.goalNews = g.status
+        this.goal = g ? { id: g.id, status: g.status, enabled: f.state ? !!f.state.enabled : g.status === 'active' } : null
+        return null
+      }
+      case 'session_settled':
+        if (!this.goalEnd || this.turnDone) return null
+        this.goalEnd = false
+        this.turnDone = true
+        return { kind: 'done', detail: '' }
       case 'agent_end': {
         // Older runtimes omit yielded: their terminal ends are yields.
         const yielded = f.yielded ?? f.isTerminal !== false
         // Waiting on subagents or background jobs: their results wake the agent again.
         if (!yielded || f.awaitingAsyncWork || this.turnDone) return null
-        this.turnDone = true
         const last = [...(f.messages ?? [])].reverse().find((m: any) => m?.role === 'assistant')
+        const stopped = last?.stopReason === 'aborted' || last?.stopReason === 'error'
+        // An active goal goes on with a turn of its own: the session settling ends it.
+        if (!stopped && this.goal?.enabled && this.goal.status === 'active') {
+          this.goalEnd = true
+          return null
+        }
+        this.turnDone = true
         if (last?.stopReason === 'aborted') return null
         if (last?.stopReason === 'error') return { kind: 'error', detail: last.errorMessage ?? '' }
-        return { kind: 'done', detail: '' }
+        const goal = this.goalNews
+        this.goalNews = undefined
+        return goal ? { kind: 'done', detail: '', goal } : { kind: 'done', detail: '' }
       }
       case 'prompt_result':
         if (f.status === 'aborted') {
