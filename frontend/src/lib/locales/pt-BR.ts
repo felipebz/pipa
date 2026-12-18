@@ -382,6 +382,8 @@ const ptBR: Record<Key, string> = {
   'goal.mark.dropped': 'Objetivo largado: {objective}',
   'btw.chip': 'Paralela',
   'btw.hint': 'Perguntas paralelas sobre a conversa, sem interrompê-la (/btw)',
+  'btw.fromAside': 'da conversa paralela',
+  'btw.fromAsideHint': 'Passado das perguntas paralelas: abri-las',
   'btw.title': 'Perguntas paralelas',
   'btw.topics': 'Todos os tópicos',
   'btw.close': 'Fechar perguntas paralelas',

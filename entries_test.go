@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,21 @@ func TestTrimEntries(t *testing.T) {
 	b, _ := json.Marshal(got)
 	if strings.Contains(string(b), "AAAA") || strings.Contains(string(b), "thinking") {
 		t.Errorf("content leaked: %s", b)
+	}
+}
+
+// A message the /btw panel passed to the conversation starts a turn as a
+// prompt does: it carries the role and timestamp get_messages gives it.
+func TestTrimEntriesBtwInject(t *testing.T) {
+	raw := json.RawMessage(`{"leafId":"c1","entries":[
+		{"type":"custom_message","id":"c1","parentId":"a1","timestamp":"2026-01-01T00:00:12.345Z","customType":"btw-inject","content":[{"type":"text","text":"Pause and\n check the tests"},{"type":"image","data":"AAAA","mimeType":"image/png"}],"display":true,"attribution":"user"}
+	]}`)
+	got, err := trimEntries(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := EntrySummary{ID: "c1", ParentID: "a1", Type: "custom_message", Time: "2026-01-01T00:00:12.345Z", Role: "custom", MsgTime: 1767225612345, Attribution: "user", CustomType: "btw-inject", Text: "Pause and check the tests", Images: 1}
+	if len(got.Entries) != 1 || !reflect.DeepEqual(got.Entries[0], want) {
+		t.Errorf("got %+v", got.Entries)
 	}
 }

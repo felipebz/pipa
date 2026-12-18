@@ -2,7 +2,7 @@
 // conversation needs from it: which entry a transcript message is, the other
 // branches at a prompt, and the newest point of each branch.
 
-import { markOf, type Mark } from './transcript'
+import { BTW_INJECT, markOf, type Mark } from './transcript'
 import { goalMarks, type GoalRecord } from './goal'
 
 /** An entry as the Go side trims it (EntrySummary). */
@@ -16,6 +16,8 @@ export interface Entry {
   /** message timestamp in ms, the one get_messages carries */
   msgTime?: number
   attribution?: string
+  /** a custom message entry's type (btw-inject) */
+  customType?: string
   text?: string
   images?: number
   targetId?: string
@@ -49,9 +51,15 @@ export interface Siblings {
   index: number
 }
 
-/** A prompt the user wrote, not one omp or an extension made on their behalf. */
+/** A prompt the user wrote or passed from /btw, not one omp or an extension made on their behalf. */
 function isPrompt(e: Entry | undefined): boolean {
+  if (e?.type === 'custom_message') return e.customType === BTW_INJECT && e.attribution === 'user'
   return e?.type === 'message' && e.role === 'user' && e.attribution !== 'agent'
+}
+
+/** An entry the conversation shows as a message: a message, or a request from /btw. */
+function isMessage(e: Entry | undefined): boolean {
+  return e?.type === 'message' || (e?.type === 'custom_message' && isPrompt(e))
 }
 
 export class SessionTree {
@@ -71,7 +79,7 @@ export class SessionTree {
         if (e.label) this.labels.set(e.targetId, e.label)
         else this.labels.delete(e.targetId)
       }
-      if (e.type === 'message' && e.role && e.msgTime != null) {
+      if (isMessage(e) && e.role && e.msgTime != null) {
         const k = `${e.role}:${e.msgTime}`
         this.byMessage.set(k, [...(this.byMessage.get(k) ?? []), e.id])
       }
@@ -114,7 +122,7 @@ export class SessionTree {
     const found: { pos: number; at: string; mark: Mark }[] = []
     path.forEach((e, pos) => {
       if (!e.mark || !e.anchor) return
-      const at = this.byId.get(e.anchor)?.type === 'message' ? e.anchor : this.messageParent(e.anchor)
+      const at = isMessage(this.byId.get(e.anchor)) ? e.anchor : this.messageParent(e.anchor)
       if (at) found.push({ pos, at, mark: markOf(e.mark) })
     })
     for (const { at: pos, mark } of goalMarks(path)) found.push({ pos, at: this.messageParent(path[pos].id), mark })
@@ -135,7 +143,7 @@ export class SessionTree {
   /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */
   private messageParent(id: string): string {
     for (let p = this.byId.get(id)?.parentId; p; p = this.byId.get(p)?.parentId) {
-      if (this.byId.get(p)?.type === 'message') return p
+      if (isMessage(this.byId.get(p))) return p
     }
     return ''
   }
@@ -217,7 +225,7 @@ export class SessionTree {
   private row(id: string, depth: number): Omit<TreeRow, 'start'> | null {
     const e = this.byId.get(id)!
     let kind: TreeRow['kind']
-    if (e.type === 'message' && e.role === 'user') kind = 'user'
+    if ((e.type === 'message' && e.role === 'user') || (e.type === 'custom_message' && isPrompt(e))) kind = 'user'
     else if (e.type === 'message' && e.role === 'assistant' && (e.text || id === this.leafId)) kind = 'assistant'
     else if (e.type === 'branch_summary') kind = 'summary'
     else if (e.type === 'compaction') kind = 'compaction'

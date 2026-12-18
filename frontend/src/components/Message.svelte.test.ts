@@ -12,6 +12,8 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
 
 import Message from './Message.svelte'
 import { newTranscript, type Msg } from '../lib/transcript'
+import { SessionTree } from '../lib/branches'
+import type { TabState } from '../lib/tab.svelte'
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -46,4 +48,55 @@ test('no indicator once the last block shows something, or the reply ended', () 
   expect(typing([{ type: 'toolCall', id: 'c1', name: 'read', partialJson: '{"pa' }])).toBe(false)
   unmount(app!)
   expect(typing([{ type: 'thinking', thinking: '' }], false)).toBe(false)
+})
+
+// A request passed from /btw: a bubble of its own on the user's side, which
+// starts a turn as a prompt does (retry, fork, branches) but is not edited.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8Dwn4GBgeE/AwMAG/sE/MH+itMAAAAASUVORK5CYII='
+function request(content: unknown, tab?: Partial<TabState>) {
+  const msg: Msg = { key: 'c1', role: 'custom', customType: 'btw-inject', attribution: 'user', display: true, timestamp: 3000, streaming: false, content }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab: tab as TabState } })
+  flushSync()
+}
+const tree = new SessionTree(
+  [
+    { id: 'u1', type: 'message', time: '1', role: 'user', msgTime: 1000, attribution: 'user' },
+    { id: 'a1', parentId: 'u1', type: 'message', time: '2', role: 'assistant', msgTime: 2000 },
+    { id: 'c1', parentId: 'a1', type: 'custom_message', time: '3', role: 'custom', msgTime: 3000, attribution: 'user', customType: 'btw-inject' },
+    { id: 'u2', parentId: 'a1', type: 'message', time: '4', role: 'user', msgTime: 4000, attribution: 'user' },
+  ],
+  'c1',
+)
+
+test('a request from /btw shows its label and Markdown, never as a notice', () => {
+  request('Check `src/app.go` and **then** the tests.')
+  expect(document.querySelector('.sys')).toBeNull()
+  expect(document.querySelector('.prompt.btw .from')?.textContent).toContain('btw.fromAside')
+  expect(document.querySelector('.prompt.btw strong')?.textContent).toBe('then')
+  expect(document.querySelector('.prompt.btw .shots')).toBeNull()
+})
+
+test('its images show below the text, as a prompt’s do', () => {
+  request([
+    { type: 'text', text: 'Look at this' },
+    { type: 'image', data: PNG, mimeType: 'image/png' },
+  ])
+  expect(document.querySelector('.prompt.btw .md')?.textContent?.trim()).toBe('Look at this')
+  const img = document.querySelector<HTMLImageElement>('.prompt.btw .shots.below img')
+  expect(img?.src).toBe(`data:image/png;base64,${PNG}`)
+})
+
+test('in a tab: the label opens the /btw panel, and it retries, forks and switches branches without an edit', () => {
+  const tab = { tree, branchBlock: null, sideRequest: null, retry: vi.fn(), switchBranch: vi.fn() } as unknown as TabState
+  request('Pause and check the tests', tab)
+  ;(document.querySelector('.prompt.btw button.from') as HTMLElement).click()
+  expect(tab.sideRequest).toBe('btw')
+  const actions = [...document.querySelectorAll('.uactions .hover button')].map((b) => b.textContent)
+  expect(actions).toEqual(['branch.retry', 'branch.fork'])
+  ;(document.querySelectorAll('.uactions .hover button')[0] as HTMLElement).click()
+  expect(tab.retry).toHaveBeenCalledOnce()
+  // The retried prompt is the other branch at the same reply.
+  expect(document.querySelector('.sibs')?.textContent).toContain('1/2')
+  ;(document.querySelector('.sibs button[aria-label="branch.next"]') as HTMLElement).click()
+  expect(tab.switchBranch).toHaveBeenCalledWith('u2')
 })

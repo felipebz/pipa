@@ -1,5 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity'
-import type { Msg } from './transcript'
+import { startsTurn, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 
 /**
@@ -87,7 +87,7 @@ export function plainText(msg: Msg): string {
  */
 export function estimateHeight(msg: Msg): number {
   if (!Array.isArray(msg.content)) return 60
-  let h = msg.role === 'user' ? 48 : 16
+  let h = startsTurn(msg) ? 48 : 16
   for (const b of msg.content) {
     if (b?.type === 'text' && b.text) {
       let code = false

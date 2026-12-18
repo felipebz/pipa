@@ -5,7 +5,7 @@ import { TabState, TODO_HIDE_MS } from './tab.svelte'
 import type { AttentionEvent } from './attention'
 import { CONTINUATION } from './goal'
 import { injectOf, latestTurn, turnsOf } from './btw'
-import { markKind, newTranscript, type ContextMark, type Mark } from './transcript'
+import { isBtwInject, markKind, newTranscript, startsTurn, type ContextMark, type Mark } from './transcript'
 import { modesOf } from './context'
 import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
@@ -584,6 +584,33 @@ test('edits, retries and branch switches reload the branch they move to', async 
   const second = tab.tree.entryOf(tab.transcript.messages.filter((m) => m.role === 'user')[1])!
   expect(tab.tree.siblings(second)).toMatchObject({ index: 0 })
   expect(tab.tree.siblings(second).ids).toHaveLength(4)
+})
+
+test('a request passed from /btw starts a turn: it branches and retries as a prompt', async () => {
+  // The session ends at a request omp's TUI passed from /btw (text and an
+  // image); it is retried, and the branches are switched back to it.
+  const turns = (tab: TabState) => tab.transcript.messages.filter(startsTurn).map((m) => `${m.role}: ${contentText(m.content)}`)
+  const seen: string[][] = []
+  const tab = await play('reopen-btw-inject', (tab, l) => {
+    if ((l.pipa === 'response' && l.command === 'get_messages') || l.type === 'agent_end') seen.push(turns(tab))
+  })
+  const btw = 'custom: Pause and check the failing test in `src/app.go` first.'
+  // reopened, back before it, retried and answered, switched back
+  expect(seen).toEqual([['user: hello', btw], ['user: hello'], ['user: hello', 'user: Pause and check the failing test in `src/app.go` first.'], ['user: hello', btw]])
+  // Retrying sent its text and image as a prompt.
+  const sent = recording('reopen-btw-inject').find((l) => l.pipa === 'sent' && l.command === 'prompt')!
+  expect(sent.params?.message).toBe('Pause and check the failing test in `src/app.go` first.')
+  expect((sent.params?.images as unknown[]).length).toBe(1)
+  const request = tab.transcript.messages.find(isBtwInject)!
+  expect(request.content.filter((b: { type: string }) => b.type === 'image')).toHaveLength(1)
+  const entry = tab.tree.entryOf(request)!
+  expect(tab.tree.siblings(entry)).toMatchObject({ index: 0 })
+  expect(tab.tree.siblings(entry).ids).toHaveLength(2)
+  expect(tab.tree.rows().filter((r) => r.kind === 'user').map((r) => r.text)).toEqual([
+    'hello',
+    'Pause and check the failing test in `src/app.go` first.',
+    'Pause and check the failing test in `src/app.go` first.',
+  ])
 })
 
 test('reopen loads the saved transcript', async () => {

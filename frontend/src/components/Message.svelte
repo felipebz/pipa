@@ -16,6 +16,7 @@
   import { svc, errorText } from '../lib/bridge'
   import { markText } from '../lib/context'
   import { CONTINUATION } from '../lib/goal'
+  import { isBtwInject, startsTurn } from '../lib/transcript'
 
   let {
     msg,
@@ -56,14 +57,14 @@
 
   // Branching: the session entry of this message, the other branches at a prompt,
   // and the prompt an answer came from.
-  const entry = $derived(tab && (msg.role === 'user' || msg.role === 'assistant') && msg.attribution !== 'agent' ? tab.tree.entryOf(msg) : undefined)
-  const sib = $derived(entry && msg.role === 'user' ? tab!.tree.siblings(entry) : null)
+  const entry = $derived(tab && (startsTurn(msg) || (msg.role === 'assistant' && msg.attribution !== 'agent')) ? tab.tree.entryOf(msg) : undefined)
+  const sib = $derived(entry && startsTurn(msg) ? tab!.tree.siblings(entry) : null)
   const block = $derived(tab?.branchBlock ?? null)
   const origin = $derived.by(() => {
     if (!tab || msg.role !== 'assistant') return undefined
     const list = transcript.messages
     for (let i = list.indexOf(msg) - 1; i >= 0; i--) {
-      if (list[i].role === 'user' && list[i].attribution !== 'agent') return list[i]
+      if (startsTurn(list[i])) return list[i]
     }
     return undefined
   })
@@ -91,6 +92,25 @@
   <div class="mark" role="separator"><span>{markText(msg.mark)}</span></div>
 {:else if msg.role === 'custom' && msg.customType === CONTINUATION}
   <div class="mark cont" role="separator"><span>↻ {t('goal.continued')}</span></div>
+{:else if isBtwInject(msg)}
+  <!-- A request passed from the /btw panel: it starts a turn as a prompt does. -->
+  <div class="user">
+    <div class="prompt btw">
+      {#if tab}
+        <button class="from" title={t('btw.fromAsideHint')} onclick={() => (tab.sideRequest = 'btw')}>↪ {t('btw.fromAside')}</button>
+      {:else}
+        <div class="from">↪ {t('btw.fromAside')}</div>
+      {/if}
+      {#if contentText(msg.content)}<div class="btw-text selectable"><Markdown text={contentText(msg.content)} /></div>{/if}
+      {#if images.length}<div class="shots" class:below={!!contentText(msg.content)}>
+          {#each images as img, i (i)}
+            <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
+          {/each}
+        </div>{/if}
+    </div>
+  </div>
+  {@render turnActions(false)}
+  {#if viewing}<ImageViewer src={viewing} onClose={() => (viewing = null)} />{/if}
 {:else if msg.role === 'user' && msg.attribution === 'agent'}
   <details class="sys">
     <summary>{t('message.internal')}</summary>
@@ -107,22 +127,7 @@
           </div>{/if}
       </div>
     </div>
-    {#if entry}
-      <div class="uactions">
-        <span class="hover">
-          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.edit(msg)}>{t('branch.edit')}</button>
-          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(msg)}>{t('branch.retry')}</button>
-          <button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>
-        </span>
-        {#if sib && sib.ids.length > 1}
-          <span class="sibs">
-            <button disabled={!!block || sib.index === 0} title={block ?? t('branch.prev')} aria-label={t('branch.prev')} onclick={() => tab!.switchBranch(sib.ids[sib.index - 1])}>‹</button>
-            <span class="faint">{sib.index + 1}/{sib.ids.length}</span>
-            <button disabled={!!block || sib.index === sib.ids.length - 1} title={block ?? t('branch.next')} aria-label={t('branch.next')} onclick={() => tab!.switchBranch(sib.ids[sib.index + 1])}>›</button>
-          </span>
-        {/if}
-      </div>
-    {/if}
+    {@render turnActions(true)}
     {#if viewing}<ImageViewer src={viewing} onClose={() => (viewing = null)} />{/if}
   {/if}
 {:else if msg.role === 'assistant'}
@@ -184,6 +189,26 @@
     <div class="sys-body selectable">{contentText(msg.content)}</div>
   </details>
 {/if}
+
+<!-- Below a turn's start: edit (a typed prompt only), retry and fork on hover, and its branches. -->
+{#snippet turnActions(editable: boolean)}
+  {#if entry}
+    <div class="uactions">
+      <span class="hover">
+        {#if editable}<button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.edit(msg)}>{t('branch.edit')}</button>{/if}
+        <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(msg)}>{t('branch.retry')}</button>
+        <button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>
+      </span>
+      {#if sib && sib.ids.length > 1}
+        <span class="sibs">
+          <button disabled={!!block || sib.index === 0} title={block ?? t('branch.prev')} aria-label={t('branch.prev')} onclick={() => tab!.switchBranch(sib.ids[sib.index - 1])}>‹</button>
+          <span class="faint">{sib.index + 1}/{sib.ids.length}</span>
+          <button disabled={!!block || sib.index === sib.ids.length - 1} title={block ?? t('branch.next')} aria-label={t('branch.next')} onclick={() => tab!.switchBranch(sib.ids[sib.index + 1])}>›</button>
+        </span>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
 
 <style>
   .mark {
@@ -283,6 +308,27 @@
     color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
+  }
+  /* From /btw: the panel's tone, a label on top, the text as Markdown. */
+  .prompt.btw {
+    border-right-color: var(--accent-2);
+    white-space: normal;
+  }
+  .from {
+    display: block;
+    margin-bottom: 2px;
+    font: var(--fs-xs) / 1.4 var(--mono);
+    color: var(--accent-2);
+    text-align: left;
+  }
+  button.from:hover {
+    text-decoration: underline;
+  }
+  .btw-text :global(.md > :first-child) {
+    margin-top: 0;
+  }
+  .btw-text :global(.md > :last-child) {
+    margin-bottom: 0;
   }
   .prompt .code {
     margin: 0.4em 0;

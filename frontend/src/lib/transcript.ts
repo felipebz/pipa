@@ -41,6 +41,19 @@ export interface ContextMark {
   freed?: number
 }
 
+/** The custom message a request passed from the /btw panel to the conversation is. */
+export const BTW_INJECT = 'btw-inject'
+
+/** A request /btw passed to the conversation: it starts a turn as a prompt does. */
+export function isBtwInject(m: { role: string; customType?: string; attribution?: string }): boolean {
+  return m.role === 'custom' && m.customType === BTW_INJECT && m.attribution === 'user'
+}
+
+/** A message that starts a turn of the user's: a prompt they wrote, or a request from /btw. */
+export function startsTurn(m: { role: string; customType?: string; attribution?: string }): boolean {
+  return (m.role === 'user' && m.attribution !== 'agent') || isBtwInject(m)
+}
+
 /** The custom message omp shows a shake or an idle compaction with. */
 export const MARKER = 'idle-compaction-marker'
 

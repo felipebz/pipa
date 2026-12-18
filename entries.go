@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/felipebz/pipa/internal/agent"
@@ -22,6 +23,9 @@ type EntrySummary struct {
 	Role        string `json:"role,omitempty"`
 	MsgTime     int64  `json:"msgTime,omitempty"`
 	Attribution string `json:"attribution,omitempty"`
+	// CustomType belongs to a custom message entry, which get_messages carries
+	// as role "custom" with the entry's timestamp in milliseconds.
+	CustomType string `json:"customType,omitempty"`
 	// Text is the start of the message, summary or custom message text.
 	Text string `json:"text,omitempty"`
 	// Images counts a message's images.
@@ -86,18 +90,19 @@ const entryTextMax = 160
 func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 	var in struct {
 		Entries []struct {
-			ID         string          `json:"id"`
-			ParentID   *string         `json:"parentId"`
-			Type       string          `json:"type"`
-			Timestamp  string          `json:"timestamp"`
-			Message    json.RawMessage `json:"message"`
-			Summary    string          `json:"summary"`
-			Content    json.RawMessage `json:"content"`
-			TargetID   string          `json:"targetId"`
-			Label      *string         `json:"label"`
-			CustomType string          `json:"customType"`
-			Data       json.RawMessage `json:"data"`
-			Mode       string          `json:"mode"`
+			ID          string          `json:"id"`
+			ParentID    *string         `json:"parentId"`
+			Type        string          `json:"type"`
+			Timestamp   string          `json:"timestamp"`
+			Message     json.RawMessage `json:"message"`
+			Summary     string          `json:"summary"`
+			Content     json.RawMessage `json:"content"`
+			TargetID    string          `json:"targetId"`
+			Label       *string         `json:"label"`
+			CustomType  string          `json:"customType"`
+			Attribution string          `json:"attribution"`
+			Data        json.RawMessage `json:"data"`
+			Mode        string          `json:"mode"`
 		} `json:"entries"`
 		LeafID string `json:"leafId"`
 	}
@@ -131,8 +136,13 @@ func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 		case "branch_summary", "compaction":
 			s.Text = clip(e.Summary)
 		case "custom_message":
-			text, _ := contentText(e.Content)
+			var text string
+			text, s.Images = contentText(e.Content)
 			s.Text = clip(text)
+			s.Role, s.CustomType, s.Attribution = "custom", e.CustomType, e.Attribution
+			if t, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
+				s.MsgTime = t.UnixMilli()
+			}
 		case "label":
 			s.TargetID, s.Label = e.TargetID, e.Label
 		case "mode_change":

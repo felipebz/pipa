@@ -1,6 +1,6 @@
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
-import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, type ContextMark, type Transcript } from './transcript'
+import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, isBtwInject, type ContextMark, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
 import { mentionText, type ModelChip } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
@@ -211,7 +211,7 @@ export class TabState {
   get title(): string {
     if (this.dormant) return this.dormant.title || t('tab.newConversation')
     if (this.state?.sessionName) return this.state.sessionName
-    const first = this.transcript.messages.find((m) => m.role === 'user')
+    const first = this.transcript.messages.find((m) => m.role === 'user' || isBtwInject(m))
     if (first) return truncate(mentionText(contentText(first.content), first.mentions).split('\n')[0], 48)
     // A conversation that is all goal turns: its objective.
     const mark = this.transcript.messages.find((m) => m.mark?.kind === 'goal')?.mark
@@ -1131,7 +1131,7 @@ export class TabState {
     const change = this.approvalChange
     this.approvalChange = null
     this.restarting = null
-    const hadMessages = this.transcript.messages.some((m) => m.role === 'user')
+    const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
     this.lostReply = false
     this.state = state ?? {}

@@ -398,6 +398,8 @@ const en = {
   'goal.mark.dropped': 'Objective dropped: {objective}',
   'btw.chip': 'Aside',
   'btw.hint': 'Side questions about the conversation, asked without interrupting it (/btw)',
+  'btw.fromAside': 'from the aside',
+  'btw.fromAsideHint': 'Passed from the side questions: open them',
   'btw.title': 'Side questions',
   'btw.topics': 'All topics',
   'btw.close': 'Close side questions',
