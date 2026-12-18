@@ -5,7 +5,8 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 // The Go service's preferences, and what the dialog asked of it.
 const go = vi.hoisted(() => {
   const calls: [string, unknown?][] = []
-  let prefs = { reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true } }
+  const initial = () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto', command: '' } })
+  let prefs = initial()
   const svc = {
     Preferences: async () => prefs,
     SetPreferences: async (c: Partial<typeof prefs>) => {
@@ -14,8 +15,12 @@ const go = vi.hoisted(() => {
       return prefs
     },
     OpenConfigDir: async () => void calls.push(['OpenConfigDir']),
+    Editors: async () => [
+      { id: 'vscode', name: 'VS Code', available: false },
+      { id: 'zed', name: 'Zed', available: true },
+    ],
   }
-  return { calls, svc, reset: () => (prefs = { reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true } }) }
+  return { calls, svc, reset: () => (prefs = initial()) }
 })
 vi.mock('../lib/bridge', () => ({ svc: go.svc, errorText: String }))
 
@@ -61,7 +66,7 @@ function toggle(input: HTMLInputElement) {
 }
 
 test('the sections switch from the list', async () => {
-  expect([...document.querySelectorAll('.sections .section')].map((b) => b.textContent?.trim())).toEqual(['General', 'Notifications', 'About'])
+  expect([...document.querySelectorAll('.sections .section')].map((b) => b.textContent?.trim())).toEqual(['General', 'Editor', 'Notifications', 'About'])
   expect(heading()).toBe('General')
   section('Notifications').click()
   await settle()
@@ -120,4 +125,30 @@ test('the config folder opens from About', async () => {
   ;([...document.querySelectorAll('.about button')].find((b) => b.textContent === 'Open folder') as HTMLElement).click()
   await settle()
   expect(go.calls).toEqual([['OpenConfigDir']])
+})
+
+test('the editor: automatic names what it found, a preset or a custom command is saved', async () => {
+  section('Editor').click()
+  await settle()
+  const select = document.getElementById('set-editor') as HTMLSelectElement
+  expect([...select.options].map((o) => o.textContent)).toEqual(['Automatic (Zed)', 'VS Code (not found)', 'Zed', 'Custom'])
+  expect(select.value).toBe('auto')
+  expect(document.getElementById('set-editor-command')).toBeNull()
+
+  select.value = 'zed'
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  select.value = 'custom'
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  const command = document.getElementById('set-editor-command') as HTMLInputElement
+  command.value = 'hx {file}:{line}'
+  command.dispatchEvent(new Event('input', { bubbles: true }))
+  command.dispatchEvent(new Event('change', { bubbles: true }))
+  await settle()
+  expect(go.calls).toEqual([
+    ['SetPreferences', { editor: { preset: 'zed', command: '' } }],
+    ['SetPreferences', { editor: { preset: 'custom', command: '' } }],
+    ['SetPreferences', { editor: { preset: 'custom', command: 'hx {file}:{line}' } }],
+  ])
 })

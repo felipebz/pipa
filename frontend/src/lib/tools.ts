@@ -151,6 +151,38 @@ export function withoutSelector(path: string): string {
   return path.replace(/:(?:raw|[-+\d,]+)(?::raw)?$/, '')
 }
 
+/** The first line a read's selector starts at (`a.cs:50-60` reads from 50); 1 without one or for the last lines (`:-60`). */
+export function selectorLine(path: string): number {
+  const m = /:(\d+)[-+,\d]*(?::raw)?$/.exec(path)
+  return m ? Number(m[1]) : 1
+}
+
+/**
+ * The line in the new file a diff line stands for: its own number for a
+ * kept or added line; a removed line is where the next kept or added line
+ * now is. Undefined where the diff gives no numbers.
+ */
+export function newLineAt(lines: DiffLine[], i: number): number | undefined {
+  for (let j = i; j < lines.length; j++) {
+    const l = lines[j]
+    if (l.kind === '@') break
+    if (l.kind !== '-' && l.num) return Number(l.num)
+  }
+  // removed at the end: just after the last line before them
+  for (let j = i - 1; j >= 0; j--) {
+    const l = lines[j]
+    if (l.kind === '@') break
+    if (l.kind !== '-' && l.num) return Number(l.num) + 1
+  }
+  return lines[i]?.kind === '-' && lines[i].num ? Number(lines[i].num) : undefined
+}
+
+/** Where an edit's diff first changes the file, in the new file. */
+export function firstChange(lines: DiffLine[] | null): number | undefined {
+  const i = lines?.findIndex((l) => l.kind === '+' || l.kind === '-') ?? -1
+  return i >= 0 ? newLineAt(lines!, i) : undefined
+}
+
 export function resultText(r: any): string {
   if (!r) return ''
   if (typeof r === 'string') return r
@@ -257,7 +289,7 @@ export interface FindPath {
 
 export interface FindHit extends FindPath {
   score: number
-  ranges: { lines: string; snippet: string }[]
+  ranges: { start?: number; lines: string; snippet: string }[]
   /** lines omp judged */
   seen: number
   /** omp judged only part of the file */
@@ -296,7 +328,7 @@ export function findResult(d: FindDetails | undefined): FindResult | undefined {
   const hits = d.hits.map((h) => ({
     ...place(h.rel ?? ''),
     score: h.contentScore ?? 0,
-    ranges: (h.ranges ?? []).map((r) => ({ lines: r.start === r.end ? `${r.start}` : `${r.start}-${r.end}`, snippet: r.snippet ?? '' })),
+    ranges: (h.ranges ?? []).map((r) => ({ start: r.start, lines: r.start === r.end ? `${r.start}` : `${r.start}-${r.end}`, snippet: r.snippet ?? '' })),
     seen: h.linesSeen ?? 0,
     partial: !!h.truncated,
   }))

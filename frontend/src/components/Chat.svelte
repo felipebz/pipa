@@ -3,6 +3,7 @@
   import { fade } from 'svelte/transition'
   import type { TabState } from '../lib/tab.svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { conversationFiles } from '../lib/open'
   import { approvalWaits, type ApprovalWaits } from '../lib/permission'
   import { t } from '../lib/i18n.svelte'
   import MessageList from './MessageList.svelte'
@@ -13,7 +14,7 @@
   import Tail from './Tail.svelte'
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
-  setContext<ConversationLinks>(conversationLinks, { cwd: () => tab.cwd, fail: (m) => tab.toast('error', m) })
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, (id) => tab.awaitingApproval.has(id))
 
   let scroller = $state<HTMLDivElement>()

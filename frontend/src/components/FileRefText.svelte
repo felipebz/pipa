@@ -1,0 +1,48 @@
+<script lang="ts">
+  // Text with the files it names at a line (compiler errors, test failures)
+  // as links to open them there; only those the Go side finds become links.
+  import { getContext } from 'svelte'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { findFileRefs, type FoundRef } from '../lib/filerefs'
+  import { t } from '../lib/i18n.svelte'
+
+  let { text }: { text: string } = $props()
+  const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
+  // Output can be long: the first references are enough to act on.
+  const refs = $derived(conversation ? findFileRefs(text).slice(0, 200) : [])
+  let files = $state<Set<string>>(new Set())
+  $effect(() => {
+    const paths = refs.map((r) => r.path)
+    if (!paths.length) return
+    let stale = false
+    void conversation!.existing(paths).then((found) => !stale && (files = found))
+    return () => (stale = true)
+  })
+  const parts = $derived.by(() => {
+    const out: (string | FoundRef)[] = []
+    let at = 0
+    for (const r of refs) {
+      if (!files.has(r.path)) continue
+      out.push(text.slice(at, r.index), r)
+      at = r.index + r.length
+    }
+    out.push(text.slice(at))
+    return out
+  })
+</script>
+
+{#each parts as p, i (i)}{#if typeof p === 'string'}{p}{:else}<button class="ref" title={t('editor.openHint')} onclick={(e) => conversation!.open(p.path, p, e)}>{text.slice(p.index, p.index + p.length)}</button>{/if}{/each}
+
+<style>
+  .ref {
+    font: inherit;
+    color: inherit;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  .ref:hover {
+    color: var(--accent);
+    text-decoration-style: solid;
+  }
+</style>

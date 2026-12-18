@@ -13,6 +13,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 
 - Multiple conversations open at once, each backed by its own `omp` process.
 - Reopens the tabs from the last run.
+- Files the conversation names (tool cards, diffs, inline code, compiler errors) open in your editor at their line.
 - Browse and resume sessions saved by omp, filtered by folder (like `omp --resume`); the list follows changes on disk.
 - Search the messages of saved conversations from the list's filter.
 - Streaming chat with reasoning and Markdown with syntax highlighting.

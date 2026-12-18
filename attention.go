@@ -101,4 +101,3 @@ func (s *OmpService) SetPending(n int) {
 	s.win.SetTitle(title)
 	s.notes.badge(n)
 }
-

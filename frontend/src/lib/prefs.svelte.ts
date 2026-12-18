@@ -3,12 +3,20 @@
 import { svc } from './bridge'
 import { defaultNotifySettings, type NotifySettings } from './attention'
 
+export interface EditorChoice {
+  /** auto, a preset's id, or custom */
+  preset: string
+  /** custom: the program and its arguments, with {file}, {line} and {col} */
+  command?: string
+}
+
 export interface Preferences {
   reopenTabs: boolean
   notify: NotifySettings
+  editor: EditorChoice
 }
 
-export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings } })
+export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' } })
 
 export async function loadPrefs() {
   Object.assign(prefs, await svc.Preferences())

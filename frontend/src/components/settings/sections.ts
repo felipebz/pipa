@@ -4,6 +4,7 @@ import type { Component } from 'svelte'
 import type { AppInfo } from '../../lib/bridge'
 import type { Key } from '../../lib/i18n.svelte'
 import General from './General.svelte'
+import Editor from './Editor.svelte'
 import Notifications from './Notifications.svelte'
 import About from './About.svelte'
 
@@ -19,6 +20,7 @@ export interface SettingsSection {
 
 export const SECTIONS: SettingsSection[] = [
   { id: 'general', label: 'settings.general', component: General },
+  { id: 'editor', label: 'settings.editor', component: Editor },
   { id: 'notifications', label: 'settings.notifications', component: Notifications },
   { id: 'about', label: 'settings.about', component: About },
 ]

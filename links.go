@@ -43,12 +43,16 @@ func (s *OmpService) OpenPath(base, target string) error {
 
 // ReadImage reads an image a reply shows inline (<img src="...">): target
 // as in OpenPath. The result is a DroppedImage, with Error set when the file
-// is missing, too large or not an image. SVG is taken by its extension, as
+// is missing, too large, not an image or on the network. SVG is taken by its extension, as
 // content sniffing reads it as XML.
 func (s *OmpService) ReadImage(base, target string) DroppedImage {
 	path, err := resolveLink(base, target)
 	if err != nil {
 		return DroppedImage{Name: target, Error: "unreadable"}
+	}
+	// A reply shows its images with no click: a network path is never read.
+	if networkPath(target, path) {
+		return DroppedImage{Name: target, Error: "network"}
 	}
 	img := readDropped([]string{path})[0]
 	if img.Error == "notImage" && strings.EqualFold(filepath.Ext(path), ".svg") {

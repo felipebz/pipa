@@ -1,9 +1,17 @@
 <script lang="ts">
   // Numbered lines of a file, as a diff (+/-) or as read: what an edit changes
   // or a read returned, in the tool cards and in the approval dialog.
-  import { highlightDiff, type DiffLine } from '../lib/tools'
+  // With onLine, a line number opens the file there (in the new file).
+  import { highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
+  import { t } from '../lib/i18n.svelte'
 
-  let { lines, lang, html, header }: { lines: DiffLine[]; lang?: string; html?: string[]; header?: string } = $props()
+  let {
+    lines,
+    lang,
+    html,
+    header,
+    onLine,
+  }: { lines: DiffLine[]; lang?: string; html?: string[]; header?: string; onLine?: (line: number, e: MouseEvent) => void } = $props()
   const shown = $derived(html ?? highlightDiff(lines, lang))
 </script>
 
@@ -11,7 +19,11 @@
   {#if header}<div class="dl faint"><span class="ln"></span><span class="sg"></span><span class="tx">{header}</span></div>{/if}
   {#each lines as l, i (i)}
     <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
-      <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx hljs">{@html shown[i]}</span>
+      {#if onLine && l.num && newLineAt(lines, i)}
+        <button class="ln open" title={t('editor.openLine')} onclick={(e) => onLine(newLineAt(lines, i)!, e)}>{l.num}</button>
+      {:else}
+        <span class="ln">{l.num}</span>
+      {/if}<span class="sg">{l.kind === ' ' ? '' : l.kind}</span><span class="tx hljs">{@html shown[i]}</span>
     </div>
   {/each}
 </div>
@@ -38,6 +50,14 @@
     padding-right: 8px;
     color: var(--text-faint);
     flex: none;
+  }
+  .ln.open {
+    font: inherit;
+    cursor: pointer;
+  }
+  .ln.open:hover {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .sg {
     width: 14px;

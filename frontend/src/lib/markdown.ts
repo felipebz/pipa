@@ -350,6 +350,10 @@ export const conversationLinks = Symbol('conversationLinks')
 export interface ConversationLinks {
   cwd(): string
   fail(message: string): void
+  /** Opens a file of the conversation (lib/open.ts). */
+  open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent): void
+  /** Which of these paths are files, relative to the folder or absolute. */
+  existing(paths: string[]): Promise<Set<string>>
 }
 
 /** Where links in a reply lead: web pages, or files of the conversation. */
@@ -357,6 +361,8 @@ export interface LinkTarget {
   openUrl(url: string): void
   /** A local file link as written: relative to the conversation folder, absolute or file:. */
   openPath(href: string): void
+  /** A file named in inline code, at its line. */
+  openFile?(path: string, line: number | undefined, col: number | undefined, e: MouseEvent): void
 }
 
 /** Handles clicks on copy buttons and links inside rendered markdown. */
@@ -376,6 +382,13 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
     const block = toggle.closest('.code')
     const showing = block?.classList.toggle('source')
     toggle.textContent = t(showing ? (block?.hasAttribute('data-svg') ? 'message.showImage' : 'message.showDiagram') : 'message.showSource')
+    ev.preventDefault()
+    return
+  }
+  const named = target.closest<HTMLElement>('code[data-path]')
+  if (named && links.openFile) {
+    const n = (v?: string) => (v ? Number(v) : undefined)
+    links.openFile(named.dataset.path!, n(named.dataset.line), n(named.dataset.col), ev)
     ev.preventDefault()
     return
   }

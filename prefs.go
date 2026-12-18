@@ -16,12 +16,14 @@ import (
 type Preferences struct {
 	ReopenTabs bool           `json:"reopenTabs"`
 	Notify     NotifySettings `json:"notify"`
+	Editor     EditorChoice   `json:"editor"`
 }
 
 // PreferencesChange sets the preferences it names and leaves the others.
 type PreferencesChange struct {
 	ReopenTabs *bool           `json:"reopenTabs,omitempty"`
 	Notify     *NotifySettings `json:"notify,omitempty"`
+	Editor     *EditorChoice   `json:"editor,omitempty"`
 }
 
 var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
@@ -42,15 +44,21 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 	if c.Notify != nil {
 		s.state.Notify = c.Notify
 	}
+	if c.Editor != nil {
+		s.state.Editor = c.Editor
+	}
 	s.state.save()
 	return s.state.preferences()
 }
 
 // preferences fills in the defaults of what was never changed; the caller holds mu.
 func (p *persisted) preferences() Preferences {
-	out := Preferences{ReopenTabs: p.ReopenTabs == nil || *p.ReopenTabs, Notify: defaultNotifySettings}
+	out := Preferences{ReopenTabs: p.ReopenTabs == nil || *p.ReopenTabs, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}}
 	if p.Notify != nil {
 		out.Notify = *p.Notify
+	}
+	if p.Editor != nil {
+		out.Editor = *p.Editor
 	}
 	return out
 }

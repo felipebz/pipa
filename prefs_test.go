@@ -10,7 +10,7 @@ import (
 func TestPreferences(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pipa", "state.json")
 	s := &OmpService{state: &persisted{path: path}}
-	if got := s.Preferences(); got != (Preferences{ReopenTabs: true, Notify: defaultNotifySettings}) {
+	if got := s.Preferences(); got != (Preferences{ReopenTabs: true, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}}) {
 		t.Fatalf("defaults: %+v", got)
 	}
 
@@ -39,7 +39,7 @@ func TestPreferences(t *testing.T) {
 	}
 	s = &OmpService{state: &persisted{path: path}}
 	_ = json.Unmarshal(b, s.state)
-	if got := s.Preferences(); got != (Preferences{Notify: quiet}) {
+	if got := s.Preferences(); got != (Preferences{Notify: quiet, Editor: EditorChoice{Preset: "auto"}}) {
 		t.Fatalf("read back: %+v", got)
 	}
 }

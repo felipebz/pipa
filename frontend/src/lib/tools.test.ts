@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editPreview, evalCells, findResult, parsePartialJson, pathListing, resultImages, toolArgs, toolSummary, withoutSelector } from './tools'
+import { editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, toolArgs, toolSummary, withoutSelector } from './tools'
+import { parseUnified } from './changes'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
 
@@ -119,8 +120,8 @@ describe('findResult', () => {
       ['docs/a.md', 'docs/', 'a.md', 914, false],
     ])
     expect(r.hits[0].ranges).toEqual([
-      { lines: '1-747', snippet: 'PACKAGE BODY PACK_TELA IS' },
-      { lines: '800', snippet: 'END;' },
+      { start: 1, lines: '1-747', snippet: 'PACKAGE BODY PACK_TELA IS' },
+      { start: 800, lines: '800', snippet: 'END;' },
     ])
     expect(r.literal).toEqual([{ path: 'src/b.ts', dir: '', file: 'b.ts', line: 12, snippet: 'const x' }])
     expect(r.incomplete).toBeUndefined()
@@ -253,5 +254,32 @@ describe('pathListing', () => {
   it('leaves a text without files as it is', () => {
     expect(pathListing('No matches found')).toBeUndefined()
     expect(pathListing('Path not found: D:/src/a.cs')).toBeUndefined()
+  })
+})
+
+describe('the line a file opens at', () => {
+  it('starts a read where its selector does', () => {
+    expect(selectorLine('D:/src/Mensagem.resx:2053-2056,2161-2183')).toBe(2053)
+    expect(selectorLine('a.ts:50+150')).toBe(50)
+    expect(selectorLine('a.ts:12')).toBe(12)
+    expect(selectorLine('a.ts:2-4:raw')).toBe(2)
+    expect(selectorLine('a.ts:-60')).toBe(1)
+    expect(selectorLine('C:/src/a.ts')).toBe(1)
+  })
+
+  it('takes a diff line to its place in the new file', () => {
+    // omp's edit diff: removed lines keep the old numbers
+    const lines = parseDiff([' 2|a', ' 3|b', '-4|old', '-5|old2', '+4|new', ' 5|c', '-9|gone'].join('\n'))
+    expect(lines.map((_, i) => newLineAt(lines, i))).toEqual([2, 3, 4, 4, 4, 5, 6])
+    expect(firstChange(lines)).toBe(4)
+    expect(firstChange(parseDiff(' 1|a\n 2|b'))).toBeUndefined()
+    // an edit not applied yet has no numbers
+    expect(firstChange(editPreview('@@:open a.go\n@@:find\nx\n@@:rep\ny\n'))).toBeUndefined()
+  })
+
+  it('stops at a hunk header', () => {
+    const lines = parseUnified('@@ -1,2 +1,1 @@\n a\n-b\n@@ -10,1 +9,1 @@\n z\n')
+    const removed = lines.findIndex((l) => l.kind === '-')
+    expect(newLineAt(lines, removed)).toBe(2)
   })
 })

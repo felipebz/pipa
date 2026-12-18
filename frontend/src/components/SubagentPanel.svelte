@@ -10,6 +10,7 @@
   import { addNote } from '../lib/transcript'
   import { setContext } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { conversationFiles } from '../lib/open'
   import { approvalWaits, taskItems, type ApprovalWaits } from '../lib/permission'
   import { subagentRun } from '../lib/subagents'
   import Markdown from './Markdown.svelte'
@@ -19,7 +20,7 @@
     selected = $bindable(null),
     onClose,
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
-  setContext<ConversationLinks>(conversationLinks, { cwd: () => tab.cwd, fail: (m) => tab.toast('error', m) })
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, (id) => tab.awaitingApproval.has(id))
 
   const list = $derived(tab.subagentList)

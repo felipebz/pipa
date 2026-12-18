@@ -3,7 +3,8 @@
   import { t, tn } from '../lib/i18n.svelte'
   import { svc, errorText } from '../lib/bridge'
   import { agentDiffs, counts, groupByFolder, parseUnified, type ChangedFile } from '../lib/changes'
-  import { highlightDiff, type DiffLine } from '../lib/tools'
+  import { firstChange, highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
+  import { openFile } from '../lib/open'
   import { langForPath } from '../lib/markdown'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
@@ -83,9 +84,8 @@
     selected = selected === path ? null : path
   }
 
-  function openInEditor(path: string) {
-    const base = repo ? tab.changes!.root : tab.cwd
-    svc.OpenPath(base, path).catch((e) => tab.toast('error', t('message.linkFailed', { error: errorText(e) })))
+  function openInEditor(path: string, line: number | undefined, e: MouseEvent) {
+    openFile(repo ? tab.changes!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
   }
 
   /** Copies a patch of these files, for `git apply`; the list's are what it shows. */
@@ -160,7 +160,12 @@
   {#if current}
     <section class="view">
       <header>
-        <button class="link mono ellipsis" onclick={() => openInEditor(current.path)} title={t('changes.openHint')} disabled={current.status === 'deleted'}>
+        <button
+          class="link mono ellipsis"
+          onclick={(e) => openInEditor(current.path, diff ? firstChange(diff.lines) : undefined, e)}
+          title={t('changes.openHint')}
+          disabled={current.status === 'deleted'}
+        >
           {current.path}
         </button>
         {#if current.staged && current.unstaged}<span class="faint small">{t('changes.partlyStaged')}</span>{:else if current.staged}<span class="faint small">{t('changes.staged')}</span>{/if}
@@ -202,7 +207,11 @@
           <div class="diff mono">
             {#each diff.lines as l, i (i)}
               <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'} class:h={l.kind === '@'}>
-                <span class="ln">{l.num}</span><span class="sg">{l.kind === ' ' || l.kind === '@' ? '' : l.kind}</span><span class="tx hljs">{@html html[i]}</span>
+                {#if l.num && current.status !== 'deleted' && newLineAt(diff.lines, i)}
+                  <button class="ln open" title={t('editor.openLine')} onclick={(e) => openInEditor(current.path, newLineAt(diff!.lines, i), e)}>{l.num}</button>
+                {:else}
+                  <span class="ln">{l.num}</span>
+                {/if}<span class="sg">{l.kind === ' ' || l.kind === '@' ? '' : l.kind}</span><span class="tx hljs">{@html html[i]}</span>
               </div>
             {/each}
           </div>
@@ -385,6 +394,14 @@
     padding-right: 8px;
     color: var(--text-faint);
     flex: none;
+  }
+  .ln.open {
+    font: inherit;
+    cursor: pointer;
+  }
+  .ln.open:hover {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .sg {
     width: 14px;

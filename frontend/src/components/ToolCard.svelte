@@ -8,7 +8,8 @@
   import { getContext, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
+  import { diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
+  import { openFile, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { dataUrl } from '../lib/images'
@@ -19,6 +20,7 @@
   import Kite from './Kite.svelte'
   import { phasesFrom, progress } from '../lib/todos'
   import DiffView from './DiffView.svelte'
+  import FileRefText from './FileRefText.svelte'
   import { approvalWaits, type ApprovalWaits } from '../lib/permission'
 
   let {
@@ -57,11 +59,11 @@
   const found = $derived(name === 'find' && status !== 'error' ? findResult(details) : undefined)
   const keywords = $derived(Array.isArray(args.grep_keywords) ? args.grep_keywords.filter((k: unknown): k is string => typeof k === 'string' && !!k) : [])
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
-  // A file find matched, relative to the folder omp searched from.
-  function openFound(path: string) {
+  // A file a search found, relative to the folder omp searched from.
+  function openFound(path: string, at: FileAt, e: MouseEvent) {
     const base = found?.cwd ?? details?.cwd ?? conversation?.cwd()
-    if (!base) return
-    svc.OpenPath(base, path).catch((e) => conversation?.fail(t('message.linkFailed', { error: errorText(e) })))
+    if (!base || !conversation) return
+    openFile(base, path, at, e, conversation.fail)
   }
   let viewing = $state<string | null>(null)
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
@@ -74,6 +76,20 @@
   const valued = $derived(shownArgs.filter((a) => a.value !== ''))
   // Until omp applies an edit, its input shows what it will change.
   const diffLines = $derived(diff ?? (name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null))
+  // The file a read, edit or write works on, and the line to open it at: where
+  // the read starts, the edit's first change, the top of a written file.
+  const file = $derived(
+    name === 'read' && typeof args.path === 'string'
+      ? { path: withoutSelector(args.path), line: selectorLine(args.path) }
+      : name === 'edit' && toolSummary('edit', args)
+        ? { path: toolSummary('edit', args), line: firstChange(diffLines) ?? 1 }
+        : name === 'write' && typeof args.path === 'string'
+          ? { path: args.path, line: 1 }
+          : null,
+  )
+  function openLine(line: number, e: MouseEvent) {
+    if (file) conversation?.open(file.path, { line }, e)
+  }
   const numbered = $derived(name === 'read' && status !== 'error' && output ? parseNumbered(output) : null)
   const numberedHtml = $derived(numbered ? highlightLines(numbered.lines.map((l) => l.text).join('\n'), lang) : [])
   // Shown even with the card closed: an image is what the tool was for. omp
@@ -120,7 +136,7 @@
 </script>
 
 <div class="tool" class:error={status === 'error'} class:waiting>
-  <button class="head" onclick={toggle}>
+  <div class="head" role="button" tabindex="0" aria-expanded={open} onclick={toggle} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toggle())}>
     <span class="st">
       {#if status === 'running' || status === 'pending'}
         <Kite size={10} flying />
@@ -133,7 +149,20 @@
     <span class="name">{toolLabel(name)}</span>
     {#if run?.intent}<span class="intent ellipsis">{run.intent}</span>{/if}
     {#if waiting}<span class="wait">{t('tool.awaitingApproval')}</span>{/if}
-    <span class="sum mono ellipsis">{summary}</span>
+    {#if file && conversation}
+      <span class="sum mono ellipsis">
+        <button
+          class="file-link"
+          title={t('editor.openHint')}
+          onclick={(e) => {
+            e.stopPropagation()
+            conversation.open(file.path, { line: file.line }, e)
+          }}>{summary}</button
+        >
+      </span>
+    {:else}
+      <span class="sum mono ellipsis">{summary}</span>
+    {/if}
     {#if stats}
       <span class="mono add">+{stats.add}</span><span class="mono del">−{stats.del}</span>
     {/if}
@@ -143,7 +172,7 @@
     {/if}
     <span class="faint time">{elapsed}</span>
     <span class="chev" class:open>›</span>
-  </button>
+  </div>
 
   {#if shots.some((s) => !broken.includes(s))}
     <div class="shots">
@@ -179,10 +208,15 @@
           </details>
         {/if}
       {:else if diffLines}
-        <DiffView lines={diffLines} {lang} />
+        <DiffView lines={diffLines} {lang} onLine={conversation ? openLine : undefined} />
         {#if !diff && status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if numbered}
-        <DiffView lines={numbered.lines.map((l) => ({ kind: ' ' as const, num: l.num, text: l.text }))} html={numberedHtml} header={numbered.header} />
+        <DiffView
+          lines={numbered.lines.map((l) => ({ kind: ' ' as const, num: l.num, text: l.text }))}
+          html={numberedHtml}
+          header={numbered.header}
+          onLine={conversation ? openLine : undefined}
+        />
       {:else if name === 'write' && args.content}
         <pre class="out mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
         {#if status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
@@ -209,7 +243,7 @@
             {#if exitCode}<span class="bad">{t('tool.exitCode', { code: exitCode })}</span>{/if}
             {#if shellOut.hidden}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', shellOut.hidden)}</button>{/if}
           </div>
-          {#if output}<pre class="out mono">{shellOut.text}</pre>{/if}
+          {#if output}<pre class="out mono"><FileRefText text={shellOut.text} /></pre>{/if}
         {/if}
       {:else if found}
         <div class="find">
@@ -230,11 +264,11 @@
               <div class="file">
                 <span class="bar" style:--s={h.score}></span>
                 <span class="score">{h.score.toFixed(2)}</span>
-                <button class="path ellipsis" title={h.path} onclick={() => openFound(h.path)}><span class="dir">{h.dir}</span><span class="name">{h.file}</span></button>
+                <button class="path ellipsis" title={h.path} onclick={(e) => openFound(h.path, { line: h.ranges[0]?.start }, e)}><span class="dir">{h.dir}</span><span class="name">{h.file}</span></button>
                 <span class="seen">{tn('tool.findSeen', h.seen)}{#if h.partial}<span title={t('tool.findPartialFile')}>{' · ' + t('tool.findPartial')}</span>{/if}</span>
               </div>
               {#each h.ranges as r, i (i)}
-                <div class="range"><span class="lines">:{r.lines}</span><code class="snippet hljs ellipsis">{@html highlight(r.snippet, hl)}</code></div>
+                <div class="range"><button class="lines" onclick={(e) => openFound(h.path, { line: r.start }, e)}>:{r.lines}</button><code class="snippet hljs ellipsis">{@html highlight(r.snippet, hl)}</code></div>
               {/each}
             </div>
           {/each}
@@ -242,8 +276,8 @@
             <div class="out-head mono"><span>{t('tool.findLiteral')}</span></div>
             {#each found.literal as l, i (i)}
               <div class="literal mono">
-                <button class="path ellipsis" title={l.path} onclick={() => openFound(l.path)}><span class="dir">{l.dir}</span><span class="name">{l.file}</span></button>
-                <span class="lines">:{l.line}</span>
+                <button class="path ellipsis" title={l.path} onclick={(e) => openFound(l.path, { line: l.line }, e)}><span class="dir">{l.dir}</span><span class="name">{l.file}</span></button>
+                <button class="lines" onclick={(e) => openFound(l.path, { line: l.line }, e)}>:{l.line}</button>
                 <code class="snippet hljs ellipsis">{@html highlight(l.snippet, langForPath(l.file))}</code>
               </div>
             {/each}
@@ -301,11 +335,11 @@
                 {@const hl = langForPath(f.file)}
                 <div class="hit mono">
                   <div class="file">
-                    <button class="path ellipsis" title={f.path} onclick={() => openFound(f.path)}><span class="dir">{f.dir}</span><span class="name">{f.file}</span></button>
+                    <button class="path ellipsis" title={f.path} onclick={(e) => openFound(f.path, { line: Number(f.lines.find((l) => l)?.num) || undefined }, e)}><span class="dir">{f.dir}</span><span class="name">{f.file}</span></button>
                   </div>
                   {#each f.lines as l, i (i)}
                     {#if l}
-                      <div class="range" class:ctx={!l.match}><span class="lines">{l.num}</span><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
+                      <div class="range" class:ctx={!l.match}><button class="lines" onclick={(e) => openFound(f.path, { line: Number(l.num) }, e)}>{l.num}</button><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
                     {:else}
                       <div class="range"><span class="lines">⋮</span></div>
                     {/if}
@@ -341,9 +375,27 @@
     text-align: left;
     font-family: var(--mono);
     font-size: var(--fs-sm);
+    cursor: pointer;
   }
   .head:hover {
     background: var(--bg-elev);
+  }
+  .file-link {
+    max-width: 100%;
+    font: inherit;
+    color: inherit;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-link:hover,
+  button.lines:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  button.lines {
+    font: inherit;
+    cursor: pointer;
   }
   .tool.error .name {
     color: var(--err);

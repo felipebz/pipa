@@ -8,10 +8,11 @@
   import { highlight, langForPath } from '../lib/markdown'
   import { taskItems } from '../lib/permission'
   import { t } from '../lib/i18n.svelte'
+  import { openFile } from '../lib/open'
   import DiffView from './DiffView.svelte'
   import Markdown from './Markdown.svelte'
 
-  let { run, nested, cwd }: { run: ToolRun; nested?: string; cwd: string } = $props()
+  let { run, nested, cwd, onFail }: { run: ToolRun; nested?: string; cwd: string; onFail?: (message: string) => void } = $props()
 
   const args = $derived(run.args && typeof run.args === 'object' ? run.args : {})
   const path = $derived(run.name === 'edit' ? toolSummary('edit', args) : typeof args.path === 'string' ? args.path : '')
@@ -30,8 +31,8 @@
     <div class="label">{t('permission.inside', { tool: toolLabel(run.name) })}</div>
   {/if}
   {#if run.name === 'edit' && diff}
-    <div class="file mono">{path}</div>
-    <DiffView lines={diff} {lang} />
+    {@render fileName()}
+    <DiffView lines={diff} {lang} onLine={onFail && ((line, e) => openFile(cwd, path, { line }, e, onFail))} />
   {:else if run.name === 'write' && typeof args.content === 'string'}
     <div class="file mono">{path}</div>
     <pre class="code mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
@@ -70,6 +71,15 @@
   {/if}
 </div>
 
+<!-- The file an edit changes, which opens in the editor; a write's may not exist yet. -->
+{#snippet fileName()}
+  {#if onFail}
+    <div class="file mono"><button class="open" title={t('editor.openHint')} onclick={(e) => openFile(cwd, path, { line: 1 }, e, onFail)}>{path}</button></div>
+  {:else}
+    <div class="file mono">{path}</div>
+  {/if}
+{/snippet}
+
 <style>
   /* Long previews scroll here; the options below stay in view. */
   .preview {
@@ -88,6 +98,15 @@
   }
   .file {
     border-bottom: 1px solid var(--border-soft);
+  }
+  .open {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .open:hover {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .asked {
     border-bottom: 1px solid var(--border-soft);

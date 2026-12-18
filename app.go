@@ -566,6 +566,8 @@ type persisted struct {
 	Window *windowSize `json:"window,omitempty"`
 	// ReopenTabs is nil until the option is first changed: on by default.
 	ReopenTabs *bool `json:"reopenTabs,omitempty"`
+	// Editor is nil until an editor is chosen: the first one found in PATH.
+	Editor *EditorChoice `json:"editor,omitempty"`
 }
 
 func loadPersisted() *persisted {

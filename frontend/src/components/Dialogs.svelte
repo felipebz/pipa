@@ -111,7 +111,7 @@
       <div class="title">{req.approval ? t('dialog.permission') : t('dialog.choose')}</div>
       {#if target}
         {#if !target.nested}<div class="text selectable">{requestHead(req.title ?? '')}</div>{/if}
-        <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} cwd={tab.cwd} />
+        <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} cwd={tab.cwd} onFail={(m) => tab.toast('error', m)} />
       {:else}
         <div class="text selectable">{req.title}</div>
       {/if}

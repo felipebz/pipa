@@ -11,6 +11,7 @@
   import { svc, errorText } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
+  import { parseFileRef, type FileRef } from '../lib/filerefs'
 
   let { text }: { text: string } = $props()
   const html = $derived(renderMarkdown(text ?? ''))
@@ -59,6 +60,8 @@
         (u) => (img.src = u),
         (e) => {
           const reason = (e as Error).message
+          // A path on another machine is not read: the image is just not there.
+          if (reason === 'network') return img.remove()
           const key = reason === 'notImage' ? 'message.imageNotImage' : reason === 'tooLarge' ? 'message.imageTooLarge' : 'message.imageUnreadable'
           const note = document.createElement('span')
           note.className = 'inline-img-failed'
@@ -68,8 +71,33 @@
       )
     }
   })
+  // Inline code naming a file of the conversation (`src/app.go:42`) opens it,
+  // once the Go side says the file is there.
+  $effect(() => {
+    if (!conversation || !html.includes('<code>')) return
+    const named: [HTMLElement, FileRef][] = []
+    for (const code of root.querySelectorAll<HTMLElement>('code:not(pre code):not(a code)')) {
+      const ref = parseFileRef(code.textContent ?? '')
+      if (ref) named.push([code, ref])
+    }
+    if (!named.length) return
+    let stale = false
+    void conversation.existing(named.map(([, r]) => r.path)).then((files) => {
+      if (stale) return
+      for (const [code, ref] of named) {
+        if (!files.has(ref.path)) continue
+        code.classList.add('file-ref')
+        code.dataset.path = ref.path
+        if (ref.line) code.dataset.line = String(ref.line)
+        if (ref.col) code.dataset.col = String(ref.col)
+        code.title = t('editor.openHint')
+      }
+    })
+    return () => (stale = true)
+  })
   const links = {
     openUrl: (url: string) => void svc.OpenURL(url),
+    openFile: (path: string, line: number | undefined, col: number | undefined, e: MouseEvent) => conversation?.open(path, { line, col }, e),
     openPath: (href: string) => {
       if (conversation) {
         svc.OpenPath(conversation.cwd(), href).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))

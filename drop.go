@@ -16,7 +16,8 @@ import (
 var maxDroppedImage int64 = 64 << 20
 
 // DroppedImage is a file dropped on the window: its bytes when it is an
-// image, else why not (Error: "notImage", "tooLarge" or "unreadable").
+// image, else why not (Error: "notImage", "tooLarge" or "unreadable"; for
+// ReadImage also "network", a path on another machine, which is not read).
 type DroppedImage struct {
 	Name     string `json:"name"`
 	MimeType string `json:"mimeType"`
