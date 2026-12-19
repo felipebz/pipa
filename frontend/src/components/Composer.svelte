@@ -17,7 +17,7 @@
     type PickerRow,
   } from '../lib/modelMentions'
   import { caretOffset } from '../lib/caret'
-  import { bytes, money, tokens } from '../lib/format'
+  import { bytes } from '../lib/format'
   import { FRAME_LIMIT, commandBytes, promptParams, type Attachment } from '../lib/images'
   import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
   import Icon from './Icon.svelte'
@@ -25,10 +25,7 @@
   import AttachmentStrip from './AttachmentStrip.svelte'
   import TodoPanel from './TodoPanel.svelte'
   import GoalBar from './GoalBar.svelte'
-  import GoalSetter from './GoalSetter.svelte'
-  import ModelPicker from './ModelPicker.svelte'
-  import ContextMenu from './ContextMenu.svelte'
-  import { layer } from '../lib/layers'
+  import ComposerBar from './ComposerBar.svelte'
 
   import { flushSync, tick, untrack } from 'svelte'
   import { prefs } from '../lib/prefs.svelte'
@@ -40,11 +37,6 @@
   const { saved, sent: history } = untrack(() => tab.draft)
   let text = $state(saved.text)
   let ta: HTMLTextAreaElement
-  let showModels = $state(false)
-  let showThinking = $state(false)
-  let thinkSel = $state(0)
-  let showContext = $state(false)
-  let levels = $state<string[]>([])
   let sel = $state(0)
   let slashList = $state<HTMLDivElement>()
   /** Moves the command chosen with the arrows, keeping it in view past the list's edge. */
@@ -532,59 +524,6 @@
     }
   }
 
-  async function openThinking() {
-    try {
-      const r = (await call(tab.id, 'get_available_thinking_levels')) as any
-      levels = r?.levels ?? []
-    } catch {
-      levels = []
-    }
-    thinkSel = Math.max(0, ['auto', ...levels].indexOf(thinking ?? 'auto'))
-    showThinking = true
-  }
-
-  async function setThinking(level: string) {
-    showThinking = false
-    await tab.command('set_thinking_level', { level })
-  }
-
-  // The reasoning menu answers the arrows and Enter, as the model picker does; Esc closes it (layers).
-  function thinkingKey(e: KeyboardEvent) {
-    const all = ['auto', ...levels]
-    if (e.key === 'ArrowDown') thinkSel = (thinkSel + 1) % all.length
-    else if (e.key === 'ArrowUp') thinkSel = (thinkSel - 1 + all.length) % all.length
-    else if (e.key === 'Enter') void setThinking(all[thinkSel])
-    else return
-    e.preventDefault()
-  }
-
-  function focusOnMount(el: HTMLElement) {
-    el.focus()
-  }
-
-  const ctx = $derived(tab.state?.contextUsage)
-  const ctxPct = $derived(ctx?.percent ?? 0)
-  const model = $derived(tab.state?.model)
-  const cost = $derived(tab.stats?.cost)
-  const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
-  const thinkingLabel = $derived(t('composer.thinking', { level: thinking ?? t('composer.thinkingDefault') }))
-
-  // The bar's chips keep their whole labels: measured with every chip, the bar
-  // goes compact when they do not fit, and again at each change of its width or labels.
-  let bar = $state<HTMLDivElement>()
-  let barW = $state(0)
-  let compact = $state(false)
-  let showMore = $state(false)
-  let goalOpen = $state(false)
-  $effect(() => {
-    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost]
-    untrack(() => {
-      compact = false
-      void tick().then(() => {
-        if (bar) compact = bar.scrollWidth > bar.clientWidth + 1
-      })
-    })
-  })
   // A pending request takes the height: the composer keeps one line, its draft (text,
   // caret, images) untouched, and says what it holds; all of it comes back once answered.
   const waiting = $derived(tab.ui.length > 0)
@@ -691,94 +630,7 @@
     {/if}
     {#if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     {#if !waiting}
-    <div class="bar" class:compact bind:this={bar} bind:clientWidth={barW}>
-      <button
-        class="chip attach"
-        onclick={() => void pick()}
-        disabled={tab.blocked}
-        title={t('composer.attachHint')}
-        aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
-      <div class="pop model">
-        <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
-          <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span><span class="faint">▾</span>
-        </button>
-        {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
-      </div>
-      <!-- Whole chips or none: short of room, reasoning and the objective go to "⋯"; their menus still open here. -->
-      {#if compact}
-        <div class="pop">
-          <button class="chip" class:on={showMore} onclick={() => (showMore = !showMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={showMore}>⋯</button>
-          {#if showMore}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div class="backdrop" onclick={() => (showMore = false)}></div>
-            <div class="menu" role="menu" tabindex="-1" use:layer={{ close: () => (showMore = false) }} use:focusOnMount>
-              <button class="item" role="menuitem" onclick={() => ((showMore = false), void openThinking())}>{thinkingLabel}</button>
-              <button class="item" role="menuitem" disabled={!!tab.goalBlock} title={tab.goalBlock ?? undefined} onclick={() => ((showMore = false), (goalOpen = true))}>◎ {t('goal.chip')}</button>
-            </div>
-          {/if}
-        </div>
-      {/if}
-      <div class="pop">
-        {#if !compact}
-          <button class="chip" onclick={openThinking} title={t('composer.thinkingHint')}>
-            <span>{thinkingLabel}</span><span class="faint">▾</span>
-          </button>
-        {/if}
-        {#if showThinking}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="backdrop" onclick={() => (showThinking = false)}></div>
-          <div
-            class="menu"
-            role="listbox"
-            tabindex="-1"
-            aria-label={t('composer.thinkingHint')}
-            aria-activedescendant="think-{thinkSel}"
-            use:layer={{ close: () => (showThinking = false) }}
-            use:focusOnMount
-            onkeydown={thinkingKey}
-          >
-            {#if levels.length === 0}<div class="faint item">{t('composer.noLevels')}</div>{/if}
-            {#each ['auto', ...levels] as l, i (l)}
-              <button
-                class="item"
-                class:cur={l === thinking}
-                class:sel={i === thinkSel}
-                id="think-{i}"
-                role="option"
-                aria-selected={i === thinkSel}
-                tabindex="-1"
-                onmouseenter={() => (thinkSel = i)}
-                onclick={() => setThinking(l)}>{l}</button
-              >
-            {/each}
-          </div>
-        {/if}
-      </div>
-      <GoalSetter {tab} bind:open={goalOpen} hidden={compact} />
-      <span class="spacer"></span>
-      {#if ctx}
-        <div class="pop ctxpop">
-          <button
-            class="meter"
-            class:on={showContext}
-            onclick={() => (showContext = !showContext)}
-            title={t('composer.context', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow) })}
-            aria-haspopup="dialog"
-            aria-expanded={showContext}
-          >
-            <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
-            <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
-          </button>
-          {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
-        </div>
-      {/if}
-      {#if cost}<span class="faint cost">{money(cost)}</span>{/if}
-      {#if tab.busy}
-        <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
-      {:else}
-        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.draft.images.length && !tab.draft.files.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
-      {/if}
-    </div>
+    <ComposerBar {tab} onPick={() => void pick()} onSubmit={() => submit()} canSend={!!text.trim() || tab.draft.images.length > 0 || tab.draft.files.length > 0} />
     {/if}
   </div>
 </div>
@@ -923,98 +775,6 @@
   textarea::placeholder {
     color: var(--text-faint);
   }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 6px 6px 8px;
-    container-type: inline-size;
-  }
-  /* Every chip keeps its whole label. Compact (measured, see the script),
-     only the model's chip gives up width, down to a few letters, so Stop and
-     Send stay inside the box. */
-  .bar > * {
-    flex-shrink: 0;
-  }
-  .bar.compact > .model {
-    flex-shrink: 1;
-    min-width: 6em;
-  }
-  .model > .chip {
-    max-width: 100%;
-  }
-  .model > .chip > span:first-child {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  @container (max-width: 420px) {
-    .track,
-    .cost {
-      display: none;
-    }
-  }
-  .attach {
-    padding: 0 7px;
-  }
-  .attach:disabled {
-    color: var(--disabled-fg);
-    cursor: default;
-  }
-  .spacer {
-    flex: 1;
-  }
-  .pop {
-    position: relative;
-  }
-  .send {
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    justify-content: center;
-    border-radius: var(--radius);
-    font-size: calc(15px * var(--ui-scale));
-  }
-  .stop {
-    height: 30px;
-    color: var(--text);
-  }
-  .bar > .ctxpop {
-    flex-shrink: 0;
-  }
-  .meter {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 6px;
-    margin-right: 2px;
-    border-radius: var(--radius);
-    font-size: var(--fs-xs);
-  }
-  .meter:hover,
-  .meter.on {
-    background: var(--hover-bg);
-  }
-  .track {
-    width: 54px;
-    height: 4px;
-    border-radius: var(--radius);
-    background: var(--bg-active);
-    overflow: hidden;
-  }
-  .fill {
-    display: block;
-    height: 100%;
-    background: var(--text-dim);
-  }
-  .fill.hi {
-    background: var(--warn);
-  }
-  .cost {
-    font-size: var(--fs-xs);
-    margin-right: 6px;
-  }
   .slash {
     position: absolute;
     bottom: calc(100% + 6px);
@@ -1069,39 +829,5 @@
   .ico {
     display: flex;
     flex: none;
-  }
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-  }
-  .menu {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 0;
-    min-width: 160px;
-    background: var(--bg-elev2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 4px;
-    z-index: 41;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-  }
-  .item {
-    display: block;
-    width: 100%;
-    text-align: left;
-    padding: 5px 10px;
-    border-radius: var(--radius);
-  }
-  .item:hover,
-  .item.sel {
-    background: var(--sel-bg);
-  }
-  .menu:focus {
-    outline: none;
-  }
-  .item.cur {
-    color: var(--sel-mark);
   }
 </style>
