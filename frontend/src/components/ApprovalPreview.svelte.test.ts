@@ -130,17 +130,22 @@ describe('approval dialog', () => {
 })
 
 describe('tool card', () => {
-  test('says it awaits approval while a dialog waits on it', () => {
+  test('points to the request that waits on it instead of showing the call again', () => {
     const run = call('bash')
     let waiting = true
-    const text = show(ToolCard, { run }, new Map([[approvalWaits, (id: string) => waiting && id === run.id]]))
-    expect(text('.wait')).toBe('tool.awaitingApproval')
+    const reach = vi.fn()
+    const text = show(ToolCard, { run }, new Map([[approvalWaits, { has: (id: string) => waiting && id === run.id, asking: () => false, reach }]]))
+    expect(text('.wait')).toBe('tool.awaitingApproval ↓')
     expect(document.querySelector('.tool.waiting')).not.toBeNull()
+    expect(document.querySelector('.tool .kite.flying')).toBeNull()
+    expect(document.querySelector('.tool .body')).toBeNull()
+    document.querySelector<HTMLButtonElement>('.wait')!.click()
+    expect(reach).toHaveBeenCalledOnce()
     unmount(app!)
     waiting = false
     app = null
     document.body.innerHTML = ''
-    show(ToolCard, { run }, new Map([[approvalWaits, () => waiting]]))
+    show(ToolCard, { run }, new Map([[approvalWaits, { has: () => waiting, asking: () => false, reach }]]))
     expect(document.querySelector('.wait')).toBeNull()
   })
 })

@@ -21,7 +21,7 @@
     onClose,
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
-  setContext<ApprovalWaits>(approvalWaits, (id) => tab.awaitingApproval.has(id))
+  setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
 
   const list = $derived(tab.subagentList)
   const current = $derived<Subagent | undefined>(selected ? tab.subagents[selected] : undefined)

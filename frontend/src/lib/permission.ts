@@ -39,8 +39,16 @@ export function approvalTarget(req: UiRequest, transcript: Transcript, subagents
   return parent ? { ...parent, nested: true } : null
 }
 
-/** Whether an approval dialog waits on the call with this id; given to the tool cards as a context. */
-export type ApprovalWaits = (callId: string) => boolean
+/**
+ * The calls a request waits on, given to the tool cards as a context: has
+ * tells whether an approval waits on one, asking whether a question (ask,
+ * form) is pending, reach takes the focus to the request.
+ */
+export interface ApprovalWaits {
+  has: (callId: string) => boolean
+  asking: () => boolean
+  reach: () => void
+}
 export const approvalWaits = Symbol('approval-waits')
 
 /** The first line of a request's text names the tool; the rest repeats its arguments, which the preview shows. */

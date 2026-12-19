@@ -129,16 +129,20 @@
     manual = !open
     if (callId) toggled.set(callId, manual)
   }
-  const open = $derived(manual ?? (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))
   // An approval dialog waits on this call: its own request, or one of a call it runs.
+  // The dialog shows what it asks, whole; the card only points to it.
   const waits = getContext<ApprovalWaits | undefined>(approvalWaits)
-  const waiting = $derived(!!callId && !!waits?.(callId))
+  // The ask tool waits on the question the dialog shows.
+  const waiting = $derived(!!callId && (!!waits?.has(callId) || (name === 'ask' && status === 'running' && !!waits?.asking())))
+  const open = $derived(manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error')))
 </script>
 
 <div class="tool" class:error={status === 'error'} class:waiting>
   <div class="head" role="button" tabindex="0" aria-expanded={open} onclick={toggle} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toggle())}>
     <span class="st">
-      {#if status === 'running' || status === 'pending'}
+      {#if waiting}
+        <span class="ico ask">?</span>
+      {:else if status === 'running' || status === 'pending'}
         <Kite size={10} flying />
       {:else if status === 'error'}
         <span class="ico err">✕</span>
@@ -148,7 +152,16 @@
     </span>
     <span class="name">{toolLabel(name)}</span>
     {#if run?.intent}<span class="intent ellipsis">{run.intent}</span>{/if}
-    {#if waiting}<span class="wait">{t('tool.awaitingApproval')}</span>{/if}
+    {#if waiting}
+      <button
+        class="wait reach"
+        title={t('tool.awaitingApprovalHint')}
+        onclick={(e) => {
+          e.stopPropagation()
+          waits?.reach()
+        }}>{t(name === 'ask' ? 'tool.askWaiting' : 'tool.awaitingApproval')} ↓</button
+      >
+    {/if}
     {#if file && conversation}
       <span class="sum mono ellipsis">
         <button
@@ -414,6 +427,10 @@
   .ico.err {
     color: var(--err);
   }
+  .ico.ask {
+    color: var(--warn);
+    font-weight: 700;
+  }
   .name {
     font-weight: 600;
     flex: none;
@@ -529,6 +546,12 @@
     border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
     border-radius: var(--radius);
     padding: 0 6px;
+  }
+  .wait.reach {
+    cursor: pointer;
+  }
+  .wait.reach:hover {
+    background: color-mix(in srgb, var(--warn) 14%, transparent);
   }
   .shots {
     display: flex;

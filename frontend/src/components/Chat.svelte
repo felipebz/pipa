@@ -15,7 +15,7 @@
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
-  setContext<ApprovalWaits>(approvalWaits, (id) => tab.awaitingApproval.has(id))
+  setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
 
   let scroller = $state<HTMLDivElement>()
   const pin = new Pin()
@@ -106,7 +106,7 @@
       </div>
     {/if}
     <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
-    {#if tab.busy && !visible.some((m) => m.streaming)}
+    {#if tab.phase === 'running' && tab.busy && !visible.some((m) => m.streaming)}
       <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
     {/if}
   </div>
@@ -122,6 +122,8 @@
 <style>
   .scroller {
     flex: 1;
+    /* A request and the panels above the composer give way before the conversation does. */
+    min-height: clamp(120px, 25vh, 220px);
     overflow-y: auto;
     position: relative;
     /* gutter on both sides keeps the log on the composer's axis */

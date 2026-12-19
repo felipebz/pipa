@@ -560,7 +560,7 @@
 
   {#if tab.runningSubagents}
     <div class="subs">
-      <Kite size={10} flying />
+      <Kite size={10} flying={tab.phase === 'running'} />
       <span class="dim">{t('composer.subagentsRunning', { n: tab.runningSubagents })}</span>
       {#if tab.canCancelSubagents}
         <button class="btn danger" onclick={() => tab.cancelSubagents()}>{t('composer.cancelSubagents', { n: tab.runningSubagents })}</button>
@@ -568,7 +568,7 @@
     </div>
   {/if}
 
-  <div class="box" class:busy={tab.working}>
+  <div class="box" class:busy={tab.phase === 'running'}>
     {#if slash.length}
       <div class="slash">
         {#each slash as c, i (c.name)}

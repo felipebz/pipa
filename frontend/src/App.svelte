@@ -21,7 +21,7 @@
     type SessionSummary,
     type TabInfo,
   } from './lib/bridge'
-  import { TabState, reloadFreeTabs, type SidePanel } from './lib/tab.svelte'
+  import { PHASE_DOT, TabState, reloadFreeTabs, type SidePanel } from './lib/tab.svelte'
   import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
@@ -795,7 +795,16 @@
         {#if !sidebarShown}{@render sidebarButton(false)}{/if}
         {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
         <div class="titles">
-          <div class="title ellipsis">{active.title}</div>
+          <div class="title-row">
+            <span class="title ellipsis">{active.title}</span>
+            {#if active.phase !== 'idle'}
+              <span class="phase" role="status"
+                ><span class="dot {PHASE_DOT[active.phase]}"></span>{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.runningSubagents}<span class="faint">
+                    · {tn('phase.subagents', active.runningSubagents)}</span
+                  >{/if}</span
+              >
+            {/if}
+          </div>
           <div class="path faint mono ellipsis">{shortPath(active.cwd, info.home ?? '')}</div>
         </div>
         <span class="spacer"></span>
@@ -1121,6 +1130,25 @@
   }
   .title {
     font-weight: 600;
+  }
+  .title-row {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .title-row .title {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .phase {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 10px;
+    font-weight: 400;
+    font-size: var(--fs-xs);
+    color: var(--text-dim);
   }
   .path {
     font-size: var(--fs-xs);

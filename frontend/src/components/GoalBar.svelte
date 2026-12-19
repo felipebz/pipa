@@ -10,8 +10,8 @@
 
   const goal = $derived(tab.goal?.goal)
   const status = $derived(goal?.status)
-  /** the agent works on it, or is about to */
-  const live = $derived(status === 'active' && tab.working)
+  /** the agent works on it, or is about to; not while it waits for you */
+  const live = $derived(status === 'active' && tab.phase === 'running')
   const off = $derived(tab.blocked || tab.goalBusy)
 
   let confirmDrop = $state(false)

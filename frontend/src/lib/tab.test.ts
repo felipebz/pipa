@@ -1149,3 +1149,39 @@ describe('tool approval', () => {
     expect(tab.approvalMode).toBeNull()
   })
 })
+
+describe('where a conversation stands', () => {
+  const ask = { type: 'extension_ui_request', id: 'ui-1', method: 'select', title: 'Allow tool: bash', options: ['Approve', 'Deny'] }
+
+  test('one phase for each case, a pending request first', () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    expect(tab.phase).toBe('idle')
+    tab.handle({ type: 'agent_start' })
+    expect(tab.phase).toBe('running')
+    tab.handle({ type: 'queue_update', steering: [], followUp: ['next'] })
+    expect(tab.phase).toBe('running')
+    tab.handle(ask)
+    expect(tab.phase).toBe('needsYou')
+    tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', status: 'running' } })
+    tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Docs', agent: 'task', status: 'running' } })
+    // Subagents still run while the tab waits for you: a count apart, the phase stays.
+    expect(tab.phase).toBe('needsYou')
+    expect(tab.runningSubagents).toBe(2)
+
+    const queued = new TabState('tab-2', '/work/proj', {})
+    queued.handle({ type: 'queue_update', steering: ['wait'], followUp: [] })
+    expect(queued.phase).toBe('queued')
+
+    const done = new TabState('tab-3', '/work/proj', {})
+    done.attention = 'done'
+    expect(done.phase).toBe('done')
+    done.attention = 'error'
+    expect(done.phase).toBe('failed')
+
+    const closed = new TabState('tab-4', '/work/proj', {})
+    closed.closed = 'omp exited'
+    expect(closed.phase).toBe('failed')
+    closed.handle(ask)
+    expect(closed.phase).toBe('needsYou')
+  })
+})

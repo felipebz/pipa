@@ -151,3 +151,26 @@ test('the keys legend shows only while a reply runs and the composer holds text'
   type(ta, '  ')
   expect(legend()).toBeNull()
 })
+
+test('a pending request: nothing looks busy, the plan folds to its current step and opens again once answered', async () => {
+  tab.todos = [{ name: 'Work', tasks: [{ content: 'Read the code', status: 'completed' }, { content: 'Write the fix', status: 'in_progress' }] }]
+  tab.handle({ type: 'agent_start' })
+  tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', status: 'running' } })
+  await show()
+  expect(document.querySelector('.todos.open')).not.toBeNull()
+  expect(document.querySelector('.box.busy')).not.toBeNull()
+
+  tab.handle({ type: 'extension_ui_request', id: 'ui-1', method: 'input', title: 'Which branch?' })
+  flushSync()
+  expect(document.querySelector('.todos.open')).toBeNull()
+  expect(document.querySelector('.todos .now')?.textContent).toBe('Write the fix')
+  expect(document.querySelector('.box.busy')).toBeNull()
+  expect(document.querySelector('.kite.flying')).toBeNull()
+  // The subagent still running shows as a count apart.
+  expect(document.querySelector('.subs')?.textContent).toContain('composer.subagentsRunning {"n":1}')
+
+  tab.ui = []
+  flushSync()
+  expect(document.querySelector('.todos.open')).not.toBeNull()
+  expect(document.querySelector('.box.busy')).not.toBeNull()
+})

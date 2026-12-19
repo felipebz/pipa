@@ -119,6 +119,16 @@ export interface FindRequest {
 /** How long a todo list stays after its last task closed (the TUI's tasks.todoClearDelay). */
 export const TODO_HIDE_MS = 60_000
 
+/**
+ * Where a conversation stands: a request waits for you; omp stopped or the
+ * turn failed; it runs; messages wait their turn; it finished and you have
+ * not looked yet; or nothing goes on.
+ */
+export type TabPhase = 'needsYou' | 'failed' | 'running' | 'queued' | 'done' | 'idle'
+
+/** The mark a phase shows with (a .dot class): only running moves. */
+export const PHASE_DOT: Record<TabPhase, string> = { needsYou: 'warn', failed: 'err', running: 'busy', queued: '', done: 'ok', idle: '' }
+
 export class TabState {
   id: string
   cwd: string
@@ -130,6 +140,8 @@ export class TabState {
   looping = $state(false)
   queue = $state<{ steering: string[]; followUp: string[] }>({ steering: [], followUp: [] })
   ui = $state<UiRequest[]>([])
+  /** bumped to have the pending request take the focus */
+  requestReach = $state(0)
   statuses = $state<Record<string, string>>({})
   toasts = $state<Toast[]>([])
   subagents = $state<Record<string, Subagent>>({})
@@ -333,6 +345,25 @@ export class TabState {
   /** Something still works for this tab: the agent, or subagents an abort left running. */
   get working(): boolean {
     return this.busy || this.runningSubagents > 0
+  }
+
+  /**
+   * Where the conversation stands, the one state the tab, its sidebar row,
+   * the header and the composer show: a pending request first, as only you
+   * can move it on; subagents still running then show apart, as a count.
+   */
+  get phase(): TabPhase {
+    if (this.ui.length) return 'needsYou'
+    if (this.closed || this.attention === 'error') return 'failed'
+    if (this.working || this.restarting) return 'running'
+    if (this.queue.steering.length || this.queue.followUp.length) return 'queued'
+    if (this.attention === 'done') return 'done'
+    return 'idle'
+  }
+
+  /** Asks the pending request to take the focus: a call's card points to it this way. */
+  reachRequest() {
+    this.requestReach++
   }
 
   /** Subagents run with nobody to stop them: after an abort, or while the agent waits for them. */

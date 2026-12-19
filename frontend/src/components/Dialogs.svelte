@@ -56,6 +56,10 @@
       else focusRequest()
     })
   })
+  // A call's card asked to reach the request.
+  $effect(() => {
+    if (tab.requestReach) untrack(focusRequest)
+  })
   let answers = $state<Record<string, { selected: string[]; custom: string }>>({})
 
   $effect(() => {

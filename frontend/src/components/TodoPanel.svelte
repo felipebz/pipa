@@ -78,7 +78,7 @@
       <span class="label">{t('todo.title')}</span>
       <span class="count mono">{counts.done}/{counts.total}</span>
       {#if now}
-        <span class="mark in_progress" class:live={tab.working}></span>
+        <span class="mark in_progress" class:live={tab.phase === 'running'}></span>
         <span class="now ellipsis">{now.task.content}</span>
       {:else if done}
         <span class="now faint">{t('todo.allDone')}</span>
@@ -91,7 +91,7 @@
             {#if tab.todos.length > 1 || phase.name}<div class="phase">{phase.name}</div>{/if}
             {#each phase.tasks as task, ti (ti)}
               <div class="task {task.status}">
-                <span class="mark {task.status}" class:live={tab.working} title={t(`todo.status.${task.status}`)}></span>
+                <span class="mark {task.status}" class:live={tab.phase === 'running'} title={t(`todo.status.${task.status}`)}></span>
                 {#if editing === `${pi}/${ti}`}
                   <input class="edit" bind:value={draft} use:focus onkeydown={(e) => keys(e, pi, ti)} onblur={() => saveEdit(pi, ti)} />
                 {:else}

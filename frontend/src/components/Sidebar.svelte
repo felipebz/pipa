@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import type { TabState } from '../lib/tab.svelte'
+  import { PHASE_DOT, type TabState } from '../lib/tab.svelte'
   import { t as tr } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
@@ -188,13 +188,7 @@
     <div class="group">
       {#each tabs as t (t.id)}
         <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => e.key === 'Enter' && onSelect(t.id)}>
-          <span
-            class="dot"
-            class:busy={t.working}
-            class:ok={t.attention === 'done' && !t.working}
-            class:err={!!t.closed || t.attention === 'error'}
-            class:warn={t.ui.length > 0 || !!t.restarting}
-          ></span>
+          <span class="dot {PHASE_DOT[t.phase]}" title={tr(`phase.${t.phase}`)}></span>
           <div class="txt">
             <div class="head-row">
               {#if editing === 'tab:' + t.id}
@@ -216,7 +210,7 @@
               <div class="sub fail">{failure?.message}</div>
             {:else}
               {@const plan = t.todos.length && !t.todoHidden ? progress(t.todos) : null}
-              <div class="sub faint ellipsis">{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}{t.ui.length ? ' · ' + tr('sidebar.waiting') : ''}</div>
+              <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}</div>
             {/if}
           </div>
           {#if busy === 'tab:' + t.id}
