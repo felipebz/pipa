@@ -15,6 +15,7 @@
   import { subagentRun } from '../lib/subagents'
   import Markdown from './Markdown.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
+  import { thinkingProfile } from '../lib/thinking.svelte'
 
   let {
     tab,
@@ -23,6 +24,7 @@
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
+  setContext<() => string>(thinkingProfile, () => tab.profile)
 
   const list = $derived(tab.subagents.list)
   const current = $derived<Subagent | undefined>(selected ? tab.subagents.byId[selected] : undefined)

@@ -1,3 +1,10 @@
+<script module lang="ts">
+  // Thinking blocks the user opened or closed, by conversation, then message
+  // and block: the choice holds through the rest of the reply, and when a
+  // reply far from the view comes back.
+  const thinkingToggled = new WeakMap<object, Map<string, boolean>>()
+</script>
+
 <script lang="ts">
   import type { Msg, Transcript } from '../lib/transcript'
   import { i18n, t } from '../lib/i18n.svelte'
@@ -11,13 +18,14 @@
   import Tail from './Tail.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import { dataUrl } from '../lib/images'
-  import { getContext } from 'svelte'
+  import { getContext, untrack } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
   import { copyError, copyFrom } from '../lib/clipboard'
   import { markText } from '../lib/context'
   import { CONTINUATION } from '../lib/goal'
   import { isBtwInject, startsTurn } from '../lib/transcript'
+  import { thinkingHidden, thinkingProfile } from '../lib/thinking.svelte'
 
   let {
     msg,
@@ -55,6 +63,36 @@
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   function openMentioned(path: string) {
     if (conversation) svc.OpenPath(conversation.cwd(), path).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
+  }
+
+  // Thinking starts folded; a click opens or folds it for good. Folded while
+  // it streams, its summary follows the last line of it.
+  const profileOf = getContext<(() => string) | undefined>(thinkingProfile)
+  const hideThinking = $derived(thinkingHidden(profileOf?.() ?? ''))
+  function toggledThinking(): Map<string, boolean> {
+    let m = thinkingToggled.get(transcript)
+    if (!m) thinkingToggled.set(transcript, (m = new Map()))
+    return m
+  }
+  const thinkingKey = (i: number) => `${msg.key}:${i}`
+  let thinkingOpen = $state<Record<number, boolean>>(
+    untrack(() => {
+      const open: Record<number, boolean> = {}
+      for (const [k, v] of toggledThinking()) if (k.startsWith(`${msg.key}:`)) open[Number(k.slice(msg.key.length + 1))] = v
+      return open
+    }),
+  )
+  function toggleThinking(e: Event, i: number) {
+    e.preventDefault()
+    const open = !thinkingOpen[i]
+    thinkingOpen[i] = open
+    toggledThinking().set(thinkingKey(i), open)
+  }
+  const liveBlock = (i: number) => msg.streaming && i === blocks.length - 1
+  /** the last line of a thinking, for its folded summary */
+  function lastLine(text: string): string {
+    const lines = text.trimEnd().split('\n')
+    return (lines.at(-1) ?? '').trim()
   }
 
   // Branching: the session entry of this message, the other branches at a prompt,
@@ -137,9 +175,14 @@
 {:else if msg.role === 'assistant'}
   <div class="assistant">
     {#each blocks as b, i (i)}
-      {#if b?.type === 'thinking' && b.thinking}
-        <details class="thinking" open={msg.streaming && i === blocks.length - 1}>
-          <summary>{msg.streaming && i === blocks.length - 1 ? t('message.thinkingLive') : t('message.thinking')}</summary>
+      {#if b?.type === 'thinking' && b.thinking && hideThinking}
+        {#if liveBlock(i)}<div class="thinking hidden-think">{t('message.thinkingLive')}</div>{/if}
+      {:else if b?.type === 'thinking' && b.thinking}
+        <details class="thinking" open={thinkingOpen[i] ?? false}>
+          <summary onclick={(e) => toggleThinking(e, i)}>
+            <span class="what">{liveBlock(i) ? t('message.thinkingLive') : t('message.thinking')}</span>
+            {#if liveBlock(i) && !thinkingOpen[i]}<span class="line">{lastLine(b.thinking)}</span>{/if}
+          </summary>
           <div class="think-body selectable">{b.thinking}</div>
         </details>
       {:else if b?.type === 'text' && b.text}
@@ -373,14 +416,39 @@
     margin: 4px 0 8px;
     color: var(--text-dim);
   }
-  .thinking summary {
-    cursor: pointer;
+  .thinking summary,
+  .hidden-think {
     font: var(--fs-xs) var(--mono);
     color: var(--text-faint);
+  }
+  .thinking summary {
+    display: flex;
+    min-width: 0;
+    cursor: pointer;
     list-style: none;
   }
-  .thinking summary::before {
+  .thinking summary::-webkit-details-marker {
+    display: none;
+  }
+  .thinking summary::before,
+  .hidden-think::before {
     content: '◇ ';
+    white-space: pre;
+  }
+  .what {
+    flex: none;
+  }
+  /* The last line of a thinking on its way, on the summary's one line. */
+  .line {
+    flex: 1;
+    min-width: 0;
+    margin-left: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font);
+    font-style: italic;
+    color: var(--text-dim);
   }
   .think-body {
     white-space: pre-wrap;

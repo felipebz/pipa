@@ -70,24 +70,25 @@ func fakeUpdate(dir string, args []string) int {
 	return 0
 }
 
-// fakeAutoUpdate answers omp config get and set for update.auto, kept per
-// profile in dir/update-auto-<profile>; omp's default is off.
-func fakeAutoUpdate(dir, profile string, args []string) int {
-	file := filepath.Join(dir, "update-auto-"+profile)
+// fakeBoolSetting answers omp config get and set for a boolean setting
+// (update.auto, hideThinkingBlock), kept per profile in dir/<key>-<profile>;
+// omp's default for both is off.
+func fakeBoolSetting(dir, profile, key string, args []string) int {
+	file := filepath.Join(dir, key+"-"+profile)
 	switch args[0] {
 	case "get":
 		value := "false"
 		if b, err := os.ReadFile(file); err == nil {
 			value = string(b)
 		}
-		fmt.Printf(`{"key":"update.auto","value":%s,"type":"boolean"}`+"\n", value)
+		fmt.Printf(`{"key":%q,"value":%s,"type":"boolean"}`+"\n", key, value)
 	case "set":
 		if len(args) < 3 || (args[2] != "true" && args[2] != "false") {
 			fmt.Fprintln(os.Stderr, "Error: Invalid boolean value")
 			return 1
 		}
 		_ = os.WriteFile(file, []byte(args[2]), 0o644)
-		fmt.Println("✓ Set update.auto = " + args[2])
+		fmt.Println("✓ Set " + key + " = " + args[2])
 	}
 	return 0
 }
@@ -335,5 +336,40 @@ func TestCompareVersions(t *testing.T) {
 		if got := compareVersions(tc.a, tc.b); (got > 0) != (tc.want > 0) || (got < 0) != (tc.want < 0) {
 			t.Errorf("compareVersions(%s, %s) = %d, want sign %d", tc.a, tc.b, got, tc.want)
 		}
+	}
+}
+
+func TestHideThinkingSetting(t *testing.T) {
+	ctx := context.Background()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	env := []string{"PIPA_FAKE_OMP=ok", "PIPA_FAKE_OMP_DIR=" + dir}
+	if on, err := HideThinking(ctx, exe, "work", env...); err != nil || on {
+		t.Fatalf("default: %v %v", on, err)
+	}
+	if err := SetHideThinking(ctx, exe, "work", true, env...); err != nil {
+		t.Fatal(err)
+	}
+	if on, err := HideThinking(ctx, exe, "work", env...); err != nil || !on {
+		t.Fatalf("after set: %v %v", on, err)
+	}
+	// Another profile keeps its own.
+	if on, _ := HideThinking(ctx, exe, "", env...); on {
+		t.Error("the default profile took work's setting")
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "config-calls"))
+	want := fmt.Sprintf(`"work" %[1]q ["get" "hideThinkingBlock" "--json"]
+"work" %[1]q ["set" "hideThinkingBlock" "true"]
+"work" %[1]q ["get" "hideThinkingBlock" "--json"]
+"" %[1]q ["get" "hideThinkingBlock" "--json"]
+`, os.TempDir())
+	if string(b) != want {
+		t.Errorf("config runs:\n%s\nwant\n%s", b, want)
+	}
+	if _, err := HideThinking(ctx, exe, "", append(env, "PIPA_FAKE_OLD_OMP=1")...); err == nil || !strings.Contains(err.Error(), "Unknown setting: hideThinkingBlock") {
+		t.Errorf("an omp without the setting: %v", err)
 	}
 }

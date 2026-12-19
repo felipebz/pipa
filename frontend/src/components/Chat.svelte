@@ -12,10 +12,12 @@
   import { Pin, follow } from '../lib/pin.svelte'
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
+  import { thinkingProfile } from '../lib/thinking.svelte'
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
+  setContext<() => string>(thinkingProfile, () => tab.profile)
 
   let scroller = $state<HTMLDivElement>()
   const pin = new Pin()

@@ -23,8 +23,16 @@ const go = vi.hoisted(() => {
     SetOmpAutoUpdate: async (on: boolean) => void calls.push(['SetOmpAutoUpdate', on]),
     CheckOmpUpdate: async () => void calls.push(['CheckOmpUpdate']),
     InstallOmpUpdate: async () => void calls.push(['InstallOmpUpdate']),
+    // omp's hideThinkingBlock, by profile; reads are kept apart from the writes.
+    HideThinking: async (profile: string) => (thinkingReads.push(profile), hidden[profile] ?? false),
+    SetHideThinking: async (profile: string, on: boolean) => {
+      calls.push(['SetHideThinking', [profile, on]])
+      hidden[profile] = on
+    },
   }
-  return { calls, svc, reset: () => (prefs = initial()) }
+  const thinkingReads: string[] = []
+  const hidden: Record<string, boolean> = {}
+  return { calls, svc, thinkingReads, reset: () => (prefs = initial()) }
 })
 vi.mock('../lib/bridge', () => ({ svc: go.svc, errorText: String }))
 
@@ -32,6 +40,7 @@ import Settings from './Settings.svelte'
 import { loadPrefs } from '../lib/prefs.svelte'
 import { setLocale } from '../lib/i18n.svelte'
 import { ompUpdates } from '../lib/ompUpdate.svelte'
+import { thinkingHidden } from '../lib/thinking.svelte'
 
 const INFO = { version: '0.1.0', ompVersion: '19.8.2', ompPath: '/bin/omp', configDir: '/cfg/pipa' }
 let cmp: Record<string, unknown> | null = null
@@ -122,6 +131,20 @@ test('each notification setting is saved, and the kinds wait while they are off'
     ['SetPreferences', { notify: { enabled: false, done: true, waiting: false, error: true } }],
   ])
   expect(box('set-notify-done').disabled).toBe(true)
+})
+
+test('hiding the reasoning reads and writes omp’s hideThinkingBlock in the profile of the tab on show', async () => {
+  unmount(cmp!)
+  cmp = mount(Settings, { target: document.body, props: { info: INFO, profile: 'work', onClose: () => {} } })
+  await settle()
+  expect(go.thinkingReads.at(-1)).toBe('work')
+  expect(box('set-hide-thinking').checked).toBe(false)
+  toggle(box('set-hide-thinking'))
+  await settle()
+  expect(go.calls).toEqual([['SetHideThinking', ['work', true]]])
+  // The tabs of that profile follow at once.
+  expect(thinkingHidden('work')).toBe(true)
+  expect(thinkingHidden('')).toBe(false)
 })
 
 test('the language changes the interface at once', async () => {

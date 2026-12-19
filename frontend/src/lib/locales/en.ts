@@ -254,6 +254,8 @@ const en = {
   'settings.uiSizeHint': 'Ctrl+= and Ctrl+- change it, Ctrl+0 goes back to 100%',
   'settings.codeSize': 'Code size',
   'settings.codeSizeHint': 'Code, diffs and tool output, on top of the interface size',
+  'settings.hideThinking': 'Hide reasoning in replies',
+  'settings.hideThinkingHint': 'omp\'s hideThinkingBlock, as Ctrl+T in its TUI: in every tab of this profile. omp still keeps the reasoning.',
   'settings.editor': 'Editor',
   'settings.editorHint': 'Where files open from the conversation, at their line. Ctrl+click shows the file in its folder instead.',
   'settings.editorAutoFound': 'Automatic ({name})',

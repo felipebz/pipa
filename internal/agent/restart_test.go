@@ -269,9 +269,9 @@ func (f *fakeLogins) answer(send func(string), id, value string, cancelled bool)
 }
 
 // fakeConfig answers omp config get and set for tools.approvalMode, and for
-// update.auto (fakeAutoUpdate). The mode in PIPA_FAKE_PROJECT_MODE stands
-// for a project config over the profile's; PIPA_FAKE_OLD_OMP fails as an omp
-// without the settings would.
+// update.auto and hideThinkingBlock (fakeBoolSetting). The mode in
+// PIPA_FAKE_PROJECT_MODE stands for a project config over the profile's;
+// PIPA_FAKE_OLD_OMP fails as an omp without the settings would.
 func fakeConfig(dir string, args []string) int {
 	profile := os.Getenv("OMP_PROFILE")
 	cwd, _ := os.Getwd()
@@ -283,8 +283,8 @@ func fakeConfig(dir string, args []string) int {
 	if len(args) >= 2 {
 		key = args[1]
 	}
-	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && key == "update.auto" {
-		return fakeAutoUpdate(dir, profile, args)
+	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == "hideThinkingBlock") {
+		return fakeBoolSetting(dir, profile, key, args)
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") != "" || key != "tools.approvalMode" {
 		fmt.Fprintln(os.Stderr, "Error: Unknown setting: "+key)

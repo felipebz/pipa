@@ -141,9 +141,9 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
   return parts
 }
 
-/** Parts of a rendered message that are not its text: buttons, labels, open card bodies, folded thinking. */
+/** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .uactions, .meta, .tool .body, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, details.thinking, .typing'
+  '.code-head, .uactions, .meta, .tool .body, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .thinking, .typing'
 
 /**
  * A text node's data folded as fold does, with where each folded character

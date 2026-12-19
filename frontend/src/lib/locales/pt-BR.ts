@@ -244,6 +244,8 @@ const ptBR: Record<Key, string> = {
   'settings.uiSizeHint': 'Ctrl+= e Ctrl+- mudam o tamanho, Ctrl+0 volta para 100%',
   'settings.codeSize': 'Tamanho do código',
   'settings.codeSizeHint': 'Código, diffs e saídas de ferramentas, sobre o tamanho da interface',
+  'settings.hideThinking': 'Esconder o raciocínio nas respostas',
+  'settings.hideThinkingHint': 'O hideThinkingBlock do omp, como o Ctrl+T no TUI: vale para todas as abas deste perfil. O omp continua guardando o raciocínio.',
   'settings.editor': 'Editor',
   'settings.editorHint': 'Onde os arquivos da conversa abrem, na linha certa. Ctrl+clique mostra o arquivo na pasta.',
   'settings.editorAutoFound': 'Automático ({name})',
