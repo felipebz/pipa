@@ -24,8 +24,8 @@
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
 
-  const list = $derived(tab.subagentList)
-  const current = $derived<Subagent | undefined>(selected ? tab.subagents[selected] : undefined)
+  const list = $derived(tab.subagents.list)
+  const current = $derived<Subagent | undefined>(selected ? tab.subagents.byId[selected] : undefined)
   let steer = $state('')
   let busy = $state(false)
   let error = $state('')
@@ -79,7 +79,7 @@
   const taskText = $derived(current ? (current.assignment ?? spawn?.text ?? current.task ?? '') : '')
 
   $effect(() => {
-    if (selected) void tab.loadSubagentTranscript(selected)
+    if (selected) void tab.subagents.loadTranscript(selected)
   })
 
   // A transcript opens at its end and follows it, as the conversation does.
@@ -128,7 +128,7 @@
       <span class="faint small">{statusLabel(current)}</span>
     {:else}
       <span class="ttl">{t('app.subagents')}</span>
-      {#if tab.runningSubagents}<span class="badge">{t('subagents.runningCount', { n: tab.runningSubagents })}</span>{/if}
+      {#if tab.subagents.running}<span class="badge">{t('subagents.runningCount', { n: tab.subagents.running })}</span>{/if}
     {/if}
     <span class="spacer"></span>
     <button class="btn ghost" onclick={onClose} title={t('subagents.closePanel')} aria-label={t('subagents.closePanel')}>✕</button>

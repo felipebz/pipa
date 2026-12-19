@@ -92,7 +92,7 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
       switch (l.command) {
         case 'cancel_subagent':
           // One click on "Cancel subagents" sends one cancel_subagent per subagent.
-          if (previous !== 'cancel_subagent') await tab.cancelSubagents()
+          if (previous !== 'cancel_subagent') await tab.subagents.cancel()
           break
         case 'prompt': {
           const message = String(p.message)
@@ -260,7 +260,7 @@ describe('dialogs', () => {
     // The answers are omp's options, as before.
     expect(vi.mocked(svc.Respond).mock.calls.map((c) => c[1]?.value)).toEqual(['Approve', 'Approve', 'Deny', 'Approve', 'Deny', 'Approve'])
     // A subagent's own calls ran without a request: omp asks only for the main agent's.
-    expect(tab.subagentList.map((s) => s.id)).toEqual(['ShellStep'])
+    expect(tab.subagents.list.map((s) => s.id)).toEqual(['ShellStep'])
   })
 
   test('a request without a known call has no target, as from an omp before toolCallId', async () => {
@@ -299,10 +299,10 @@ describe('subagents', () => {
   test('list, status, progress and live transcript', async () => {
     let runningMid = 0
     const tab = await play('subagents', (tab, l) => {
-      if (l.type === 'subagent_progress') runningMid = Math.max(runningMid, tab.runningSubagents)
+      if (l.type === 'subagent_progress') runningMid = Math.max(runningMid, tab.subagents.running)
     })
     expect(runningMid).toBe(2)
-    const list = tab.subagentList
+    const list = tab.subagents.list
     expect(list.map((s) => s.id).sort()).toEqual(['MapRoutes', 'ReviewTests'])
     const task = Object.values(tab.transcript.tools).find((r) => r.name === 'task')
     for (const s of list) {
@@ -316,27 +316,27 @@ describe('subagents', () => {
       expect(roles.at(-1)).toBe('assistant')
       expect(s.transcript.messages.some((m) => m.streaming)).toBe(false)
     }
-    expect(tab.runningSubagents).toBe(0)
+    expect(tab.subagents.running).toBe(0)
   })
 
   test('after an abort the tab keeps working until background subagents finish', async () => {
     let atAbort: Record<string, unknown> | undefined
     const tab = await play('subagents-abort', (tab, l) => {
       if (l.pipa === 'response' && l.command === 'abort_and_restore_queue') {
-        atAbort = { busy: tab.busy, working: tab.working, running: tab.runningSubagents, canCancel: tab.canCancelSubagents }
+        atAbort = { busy: tab.busy, working: tab.working, running: tab.subagents.running, canCancel: tab.subagents.canCancel }
       }
     })
     // omp's abort stops the main loop only; the subagents run on and the tab shows it.
     expect(atAbort).toEqual({ busy: false, working: true, running: 2, canCancel: true })
-    expect(tab.subagentList.map((s) => s.status)).toEqual(['completed', 'completed'])
+    expect(tab.subagents.list.map((s) => s.status)).toEqual(['completed', 'completed'])
     expect(tab.working).toBe(false)
-    expect(tab.canCancelSubagents).toBe(false)
+    expect(tab.subagents.canCancel).toBe(false)
   })
 
   test('the cancel button is offered while the agent waits for its subagents, not while it runs', async () => {
     const seen = new Set<string>()
     await play('subagents', (tab, l) => {
-      if (l.type === 'subagent_progress') seen.add(`looping=${tab.looping} canCancel=${tab.canCancelSubagents}`)
+      if (l.type === 'subagent_progress') seen.add(`looping=${tab.looping} canCancel=${tab.subagents.canCancel}`)
     })
     // Progress arrives during the task call (loop running) and after the agent yielded to wait.
     expect([...seen].sort()).toEqual(['looping=false canCancel=true', 'looping=true canCancel=false'])
@@ -362,7 +362,7 @@ describe('subagents', () => {
         return command === 'cancel_subagent' ? { cancelled: true } : next(command, params)
       }
       tabAtAbort = tab
-      cancelled = tab.cancelSubagents()
+      cancelled = tab.subagents.cancel()
     })
     await cancelled
     expect(call).toHaveBeenCalledWith('tab-1', 'cancel_subagent', { subagentId: 'MapRoutes' })
@@ -373,34 +373,34 @@ describe('subagents', () => {
   test('cancel subagents left running by an abort', async () => {
     let offered: boolean | undefined
     const tab = await play('subagents-cancel', (tab, l) => {
-      if (l.pipa === 'sent' && l.command === 'cancel_subagent' && offered === undefined) offered = tab.canCancelSubagents
+      if (l.pipa === 'sent' && l.command === 'cancel_subagent' && offered === undefined) offered = tab.subagents.canCancel
     })
     expect(offered).toBe(true)
     expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'cancel_subagent').map((c) => c[2])).toEqual([
       { subagentId: 'ReviewTests' },
       { subagentId: 'MapRoutes' },
     ])
-    expect(tab.subagentList.map((s) => s.status)).toEqual(['aborted', 'aborted'])
+    expect(tab.subagents.list.map((s) => s.status)).toEqual(['aborted', 'aborted'])
     expect(tab.working).toBe(false)
-    expect(tab.canCancelSubagents).toBe(false)
+    expect(tab.subagents.canCancel).toBe(false)
     expect(tab.toasts).toEqual([])
   })
 
   test('reopening a conversation with cancelled subagents shows them cancelled', async () => {
     const tab = await play('reopen-cancelled')
-    expect(tab.subagentList.map((s) => [s.id, s.status, s.fromHistory])).toEqual(
+    expect(tab.subagents.list.map((s) => [s.id, s.status, s.fromHistory])).toEqual(
       expect.arrayContaining([
         ['MapRoutes', 'aborted', true],
         ['ReviewTests', 'aborted', true],
       ]),
     )
-    expect(tab.runningSubagents).toBe(0)
+    expect(tab.subagents.running).toBe(0)
   })
 
   test('a live subagent transcript is read through omp', async () => {
     const tab = await play('subagents')
-    tab.subagents.MapRoutes.transcript = newTranscript()
-    await tab.loadSubagentTranscript('MapRoutes')
+    tab.subagents.byId.MapRoutes.transcript = newTranscript()
+    await tab.subagents.loadTranscript('MapRoutes')
     expect(call).toHaveBeenCalledWith('tab-1', 'get_subagent_messages', { subagentId: 'MapRoutes' })
     expect(svc.SubagentTranscript).not.toHaveBeenCalled()
   })
@@ -409,7 +409,7 @@ describe('subagents', () => {
     const tab = await play('reopen-subagents')
     expect(tab.transcript.messages.length).toBe(6)
     const task = Object.values(tab.transcript.tools).find((r) => r.name === 'task')
-    const list = [...tab.subagentList].sort((a, b) => a.index - b.index)
+    const list = [...tab.subagents.list].sort((a, b) => a.index - b.index)
     expect(list.map((s) => [s.id, s.agent, s.status, s.assignment, s.progress?.durationMs])).toEqual([
       ['MapRoutes', 'task', 'completed', "List the project's HTTP routes.", 1066],
       ['ReviewTests', 'task', 'completed', 'Review the test coverage.', 1070],
@@ -419,16 +419,16 @@ describe('subagents', () => {
       expect(s.parentToolCallId).toBe(task?.id)
       expect(s.endedAt).toBe(s.startedAt + s.progress.durationMs)
     }
-    expect(tab.runningSubagents).toBe(0)
+    expect(tab.subagents.running).toBe(0)
     expect(tab.working).toBe(false)
 
     // The panel opens the transcript omp saved next to the session file.
     const saved = savedTranscript('subagents', 'MapRoutes')
     vi.mocked(svc.SubagentTranscript).mockResolvedValueOnce(saved)
-    await tab.loadSubagentTranscript('MapRoutes')
+    await tab.subagents.loadTranscript('MapRoutes')
     expect(svc.SubagentTranscript).toHaveBeenCalledWith(tab.state.sessionFile, 'MapRoutes')
     expect(call).not.toHaveBeenCalledWith('tab-1', 'get_subagent_messages', expect.anything())
-    expect(tab.subagents.MapRoutes.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
+    expect(tab.subagents.byId.MapRoutes.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
     expect(saved.length).toBe(2)
   })
 })
@@ -655,7 +655,7 @@ describe('restart after omp crashes', () => {
     expect(tab.ui).toEqual([])
     expect(tab.busy).toBe(false)
     expect(tab.working).toBe(false)
-    expect(tab.subagents.Scout.status).toBe('aborted')
+    expect(tab.subagents.byId.Scout.status).toBe('aborted')
     // A second failed attempt is the same incident: the reply stays lost.
     tab.onRestarting(2, 3, 'omp failed to start')
 
@@ -670,7 +670,7 @@ describe('restart after omp crashes', () => {
     expect(tab.transcript.messages).toHaveLength(7)
     expect(tab.transcript.messages.at(-1)).toMatchObject({ role: 'error', content: 'tab.restartedLost' })
     // Subagents come back from the history, as when reopening the conversation.
-    expect(tab.subagentList.map((s) => [s.id, s.fromHistory]).sort()).toEqual([
+    expect(tab.subagents.list.map((s) => [s.id, s.fromHistory]).sort()).toEqual([
       ['MapRoutes', true],
       ['ReviewTests', true],
     ])
@@ -1235,7 +1235,7 @@ describe('where a conversation stands', () => {
     tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Docs', agent: 'task', status: 'running' } })
     // Subagents still run while the tab waits for you: a count apart, the phase stays.
     expect(tab.phase).toBe('needsYou')
-    expect(tab.runningSubagents).toBe(2)
+    expect(tab.subagents.running).toBe(2)
 
     const queued = new TabState('tab-2', '/work/proj', {})
     queued.handle({ type: 'queue_update', steering: ['wait'], followUp: [] })

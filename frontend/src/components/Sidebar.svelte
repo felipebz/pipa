@@ -216,7 +216,7 @@
               <div class="sub fail">{failure?.message}</div>
             {:else}
               {@const plan = t.todos.length && !t.todoHidden ? progress(t.todos) : null}
-              <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.runningSubagents ? ' · ' + tr('sidebar.subagents', { n: t.runningSubagents }) : ''}</div>
+              <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.subagents.running ? ' · ' + tr('sidebar.subagents', { n: t.subagents.running }) : ''}</div>
             {/if}
           </div>
           {#if busy === 'tab:' + t.id}

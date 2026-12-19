@@ -614,12 +614,12 @@
     </div>
   {/if}
 
-  {#if !waiting && tab.runningSubagents}
+  {#if !waiting && tab.subagents.running}
     <div class="subs">
       <Kite size={10} flying={tab.phase === 'running'} />
-      <span class="dim">{t('composer.subagentsRunning', { n: tab.runningSubagents })}</span>
-      {#if tab.canCancelSubagents}
-        <button class="btn danger" onclick={() => tab.cancelSubagents()}>{t('composer.cancelSubagents', { n: tab.runningSubagents })}</button>
+      <span class="dim">{t('composer.subagentsRunning', { n: tab.subagents.running })}</span>
+      {#if tab.subagents.canCancel}
+        <button class="btn danger" onclick={() => tab.subagents.cancel()}>{t('composer.cancelSubagents', { n: tab.subagents.running })}</button>
       {/if}
     </div>
   {/if}

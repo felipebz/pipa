@@ -4,7 +4,7 @@ import { t } from './i18n.svelte'
 import { addMark, addNote, applyEvent, fromHistory, insertMarks, MARKER, newTranscript, settle, isBtwInject, type Transcript } from './transcript'
 import { bytes, contentText, truncate } from './format'
 import { mentionText, type ModelChip } from './modelMentions'
-import { subagentsFromHistory } from './subagents'
+import { Subagents } from './subagents.svelte'
 import { dataUrl, fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
 import { MAX_INLINE_BYTES, readTextFile, type FileAttachment } from './files'
 import { SessionTree, type Entry } from './branches'
@@ -160,7 +160,8 @@ export class TabState {
   requestDrafts = new Map<string, RequestDraft>()
   statuses = $state<Record<string, string>>({})
   toasts = $state<Toast[]>([])
-  subagents = $state<Record<string, Subagent>>({})
+  /** the subagents this tab's agent started */
+  subagents: Subagents
   commands = $state<any[]>([])
   closed = $state<string | null>(null)
   /** omp stopped and a restart is under way; reason is empty for a manual one */
@@ -261,7 +262,7 @@ export class TabState {
 
   /** Repository paths of the files this conversation's edits and writes changed, subagents' included. */
   touched = $derived.by(() => {
-    const abs = touchedPaths([this.transcript, ...Object.values(this.subagents).map((s) => s.transcript)], this.cwd)
+    const abs = touchedPaths([this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)], this.cwd)
     return this.changes?.repo ? repoPaths(abs, this.changes, this.cwd) : abs
   })
 
@@ -281,8 +282,6 @@ export class TabState {
   profile: string
   /** the side panel the tab shows, null for none */
   side = $state<SidePanel | null>(null)
-  /** the subagent the Subagents panel shows */
-  selectedSub = $state<string | null>(null)
   /** where the user was in this tab, kept while another one shows (memory only) */
   view: TabView = { top: null, following: true, search: null, findSeq: 0, changesFile: null, btwTopic: null, composerFocused: true }
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
@@ -311,6 +310,14 @@ export class TabState {
       closed: () => this.blocked,
       commands: () => this.commands,
       limit: () => this.state?.usageLimit,
+    })
+    this.subagents = new Subagents({
+      id,
+      call,
+      toast: (level, text) => this.toast(level, text),
+      looping: () => this.looping,
+      sessionFile: () => this.state?.sessionFile ?? '',
+      transcriptOf: (file, sub) => svc.SubagentTranscript(file, sub),
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
@@ -379,13 +386,9 @@ export class TabState {
     this.toast('error', t(REFUSALS[reason] ?? 'composer.file.unreadable', { name, size: bytes(size), limit: bytes(MAX_INLINE_BYTES) }))
   }
 
-  get subagentList(): Subagent[] {
-    return Object.values(this.subagents).sort((a, b) => b.startedAt - a.startedAt || a.index - b.index)
-  }
-
   /** The call an approval request is about; null when it is not one or the call is unknown. */
   approvalTargetOf(req: UiRequest): ApprovalTarget | null {
-    return approvalTarget(req, this.transcript, this.subagentList)
+    return approvalTarget(req, this.transcript, this.subagents.list)
   }
 
   /** The ids of the calls the approval requests in the queue wait on. */
@@ -398,15 +401,11 @@ export class TabState {
     return ids
   }
 
-  get runningSubagents(): number {
-    return Object.values(this.subagents).filter((s) => s.status === 'started' || s.status === 'running').length
-  }
-
   /** What closing this tab would lose, asked about before it closes. */
   get closeRisks(): CloseRisk[] {
     const risks: CloseRisk[] = []
     if (this.busy) risks.push('reply')
-    if (this.runningSubagents > 0) risks.push('subagents')
+    if (this.subagents.running > 0) risks.push('subagents')
     if (this.ui.length) risks.push('request')
     if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
     if (this.draft.text.trim() || this.draft.chips.length || this.attachments.length || this.files.length) risks.push('draft')
@@ -415,7 +414,7 @@ export class TabState {
 
   /** Something still works for this tab: the agent, or subagents an abort left running. */
   get working(): boolean {
-    return this.busy || this.runningSubagents > 0
+    return this.busy || this.subagents.running > 0
   }
 
   /**
@@ -435,11 +434,6 @@ export class TabState {
   /** Asks the pending request to take the focus: a call's card points to it this way. */
   reachRequest() {
     this.requestReach++
-  }
-
-  /** Subagents run with nobody to stop them: after an abort, or while the agent waits for them. */
-  get canCancelSubagents(): boolean {
-    return this.runningSubagents > 0 && !this.looping
   }
 
   /** The composer is closed: omp stopped, or is restarting. */
@@ -471,21 +465,7 @@ export class TabState {
     try {
       const msgs = (await svc.Messages(this.id)) as any[]
       this.transcript = fromHistory(msgs ?? [])
-      const list = (await call(this.id, 'get_subagents')) as any
-      for (const s of list?.subagents ?? list ?? []) this.upsertSubagent(s)
-      for (const h of subagentsFromHistory(msgs ?? [])) {
-        if (this.subagents[h.id]) continue
-        const { durationMs, cost, model, thinking, startedAt, ...rest } = h
-        this.subagents[h.id] = {
-          ...rest,
-          fromHistory: true,
-          transcript: newTranscript(),
-          startedAt,
-          endedAt: durationMs != null ? startedAt + durationMs : undefined,
-          // The fields the live progress has for them.
-          progress: { durationMs, cost, resolvedModel: model, resolvedThinkingLevel: thinking },
-        }
-      }
+      await this.subagents.load(msgs ?? [])
     } catch (e) {
       this.toast('error', t('tab.historyFailed', { error: errorText(e) }))
     } finally {
@@ -568,7 +548,7 @@ export class TabState {
   }
 
   private async reload() {
-    this.subagents = {}
+    this.subagents.clear()
     await this.loadHistory()
     await this.entryLoad
   }
@@ -964,58 +944,6 @@ export class TabState {
     this.toasts = this.toasts.filter((t) => t.id !== id)
   }
 
-  private upsertSubagent(p: any) {
-    const prev = this.subagents[p.id]
-    const s: Subagent = prev ?? {
-      id: p.id,
-      agent: p.agent,
-      index: p.index ?? 0,
-      status: p.status ?? 'started',
-      transcript: newTranscript(),
-      startedAt: Date.now(),
-    }
-    s.agent = p.agent ?? s.agent
-    s.index = p.index ?? s.index
-    if (p.status) s.status = p.status
-    s.description = p.description ?? s.description
-    s.task = p.task ?? s.task
-    s.assignment = p.assignment ?? s.assignment
-    s.parentToolCallId = p.parentToolCallId ?? s.parentToolCallId
-    s.sessionFile = p.sessionFile ?? s.sessionFile
-    s.detached = p.detached ?? s.detached
-    if (p.progress) s.progress = p.progress
-    if (s.status !== 'started' && s.status !== 'running' && !s.endedAt) s.endedAt = Date.now()
-    this.subagents[p.id] = s
-  }
-
-  /**
-   * Loads a subagent's transcript from disk when no live events were seen:
-   * through omp for the subagents it ran, from the session folder for the
-   * ones of a reopened conversation.
-   */
-  async loadSubagentTranscript(id: string) {
-    const s = this.subagents[id]
-    if (!s || s.transcript.messages.length > 0) return
-    try {
-      const messages = s.fromHistory
-        ? ((await svc.SubagentTranscript(this.state?.sessionFile ?? '', id)) as any[])
-        : ((await call(this.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
-      if (messages?.length) s.transcript = fromHistory(messages)
-    } catch {
-      /* not available */
-    }
-  }
-
-  /** Cancels every running subagent; reports the ones that could not be cancelled. */
-  async cancelSubagents() {
-    const ids = Object.values(this.subagents)
-      .filter((s) => s.status === 'started' || s.status === 'running')
-      .map((s) => s.id)
-    const results = await Promise.allSettled(ids.map((id) => call(this.id, 'cancel_subagent', { subagentId: id })))
-    const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${ids[i]}: ${errorText(r.reason)}`] : []))
-    if (failed.length) this.toast('error', t('tab.cancelSubagentsFailed', { errors: failed.join('; ') }))
-  }
-
   handle(frame: any) {
     const ev = this.tracker.frame(frame)
     // Side questions never touch the conversation.
@@ -1134,25 +1062,15 @@ export class TabState {
         this.handleUi(frame)
         break
       case 'subagent_lifecycle':
-        this.upsertSubagent(frame.payload)
+        this.subagents.lifecycle(frame.payload)
         break
-      case 'subagent_progress': {
-        const p = frame.payload
-        const id = p?.progress?.id
-        if (id) this.upsertSubagent({ ...p, id, status: this.subagents[id]?.status ?? 'running' })
+      case 'subagent_progress':
+        this.subagents.progress(frame.payload)
         break
-      }
-      case 'subagent_event': {
-        const p = frame.payload
-        let s = this.subagents[p.id]
-        if (!s) {
-          this.upsertSubagent({ id: p.id, agent: '', status: 'running' })
-          s = this.subagents[p.id]
-        }
-        applyEvent(s.transcript, p.event, true)
-        this.toolRun(p.event, `${p.id}/`)
+      case 'subagent_event':
+        this.subagents.event(frame.payload)
+        this.toolRun(frame.payload.event, `${frame.payload.id}/`)
         break
-      }
     }
   }
 
@@ -1283,7 +1201,7 @@ export class TabState {
     this.tracker.reopened()
     this.lostReply = false
     this.state = state ?? {}
-    this.subagents = {}
+    this.subagents.clear()
     void this.loadApproval()
     await this.loadHistory()
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
@@ -1323,19 +1241,14 @@ export class TabState {
     this.looping = false
     this.activity = ''
     settle(this.transcript)
-    for (const s of Object.values(this.subagents)) {
-      if (s.status === 'started' || s.status === 'running') {
-        s.status = 'aborted'
-        s.endedAt = Date.now()
-      }
-    }
+    this.subagents.abortRunning()
   }
 
   async newSession() {
     const r = (await this.command('new_session')) as any
     if (r && !r.cancelled) {
       this.transcript = newTranscript()
-      this.subagents = {}
+      this.subagents.clear()
       void this.loadEntries(true)
     }
   }

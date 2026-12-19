@@ -27,7 +27,7 @@
   const repo = $derived(!!tab.changes?.repo)
   const cwd = $derived(tab.cwd.replace(/\\/g, '/').replace(/\/+$/, ''))
   // Without git the cards are all there is: each file the agent changed, with their diffs added up.
-  const cardDiffs = $derived(repo || !tab.changes ? null : agentDiffs([tab.transcript, ...Object.values(tab.subagents).map((s) => s.transcript)], tab.cwd))
+  const cardDiffs = $derived(repo || !tab.changes ? null : agentDiffs([tab.transcript, ...Object.values(tab.subagents.byId).map((s) => s.transcript)], tab.cwd))
   const rows = $derived.by<Row[]>(() => {
     if (cardDiffs) {
       return [...cardDiffs].map(([abs, lines]) => ({

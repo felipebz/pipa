@@ -13,6 +13,12 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () 
 import SubagentPanel from './SubagentPanel.svelte'
 import { newTranscript } from '../lib/transcript'
 import type { Subagent, TabState } from '../lib/tab.svelte'
+import type { Subagents } from '../lib/subagents.svelte'
+
+/** The tab as the panel reads it: a field it starts reading fails the check here. */
+type PanelTab = Pick<TabState, 'id' | 'cwd' | 'transcript' | 'awaitingApproval' | 'ui' | 'reachRequest' | 'toast'> & {
+  subagents: Pick<Subagents, 'byId' | 'list' | 'running' | 'loadTranscript'>
+}
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -25,18 +31,17 @@ function panel(sub: Partial<Subagent>, taskArgs: unknown) {
   const s = { id: 'Fixer', agent: 'implementer', index: 0, status: 'completed', transcript: newTranscript(), startedAt: 0, parentToolCallId: 'call_task', ...sub } as Subagent
   const main = newTranscript()
   main.tools.call_task = { id: 'call_task', name: 'task', status: 'done', args: taskArgs }
-  const tab = {
+  const tab: PanelTab = {
     id: 'tab-1',
     cwd: '/work',
-    subagents: { [s.id]: s },
-    subagentList: [s],
-    runningSubagents: 0,
+    subagents: { byId: { [s.id]: s }, list: [s], running: 0, loadTranscript: vi.fn() },
     transcript: main,
     awaitingApproval: new Set(),
-    loadSubagentTranscript: vi.fn(),
+    ui: [],
+    reachRequest: vi.fn(),
     toast: vi.fn(),
-  } as unknown as TabState
-  app = mount(SubagentPanel, { target: document.body, props: { tab, selected: s.id, onClose: () => {} } })
+  }
+  app = mount(SubagentPanel, { target: document.body, props: { tab: tab as unknown as TabState, selected: s.id, onClose: () => {} } })
   flushSync()
   return {
     meta: () => [...document.querySelectorAll('.meta > span:not(.spacer)')].map((e) => e.textContent!.trim()),

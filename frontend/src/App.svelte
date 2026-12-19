@@ -581,7 +581,7 @@
 
   function openSubagent(id: string) {
     openPanel('subagents')
-    if (active) active.selectedSub = id
+    if (active) active.subagents.selected = id
   }
 
   // Room: the conversation keeps MIN_CENTER px. Short of it, the side panel
@@ -632,7 +632,7 @@
   type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
   const changesCount = $derived(active ? (active.changes?.repo ? active.shownChanges.length : active.touched.size) : 0)
   const headOrder = $derived.by<HeadItem[]>(() => {
-    const subs = active?.subagentList.length ?? 0
+    const subs = active?.subagents.list.length ?? 0
     const statuses = !!active && (!!active.usage.limit || Object.keys(active.statuses).length > 0)
     return [
       'newSession',
@@ -886,8 +886,8 @@
             <span class="title ellipsis" title={active.title} style:--title-min="{Math.min(active.title.length, 8)}ch">{active.title}</span>
             {#if active.phase !== 'idle'}
               <span class="phase" role="status"
-                ><StatusDot state={active.phase} named />{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.runningSubagents}<span class="faint">
-                    · {tn('phase.subagents', active.runningSubagents)}</span
+                ><StatusDot state={active.phase} named />{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.subagents.running}<span class="faint">
+                    · {tn('phase.subagents', active.subagents.running)}</span
                   >{/if}</span
               >
             {/if}
@@ -930,7 +930,7 @@
                     </button>
                   {:else if item === 'subagents'}
                     <button class="item" role="menuitem" title={t('app.subagentsHint')} onclick={() => ((headMore = false), togglePanel('subagents'))}>
-                      <span>{t('app.subagents')}</span>{#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}<kbd>Ctrl+J</kbd>
+                      <span>{t('app.subagents')}</span>{#if active.subagents.running}<span class="count">{active.subagents.running}</span>{:else if active.subagents.list.length}<span class="faint">{active.subagents.list.length}</span>{/if}<kbd>Ctrl+J</kbd>
                     </button>
                   {:else if item === 'bell'}
                     <button class="item" role="menuitemcheckbox" aria-checked={prefs.notify.enabled} onclick={() => ((headMore = false), void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } }))}>
@@ -967,8 +967,8 @@
         {#if !headOut.has('subagents')}
           <button class="chip" class:on={panelShown && active.side === 'subagents'} onclick={() => togglePanel('subagents')} title={t('app.subagentsHint')}>
             {t('app.subagents')}
-            {#key active.subagentList.length}
-              {#if active.runningSubagents}<span class="count" class:pulse={!motion.reduced}>{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint" class:pulse={!motion.reduced}>{active.subagentList.length}</span>{/if}
+            {#key active.subagents.list.length}
+              {#if active.subagents.running}<span class="count" class:pulse={!motion.reduced}>{active.subagents.running}</span>{:else if active.subagents.list.length}<span class="faint" class:pulse={!motion.reduced}>{active.subagents.list.length}</span>{/if}
             {/key}
           </button>
         {/if}
@@ -1021,7 +1021,7 @@
           <!-- One element either way: going over the conversation keeps the panel's state (an open diff). -->
           <div class="side-slot" class:over={!panelInline} bind:clientWidth={panelW}>
             {#if active.side === 'subagents'}
-              <SubagentPanel tab={active} bind:selected={active.selectedSub} onClose={() => (active.side = null)} />
+              <SubagentPanel tab={active} bind:selected={active.subagents.selected} onClose={() => (active.side = null)} />
             {:else if active.side === 'changes'}
               {#key active.id}
                 <ChangesPanel tab={active} onClose={() => (active.side = null)} />

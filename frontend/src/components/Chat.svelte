@@ -106,7 +106,7 @@
         <div class="faint">{t('chat.hintBefore')} <kbd>/</kbd> {t('chat.hintAfter')}</div>
       </div>
     {/if}
-    <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagentList} {onOpenSubagent} {tab} {onFork} />
+    <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagents.list} {onOpenSubagent} {tab} {onFork} />
     {#if tab.phase === 'running' && tab.busy && !visible.some((m) => m.streaming)}
       <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
     {/if}
