@@ -7,7 +7,7 @@
   import { money, tokens } from '../lib/format'
   import { layer } from '../lib/layers'
   import Icon from './Icon.svelte'
-  import GoalSetter from './GoalSetter.svelte'
+  import ModeChip from './ModeChip.svelte'
   import ModelPicker from './ModelPicker.svelte'
   import ContextMenu from './ContextMenu.svelte'
 
@@ -68,7 +68,6 @@
   const cost = $derived(tab.stats?.cost)
   const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
   const thinkingLabel = $derived(t('composer.thinking', { level: thinking ?? t('composer.thinkingDefault') }))
-  const planHint = $derived(tab.planMode ? t('plan.offHint') : t('plan.onHint'))
 
   // The bar's chips keep their whole labels: measured with every chip, the bar
   // goes compact when they do not fit, and again at each change of its width or labels.
@@ -76,7 +75,6 @@
   let barW = $state(0)
   let compact = $state(false)
   let showMore = $state(false)
-  let goalOpen = $state(false)
   $effect(() => {
     void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost]
     untrack(() => {
@@ -101,7 +99,7 @@
     </button>
     {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
   </div>
-  <!-- Whole chips or none: short of room, reasoning and the objective go to "⋯"; their menus still open here. -->
+  <!-- Whole chips or none: short of room, reasoning goes to "⋯"; its menu still opens here. The modes keep their chip. -->
   {#if compact}
     <div class="pop">
       <button class="chip" class:on={showMore} onclick={() => (showMore = !showMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={showMore}>⋯</button>
@@ -110,8 +108,6 @@
         <div class="backdrop" onclick={() => (showMore = false)}></div>
         <div class="menu" role="menu" tabindex="-1" use:layer={{ close: () => (showMore = false) }} use:focusOnMount>
           <button class="item" role="menuitem" onclick={() => ((showMore = false), void openThinking())}>{thinkingLabel}</button>
-          <button class="item" role="menuitem" disabled={!!tab.goalBlock} title={tab.goalBlock ?? undefined} onclick={() => ((showMore = false), (goalOpen = true))}>◎ {t('goal.chip')}</button>
-          <button class="item" role="menuitemcheckbox" aria-checked={tab.planMode} disabled={!!tab.planBlock} title={tab.planBlock ?? planHint} onclick={() => ((showMore = false), void tab.setPlanMode(!tab.planMode))}>{tab.planMode ? '☑' : '☐'} {t('plan.chip')}</button>
         </div>
       {/if}
     </div>
@@ -152,10 +148,7 @@
       </div>
     {/if}
   </div>
-  <GoalSetter {tab} bind:open={goalOpen} hidden={compact} />
-  {#if !compact}
-    <button class="chip plan" class:on={tab.planMode} aria-pressed={tab.planMode} disabled={!!tab.planBlock} title={tab.planBlock ?? planHint} onclick={() => tab.setPlanMode(!tab.planMode)}>{t('plan.chip')}</button>
-  {/if}
+  <ModeChip {tab} />
   <span class="spacer"></span>
   {#if ctx}
     <div class="pop ctxpop">
@@ -182,14 +175,6 @@
 </div>
 
 <style>
-  .chip.plan:disabled {
-    color: var(--disabled-fg);
-    cursor: default;
-  }
-  .chip.plan.on {
-    color: var(--sel-fg);
-    background: var(--sel-bg);
-  }
   .bar {
     display: flex;
     align-items: center;

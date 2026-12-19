@@ -24,55 +24,107 @@ afterEach(() => {
 function show(state: Record<string, unknown>) {
   const tab = new TabState('tab-1', '/work', state)
   const setPlanMode = vi.spyOn(tab, 'setPlanMode').mockResolvedValue()
+  const goalCommand = vi.spyOn(tab, 'goalCommand').mockResolvedValue(true)
   app = mount(ComposerBar, { target: document.body, props: { tab, onPick: () => {}, onSubmit: () => {}, canSend: false } })
   flushSync()
-  return { tab, setPlanMode }
+  return { tab, setPlanMode, goalCommand }
 }
-const chip = () => document.querySelector<HTMLButtonElement>('.chip.plan')!
+const chip = () => document.querySelector<HTMLButtonElement>('.chip.mode')!
+const openMenu = () => (chip().click(), flushSync())
+const row = (id: string) => document.querySelector<HTMLElement>(`.mode-row[data-mode="${id}"]`)!
+const action = (id: string, label: string) => [...row(id).querySelectorAll<HTMLButtonElement>('.actions button')].find((b) => b.textContent === label)!
+const actions = (id: string) => [...row(id).querySelectorAll<HTMLButtonElement>('.actions button')].map((b) => [b.textContent, b.disabled])
+const GOAL = { id: 'g1', objective: 'Ship it', status: 'active', tokensUsed: 0, timeUsedSeconds: 0 }
 
-describe('the plan chip', () => {
-  test("is on as get_state says, and a click asks for the other mode", () => {
-    const { tab, setPlanMode } = show({ planModeEnabled: false })
-    expect(chip().textContent).toBe('plan.chip')
-    expect(chip().getAttribute('aria-pressed')).toBe('false')
-    expect(chip().title).toBe('plan.onHint')
-    chip().click()
+describe('the Mode chip', () => {
+  test('without a mode on: a quiet "Mode ▾"; the menu lists Plan and the objective, each with what it does', () => {
+    show({})
+    expect(chip().textContent).toBe('modes.chip▾')
+    expect(chip().classList.contains('on')).toBe(false)
+    expect(document.querySelector('.chip.plan')).toBeNull()
+    openMenu()
+    expect([...document.querySelectorAll<HTMLElement>('.mode-row')].map((r) => [r.dataset.mode, r.querySelector('.desc')?.textContent])).toEqual([
+      ['plan', 'modes.planDescription'],
+      ['goal', 'modes.goalDescription'],
+    ])
+    expect(actions('plan')).toEqual([['modes.turnOn', false]])
+    expect(actions('goal')).toEqual([['modes.goalSet', false]])
+  })
+
+  test('Plan: turned on as the chip did (/plan on), then names the chip, highlighted, and offers turning off; the objective waits, saying why', () => {
+    const { tab, setPlanMode, goalCommand } = show({ planModeEnabled: false })
+    openMenu()
+    action('plan', 'modes.turnOn').click()
     expect(setPlanMode).toHaveBeenLastCalledWith(true)
     tab.state = { planModeEnabled: true }
     flushSync()
-    expect(chip().getAttribute('aria-pressed')).toBe('true')
+    expect(chip().textContent).toBe('plan.chip▾')
     expect(chip().classList.contains('on')).toBe(true)
-    expect(chip().title).toBe('plan.offHint')
-    chip().click()
+    openMenu()
+    expect(row('plan').querySelector('.state')?.textContent).toBe('modes.on')
+    action('plan', 'modes.turnOff').click()
     expect(setPlanMode).toHaveBeenLastCalledWith(false)
+    openMenu()
+    expect(row('goal').querySelector('.desc')?.textContent).toBe('goal.plan')
+    expect(actions('goal')).toEqual([['modes.goalSet', true]])
+    action('goal', 'modes.goalSet').click()
+    expect(goalCommand).not.toHaveBeenCalled()
+    expect(document.querySelector('.setter')).toBeNull()
   })
 
-  test('is disabled under a goal and during a reply, saying why', () => {
-    const goal = { id: 'g1', objective: 'Ship it', status: 'active', tokensUsed: 0, timeUsedSeconds: 0 }
-    const { tab } = show({ goal: { enabled: true, mode: 'active', goal } })
-    expect(chip().disabled).toBe(true)
-    expect(chip().title).toBe('plan.goal')
-    tab.goal = null
+  test('the objective: "Set…" opens its setter as the chip did; with one, the chip is ◎ Objective and its row pauses, resumes and drops (asking first); Plan waits, saying why', () => {
+    const { tab, setPlanMode, goalCommand } = show({})
+    openMenu()
+    action('goal', 'modes.goalSet').click()
+    flushSync()
+    expect(document.querySelector('.setter[role="dialog"]')).not.toBeNull()
+    tab.goal = { enabled: true, mode: 'active', goal: GOAL } as any
+    flushSync()
+    expect(chip().textContent).toBe('◎goal.chip▾')
+    expect(chip().classList.contains('on')).toBe(true)
+    openMenu()
+    expect(actions('goal')).toEqual([['goal.pause', false], ['goal.drop', false]])
+    action('goal', 'goal.pause').click()
+    expect(goalCommand).toHaveBeenLastCalledWith({ op: 'pause' })
+    openMenu()
+    action('goal', 'goal.drop').click()
+    flushSync()
+    // Asked first, as the goal bar does.
+    expect(goalCommand).toHaveBeenCalledTimes(1)
+    action('goal', 'goal.dropConfirm').click()
+    expect(goalCommand).toHaveBeenLastCalledWith({ op: 'drop' })
+    tab.goal = { enabled: true, mode: 'active', goal: { ...GOAL, status: 'paused' } } as any
+    flushSync()
+    openMenu()
+    action('goal', 'goal.resume').click()
+    expect(goalCommand).toHaveBeenLastCalledWith({ op: 'resume' })
+    openMenu()
+    expect(row('plan').querySelector('.desc')?.textContent).toBe('plan.goal')
+    expect(actions('plan')).toEqual([['modes.turnOn', true]])
+    action('plan', 'modes.turnOn').click()
+    expect(setPlanMode).not.toHaveBeenCalled()
+  })
+
+  test('Plan waits during a reply, saying why', () => {
+    const { tab } = show({})
     tab.busy = true
     flushSync()
-    expect(chip().disabled).toBe(true)
-    expect(chip().title).toBe('plan.busy')
+    openMenu()
+    expect(row('plan').querySelector('.desc')?.textContent).toBe('plan.busy')
+    expect(actions('plan')).toEqual([['modes.turnOn', true]])
   })
 
-  test('goes to the "⋯" menu with reasoning and the objective when the bar is short', async () => {
+  test('keeps its chip when the bar is short; only reasoning goes to "⋯"', async () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
       return this.classList.contains('bar') ? 999 : 0
     })
-    const { setPlanMode } = show({ planModeEnabled: true })
+    show({ planModeEnabled: true })
     await tick()
     flushSync()
-    expect(chip()).toBeNull()
-    document.querySelector<HTMLButtonElement>('.chip[aria-haspopup="menu"]')!.click()
+    expect(chip().textContent).toBe('plan.chip▾')
+    document.querySelector<HTMLButtonElement>('.chip[aria-label="app.more"]')!.click()
     flushSync()
-    const item = [...document.querySelectorAll<HTMLButtonElement>('.menu .item')].find((b) => b.textContent?.includes('plan.chip'))!
-    expect(item.getAttribute('aria-checked')).toBe('true')
-    item.click()
-    expect(setPlanMode).toHaveBeenLastCalledWith(false)
+    expect([...document.querySelectorAll('.menu .item')].map((b) => b.textContent)).toEqual(['composer.thinking'])
   })
 })
 

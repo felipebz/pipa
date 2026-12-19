@@ -1,12 +1,11 @@
 <script lang="ts">
-  // The composer's "Objective" chip: sets a goal omp's agent then works
-  // toward on its own, with an optional token budget.
+  // The objective's setter, opened from the composer's Mode chip: sets a goal
+  // omp's agent then works toward on its own, with an optional token budget.
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
 
-  // hidden: the chip lives in the composer's "⋯" menu, which opens the setter through open.
-  let { tab, open = $bindable(false), hidden = false }: { tab: TabState; open?: boolean; hidden?: boolean } = $props()
+  let { tab, open = $bindable(false) }: { tab: TabState; open?: boolean } = $props()
 
   let objective = $state('')
   let budget = $state<number | null>(null)
@@ -37,11 +36,6 @@
 </script>
 
 <div class="pop goalpop">
-  {#if !hidden}
-    <button class="chip" class:on={open} disabled={!!block} title={block ?? t('goal.setHint')} aria-haspopup="dialog" aria-expanded={open} onclick={() => (open = !open)}>
-      <span class="ico">◎</span><span>{t('goal.chip')}</span>
-    </button>
-  {/if}
   {#if open && !block}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (open = false)}></div>
@@ -62,23 +56,8 @@
 </div>
 
 <style>
-  /* Its whole label or, in a narrow composer, the "⋯" menu: never cut. */
   .goalpop {
     position: relative;
-    flex-shrink: 0;
-  }
-  .chip:disabled {
-    color: var(--disabled-fg);
-    cursor: default;
-  }
-  .ico {
-    color: var(--text-dim);
-  }
-  .chip:disabled .ico {
-    color: inherit;
-  }
-  .chip.on {
-    background: var(--hover-bg);
   }
   .backdrop {
     position: fixed;
