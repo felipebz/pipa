@@ -75,3 +75,22 @@ describe('the plan chip', () => {
     expect(setPlanMode).toHaveBeenLastCalledWith(false)
   })
 })
+
+describe('the model chip', () => {
+  const model = { id: 'opus', name: 'Claude Opus', provider: 'anthropic' }
+  const mark = () => document.querySelector('.pop.model .chip .fast')
+  test('shows ⚡ only while Fast is in effect, with what it means', () => {
+    show({ model, fastModeEnabled: true, fastModeActive: true, fastModeSupported: true })
+    expect(mark()?.textContent).toBe('⚡')
+    expect(mark()?.getAttribute('title')).toBe('composer.fastActive')
+  })
+  test('nothing changes with Fast off, nor when it is on but not in effect, nor on an omp that does not say', () => {
+    for (const state of [{ fastModeEnabled: false, fastModeActive: false, fastModeSupported: true }, { fastModeEnabled: true, fastModeActive: false }, {}]) {
+      show({ model, ...state })
+      expect(mark()).toBeNull()
+      expect(document.querySelector('.pop.model .chip')?.textContent).toBe('Claude Opus▾')
+      unmount(app!)
+      app = null
+    }
+  })
+})

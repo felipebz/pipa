@@ -1046,6 +1046,21 @@ export class TabState {
   }
 
   /**
+   * omp's Fast mode, from get_state: on for the model family (enabled), in
+   * effect for the requests (active), and whether the model takes it
+   * (supported; an omp without the field says nothing, taken as no).
+   */
+  get fast(): { enabled: boolean; active: boolean; supported: boolean } {
+    const s = this.state ?? {}
+    return { enabled: s.fastModeEnabled === true, active: s.fastModeActive === true, supported: s.fastModeSupported === true }
+  }
+
+  /** Turns Fast on or off; a refusal shows omp's error. */
+  async setFastMode(enabled: boolean) {
+    await this.command('set_fast_mode', { enabled })
+  }
+
+  /**
    * omp stopped and attempt n of a restart is coming. Its dialogs and the
    * reply in progress die with it; so do the extensions' widgets and title,
    * which they set again in the new one.

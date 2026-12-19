@@ -97,7 +97,7 @@
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
     <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
-      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span><span class="faint">▾</span>
+      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}<span class="faint">▾</span>
     </button>
     {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
   </div>
@@ -315,5 +315,10 @@
   }
   .item.cur {
     color: var(--sel-mark);
+  }
+  /* Fast in effect: a mark by the model's name, nothing while off. */
+  .fast {
+    font-size: var(--fs-xs);
+    color: var(--warn);
   }
 </style>

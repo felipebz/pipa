@@ -20,7 +20,7 @@ const ROWS = [
 vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => ({ rows: ROWS, recent: 0 })), errorText: String }))
 
 import ModelPicker from './ModelPicker.svelte'
-import type { TabState } from '../lib/tab.svelte'
+import { TabState } from '../lib/tab.svelte'
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -30,7 +30,7 @@ afterEach(() => {
 })
 
 test('with many roles the model keeps its own line; two roles show and "+N roles" opens the rest', async () => {
-  const tab = { id: 'tab-1', command: vi.fn() } as unknown as TabState
+  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false } } as unknown as TabState
   app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
   await tick()
   await new Promise((r) => setTimeout(r, 0))
@@ -49,4 +49,42 @@ test('with many roles the model keeps its own line; two roles show and "+N roles
   expect(row.querySelector('.more')).toBeNull()
   // Opening the roles does not pick the model.
   expect(tab.command).not.toHaveBeenCalled()
+})
+
+async function picker(state: Record<string, unknown>) {
+  const tab = new TabState('tab-1', '/work', state)
+  const setFast = vi.spyOn(tab, 'setFastMode').mockResolvedValue()
+  app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
+  await tick()
+  flushSync()
+  return { tab, setFast }
+}
+const fastRow = () => document.querySelector<HTMLLabelElement>('.picker .fast')
+const fastSwitch = () => fastRow()?.querySelector<HTMLInputElement>('input[role="switch"]')
+
+test('Fast shows where the model takes it, and while it is on so it can be turned off; not on an omp that does not say', async () => {
+  await picker({ fastModeSupported: true, fastModeEnabled: false })
+  expect(fastRow()?.textContent).toContain('models.fast')
+  expect(fastRow()?.textContent).toContain('models.fastHint')
+  expect(fastSwitch()?.checked).toBe(false)
+  unmount(app!)
+  await picker({ fastModeSupported: false, fastModeEnabled: true })
+  expect(fastSwitch()?.checked).toBe(true)
+  unmount(app!)
+  await picker({ fastModeSupported: false, fastModeEnabled: false })
+  expect(fastRow()).toBeNull()
+  unmount(app!)
+  // An omp from before the fields: support unknown, no line.
+  await picker({})
+  expect(fastRow()).toBeNull()
+})
+
+test('the switch turns Fast on and off through omp', async () => {
+  const { setFast } = await picker({ fastModeSupported: true, fastModeEnabled: false })
+  fastSwitch()!.click()
+  expect(setFast).toHaveBeenLastCalledWith(true)
+  unmount(app!)
+  const off = await picker({ fastModeSupported: true, fastModeEnabled: true })
+  fastSwitch()!.click()
+  expect(off.setFast).toHaveBeenLastCalledWith(false)
 })

@@ -1481,3 +1481,22 @@ describe('extensions\' widgets and title', () => {
     expect(tab.extensionTitle).toBe('')
   })
 })
+
+describe('Fast mode', () => {
+  test('reads get_state; an omp without the fields says no support', () => {
+    expect(new TabState('t', '/w', { fastModeEnabled: true, fastModeActive: false, fastModeSupported: true }).fast).toEqual({ enabled: true, active: false, supported: true })
+    expect(new TabState('t', '/w', {}).fast).toEqual({ enabled: false, active: false, supported: false })
+  })
+
+  test('set_fast_mode turns it on or off and the state is read again; a refusal shows omp\'s error', async () => {
+    const tab = new TabState('t', '/w', {})
+    vi.mocked(call).mockResolvedValueOnce({})
+    vi.mocked(call).mockResolvedValueOnce({ fastModeEnabled: true, fastModeActive: true, fastModeSupported: true })
+    await tab.setFastMode(true)
+    expect(vi.mocked(call).mock.calls.slice(0, 2).map((c) => [c[1], c[2]])).toEqual([['set_fast_mode', { enabled: true }], ['get_state', undefined]])
+    await vi.waitFor(() => expect(tab.fast.active).toBe(true))
+    vi.mocked(call).mockRejectedValueOnce(new Error('Fast mode is not supported by this model'))
+    await tab.setFastMode(true)
+    expect(tab.toasts.at(-1)).toMatchObject({ level: 'error', text: 'Fast mode is not supported by this model' })
+  })
+})

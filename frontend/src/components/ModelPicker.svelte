@@ -125,6 +125,16 @@
       </div>
     {/each}
   </div>
+  {#if tab.fast.supported || tab.fast.enabled}
+    <!-- Fast is omp's: shown where the model allows it, or while on, so it can be turned off. -->
+    <label class="fast">
+      <span class="txt">
+        <span class="nm">⚡ {t('models.fast')}</span>
+        <span class="faint small">{t('models.fastHint')}</span>
+      </span>
+      <input type="checkbox" role="switch" checked={tab.fast.enabled} onchange={(e) => void tab.setFastMode((e.currentTarget as HTMLInputElement).checked)} />
+    </label>
+  {/if}
 </div>
 
 <style>
@@ -146,7 +156,64 @@
     z-index: 41;
     overflow: hidden;
   }
-  input {
+  /* A setting, not a model: its own band under the list, a switch at its end. */
+  .fast {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-elev);
+    cursor: pointer;
+  }
+  .fast:hover {
+    background: var(--bg-hover);
+  }
+  .fast .txt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+  .fast .small {
+    font-size: var(--fs-xs);
+  }
+  .fast input {
+    appearance: none;
+    flex: none;
+    position: relative;
+    width: 30px;
+    height: 17px;
+    margin: 0;
+    border-radius: 999px;
+    background: var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .fast input::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    transition: transform 0.15s;
+  }
+  .fast input:checked {
+    background: var(--accent);
+  }
+  .fast input:checked::after {
+    transform: translateX(13px);
+    background: var(--accent-ink, #fff);
+  }
+  .fast input:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  input:not([type='checkbox']) {
     width: 100%;
     border: 0;
     border-bottom: 1px solid var(--border);
