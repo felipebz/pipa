@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import wails from "@wailsio/runtime/plugins/vite";
@@ -41,4 +42,5 @@ export default defineConfig({
   plugins: [csp(), svelte(), wails("./bindings")],
   // Tests mount components as the page does, with Svelte's browser build.
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
+  test: { setupFiles: ["./src/test-setup.ts"] },
 });
