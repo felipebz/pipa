@@ -9,10 +9,10 @@
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
-  const view = $derived(tab.usage)
+  const view = $derived(tab.usage.data)
   const report = $derived(view?.report)
   const providers = $derived(report?.kind === 'providers' ? report.providers : [])
-  const limit = $derived(tab.usageLimit)
+  const limit = $derived(tab.usage.limit)
   const stats = $derived(tab.stats)
   /** listed accounts whose provider the report does not show by that name */
   const otherResets = $derived(view?.resets?.filter((r) => !providers.some((p) => p.name === r.provider)) ?? [])
@@ -23,14 +23,14 @@
   let focused = $state<string | null>(null)
 
   // omp gives usage only as /usage's text, read each time the panel opens.
-  onMount(() => void tab.loadUsage())
+  onMount(() => void tab.usage.load())
 
   // Opened for a provider (Settings > Accounts): its section scrolls into view once the report is in.
   $effect(() => {
-    const want = tab.usageFocus
+    const want = tab.usage.focus
     if (!want || !providers.length) return
     const i = providers.findIndex((p) => sameProvider(p.name, want))
-    tab.usageFocus = null
+    tab.usage.focus = null
     if (i < 0) return
     focused = providers[i].name
     void tick().then(() => body?.querySelector(`[data-provider="${i}"]`)?.scrollIntoView({ block: 'start' }))
@@ -44,7 +44,7 @@
     confirming = null
     spending = true
     try {
-      await tab.spendReset(target)
+      await tab.usage.spendReset(target)
     } finally {
       spending = false
     }
@@ -68,8 +68,8 @@
     <span class="ttl">{t('usage.title')}</span>
     {#if report?.kind === 'providers' && report.age}<span class="faint small">{t('usage.fetched', { age: report.age })}</span>{/if}
     <span class="spacer"></span>
-    <button class="btn ghost" disabled={tab.usageLoading || tab.blocked} onclick={() => void tab.loadUsage()} title={t('usage.refresh')} aria-label={t('usage.refresh')}>
-      {tab.usageLoading ? '…' : '↻'}
+    <button class="btn ghost" disabled={tab.usage.loading || tab.blocked} onclick={() => void tab.usage.load()} title={t('usage.refresh')} aria-label={t('usage.refresh')}>
+      {tab.usage.loading ? '…' : '↻'}
     </button>
     <button class="btn ghost" onclick={onClose} title={t('usage.close')} aria-label={t('usage.close')}>✕</button>
   </header>
@@ -78,14 +78,14 @@
     {#if limit}
       <div class="limit-state" role="status">{limitText(limit)}</div>
     {/if}
-    {#if tab.usageNotice}
+    {#if tab.usage.notice}
       <div class="notice selectable">
-        <span>{tab.usageNotice}</span>
-        <button class="x" onclick={() => (tab.usageNotice = '')} title={t('usage.dismiss')} aria-label={t('usage.dismiss')}>✕</button>
+        <span>{tab.usage.notice}</span>
+        <button class="x" onclick={() => (tab.usage.notice = '')} title={t('usage.dismiss')} aria-label={t('usage.dismiss')}>✕</button>
       </div>
     {/if}
 
-    {#if !tab.hasUsage()}
+    {#if !tab.usage.available()}
       <p class="faint pad">{t('usage.unavailable')}</p>
     {:else if !report}
       <p class="faint pad">{t('usage.loading')}</p>

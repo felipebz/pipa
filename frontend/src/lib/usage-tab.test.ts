@@ -26,17 +26,17 @@ function tabWith(commands: unknown[]) {
 
 test('/usage goes to the panel, never to the chat; with saved resets, /usage reset lists the accounts that can spend them', async () => {
   const tab = tabWith([USAGE])
-  const load = tab.loadUsage()
+  const load = tab.usage.load()
   await flush()
-  expect(tab.usageLoading).toBe(true)
+  expect(tab.usage.loading).toBe(true)
   tab.handle({ type: 'command_output', text: fixture('usage-multi.txt') })
   await flush()
   expect(sent()).toEqual(['/usage', '/usage reset'])
   tab.handle({ type: 'command_output', text: fixture('usage-resets.txt') })
   await load
-  expect(tab.usageLoading).toBe(false)
-  expect(tab.usage?.report.kind).toBe('providers')
-  expect(tab.usage?.resets?.map((r) => [r.target, r.usable])).toEqual([
+  expect(tab.usage.loading).toBe(false)
+  expect(tab.usage.data?.report.kind).toBe('providers')
+  expect(tab.usage.data?.resets?.map((r) => [r.target, r.usable])).toEqual([
     ['anthropic/3', 1],
     ['openai-codex/12', 0],
     ['anthropic/7', 0],
@@ -46,35 +46,35 @@ test('/usage goes to the panel, never to the chat; with saved resets, /usage res
 
 test('a report without saved resets reads no listing, and an omp without /usage reset never gets one', async () => {
   const tab = tabWith([USAGE])
-  const load = tab.loadUsage()
+  const load = tab.usage.load()
   await flush()
   tab.handle({ type: 'command_output', text: fixture('usage-no-limits.txt') })
   await load
   expect(sent()).toEqual(['/usage'])
-  expect(tab.usage?.resets).toBeNull()
+  expect(tab.usage.data?.resets).toBeNull()
 
   vi.clearAllMocks()
   const old = tabWith([{ name: 'usage' }])
-  const again = old.loadUsage()
+  const again = old.usage.load()
   await flush()
   old.handle({ type: 'command_output', text: fixture('usage-multi.txt') })
   await again
   expect(sent()).toEqual(['/usage'])
-  expect(old.usage?.resets).toBeNull()
-  await old.spendReset('anthropic/3')
+  expect(old.usage.data?.resets).toBeNull()
+  await old.usage.spendReset('anthropic/3')
   expect(sent()).toEqual(['/usage'])
 })
 
 test('an omp without /usage is never sent one: the model would get it as a prompt', async () => {
   const tab = tabWith([{ name: 'context' }])
-  await tab.loadUsage()
+  await tab.usage.load()
   expect(sent()).toEqual([])
-  expect(tab.hasUsage()).toBe(false)
+  expect(tab.usage.available()).toBe(false)
 })
 
 test('each output goes to the command that asked for it, in the order sent; the rest goes to the chat', async () => {
   const tab = tabWith([USAGE])
-  const load = tab.loadUsage()
+  const load = tab.usage.load()
   await tab.context.load()
   await flush()
   expect(sent()).toEqual(['/usage', '/context'])
@@ -82,7 +82,7 @@ test('each output goes to the command that asked for it, in the order sent; the 
   tab.handle({ type: 'command_output', text: 'Context window: 200000 tokens (5% used)\n  Messages         [░░░░] 5%  10000 tokens' })
   tab.handle({ type: 'command_output', text: 'Reloaded.' })
   await load
-  expect(tab.usage?.report).toEqual({ kind: 'local' })
+  expect(tab.usage.data?.report).toEqual({ kind: 'local' })
   expect(tab.context.report).toMatchObject({ window: 200000, percent: 5 })
   expect(notes(tab)).toEqual(['Reloaded.'])
 })
@@ -90,34 +90,34 @@ test('each output goes to the command that asked for it, in the order sent; the 
 test('a command omp gave to the model, or that failed to send, leaves the next output to the chat', async () => {
   const tab = tabWith([USAGE])
   vi.mocked(call).mockResolvedValueOnce({ agentInvoked: true })
-  await tab.loadUsage()
+  await tab.usage.load()
   vi.mocked(call).mockRejectedValueOnce(new Error('closed'))
   await tab.context.load()
   tab.handle({ type: 'command_output', text: 'Reloaded.' })
   expect(notes(tab)).toEqual(['Reloaded.'])
-  expect(tab.usage).toBeNull()
-  expect(tab.usageLoading).toBe(false)
+  expect(tab.usage.data).toBeNull()
+  expect(tab.usage.loading).toBe(false)
 })
 
 test('spending a reset sends its target, keeps what omp said, and reads /usage again', async () => {
   const tab = tabWith([USAGE])
-  const spend = tab.spendReset('anthropic/3')
+  const spend = tab.usage.spendReset('anthropic/3')
   await flush()
   tab.handle({ type: 'command_output', text: 'Reset applied for first@example.test (Anthropic) — your rate-limit window has been refreshed.' })
   await flush()
   tab.handle({ type: 'command_output', text: fixture('usage-no-limits.txt') })
   await spend
   expect(sent()).toEqual(['/usage reset anthropic/3', '/usage'])
-  expect(tab.usageNotice).toBe('Reset applied for first@example.test (Anthropic) — your rate-limit window has been refreshed.')
-  expect(tab.usage?.report.kind).toBe('providers')
+  expect(tab.usage.notice).toBe('Reset applied for first@example.test (Anthropic) — your rate-limit window has been refreshed.')
+  expect(tab.usage.data?.report.kind).toBe('providers')
 })
 
 test("get_state's usageLimit is read each turn", async () => {
   const tab = tabWith([USAGE])
-  expect(tab.usageLimit).toBeNull()
+  expect(tab.usage.limit).toBeNull()
   vi.mocked(call).mockImplementation(async (_id, command) => (command === 'get_state' ? { usageLimit: { stage: 'low_priority', resetsAtSec: 1_800_000_000, allowanceLeftPercent: 40 } } : {}))
   tab.handle({ type: 'turn_end' })
   await flush()
-  expect(tab.usageLimit).toEqual({ stage: 'low_priority', resetsAtSec: 1_800_000_000, allowanceLeftPercent: 40 })
+  expect(tab.usage.limit).toEqual({ stage: 'low_priority', resetsAtSec: 1_800_000_000, allowanceLeftPercent: 40 })
   vi.mocked(call).mockImplementation(async () => ({}))
 })

@@ -575,7 +575,7 @@
   function showUsage(provider: { id: string; name: string }) {
     if (!active) return
     closeSettings()
-    active.usageFocus = provider
+    active.usage.focus = provider
     openPanel('usage')
   }
 
@@ -633,7 +633,7 @@
   const changesCount = $derived(active ? (active.changes?.repo ? active.shownChanges.length : active.touched.size) : 0)
   const headOrder = $derived.by<HeadItem[]>(() => {
     const subs = active?.subagentList.length ?? 0
-    const statuses = !!active && (!!active.usageLimit || Object.keys(active.statuses).length > 0)
+    const statuses = !!active && (!!active.usage.limit || Object.keys(active.statuses).length > 0)
     return [
       'newSession',
       'tree',
@@ -901,8 +901,8 @@
           {#each Object.entries(active.statuses) as [k, v] (k)}
             <span class="status faint ellipsis" title={k}>{v}</span>
           {/each}
-          {#if active.usageLimit}
-            {@const limit = limitText(active.usageLimit)}
+          {#if active.usage.limit}
+            {@const limit = limitText(active.usage.limit)}
             <button class="chip limit ellipsis" onclick={() => openPanel('usage')} title={limit}>{limit}</button>
           {/if}
         {/if}
@@ -940,8 +940,8 @@
                     {#each Object.entries(active.statuses) as [k, v] (k)}
                       <div class="item faint" title={k}>{v}</div>
                     {/each}
-                    {#if active.usageLimit}
-                      <button class="item limit" role="menuitem" onclick={() => ((headMore = false), openPanel('usage'))}>{limitText(active.usageLimit)}</button>
+                    {#if active.usage.limit}
+                      <button class="item limit" role="menuitem" onclick={() => ((headMore = false), openPanel('usage'))}>{limitText(active.usage.limit)}</button>
                     {/if}
                   {/if}
                 {/each}
@@ -1133,7 +1133,7 @@
         {info}
         section={settingsDialog.section}
         profile={active?.profile ?? ''}
-        onUsage={active && !active.dormant && active.hasUsage() ? showUsage : undefined}
+        onUsage={active && !active.dormant && active.usage.available() ? showUsage : undefined}
         onOmpChanged={() => void retryOmp()}
         onClose={closeSettings}
       />

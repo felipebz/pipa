@@ -13,10 +13,12 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
 import ContextMenu from './ContextMenu.svelte'
 import type { TabState } from '../lib/tab.svelte'
 import type { ContextState } from '../lib/context.svelte'
+import type { UsageState } from '../lib/usage.svelte'
 
 /** The tab as the context menu reads it: a field it starts reading fails the check here. */
-type MenuTab = Pick<TabState, 'state' | 'commands' | 'hasUsage' | 'sideRequest'> & {
+type MenuTab = Pick<TabState, 'state' | 'commands' | 'sideRequest'> & {
   context: Pick<ContextState, 'report' | 'block' | 'load' | 'command' | 'clear'>
+  usage: Pick<UsageState, 'available'>
 }
 
 let app: Record<string, unknown> | null = null
@@ -36,7 +38,7 @@ function show(hasUsage: boolean) {
   const tab: MenuTab = {
     state: { contextUsage: { tokens: 3000, contextWindow: 100000, percent: 3 } },
     commands: COMMANDS,
-    hasUsage: () => hasUsage,
+    usage: { available: () => hasUsage },
     sideRequest: null,
     context: { report: null, block: null, load: vi.fn(), command: vi.fn(), clear: vi.fn() },
   }

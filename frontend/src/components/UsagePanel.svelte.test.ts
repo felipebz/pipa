@@ -13,6 +13,7 @@ vi.mock('../lib/i18n.svelte', () => ({
 import UsagePanel from './UsagePanel.svelte'
 import { parseResetList, parseUsageReport } from '../lib/usage'
 import type { TabState } from '../lib/tab.svelte'
+import type { UsageState } from '../lib/usage.svelte'
 import { usageText as fixture } from '../lib/__fixtures__/usage'
 
 const AT = new Date(2026, 11, 18, 12, 0).getTime()
@@ -32,30 +33,38 @@ async function settle() {
   flushSync()
 }
 
-function fakeTab(report: string, extra: Partial<TabState> = {}) {
-  const tab = $state({
-    usage: { report: parseUsageReport(fixture(report)), resets: parseResetList(fixture('usage-resets.txt')), at: AT },
-    usageLoading: false,
-    usageNotice: '',
-    usageFocus: null as { id: string; name: string } | null,
-    usageLimit: null,
+/** The tab as the usage panel reads it: a field it starts reading fails the check here. */
+type PanelTab = Pick<TabState, 'stats' | 'blocked'> & {
+  usage: Pick<UsageState, 'data' | 'loading' | 'notice' | 'focus' | 'limit' | 'available' | 'load' | 'spendReset'>
+}
+
+function fakeTab(report: string, focus: UsageState['focus'] = null) {
+  const tab = $state<PanelTab>({
     stats: { tokens: { input: 1200, output: 340, cacheRead: 0, cacheWrite: 0, total: 1540 }, cost: 0.0041, premiumRequests: 0 },
     blocked: false,
-    hasUsage: () => true,
-    loadUsage: vi.fn(async () => {}),
-    spendReset: vi.fn(async () => {}),
-    ...extra,
+    usage: {
+      data: { report: parseUsageReport(fixture(report)), resets: parseResetList(fixture('usage-resets.txt')), at: AT },
+      loading: false,
+      notice: '',
+      focus,
+      limit: null,
+      available: () => true,
+      load: vi.fn(async () => {}),
+      spendReset: vi.fn(async () => {}),
+    },
   })
-  return tab as unknown as TabState
+  return tab
 }
+
+const mountPanel = (tab: PanelTab) => mount(UsagePanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
 
 const text = (sel: string) => [...document.querySelectorAll(sel)].map((e) => e.textContent?.replace(/\s+/g, ' ').trim())
 
 test('each limit shows a real bar, its share, its window, when it resets in local time, and the account in use', async () => {
   const tab = fakeTab('usage-multi.txt')
-  app = mount(UsagePanel, { target: document.body, props: { tab, onClose: () => {} } })
+  app = mountPanel(tab)
   await settle()
-  expect(tab.loadUsage).toHaveBeenCalledOnce()
+  expect(tab.usage.load).toHaveBeenCalledOnce()
   expect(text('h3')).toEqual(['Anthropic', 'GitHub Copilot', 'Google AI Ultra', 'usage.savedResets', 'usage.session'])
   const bars = [...document.querySelectorAll<HTMLElement>('.bar')]
   expect(bars.map((b) => b.getAttribute('aria-valuenow'))).toEqual(['83', '41', '5', '38'])
@@ -80,7 +89,7 @@ test('each limit shows a real bar, its share, its window, when it resets in loca
 
 test("each saved reset is spent only after it is confirmed, with its listed target; one that cannot be used now can't be", async () => {
   const tab = fakeTab('usage-multi.txt')
-  app = mount(UsagePanel, { target: document.body, props: { tab, onClose: () => {} } })
+  app = mountPanel(tab)
   await settle()
   const rows = [...document.querySelectorAll('.reset-row')]
   expect(rows.map((r) => r.textContent?.includes('first@example.test'))).toEqual([true, false, false])
@@ -89,16 +98,16 @@ test("each saved reset is spent only after it is confirmed, with its listed targ
   expect(spend(rows[1]).disabled).toBe(true)
   spend(rows[0]).click()
   flushSync()
-  expect(tab.spendReset).not.toHaveBeenCalled()
+  expect(tab.usage.spendReset).not.toHaveBeenCalled()
   expect(rows[0].textContent).toContain('usage.spendConfirm(first@example.test)')
   ;[...rows[0].querySelectorAll('button')].find((b) => b.textContent === 'usage.spendYes')!.click()
   await settle()
-  expect(tab.spendReset).toHaveBeenCalledWith('anthropic/3')
+  expect(tab.usage.spendReset).toHaveBeenCalledWith('anthropic/3')
 })
 
 test("a report in a format it does not know shows as omp wrote it; the session's tokens and cost come from get_session_stats", async () => {
   const tab = fakeTab('usage-unknown.txt')
-  app = mount(UsagePanel, { target: document.body, props: { tab, onClose: () => {} } })
+  app = mountPanel(tab)
   await settle()
   expect(document.querySelector('pre.raw.mono')!.textContent).toBe(fixture('usage-unknown.txt'))
   expect(text('.session dd')).toEqual(['1.2k', '340', '0', '0', '1.5k', '<$0.01'])
@@ -110,10 +119,10 @@ test('opened for a provider from Settings, it scrolls to it', async () => {
     scrolled.push(this.querySelector('h3')?.textContent ?? '')
   }
   // The login list names it "Sign in with Google (AI Ultra)"; the report, "Google AI Ultra".
-  const tab = fakeTab('usage-multi.txt', { usageFocus: { id: 'google-ai-ultra', name: 'Sign in with Google (AI Ultra)' } })
-  app = mount(UsagePanel, { target: document.body, props: { tab, onClose: () => {} } })
+  const tab = fakeTab('usage-multi.txt', { id: 'google-ai-ultra', name: 'Sign in with Google (AI Ultra)' })
+  app = mountPanel(tab)
   await settle()
   expect(scrolled).toEqual(['Google AI Ultra'])
-  expect(tab.usageFocus).toBeNull()
+  expect(tab.usage.focus).toBeNull()
   expect(document.querySelector('.provider.focused h3')!.textContent).toBe('Google AI Ultra')
 })

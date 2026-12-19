@@ -12,10 +12,9 @@ import { AttentionTracker, type AttentionEvent, type AttentionKind } from './att
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { READ_ONLY_TOOLS, changedSince, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import { toolSummary } from './tools'
-import { modesOf } from './context'
 import { ContextState } from './context.svelte'
 import { CommandOutputs } from './commandOutput'
-import { parseResetList, parseUsageReport, usageLimitOf, type ResetAccount, type UsageLimitState, type UsageReport } from './usage'
+import { UsageState } from './usage.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from './approval'
@@ -69,15 +68,6 @@ export interface TabView {
  * logout changed its profile's credentials, or omp was updated to version.
  */
 export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string }
-
-/** /usage as the usage panel shows it: the report, the resets it can spend, and when it came. */
-export interface UsageView {
-  report: UsageReport
-  /** the accounts /usage reset lists, when the report mentions saved resets */
-  resets: ResetAccount[] | null
-  /** when the text came: omp's "resets in 2h" counts from here */
-  at: number
-}
 
 export interface UiRequest {
   id: string
@@ -204,14 +194,8 @@ export class TabState {
   private outputs: CommandOutputs
   /** the context window: /context's breakdown and the actions that shrink it */
   context: ContextState
-  /** /usage, last read; the usage panel shows it */
-  usage = $state.raw<UsageView | null>(null)
-  /** /usage is being read */
-  usageLoading = $state(false)
-  /** what the last /usage reset said */
-  usageNotice = $state('')
-  /** the login provider the usage panel scrolls to, from Settings > Accounts */
-  usageFocus = $state<{ id: string; name: string } | null>(null)
+  /** the account's usage: /usage, its saved resets and its limit */
+  usage: UsageState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
@@ -321,6 +305,12 @@ export class TabState {
       busy: () => this.working || this.loading || !!this.moving,
       working: () => this.working,
       refresh: () => this.refresh(),
+    })
+    this.usage = new UsageState({
+      outputs: this.outputs,
+      closed: () => this.blocked,
+      commands: () => this.commands,
+      limit: () => this.state?.usageLimit,
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
@@ -1229,46 +1219,6 @@ export class TabState {
   /** The context tokens get_state last gave. */
   get contextTokens(): number | undefined {
     return this.state?.contextUsage?.tokens
-  }
-
-  /** omp offers /usage, and /usage reset when `reset`. */
-  hasUsage(reset = false): boolean {
-    const modes = modesOf(this.commands, 'usage')
-    return !!modes && (!reset || modes.some((m) => m.name === 'reset'))
-  }
-
-  /**
-   * Reads /usage again, and the accounts /usage reset lists when the report
-   * mentions saved resets: only that listing names the credential a reset
-   * spends. Runs during a reply too.
-   */
-  async loadUsage() {
-    if (this.blocked || this.usageLoading || !this.hasUsage()) return
-    this.usageLoading = true
-    try {
-      const text = await this.outputs.text('/usage')
-      if (text == null) return
-      const at = Date.now()
-      const report = parseUsageReport(text)
-      const banked = report.kind === 'providers' && report.providers.some((p) => p.resets.length)
-      const list = banked && this.hasUsage(true) ? await this.outputs.text('/usage reset') : null
-      this.usage = { report, resets: list == null ? null : parseResetList(list), at }
-    } finally {
-      this.usageLoading = false
-    }
-  }
-
-  /** Spends a saved reset of the account `target` names (`<provider>/<credential id>`), then reads /usage again. */
-  async spendReset(target: string) {
-    if (this.blocked || !this.hasUsage(true)) return
-    const text = await this.outputs.text(`/usage reset ${target}`)
-    this.usageNotice = text ?? ''
-    await this.loadUsage()
-  }
-
-  /** The account in use past its limit, as get_state last gave it. */
-  get usageLimit(): UsageLimitState | null {
-    return usageLimitOf(this.state?.usageLimit)
   }
 
   async abort() {

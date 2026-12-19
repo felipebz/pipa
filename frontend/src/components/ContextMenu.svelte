@@ -210,7 +210,7 @@
     {/if}
   </div>
 
-  {#if tab.hasUsage()}
+  {#if tab.usage.available()}
     <!-- The account's usage is not the context's: last, apart. -->
     <div class="actions apart">
       <div class="action">
