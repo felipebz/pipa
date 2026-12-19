@@ -4,6 +4,7 @@
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
   import { requestHead } from '../lib/permission'
+  import { layerOpen } from '../lib/layers'
   import ApprovalPreview from './ApprovalPreview.svelte'
 
   let { tab }: { tab: TabState } = $props()
@@ -18,11 +19,6 @@
   let inside = $state(false)
   /** When the request on screen appeared: a key pressed before it can't answer it. */
   let shownAt = 0
-
-  /** A layer over the page (settings, a picker, a menu, the image viewer) takes the keys first. */
-  function layerOpen() {
-    return !!document.querySelector('.scrim, .backdrop, dialog[open], [aria-modal="true"], [role="dialog"]:not(.dialog)')
-  }
 
   function editable(el: EventTarget | Element | null) {
     if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true

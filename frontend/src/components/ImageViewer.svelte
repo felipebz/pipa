@@ -1,21 +1,32 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { t } from '../lib/i18n.svelte'
+  import { pushLayer } from '../lib/layers'
 
   /** Shows src enlarged in a modal; a click or Esc closes it. */
   let { src, onClose }: { src: string | null; onClose: () => void } = $props()
 
   let dlg = $state<HTMLDialogElement>()
+  let shown: ReturnType<typeof pushLayer> | null = null
 
   $effect(() => {
     if (!dlg) return
-    if (src && !dlg.open) dlg.showModal()
-    else if (!src && dlg.open) dlg.close()
+    if (src && !dlg.open) {
+      shown = pushLayer(dlg, () => dlg?.close(), true)
+      dlg.showModal()
+    } else if (!src && dlg.open) dlg.close()
   })
+
+  function closed() {
+    shown?.remove()
+    shown = null
+    onClose()
+  }
+  onDestroy(() => shown?.remove())
 </script>
 
-<!-- Keys stay here: Esc must not also cancel an agent dialog or stop the reply. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dlg} class="viewer" onclose={onClose} onclick={() => dlg?.close()} onkeydown={(e) => e.stopPropagation()}>
+<dialog bind:this={dlg} class="viewer" onclose={closed} oncancel={(e) => e.preventDefault()} onclick={() => dlg?.close()}>
   {#if src}<img {src} alt={t('message.attachment')} />{/if}
 </dialog>
 

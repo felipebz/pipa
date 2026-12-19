@@ -51,6 +51,7 @@
   import { accounts } from './lib/accounts.svelte'
   import Icon from './components/Icon.svelte'
   import ApprovalMenu from './components/ApprovalMenu.svelte'
+  import { openModal } from './lib/layers'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -501,13 +502,13 @@
 
   function keydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey
-    if (!mod || picking) return
+    if (!mod) return
     const k = e.key.toLowerCase()
+    // A modal holds the shortcuts; Ctrl+, still closes the settings.
+    if (openModal() && !(k === ',' && settingsDialog.section)) return
     if (k === ',') {
       if (settingsDialog.section) closeSettings()
       else openSettings()
-    } else if (settingsDialog.section) {
-      return
     } else if (k === 't') {
       newConversation()
     } else if (k === 'o') {

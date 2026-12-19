@@ -12,14 +12,20 @@ const go = vi.hoisted(() => {
   })
   /** each started tab's get_state */
   const states: Record<string, unknown> = {}
+  /** the commands sent to omp, and the replies to some */
+  const sent: string[] = []
+  const replies: Record<string, unknown> = {}
   const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {} }
-  return { overrides, svc, states, emit }
+  return { overrides, svc, states, sent, replies, emit }
 })
 vi.mock('./lib/bridge', () => {
   const off = () => () => {}
   return {
     svc: go.svc,
-    call: async (tab: string, command: string) => (command === 'get_state' ? go.states[tab] : null),
+    call: async (tab: string, command: string, params?: unknown) => {
+      go.sent.push(params ? `${command} ${JSON.stringify(params)}` : command)
+      return command === 'get_state' ? go.states[tab] : (go.replies[command] ?? null)
+    },
     respond: async () => {},
     onFrames: (fn: (tab: string, frames: unknown[]) => void) => {
       go.emit.frames = fn
@@ -61,6 +67,8 @@ let started: string[][] = []
 
 beforeEach(() => {
   started = []
+  go.sent.length = 0
+  for (const k of Object.keys(go.replies)) delete go.replies[k]
   for (const k of Object.keys(go.overrides)) delete go.overrides[k]
   go.overrides.Info = async () => ({})
   go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true } })
@@ -167,7 +175,7 @@ test('the settings open from the gear and Ctrl+, and close with Esc or a click o
   go.overrides.StartupFolders = async () => []
   app = mount(App, { target: document.body })
   await settle()
-  const dialog = () => document.querySelector('[role="dialog"][aria-labelledby="settings-title"]')
+  const dialog = () => document.querySelector('dialog[aria-labelledby="settings-title"]')
   expect(dialog()).toBeNull()
 
   ;(document.querySelector('.side .gear') as HTMLElement).click()
@@ -184,7 +192,8 @@ test('the settings open from the gear and Ctrl+, and close with Esc or a click o
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true }))
   await settle()
   expect(started).toEqual([])
-  ;(document.querySelector('.scrim') as HTMLElement).click()
+  dialog()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  ;(dialog() as HTMLElement).click()
   await settle()
   expect(dialog()).toBeNull()
 
@@ -194,6 +203,107 @@ test('the settings open from the gear and Ctrl+, and close with Esc or a click o
   window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
   await settle()
   expect(dialog()).toBeNull()
+})
+
+const ONE = { tabs: [{ cwd: '/a', profile: '', session: '/s/a.jsonl', title: 'Alpha' }], active: 0, dropped: [] }
+const press = (key: string, init: KeyboardEventInit = {}) =>
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+const chip = (hint: string) => document.querySelector(`[title="${hint}"]`) as HTMLButtonElement
+const thinkingMenu = () => document.querySelector('.menu[role="listbox"]')
+
+test('Esc closes the top layer only, reaches neither the one below nor the composer, and gives the focus back', async () => {
+  go.replies.get_available_thinking_levels = { levels: ['low', 'high'] }
+  go.overrides.RestoreTabs = async () => ONE
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const ta = document.querySelector('textarea')!
+  ta.value = 'a draft'
+  ta.dispatchEvent(new Event('input', { bubbles: true }))
+  const model = chip('composer.modelHint')
+  const think = chip('composer.thinkingHint')
+
+  model.focus()
+  model.click()
+  await settle()
+  think.focus()
+  think.click()
+  await settle()
+  expect(document.querySelector('.picker')).not.toBeNull()
+  expect(document.activeElement).toBe(thinkingMenu())
+
+  press('Escape')
+  await settle()
+  expect(thinkingMenu()).toBeNull()
+  expect(document.querySelector('.picker')).not.toBeNull()
+  expect(document.activeElement).toBe(think)
+  press('Escape')
+  await settle()
+  expect(document.querySelector('.picker')).toBeNull()
+  // Neither Esc cleared the draft or stopped anything.
+  expect(ta.value).toBe('a draft')
+  expect(go.sent.filter((c) => c.startsWith('abort'))).toEqual([])
+
+  model.focus()
+  model.click()
+  await settle()
+  expect(document.activeElement).toBe(document.querySelector('.picker input'))
+  press('Escape')
+  await settle()
+  expect(document.activeElement).toBe(model)
+})
+
+test('the reasoning menu answers the arrows and Enter', async () => {
+  go.replies.get_available_thinking_levels = { levels: ['low', 'high'] }
+  go.overrides.RestoreTabs = async () => ONE
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  chip('composer.thinkingHint').click()
+  await settle()
+  expect(document.querySelector('.menu .item.sel')?.textContent).toBe('auto')
+  press('ArrowDown')
+  press('ArrowDown')
+  press('ArrowUp')
+  await settle()
+  expect(document.querySelector('.menu .item.sel')?.textContent).toBe('low')
+  press('Enter')
+  await settle()
+  expect(thinkingMenu()).toBeNull()
+  expect(go.sent).toContain('set_thinking_level {"level":"low"}')
+})
+
+test('the settings keep Tab and Shift+Tab inside, hold the shortcuts, and the × gives the focus back', async () => {
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const gear = document.querySelector('.side .gear') as HTMLButtonElement
+  gear.focus()
+  gear.click()
+  await settle()
+  const dlg = document.querySelector('dialog[aria-labelledby="settings-title"]') as HTMLDialogElement
+  expect(dlg.open).toBe(true)
+  const controls = [...dlg.querySelectorAll<HTMLElement>('button, input, select, textarea')].filter((el) => !el.hasAttribute('disabled'))
+
+  // Right after opening, Shift+Tab goes to the last control inside, not to the page behind.
+  press('Tab', { shiftKey: true })
+  expect(document.activeElement).toBe(controls.at(-1))
+  press('Tab')
+  expect(document.activeElement).toBe(controls[0])
+  press('Tab', { shiftKey: true })
+  expect(document.activeElement).toBe(controls.at(-1))
+  expect(dlg.contains(document.activeElement)).toBe(true)
+
+  press('w', { ctrlKey: true })
+  press('b', { ctrlKey: true })
+  await settle()
+  expect(document.querySelectorAll('.side .item').length).toBeGreaterThanOrEqual(3)
+
+  ;(dlg.querySelector('.x') as HTMLElement).click()
+  await settle()
+  expect(document.querySelector('dialog[aria-labelledby="settings-title"]')).toBeNull()
+  expect(document.activeElement).toBe(gear)
 })
 
 test('the bell turns the notifications on and off', async () => {

@@ -3,6 +3,7 @@
   import { t } from '../lib/i18n.svelte'
   import { call, errorText } from '../lib/bridge'
   import { openSettings } from '../lib/settings.svelte'
+  import { layer } from '../lib/layers'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -57,16 +58,13 @@
     } else if (e.key === 'Enter' && rows[sel]) {
       void pick(rows[sel])
       e.preventDefault()
-    } else if (e.key === 'Escape') {
-      onClose()
-      e.preventDefault()
     }
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<div class="picker">
+<div class="picker" use:layer={{ close: onClose }}>
   <input bind:this={input} bind:value={query} onkeydown={key} placeholder={t('models.search')} />
   <div class="list">
     {#if error}

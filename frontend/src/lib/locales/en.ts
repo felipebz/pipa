@@ -175,6 +175,7 @@ const en = {
   'sidebar.showAll': 'Show all',
   'sidebar.nothing': 'Nothing here.',
   'settings.title': 'Settings',
+  'settings.close': 'Close',
   'settings.open': 'Settings (Ctrl+,)',
   'settings.general': 'General',
   'settings.notifications': 'Notifications',

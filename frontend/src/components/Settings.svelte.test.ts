@@ -85,13 +85,21 @@ test('the sections switch from the list', async () => {
   expect(document.querySelector('.about')?.textContent).toContain('/cfg/pipa')
 })
 
-test('Esc and a click outside close it; a click inside does not', async () => {
+test('Esc, a click outside and the × close it; a click inside does not', async () => {
   ;(document.querySelector('.box') as HTMLElement).click()
   expect(closed).toBe(0)
   document.querySelector('.box')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   expect(closed).toBe(1)
-  ;(document.querySelector('.scrim') as HTMLElement).click()
+  const dlg = document.querySelector('dialog')!
+  dlg.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  dlg.click()
   expect(closed).toBe(2)
+  // A press that starts inside (selecting text) and ends outside does not close it.
+  document.querySelector('.box')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  dlg.click()
+  expect(closed).toBe(2)
+  ;(document.querySelector('.x') as HTMLElement).click()
+  expect(closed).toBe(3)
 })
 
 test('reopening tabs is saved by the Go side', async () => {

@@ -4,6 +4,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
+  import Modal from './Modal.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -19,11 +20,9 @@
     onClose()
   }
 
-  function keydown(e: KeyboardEvent) {
-    if (e.key === 'Escape' && !tab.moving) {
-      e.preventDefault()
-      onClose()
-    }
+  // While it moves, the tree stays: Esc and a click outside wait for it.
+  function close() {
+    if (!tab.moving) onClose()
   }
 
   function scrollToLeaf(el: HTMLElement) {
@@ -31,11 +30,8 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
-
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="veil" onclick={() => !tab.moving && onClose()}>
-  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="tree-title" tabindex="-1" onclick={(e) => e.stopPropagation()}>
+<Modal onClose={close} place="tall" labelledby="tree-title">
+  <div class="panel" tabindex="-1" data-autofocus>
     <div class="head">
       <h2 id="tree-title">{t('tree.title')}</h2>
       <button class="x" onclick={onClose} disabled={!!tab.moving} aria-label={t('tree.cancel')}>✕</button>
@@ -71,18 +67,9 @@
       {/if}
     </div>
   </div>
-</div>
+</Modal>
 
 <style>
-  .veil {
-    position: absolute;
-    inset: 0;
-    z-index: 60;
-    background: rgba(0, 0, 0, 0.45);
-    display: flex;
-    justify-content: center;
-    padding: 6vh 20px;
-  }
   .panel {
     width: 720px;
     max-width: 100%;

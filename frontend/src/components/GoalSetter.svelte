@@ -3,6 +3,7 @@
   // toward on its own, with an optional token budget.
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
+  import { layer } from '../lib/layers'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -27,10 +28,6 @@
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       void start()
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopPropagation()
-      open = false
     }
   }
 
@@ -46,7 +43,7 @@
   {#if open && !block}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (open = false)}></div>
-    <div class="setter" role="dialog" aria-label={t('goal.set')}>
+    <div class="setter" role="dialog" aria-label={t('goal.set')} use:layer={{ close: () => (open = false) }}>
       <div class="title">{t('goal.set')}</div>
       <textarea rows="3" placeholder={t('goal.objectivePlaceholder')} bind:value={objective} onkeydown={keys} use:autofocus></textarea>
       <label class="budget">

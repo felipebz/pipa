@@ -13,6 +13,7 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () 
 import Dialogs from './Dialogs.svelte'
 import { frames } from '../lib/__fixtures__/recordings'
 import type { TabState, UiRequest } from '../lib/tab.svelte'
+import { layerOpen, pushLayer } from '../lib/layers'
 
 /** The recorded approval of a write: Approve, Approve write for this session, Deny. */
 const approval = frames('approvals').find((f) => f.type === 'extension_ui_request' && f.method === 'select') as unknown as UiRequest
@@ -84,20 +85,22 @@ describe('keys answer a request only when meant for it', () => {
     expect(tab.answer).not.toHaveBeenCalled()
   })
 
-  test('with settings open over the request, 1 and Esc answer nothing', () => {
+  test('with settings open over the request, 1 and Esc answer nothing; once they close, 1 does', () => {
     const tab = show()
-    const scrim = document.createElement('div')
-    scrim.className = 'scrim'
-    scrim.innerHTML = '<div class="box" role="dialog" aria-modal="true" tabindex="-1"><button>General</button></div>'
-    document.body.append(scrim)
-    scrim.querySelector('button')!.focus()
+    const settings = document.createElement('div')
+    settings.innerHTML = '<button>General</button>'
+    document.body.append(settings)
+    const layer = pushLayer(settings, () => layer.remove(), true)
+    settings.querySelector('button')!.focus()
     key(document.activeElement!, '1')
-    key(document.activeElement!, 'Escape')
-    // Even with the focus left on the request, the layer over it takes the keys.
+    // Even with the focus left on the request, the layer over it takes the keys; Esc closes the layer only.
     box().focus()
     key(box(), '1')
     key(box(), 'Escape')
     expect(tab.answer).not.toHaveBeenCalled()
+    expect(layerOpen()).toBe(false)
+    key(box(), '1')
+    expect(tab.answer).toHaveBeenCalledWith(approval.id, { value: approval.options![0] })
   })
 
   test('Esc in the composer leaves the request alone; Esc on the request cancels it', () => {

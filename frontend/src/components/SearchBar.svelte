@@ -4,6 +4,7 @@
   import type { LazyList } from '../lib/lazy.svelte'
   import { findMatches, fold, foldedText, rangesIn, type Match } from '../lib/search'
   import { t } from '../lib/i18n.svelte'
+  import { openModal } from '../lib/layers'
 
   // Ctrl+F in a conversation: finds the query in every message, the ones far
   // from the view included, and shows the matches one at a time.
@@ -36,7 +37,7 @@
   let searched = $state('')
 
   function keydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && claims(document.activeElement)) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && !openModal() && claims(document.activeElement)) {
       e.preventDefault()
       open = true
       void tick().then(() => input?.select())

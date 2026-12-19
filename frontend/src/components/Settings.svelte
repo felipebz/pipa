@@ -6,6 +6,7 @@
   import type { AppInfo } from '../lib/bridge'
   import { accounts } from '../lib/accounts.svelte'
   import { SECTIONS } from './settings/sections'
+  import Modal from './Modal.svelte'
 
   let {
     info,
@@ -18,30 +19,12 @@
   let current = $state(initial)
   const section = $derived(SECTIONS.find((s) => s.id === current) ?? SECTIONS[0])
 
-  let box: HTMLElement
-  $effect(() => box?.focus())
   // The Accounts section's omp lives as long as the dialog: switching sections keeps a login going.
   onDestroy(() => accounts.close())
-
-  function keydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape') return
-    e.preventDefault()
-    e.stopPropagation()
-    onClose()
-  }
 </script>
 
-<div class="scrim" role="presentation" onclick={onClose}>
-  <div
-    class="box"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="settings-title"
-    tabindex="-1"
-    bind:this={box}
-    onclick={(e) => e.stopPropagation()}
-    onkeydown={keydown}
-  >
+<Modal {onClose} labelledby="settings-title">
+  <div class="box" tabindex="-1" data-autofocus>
     <nav class="sections" aria-label={t('settings.title')}>
       <div class="title" id="settings-title">{t('settings.title')}</div>
       {#each SECTIONS as s (s.id)}
@@ -54,20 +37,13 @@
       <h2 id="settings-section">{t(section.label)}</h2>
       <section.component {info} {profile} {onUsage} />
     </section>
+    <button class="x" onclick={onClose} aria-label={t('settings.close')} title={t('settings.close')}>✕</button>
   </div>
-</div>
+</Modal>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: color-mix(in srgb, var(--bg) 60%, transparent);
-  }
   .box {
+    position: relative;
     display: flex;
     width: 720px;
     max-width: calc(100% - 40px);
@@ -108,6 +84,18 @@
     background: var(--bg-hover);
     color: var(--text);
     box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .x {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    padding: 2px 6px;
+    color: var(--text-dim);
+    border-radius: var(--radius);
+  }
+  .x:hover {
+    color: var(--text);
+    background: var(--bg-hover);
   }
   .content {
     flex: 1;

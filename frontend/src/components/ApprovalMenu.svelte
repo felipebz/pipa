@@ -5,6 +5,7 @@
   import { APPROVAL_MODES, type ApprovalMode } from '../lib/approval'
   import type { TabState } from '../lib/tab.svelte'
   import Icon from './Icon.svelte'
+  import { layer } from '../lib/layers'
 
   let { tab, onProfileChanged }: { tab: TabState; onProfileChanged: () => void } = $props()
   let open = $state(false)
@@ -40,9 +41,13 @@
   function outside(e: PointerEvent) {
     if (open && !root?.contains(e.target as Node)) open = false
   }
+
+  function focusOnMount(el: HTMLElement) {
+    el.focus()
+  }
 </script>
 
-<svelte:window onpointerdown={outside} onkeydown={(e) => e.key === 'Escape' && (open = false)} />
+<svelte:window onpointerdown={outside} />
 
 {#if mode}
   <div class="wrap" bind:this={root}>
@@ -60,7 +65,7 @@
       {#if tab.approval.own}<span class="own">{t('approval.own')}</span>{/if}
     </button>
     {#if open}
-      <div class="menu" role="dialog" aria-label={t('approval.title')}>
+      <div class="menu" role="dialog" aria-label={t('approval.title')} tabindex="-1" use:layer={{ close: () => (open = false) }} use:focusOnMount>
         <div class="label faint">{t('approval.title')}</div>
         {#each APPROVAL_MODES as m (m)}
           <!-- Only the chosen mode explains itself; the others on hover. -->
@@ -131,6 +136,9 @@
     border-radius: var(--radius);
     background: var(--bg-hover);
     color: var(--text);
+  }
+  .menu:focus {
+    outline: none;
   }
   .menu {
     position: absolute;

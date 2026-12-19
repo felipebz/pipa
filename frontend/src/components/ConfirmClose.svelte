@@ -1,23 +1,14 @@
 <script lang="ts">
   import { t, tn } from '../lib/i18n.svelte'
   import type { TabState } from '../lib/tab.svelte'
+  import Modal from './Modal.svelte'
 
   let { busy, onQuit, onCancel }: { busy: TabState[]; onQuit: () => void; onCancel: () => void } = $props()
-
-  // Staying is the safe answer, so it holds the focus.
-  let stay: HTMLButtonElement
-  $effect(() => stay?.focus())
-
-  function keydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape') return
-    e.preventDefault()
-    e.stopPropagation()
-    onCancel()
-  }
 </script>
 
-<div class="scrim" role="presentation" onclick={onCancel}>
-  <div class="box" role="alertdialog" aria-modal="true" aria-labelledby="close-title" aria-describedby="close-text" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={keydown}>
+<!-- Staying is the safe answer, so it holds the focus. -->
+<Modal onClose={onCancel} place="top" role="alertdialog" labelledby="close-title" describedby="close-text">
+  <div class="box">
     <div class="title" id="close-title">{t('close.title')}</div>
     <p class="text" id="close-text">{tn('close.working', busy.length)}</p>
     <ul class="list">
@@ -27,22 +18,12 @@
     </ul>
     <div class="buttons">
       <button class="btn danger" onclick={onQuit}>{t('close.quit')}</button>
-      <button class="btn" bind:this={stay} onclick={onCancel}>{t('close.stay')}</button>
+      <button class="btn" data-autofocus onclick={onCancel}>{t('close.stay')}</button>
     </div>
   </div>
-</div>
+</Modal>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 18vh;
-    background: color-mix(in srgb, var(--bg) 60%, transparent);
-  }
   .box {
     width: 420px;
     max-width: calc(100% - 40px);

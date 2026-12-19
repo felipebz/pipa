@@ -3,6 +3,7 @@
   import { shortPath } from '../lib/paths'
   import type { Profile } from '../lib/profiles'
   import ProfileBadge from './ProfileBadge.svelte'
+  import Modal from './Modal.svelte'
 
   let {
     folder,
@@ -26,14 +27,10 @@
     index = Math.max(0, profiles.findIndex((p) => p.name === initial))
   })
 
-  let list: HTMLDivElement
-  $effect(() => list?.focus())
-
   function keydown(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') index = (index + 1) % profiles.length
     else if (e.key === 'ArrowUp') index = (index - 1 + profiles.length) % profiles.length
     else if (e.key === 'Enter') onPick(profiles[index].name)
-    else if (e.key === 'Escape') onCancel()
     else if (/^[1-9]$/.test(e.key) && profiles[Number(e.key) - 1]) onPick(profiles[Number(e.key) - 1].name)
     else return
     e.preventDefault()
@@ -41,11 +38,12 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={onCancel}>
-  <div class="picker" role="dialog" aria-modal="true" aria-labelledby="profile-picker-title" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={keydown}>
+<Modal onClose={onCancel} place="top" labelledby="profile-picker-title">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="picker" onkeydown={keydown}>
     <div class="title" id="profile-picker-title">{t('profile.pick')}</div>
     <div class="folder faint mono ellipsis" title={folder}>{shortPath(folder, home)}</div>
-    <div class="list" role="listbox" tabindex="0" bind:this={list} aria-activedescendant="profile-{index}">
+    <div class="list" role="listbox" tabindex="0" data-autofocus aria-activedescendant="profile-{index}">
       {#each profiles as p, i (p.name)}
         <button class="opt" class:on={i === index} id="profile-{i}" role="option" aria-selected={i === index} tabindex="-1" onmouseenter={() => (index = i)} onclick={() => onPick(p.name)}>
           <span class="n faint">{i + 1}</span>
@@ -55,19 +53,9 @@
     </div>
     <div class="foot faint">{t('profile.keys')}</div>
   </div>
-</div>
+</Modal>
 
 <style>
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 18vh;
-    background: color-mix(in srgb, var(--bg) 60%, transparent);
-  }
   .picker {
     width: 380px;
     max-width: calc(100% - 40px);

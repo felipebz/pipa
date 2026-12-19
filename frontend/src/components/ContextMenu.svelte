@@ -5,6 +5,7 @@
   import { tokens } from '../lib/format'
   import { commandLine, modesOf, type ContextMode } from '../lib/context'
   import { markKind } from '../lib/transcript'
+  import { layer } from '../lib/layers'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -61,21 +62,25 @@
     if (e.key === 'Enter') {
       e.preventDefault()
       if (focusing && !block) run(focusing.command, focusing.mode, focus)
-    } else if (e.key === 'Escape') {
-      e.stopPropagation()
-      focusing = null
     }
   }
 
-  function autofocus(el: HTMLInputElement) {
+  // Esc closes an open focus field first, then the menu.
+  let root: HTMLElement
+  function close() {
+    if (!focusing) return onClose()
+    focusing = null
+    root.focus()
+  }
+
+  function autofocus(el: HTMLElement) {
     el.focus()
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" onkeydown={(e) => e.key === 'Escape' && onClose()}>
+<div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" bind:this={root} use:layer={{ close }} use:autofocus>
   <div class="head">
     <span class="title">{t('context.title')}</span>
     {#if parts}
@@ -194,6 +199,9 @@
     position: fixed;
     inset: 0;
     z-index: 40;
+  }
+  .ctxmenu:focus {
+    outline: none;
   }
   .ctxmenu {
     position: absolute;

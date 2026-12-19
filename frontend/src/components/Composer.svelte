@@ -27,6 +27,7 @@
   import GoalSetter from './GoalSetter.svelte'
   import ModelPicker from './ModelPicker.svelte'
   import ContextMenu from './ContextMenu.svelte'
+  import { layer } from '../lib/layers'
 
   import { untrack } from 'svelte'
 
@@ -39,6 +40,7 @@
   let ta: HTMLTextAreaElement
   let showModels = $state(false)
   let showThinking = $state(false)
+  let thinkSel = $state(0)
   let showContext = $state(false)
   let levels = $state<string[]>([])
   let sel = $state(0)
@@ -438,12 +440,27 @@
     } catch {
       levels = []
     }
+    thinkSel = Math.max(0, ['auto', ...levels].indexOf(thinking ?? 'auto'))
     showThinking = true
   }
 
   async function setThinking(level: string) {
     showThinking = false
     await tab.command('set_thinking_level', { level })
+  }
+
+  // The reasoning menu answers the arrows and Enter, as the model picker does; Esc closes it (layers).
+  function thinkingKey(e: KeyboardEvent) {
+    const all = ['auto', ...levels]
+    if (e.key === 'ArrowDown') thinkSel = (thinkSel + 1) % all.length
+    else if (e.key === 'ArrowUp') thinkSel = (thinkSel - 1 + all.length) % all.length
+    else if (e.key === 'Enter') void setThinking(all[thinkSel])
+    else return
+    e.preventDefault()
+  }
+
+  function focusOnMount(el: HTMLElement) {
+    el.focus()
   }
 
   const ctx = $derived(tab.state?.contextUsage)
@@ -566,10 +583,29 @@
         {#if showThinking}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="backdrop" onclick={() => (showThinking = false)}></div>
-          <div class="menu">
+          <div
+            class="menu"
+            role="listbox"
+            tabindex="-1"
+            aria-label={t('composer.thinkingHint')}
+            aria-activedescendant="think-{thinkSel}"
+            use:layer={{ close: () => (showThinking = false) }}
+            use:focusOnMount
+            onkeydown={thinkingKey}
+          >
             {#if levels.length === 0}<div class="faint item">{t('composer.noLevels')}</div>{/if}
-            {#each ['auto', ...levels] as l (l)}
-              <button class="item" class:cur={l === thinking} onclick={() => setThinking(l)}>{l}</button>
+            {#each ['auto', ...levels] as l, i (l)}
+              <button
+                class="item"
+                class:cur={l === thinking}
+                class:sel={i === thinkSel}
+                id="think-{i}"
+                role="option"
+                aria-selected={i === thinkSel}
+                tabindex="-1"
+                onmouseenter={() => (thinkSel = i)}
+                onclick={() => setThinking(l)}>{l}</button
+              >
             {/each}
           </div>
         {/if}
@@ -908,8 +944,12 @@
     padding: 5px 10px;
     border-radius: var(--radius);
   }
-  .item:hover {
+  .item:hover,
+  .item.sel {
     background: var(--bg-active);
+  }
+  .menu:focus {
+    outline: none;
   }
   .item.cur {
     color: var(--accent);

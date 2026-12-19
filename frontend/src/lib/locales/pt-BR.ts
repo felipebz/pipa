@@ -165,6 +165,7 @@ const ptBR: Record<Key, string> = {
   'sidebar.showAll': 'Ver todas',
   'sidebar.nothing': 'Nada por aqui.',
   'settings.title': 'Configurações',
+  'settings.close': 'Fechar',
   'settings.open': 'Configurações (Ctrl+,)',
   'settings.general': 'Geral',
   'settings.notifications': 'Notificações',
