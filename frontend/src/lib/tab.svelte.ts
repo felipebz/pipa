@@ -38,6 +38,9 @@ interface RemovedQueued {
 /** The panels beside a tab's conversation. */
 export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
 
+/** What closing a tab would lose: a reply in progress, running subagents, a pending request, queued messages, an unsent draft. */
+export type CloseRisk = 'reply' | 'subagents' | 'request' | 'queue' | 'draft'
+
 /**
  * Why omp starts again on the tab's session once nothing runs: a login or
  * logout changed its profile's credentials, or omp was updated to version.
@@ -293,6 +296,17 @@ export class TabState {
 
   get runningSubagents(): number {
     return Object.values(this.subagents).filter((s) => s.status === 'started' || s.status === 'running').length
+  }
+
+  /** What closing this tab would lose, asked about before it closes. */
+  get closeRisks(): CloseRisk[] {
+    const risks: CloseRisk[] = []
+    if (this.busy) risks.push('reply')
+    if (this.runningSubagents > 0) risks.push('subagents')
+    if (this.ui.length) risks.push('request')
+    if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
+    if (this.draft.text.trim() || this.draft.chips.length || this.attachments.length) risks.push('draft')
+    return risks
   }
 
   /** Something still works for this tab: the agent, or subagents an abort left running. */

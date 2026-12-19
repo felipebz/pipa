@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 // The Go service: each test says what RestoreTabs and StartupFolders give;
@@ -304,6 +304,91 @@ test('the settings keep Tab and Shift+Tab inside, hold the shortcuts, and the ×
   await settle()
   expect(document.querySelector('dialog[aria-labelledby="settings-title"]')).toBeNull()
   expect(document.activeElement).toBe(gear)
+})
+
+describe('closing a tab', () => {
+  const closed: string[] = []
+  const confirmBox = () => document.querySelector('dialog[role="alertdialog"]')
+  async function open() {
+    closed.length = 0
+    go.overrides.CloseTab = async (id: string) => void closed.push(id)
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    return document.querySelector('textarea')!
+  }
+  function type(ta: HTMLTextAreaElement, text: string) {
+    ta.value = text
+    ta.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+  const ctrlW = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, cancelable: true }))
+  const tabCount = () => document.querySelectorAll('.side .item .x[title="sidebar.close"]').length
+
+  test('a reply in progress: Ctrl+W asks, focused on staying, and staying keeps the tab', async () => {
+    await open()
+    go.emit.frames('tab-1', [{ type: 'agent_start' }])
+    await settle()
+    ctrlW()
+    await settle()
+    expect(confirmBox()?.textContent).toContain('closeTab.reply')
+    expect(confirmBox()?.textContent).not.toContain('closeTab.draft')
+    expect(document.activeElement?.textContent).toBe('closeTab.stay')
+    ;(document.activeElement as HTMLElement).click()
+    await settle()
+    expect(confirmBox()).toBeNull()
+    expect(closed).toEqual([])
+    expect(tabCount()).toBe(1)
+  })
+
+  test('the × in the list asks the same', async () => {
+    await open()
+    go.emit.frames('tab-1', [{ type: 'agent_start' }])
+    await settle()
+    ;(document.querySelector('.side .item .x[title="sidebar.close"]') as HTMLElement).click()
+    await settle()
+    expect(confirmBox()?.textContent).toContain('closeTab.reply')
+    press('Escape')
+    await settle()
+    expect(confirmBox()).toBeNull()
+    expect(closed).toEqual([])
+  })
+
+  test('an unsent draft asks; closing anyway closes, and Ctrl+Shift+T brings the tab and its draft back', async () => {
+    const ta = await open()
+    type(ta, 'half a thought')
+    ctrlW()
+    await settle()
+    expect(confirmBox()?.textContent).toContain('closeTab.draft')
+    ;[...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === 'close.quit')!.click()
+    await settle()
+    expect(closed).toEqual(['tab-1'])
+    expect(tabCount()).toBe(0)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, cancelable: true }))
+    await settle()
+    expect(tabCount()).toBe(1)
+    // Its omp starts again on the same conversation, and the draft is back in the composer.
+    expect(started.at(-1)).toEqual(['/a', '/s/a.jsonl', '', ''])
+    expect(document.querySelector('textarea')!.value).toBe('half a thought')
+  })
+
+  test('the × of a tab with nothing at stake closes it at once', async () => {
+    await open()
+    ;(document.querySelector('.side .item .x[title="sidebar.close"]') as HTMLElement).click()
+    await settle()
+    expect(confirmBox()).toBeNull()
+    expect(closed).toEqual(['tab-1'])
+  })
+
+  test('Ctrl+W on a tab with nothing at stake closes it at once', async () => {
+    await open()
+    ctrlW()
+    await settle()
+    expect(confirmBox()).toBeNull()
+    expect(closed).toEqual(['tab-1'])
+  })
 })
 
 test('the bell turns the notifications on and off', async () => {

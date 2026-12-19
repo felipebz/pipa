@@ -1,6 +1,8 @@
-// The open tabs as the next start reopens them, and the tabs it reopens.
+// The open tabs as the next start reopens them, the tabs it reopens, and the
+// tabs closed in this run that Ctrl+Shift+T brings back.
 import type { RestoredTabs, SavedTab, SavedTabs } from './bridge'
 import { approvalMode } from './approval'
+import type { Attachment } from './images'
 import { TabState, type SidePanel } from './tab.svelte'
 
 const PANELS: readonly SidePanel[] = ['subagents', 'changes', 'btw']
@@ -24,11 +26,32 @@ export function snapshot(tabs: TabState[], activeId: string | null): SavedTabs {
 
 /** The reopened tabs, none started: each starts its omp the first time it shows. */
 export function dormantTabs(r: RestoredTabs): TabState[] {
-  return (r.tabs ?? []).map((s, i) => {
-    const tab = new TabState(`saved-${i}`, s.cwd, { sessionFile: s.session ?? '' }, s.profile)
-    tab.dormant = s
-    tab.side = PANELS.find((p) => p === s.panel) ?? null
-    tab.approval = { profile: null, own: approvalMode(s.approval) }
-    return tab
-  })
+  return (r.tabs ?? []).map((s, i) => dormantTab(s, `saved-${i}`))
+}
+
+function dormantTab(s: SavedTab, id: string): TabState {
+  const tab = new TabState(id, s.cwd, { sessionFile: s.session ?? '' }, s.profile)
+  tab.dormant = s
+  tab.side = PANELS.find((p) => p === s.panel) ?? null
+  tab.approval = { profile: null, own: approvalMode(s.approval) }
+  return tab
+}
+
+/** A tab closed in this run, kept in memory: what it had, and its unsent draft. */
+export interface ClosedTab {
+  saved: SavedTab
+  draft: TabState['draft']
+  attachments: Attachment[]
+}
+
+export function closedTab(tab: TabState): ClosedTab {
+  return { saved: savedTab(tab), draft: tab.draft, attachments: [...tab.attachments] }
+}
+
+/** A closed tab back, not started yet, its draft in the composer. */
+export function reopenedTab(c: ClosedTab, id: string): TabState {
+  const tab = dormantTab(c.saved, id)
+  tab.draft = c.draft
+  tab.attachments = c.attachments
+  return tab
 }

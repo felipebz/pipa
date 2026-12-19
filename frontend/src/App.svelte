@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte'
-  import { t, useSystemLocale } from './lib/i18n.svelte'
+  import { t, tn, useSystemLocale } from './lib/i18n.svelte'
   import {
     svc,
     call,
@@ -23,7 +23,7 @@
   } from './lib/bridge'
   import { TabState, reloadFreeTabs } from './lib/tab.svelte'
   import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
-  import { dormantTabs, snapshot } from './lib/restore'
+  import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
@@ -73,6 +73,11 @@
   let treeOpen = $state(false)
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
+  /** the tab asked about before it closes: it holds something closing would lose */
+  let closingTab = $state<TabState | null>(null)
+  /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
+  const closedTabs: ClosedTab[] = []
+  let reopened = 0
   /** the window has the focus: events of the tab on show need no mark */
   let focused = $state(true)
 
@@ -309,6 +314,8 @@
       const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
       const woken = adopt(r)
       woken.side = tab.side
+      woken.draft = tab.draft
+      woken.attachments = tab.attachments
       const i = tabs.findIndex((x) => x.id === tab.id)
       if (i < 0) {
         // Closed while it started.
@@ -355,7 +362,7 @@
       selectedSub = null
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
-      if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id)
+      if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id, false)
     } catch (e) {
       globalError = errorText(e)
       if (active) active.toast('error', globalError)
@@ -416,14 +423,35 @@
     else void openFolder()
   }
 
-  async function closeTab(id: string) {
+  /** Closes a tab, after asking when it holds something closing would lose. */
+  function requestClose(id: string) {
+    const tab = tabs.find((t) => t.id === id)
+    if (!tab) return
+    if (tab.closeRisks.length) closingTab = tab
+    else void closeTab(id)
+  }
+
+  async function closeTab(id: string, remember = true) {
     const i = tabs.findIndex((t) => t.id === id)
     if (i < 0) return
+    if (remember) {
+      closedTabs.push(closedTab(tabs[i]))
+      if (closedTabs.length > 20) closedTabs.shift()
+    }
     tabs.splice(i, 1)
     if (activeId === id) activeId = tabs[Math.min(i, tabs.length - 1)]?.id ?? null
     void svc.Withdraw(id)
     await svc.CloseTab(id)
     void refreshLists()
+  }
+
+  /** Ctrl+Shift+T: the last tab closed in this run, with its draft; its omp starts as it shows. */
+  function reopenClosed() {
+    const c = closedTabs.pop()
+    if (!c) return
+    const tab = reopenedTab(c, `closed-${++reopened}`)
+    tabs.push(tab)
+    activeId = tab.id
   }
 
   // A tab needs you: attention.ts decides where that shows, given the focus;
@@ -509,12 +537,14 @@
     if (k === ',') {
       if (settingsDialog.section) closeSettings()
       else openSettings()
+    } else if (k === 't' && e.shiftKey) {
+      reopenClosed()
     } else if (k === 't') {
       newConversation()
     } else if (k === 'o') {
       void openFolder()
     } else if (k === 'w' && activeId) {
-      void closeTab(activeId)
+      requestClose(activeId)
     } else if (k === 'b') {
       sidebarOpen = !sidebarOpen
     } else if (k === 'j' && active) {
@@ -620,7 +650,7 @@
         selectedSub = null
         chooser = null
       }}
-      onClose={closeTab}
+      onClose={requestClose}
       onNew={newConversation}
       onOpenFolder={openFolder}
       onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
@@ -781,7 +811,31 @@
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
     {#if closing}
-      <ConfirmClose busy={closing} onQuit={() => void quit()} onCancel={() => (closing = null)} />
+      <ConfirmClose
+        title={t('close.title')}
+        text={tn('close.working', closing.length)}
+        items={closing.map((tab) => tab.title)}
+        confirm={t('close.quit')}
+        stay={t('close.stay')}
+        onConfirm={() => void quit()}
+        onCancel={() => (closing = null)}
+      />
+    {/if}
+    {#if closingTab}
+      {@const tab = closingTab}
+      <ConfirmClose
+        title={t('closeTab.title', { tab: tab.title })}
+        items={tab.closeRisks.map((r) => t(`closeTab.${r}`))}
+        note={t('closeTab.reopen')}
+        confirm={t('close.quit')}
+        stay={t('closeTab.stay')}
+        onConfirm={() => {
+          const id = tab.id
+          closingTab = null
+          void closeTab(id)
+        }}
+        onCancel={() => (closingTab = null)}
+      />
     {/if}
     {#if settingsDialog.section}
       <Settings {info} section={settingsDialog.section} profile={active?.profile ?? ''} onUsage={active && !active.dormant && active.hasUsage() ? showUsage : undefined} onClose={closeSettings} />
