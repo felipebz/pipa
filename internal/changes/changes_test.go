@@ -298,7 +298,8 @@ func TestPatchUnderAFolderAppliesFromItsParent(t *testing.T) {
 	ws := t.TempDir()
 	write(t, ws, "sub/repo/keep.txt", "one\ntwo\nthree\n")
 	write(t, ws, "all.patch", patch)
-	gitT(t, ws, "apply", "all.patch")
+	// Outside a repository git apply follows the machine's core.autocrlf (true on Windows runners): the lines are compared as written.
+	gitT(t, ws, "-c", "core.autocrlf=false", "apply", "all.patch")
 	if b, _ := os.ReadFile(filepath.Join(ws, "sub/repo/keep.txt")); string(b) != "one\n2\nthree\nfour\n" {
 		t.Errorf("keep.txt = %q", b)
 	}
