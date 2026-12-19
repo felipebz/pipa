@@ -1185,3 +1185,33 @@ describe('where a conversation stands', () => {
     expect(closed.phase).toBe('needsYou')
   })
 })
+
+describe('what was done in a pending request', () => {
+  const req = (id: string) => ({ type: 'extension_ui_request', id, method: 'form', html: '<form><input name="db"></form>' })
+  const draft = { value: 'postgres on staging', scroll: {}, focused: true, shown: true }
+
+  test('stays while it waits and goes once it is answered, cancelled or expires, or omp stops', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    for (const id of ['ui-1', 'ui-2', 'ui-3']) {
+      tab.handle(req(id))
+      tab.requestDrafts.set(id, { ...draft })
+    }
+    await tab.answer('ui-1', { data: { db: 'postgres on staging' } })
+    expect([...tab.requestDrafts.keys()]).toEqual(['ui-2', 'ui-3'])
+    // omp withdraws a request it no longer waits on (its timeout included)
+    tab.handle({ type: 'extension_ui_request', id: 'c-1', method: 'cancel', targetId: 'ui-2' })
+    expect([...tab.requestDrafts.keys()]).toEqual(['ui-3'])
+    expect(tab.requestDrafts.get('ui-3')?.value).toBe('postgres on staging')
+    tab.onRestarting(1, 3, 'omp exited')
+    expect(tab.requestDrafts.size).toBe(0)
+  })
+
+  test('an answer omp refused keeps it, to try again', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.handle(req('ui-1'))
+    tab.requestDrafts.set('ui-1', { ...draft })
+    vi.mocked(svc.Respond).mockRejectedValueOnce(new Error('gone'))
+    await tab.answer('ui-1', { data: {} })
+    expect(tab.requestDrafts.has('ui-1')).toBe(true)
+  })
+})

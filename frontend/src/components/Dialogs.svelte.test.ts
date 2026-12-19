@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { flushSync, mount, unmount } from 'svelte'
+import { flushSync, mount, tick, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
   t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
@@ -26,7 +26,7 @@ afterEach(() => {
 })
 
 function fakeTab(ui: UiRequest[]) {
-  const tab = $state({ ui, title: 'My tab', cwd: '/work', approvalTargetOf: () => null, answer: vi.fn() })
+  const tab = $state({ ui, title: 'My tab', cwd: '/work', approvalTargetOf: () => null, answer: vi.fn(), requestDrafts: new Map() })
   return tab as typeof tab & TabState
 }
 
@@ -144,22 +144,15 @@ describe('keys answer a request only when meant for it', () => {
     expect(tab.answer).toHaveBeenLastCalledWith('next', { value: approval.options![0] })
   })
 
-  test('a request back with its tab shows whether it has focus', () => {
+  test('a request that shows again with the same id, left for the composer, keeps the composer focused', () => {
     const tab = show()
+    const ta = composer()
     tab.ui = []
     flushSync()
-    const ta = composer()
     tab.ui = [approval]
     flushSync()
     expect(document.activeElement).toBe(ta)
     expect(document.querySelector('.jump')).not.toBeNull()
-    ta.remove()
-    tab.ui = []
-    flushSync()
-    tab.ui = [approval]
-    flushSync()
-    expect(document.activeElement).toBe(box())
-    expect(document.querySelector('.jump')).toBeNull()
   })
 })
 
@@ -199,5 +192,151 @@ describe('every kind of request', () => {
     expect(document.activeElement).toBe(ta)
     key(ta, 'Escape')
     expect(tab.answer).not.toHaveBeenCalled()
+  })
+})
+
+describe('a request left for another tab comes back as it was', () => {
+  const form = {
+    id: 'f1',
+    method: 'form',
+    html:
+      '<form><fieldset><legend>Database</legend>' +
+      '<label><input type="radio" name="db" value="sqlite" checked> SQLite</label>' +
+      '<label><input type="radio" name="db" value="postgres"> Postgres</label></fieldset>' +
+      '<label>Notes <textarea name="notes"></textarea></label></form>',
+  } as unknown as UiRequest
+  const ask = {
+    id: 'a1',
+    method: 'ask',
+    questions: [{ id: 'q', question: 'Which database?', recommended: 0, options: [{ label: 'SQLite' }, { label: 'Postgres' }] }],
+  } as unknown as UiRequest
+
+  /** Dialogs follows the active tab, as in the window: away() and back() are Ctrl+1 / Ctrl+2. */
+  function tabs(first: UiRequest[]) {
+    const a = fakeTab(first)
+    const b = fakeTab([])
+    const props = $state<{ tab: TabState }>({ tab: a })
+    app = mount(Dialogs, { target: document.body, props })
+    flushSync()
+    const to = async (t: TabState) => {
+      props.tab = t
+      flushSync()
+      await tick()
+      const frame = Promise.withResolvers<number>()
+      requestAnimationFrame(frame.resolve)
+      await frame.promise
+      flushSync()
+    }
+    return { a, away: () => to(b), back: () => to(a) }
+  }
+  function type(el: HTMLInputElement | HTMLTextAreaElement, text: string) {
+    el.focus()
+    el.value = text
+    el.setSelectionRange(3, 3)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true }))
+    flushSync()
+  }
+  const radios = () => Array.from(document.querySelectorAll<HTMLInputElement>('.dialog input[type=radio]'))
+  const other = () => document.querySelector<HTMLInputElement>('.dialog input.other')!
+
+  test('form: "Other", the other fields and the focus come back after two switches; the default does not', async () => {
+    const { a, away, back } = tabs([form])
+    expect(radios()[0].checked).toBe(true)
+    const notes = document.querySelector<HTMLTextAreaElement>('.dialog textarea')!
+    notes.value = 'replica too'
+    notes.dispatchEvent(new Event('input', { bubbles: true }))
+    type(other(), 'postgres on staging')
+    expect(radios().some((r) => r.checked)).toBe(false)
+
+    await away()
+    expect(document.querySelector('.dialog')).toBeNull()
+    await back()
+    expect(other().value).toBe('postgres on staging')
+    expect(radios().map((r) => r.checked)).toEqual([false, false])
+    expect(document.querySelector<HTMLTextAreaElement>('.dialog textarea')!.value).toBe('replica too')
+    expect(document.activeElement).toBe(other())
+    expect(other().selectionStart).toBe(3)
+
+    await away()
+    await back()
+    expect(other().value).toBe('postgres on staging')
+    expect(radios().some((r) => r.checked)).toBe(false)
+    document.querySelector<HTMLButtonElement>('.dialog .btn.primary')!.click()
+    expect(a.answer).toHaveBeenCalledWith('f1', { data: { db: 'postgres on staging', notes: 'replica too' } })
+  })
+
+  test('form: a radio picked over the default stays picked', async () => {
+    const { away, back } = tabs([form])
+    radios()[1].click()
+    flushSync()
+    await away()
+    await back()
+    expect(radios().map((r) => r.checked)).toEqual([false, true])
+  })
+
+  test('ask: the option chosen over the recommended one and the "Other" text come back', async () => {
+    const { a, away, back } = tabs([ask])
+    const on = () => Array.from(document.querySelectorAll('.dialog .opt.on'), (o) => o.textContent?.trim())
+    expect(on()).toEqual(['◉ SQLite'])
+    document.querySelectorAll<HTMLButtonElement>('.dialog .opt')[1].click()
+    flushSync()
+    type(document.querySelector<HTMLInputElement>('.dialog input.field')!, 'postgres on staging')
+    await away()
+    await back()
+    await away()
+    await back()
+    expect(on()).toEqual(['◉ Postgres'])
+    expect(document.querySelector<HTMLInputElement>('.dialog input.field')!.value).toBe('postgres on staging')
+    document.querySelector<HTMLButtonElement>('.dialog .btn.primary')!.click()
+    expect(a.answer).toHaveBeenCalledWith('a1', { answers: [{ id: 'q', selectedOptions: [], customInput: 'postgres on staging' }] })
+  })
+
+  test('editor: the text comes back, not the prefill', async () => {
+    const { away, back } = tabs([{ id: 'e1', method: 'editor', title: 'Commit message', prefill: 'fix: ' } as UiRequest])
+    const field = () => document.querySelector<HTMLTextAreaElement>('.dialog textarea')!
+    expect(field().value).toBe('fix: ')
+    type(field(), 'fix: keep the answer')
+    await away()
+    await back()
+    expect(field().value).toBe('fix: keep the answer')
+  })
+
+  test('approval: the preview keeps its scroll; left for the composer, the focus stays there', async () => {
+    const { away, back } = tabs([approval])
+    const scroll = () => document.querySelector<HTMLElement>('.dialog .scroll')!
+    scroll().scrollTop = 40
+    scroll().dispatchEvent(new Event('scroll'))
+    const ta = composer()
+    await away()
+    await back()
+    expect(scroll().scrollTop).toBe(40)
+    expect(document.activeElement).toBe(ta)
+    expect(document.querySelector('.jump')).not.toBeNull()
+  })
+
+  test('back with a modal open, the focus stays in the modal', async () => {
+    const { away, back } = tabs([form])
+    type(other(), 'postgres')
+    await away()
+    const modal = document.createElement('div')
+    modal.tabIndex = -1
+    document.body.append(modal)
+    modal.focus()
+    const layer = pushLayer(modal, () => {}, true)
+    await back()
+    expect(document.activeElement).toBe(modal)
+    expect(other().value).toBe('postgres')
+    layer.remove()
+  })
+
+  test('a new request with the same title starts from its defaults', async () => {
+    const { a, away, back } = tabs([form])
+    type(other(), 'postgres on staging')
+    await away()
+    a.ui = [{ ...form, id: 'f2' } as UiRequest]
+    await back()
+    expect(other().value).toBe('')
+    expect(radios().map((r) => r.checked)).toEqual([true, false])
   })
 })

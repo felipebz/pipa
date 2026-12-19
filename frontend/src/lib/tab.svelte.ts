@@ -126,6 +126,24 @@ export const TODO_HIDE_MS = 60_000
  */
 export type TabPhase = 'needsYou' | 'failed' | 'running' | 'queued' | 'done' | 'idle'
 
+/** A pending request as the user left it: what to put back when it shows again. */
+export interface RequestDraft {
+  /** the text of an input or editor */
+  value?: string
+  /** the choices and "Other" text of each ask question, by question id */
+  answers?: Record<string, { selected: string[]; custom: string }>
+  /** a form's fields in document order: value, and checked for radios and checkboxes */
+  fields?: { value: string; checked: boolean; selected?: boolean[] }[]
+  /** scroll offsets inside the request, by element path (see Dialogs) */
+  scroll: Record<string, number>
+  /** the focused element by path ('' is the request itself), and the caret in a text field */
+  focus?: { at: string; start: number | null; end: number | null }
+  /** whether the focus was in the request when it was last left */
+  focused: boolean
+  /** it showed already: its defaults were applied, it comes back as left */
+  shown: boolean
+}
+
 export class TabState {
   id: string
   cwd: string
@@ -139,6 +157,9 @@ export class TabState {
   ui = $state<UiRequest[]>([])
   /** bumped to have the pending request take the focus */
   requestReach = $state(0)
+  /** What was done so far in each pending request, by its id: kept in memory while it waits
+      (across tab switches), dropped once it is answered, cancelled or expires. Never saved. */
+  requestDrafts = new Map<string, RequestDraft>()
   statuses = $state<Record<string, string>>({})
   toasts = $state<Toast[]>([])
   subagents = $state<Record<string, Subagent>>({})
@@ -1072,16 +1093,22 @@ export class TabState {
         this.toast('info', req.instructions || t('tab.loginLink'), req.url)
         return
       case 'cancel':
-        this.ui = this.ui.filter((u) => u.id !== req.targetId)
+        this.setUi(this.ui.filter((u) => u.id !== req.targetId))
         return
     }
     this.ui.push(req)
   }
 
+  /** The pending requests now; what was done in the ones that left goes with them. */
+  private setUi(next: UiRequest[]) {
+    this.ui = next
+    for (const id of this.requestDrafts.keys()) if (!next.some((u) => u.id === id)) this.requestDrafts.delete(id)
+  }
+
   async answer(id: string, response: Record<string, any>) {
     try {
       await svc.Respond(this.id, { id, ...response })
-      this.ui = this.ui.filter((u) => u.id !== id)
+      this.setUi(this.ui.filter((u) => u.id !== id))
     } catch (e) {
       this.toast('error', errorText(e))
     }
@@ -1353,7 +1380,7 @@ export class TabState {
 
   /** What a dead omp leaves behind: nothing runs and nothing waits for an answer. */
   private stopped() {
-    this.ui = []
+    this.setUi([])
     this.busy = false
     this.looping = false
     this.activity = ''

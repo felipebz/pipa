@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
-  import type { TabState, UiRequest } from '../lib/tab.svelte'
+  import type { RequestDraft, TabState, UiRequest } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
   import { requestHead } from '../lib/permission'
@@ -46,20 +46,167 @@
     inside = box.contains(document.activeElement)
   }
 
-  // A request that appears (new, or back with its tab) takes focus, unless a layer is open or the
-  // user is typing elsewhere (the composer): then it only shows that it waits, with the shortcut to reach it.
+  // What was done in a request is kept in the tab (requestDrafts) while it waits, so a request
+  // left for another tab comes back as it was: fields, choices, the preview's scroll, the focus.
+  // Defaults and the recommendation apply only the first time a request shows.
+  function draftOf(r: UiRequest): RequestDraft {
+    let d = tab.requestDrafts.get(r.id)
+    if (!d) tab.requestDrafts.set(r.id, (d = { scroll: {}, focused: false, shown: false }))
+    return d
+  }
+  const draft = () => (req ? tab.requestDrafts.get(req.id) : undefined)
+
+  /** An element's place in the request: child positions down from it, without the top line
+      (it comes and goes with the focus). */
+  function pathOf(el: Element): string | null {
+    const steps: number[] = []
+    for (let e: Element = el; e !== box; ) {
+      const p = e.parentElement
+      if (!p) return null
+      const at = kids(p).indexOf(e)
+      if (at < 0) return null
+      steps.unshift(at)
+      e = p
+    }
+    return steps.join('/')
+  }
+  function atPath(path: string): HTMLElement | null {
+    let e: Element | undefined = box
+    if (path) for (const s of path.split('/')) e = e && kids(e)[Number(s)]
+    return e instanceof HTMLElement ? e : null
+  }
+  function kids(p: Element): Element[] {
+    const all = Array.from(p.children)
+    return p === box ? all.filter((k) => !k.classList.contains('top')) : all
+  }
+
+  type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  const fieldsOf = (form: HTMLFormElement) => Array.from(form.querySelectorAll<Field>('input, select, textarea'))
+  function saveFields(d: RequestDraft) {
+    if (!formEl) return
+    d.fields = fieldsOf(formEl).map((el) => ({
+      value: el.value,
+      checked: el instanceof HTMLInputElement && el.checked,
+      selected: el instanceof HTMLSelectElement ? Array.from(el.options, (o) => o.selected) : undefined,
+    }))
+  }
+  function restoreFields(form: HTMLFormElement, fields: NonNullable<RequestDraft['fields']>) {
+    fieldsOf(form).forEach((el, i) => {
+      const f = fields[i]
+      if (!f) return
+      if (el instanceof HTMLSelectElement) Array.from(el.options).forEach((o, j) => (o.selected = !!f.selected?.[j]))
+      else if (el instanceof HTMLInputElement && (el.type === 'radio' || el.type === 'checkbox')) el.checked = f.checked
+      else if (el.type !== 'file') el.value = f.value
+    })
+  }
+
+  function saveFocus() {
+    const d = draft()
+    const at = document.activeElement
+    if (!d || !box || !at || !box.contains(at)) return
+    const path = pathOf(at)
+    if (path == null) return
+    let start: number | null = null
+    let end: number | null = null
+    if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) {
+      try {
+        start = at.selectionStart
+        end = at.selectionEnd
+      } catch {
+        // a field without a caret (number, date)
+      }
+    }
+    d.focus = { at: path, start, end }
+    d.focused = true
+  }
+  function edited() {
+    const d = draft()
+    if (d && req?.method === 'form') saveFields(d)
+    saveFocus()
+  }
+  function scrolled(e: Event) {
+    const d = draft()
+    const el = e.target
+    if (!d || !(el instanceof HTMLElement) || !box?.contains(el)) return
+    const path = pathOf(el)
+    if (path != null) d.scroll[path] = el.scrollTop
+  }
+  function focusIn() {
+    inside = true
+    saveFocus()
+  }
+  function focusOut(e: FocusEvent) {
+    inside = !!box?.contains(e.relatedTarget as Node | null)
+    const d = draft()
+    const el = box
+    if (inside || !d || !el) return
+    // Focus moved elsewhere: the request no longer had it. Gone with its tab, it still did.
+    if (e.relatedTarget) d.focused = false
+    else queueMicrotask(() => {
+      if (el.isConnected && !el.contains(document.activeElement)) d.focused = false
+    })
+  }
+
+  /** Back on a request: its scroll, and the focus where it was, if it was in the request and nothing is open over it. */
+  async function restoreView(d: RequestDraft) {
+    // as left: focusing below records the focus anew
+    const { focus, focused } = d
+    const scroll = Object.entries(d.scroll)
+    const r = req
+    await tick()
+    // switched again meanwhile: that request is the one on screen now
+    if (req !== r) return
+    const put = () => {
+      for (const [path, top] of scroll) {
+        const el = atPath(path)
+        if (el) el.scrollTop = top
+      }
+    }
+    put()
+    requestAnimationFrame(put)
+    if (!focused || layerOpen()) return
+    if (compact && !reviewing) {
+      reviewing = true
+      await tick()
+      if (req !== r) return
+    }
+    const el = (focus && atPath(focus.at)) || box
+    if (!el) return
+    el.focus({ preventScroll: true })
+    if (focus?.start != null && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+      try {
+        el.setSelectionRange(focus.start, focus.end ?? focus.start)
+        saveFocus()
+      } catch {
+        // a field without a caret
+      }
+    }
+    inside = !!box?.contains(document.activeElement)
+    put()
+  }
+
+  // A request that shows for the first time takes focus, unless a layer is open or the user is
+  // typing elsewhere (the composer): then it only shows that it waits, with the shortcut to reach it.
+  // One that comes back (with its tab) is put back as it was.
   $effect(() => {
     const r = req
     const el = box
     if (!r || !el || (r.method === 'form' && !formEl)) return
     untrack(() => {
       shownAt = performance.now()
+      const d = draftOf(r)
+      const fresh = !d.shown
+      d.shown = true
       if (r.method === 'form' && formEl) {
         formEl.innerHTML = formMarkup(r.html ?? '')
         addOtherInputs(formEl)
+        if (d.fields) restoreFields(formEl, d.fields)
       }
       const at = document.activeElement
-      if (layerOpen() || (at && !el.contains(at) && editable(at))) inside = el.contains(at)
+      if (!fresh) {
+        inside = el.contains(at)
+        void restoreView(d)
+      } else if (layerOpen() || (at && !el.contains(at) && editable(at))) inside = el.contains(at)
       else focusRequest()
     })
   })
@@ -72,15 +219,31 @@
   $effect(() => {
     const r = req
     if (!r) return
-    value = r.method === 'editor' ? (r.prefill ?? '') : ''
-    if (r.method === 'ask') {
+    untrack(() => {
+      const d = draftOf(r)
+      value = d.value ?? (r.method === 'editor' ? (r.prefill ?? '') : '')
+      if (r.method !== 'ask') return
+      if (d.answers) {
+        answers = d.answers
+        return
+      }
       const a: Record<string, { selected: string[]; custom: string }> = {}
       for (const q of r.questions ?? []) {
         const rec = q.recommended != null ? q.options?.[q.recommended]?.label : undefined
         a[q.id] = { selected: rec ? [rec] : [], custom: '' }
       }
       answers = a
-    }
+      // the state proxy itself: what is chosen from here on lands in the draft
+      d.answers = answers
+    })
+  })
+  // The text of an input or editor, as it is typed.
+  $effect(() => {
+    const v = value
+    untrack(() => {
+      const d = draft()
+      if (d && (req?.method === 'input' || req?.method === 'editor')) d.value = v
+    })
   })
 
   function answer(response: Record<string, any>) {
@@ -243,8 +406,13 @@
     tabindex="-1"
     bind:this={box}
     onkeydown={keydown}
-    onfocusin={() => (inside = true)}
-    onfocusout={(e) => (inside = !!box?.contains(e.relatedTarget as Node | null))}
+    onfocusin={focusIn}
+    onfocusout={focusOut}
+    oninput={edited}
+    onchange={edited}
+    onkeyup={saveFocus}
+    onpointerup={saveFocus}
+    onscrollcapture={scrolled}
   >
     <!-- The origin and, while the focus is elsewhere, the way to reach the request: one line. -->
     {#if !inside || (req.method === 'select' && req.approval)}

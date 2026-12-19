@@ -107,6 +107,7 @@ describe('approval dialog', () => {
       cwd: '/work',
       approvalTargetOf: () => (run ? { run, nested: false } : null),
       answer: vi.fn(),
+      requestDrafts: new Map(),
     }) as unknown as TabState
 
   test('shows the preview above the same options, wider; answers as before', () => {

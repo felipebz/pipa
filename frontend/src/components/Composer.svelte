@@ -142,13 +142,16 @@
     }
   })
 
-  // Back on a tab, the focus returns to the composer if it was there; after
-  // answering a dialog it comes to the composer.
+  // Back on a tab, the focus returns to the composer if it was there (a request waiting there too,
+  // if it was left for the composer); after answering a dialog it comes to the composer.
   let shown = false
   $effect(() => {
     void tab.id
     queueMicrotask(() => resize())
-    if (tab.ui.length === 0 && (shown || untrack(() => tab.view.composerFocused))) queueMicrotask(() => ta?.focus())
+    const req = tab.ui[0]
+    const here = untrack(() => tab.view.composerFocused)
+    const back = req ? here && tab.requestDrafts.get(req.id)?.focused === false : shown || here
+    if (back) queueMicrotask(() => ta?.focus())
     shown = true
   })
   // Where the focus is in this tab's conversation and panels: the composer, or elsewhere.
