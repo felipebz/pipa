@@ -57,6 +57,7 @@ test('a file chosen next shows nothing of the one before, until its own diff is 
     blocked: false,
     changesTouchedOnly: false,
     toast: vi.fn(),
+    view: { changesFile: null },
   } as unknown as TabState
   app = mount(ChangesPanel, { target: document.body, props: { tab, onClose: () => {} } })
   flushSync()
@@ -82,4 +83,37 @@ test('a file chosen next shows nothing of the one before, until its own diff is 
   expect(view().querySelector('.diff')?.textContent).toContain('def run(): pass')
   expect(view().querySelector('.diff')?.textContent).not.toContain('func')
   expect(view().querySelector('.diff .hljs-keyword')?.textContent).toBe('def')
+})
+
+test('the file and its diff open come back with the tab', async () => {
+  const files = [file('a.go'), file('b.py')]
+  const tab = {
+    id: 'tab-1',
+    cwd: '/w',
+    changes: { repo: true, root: '/w', files },
+    shownChanges: files,
+    touched: new Set<string>(),
+    agentWritten: new Set<string>(),
+    transcript: newTranscript(),
+    subagents: {},
+    working: false,
+    blocked: false,
+    changesTouchedOnly: false,
+    toast: vi.fn(),
+    view: { changesFile: null },
+  } as unknown as TabState
+  app = mount(ChangesPanel, { target: document.body, props: { tab, onClose: () => {} } })
+  flushSync()
+  ;[...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes('b.py'))!.click()
+  flushSync()
+  go.pending.get('b.py')!({ text: unified('b.py', 'x = 1', 'x = 2'), binary: false, tooLarge: false })
+  await settle()
+  // Another tab shows, then this one again: a new panel on the same tab.
+  unmount(app)
+  app = mount(ChangesPanel, { target: document.body, props: { tab, onClose: () => {} } })
+  await settle()
+  go.pending.get('b.py')?.({ text: unified('b.py', 'x = 1', 'x = 2'), binary: false, tooLarge: false })
+  await settle()
+  expect(document.querySelector('.file.on')?.textContent).toContain('b.py')
+  expect(document.querySelector('.diff')?.textContent).toContain('x = 2')
 })

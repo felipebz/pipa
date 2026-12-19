@@ -2,7 +2,7 @@
   // Side questions (/btw): turns about the conversation that never enter it,
   // asked beside a reply in progress. Topics on the left, the one open with
   // its questions and answers, and a field for a new topic or a follow-up.
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { relTime } from '../lib/format'
@@ -12,8 +12,11 @@
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
-  /** the topic open: its turns show, and the field asks a follow-up in it */
-  let selected = $state<string | null>(null)
+  /** the topic open: its turns show, and the field asks a follow-up in it; the tab keeps it */
+  let selected = $state<string | null>(untrack(() => tab.view.btwTopic))
+  $effect(() => {
+    tab.view.btwTopic = selected
+  })
   const topic = $derived(tab.btw.find((r) => r.id === selected))
   const running = $derived(tab.btwRunning)
   let question = $state('')

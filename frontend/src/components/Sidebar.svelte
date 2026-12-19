@@ -1,3 +1,7 @@
+<script lang="ts" module>
+  let keptFilter = ''
+</script>
+
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
   import { t as tr } from '../lib/i18n.svelte'
@@ -118,7 +122,11 @@
     el.focus()
   }
 
-  let filter = $state('')
+  // The filter is the workspace's, not the sidebar's: hiding the sidebar (Ctrl+B) keeps it.
+  let filter = $state(keptFilter)
+  $effect(() => {
+    keptFilter = filter
+  })
   // 'folder' shows only the active tab's folder, like omp --resume; 'all' every project.
   let scope = $state<'folder' | 'all'>(localStorage.getItem('pipa.scope') === 'all' ? 'all' : 'folder')
   $effect(() => localStorage.setItem('pipa.scope', scope))

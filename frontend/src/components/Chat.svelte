@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setContext } from 'svelte'
+  import { setContext, untrack } from 'svelte'
   import { fade } from 'svelte/transition'
   import type { TabState } from '../lib/tab.svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
@@ -19,6 +19,7 @@
 
   let scroller = $state<HTMLDivElement>()
   const pin = new Pin()
+  pin.pinned = untrack(() => tab.view.following)
   const lazy = new LazyList()
 
   function onKey(e: KeyboardEvent) {
@@ -36,12 +37,43 @@
     pin.pinned = true
     if (scroller) scroller.scrollTop = scroller.scrollHeight
   }
-
-
-  // Switching tabs starts at the bottom of the conversation.
+  // The view is kept in the tab as it moves: the message at its top (by key,
+  // as replies far from view are not laid out) and whether it follows the end.
+  let frame = 0
+  function keep() {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      if (!scroller) return
+      const top = scroller.getBoundingClientRect().top
+      for (const el of scroller.querySelectorAll<HTMLElement>('.msg')) {
+        const r = el.getBoundingClientRect()
+        if (r.bottom > top) {
+          tab.view.top = { key: el.dataset.key!, offset: top - r.top }
+          return
+        }
+      }
+    })
+  }
   $effect(() => {
-    void tab.id
-    queueMicrotask(toBottom)
+    tab.view.following = pin.pinned
+  })
+
+  // Back on a tab, the view is where it was: following the end, or the same
+  // message at the top, settled over a few frames as the replies around it lay out.
+  $effect(() => {
+    const top = untrack(() => tab.view.top)
+    queueMicrotask(async () => {
+      if (pin.pinned || !top || !scroller) return toBottom()
+      const settle = () => new Promise((r) => requestAnimationFrame(r))
+      for (let tries = 0; tries < 6; tries++) {
+        const el = scroller.querySelector<HTMLElement>(`.msg[data-key="${CSS.escape(top.key)}"]`)
+        if (!el) return toBottom()
+        const off = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + top.offset
+        if (Math.abs(off) < 1) break
+        scroller.scrollTop += off
+        await settle()
+      }
+    })
   })
 
   const visible = $derived(tab.transcript.messages.filter((m) => m.role !== 'toolResult'))
@@ -60,6 +92,7 @@
   bind:this={scroller}
   use:follow={pin}
   onkeydown={onKey}
+  onscroll={keep}
   tabindex="-1"
 >
   <div class="inner">
@@ -84,7 +117,7 @@
     </div>
   {/if}
 </div>
-<SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} />
+<SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} memory={tab.view} />
 
 <style>
   .scroller {

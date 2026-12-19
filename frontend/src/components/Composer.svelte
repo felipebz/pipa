@@ -134,12 +134,20 @@
     }
   })
 
-  // Back to the composer when switching tabs or after answering a dialog.
+  // Back on a tab, the focus returns to the composer if it was there; after
+  // answering a dialog it comes to the composer.
+  let shown = false
   $effect(() => {
     void tab.id
     queueMicrotask(() => resize())
-    if (tab.ui.length === 0) queueMicrotask(() => ta?.focus())
+    if (tab.ui.length === 0 && (shown || untrack(() => tab.view.composerFocused))) queueMicrotask(() => ta?.focus())
+    shown = true
   })
+  // Where the focus is in this tab's conversation and panels: the composer, or elsewhere.
+  function focusMoved(e: FocusEvent) {
+    const el = e.target as Element
+    if (el.closest?.('.center, .side-slot')) tab.view.composerFocused = el === ta
+  }
 
   // /btw is pipa's: it opens the side questions panel, and asks what follows it there.
   const btwCommand = $derived({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
@@ -718,6 +726,8 @@
     </div>
   </div>
 </div>
+
+<svelte:window onfocusin={focusMoved} />
 
 <ImageViewer src={viewing} onClose={() => (viewing = null)} />
 

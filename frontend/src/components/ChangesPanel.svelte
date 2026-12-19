@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { svc, errorText } from '../lib/bridge'
@@ -44,7 +45,11 @@
   })
   const groups = $derived(groupByFolder(rows) as { dir: string; files: Row[] }[])
 
-  let selected = $state<string | null>(null)
+  /** the file whose diff is open; the tab keeps it */
+  let selected = $state<string | null>(untrack(() => tab.view.changesFile))
+  $effect(() => {
+    tab.view.changesFile = selected
+  })
   const current = $derived(rows.find((r) => r.path === selected))
   // The diff read last, with the file it is of: until the selected file's
   // arrives, the previous one is not shown under its name.

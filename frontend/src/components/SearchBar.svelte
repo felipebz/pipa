@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
+  import type { TabView } from '../lib/tab.svelte'
   import type { Msg } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
   import { findMatches, fold, foldedText, rangesIn, type Match } from '../lib/search'
@@ -15,6 +16,7 @@
     claims,
     onReveal,
     request,
+    memory,
   }: {
     messages: Msg[]
     lazy: LazyList
@@ -26,15 +28,22 @@
     onReveal?: () => void
     /** opens the bar on a query, at its first match in the message with that key when it has one */
     request?: { query: string; seq: number; key?: string } | null
+    /** where the bar was, kept by the tab: back on it, the bar opens on the same match */
+    memory?: Pick<TabView, 'search' | 'findSeq'>
   } = $props()
 
-  let open = $state(false)
-  let query = $state('')
+  const saved = untrack(() => memory?.search)
+  let open = $state(!!saved)
+  let query = $state(saved?.query ?? '')
   let matches = $state.raw<Match[]>([])
   let current = $state(-1)
   let input = $state<HTMLInputElement>()
   /** the query the matches are for; while it differs from the one typed, no count shows */
   let searched = $state('')
+
+  $effect(() => {
+    if (memory) memory.search = open ? { query, key: matches[current]?.key, index: matches[current]?.index } : null
+  })
 
   function keydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && !openModal() && claims(document.activeElement)) {
@@ -45,15 +54,19 @@
   }
 
   // A request opens the bar once; its message is where the first search lands.
-  let handled = 0
-  let target: string | undefined
+  let handled = untrack(() => memory?.findSeq ?? 0)
+  /** the match the first search lands on: a request's message, or the one on show before */
+  let target: string | undefined = saved?.key
+  let targetIndex: number | undefined = saved?.index
   $effect(() => {
     const r = request
     if (!r || r.seq === handled) return
     handled = r.seq
+    if (memory) memory.findSeq = r.seq
     open = true
     query = r.query
     target = r.key
+    targetIndex = undefined
     void tick().then(() => input?.select())
   })
 
@@ -92,7 +105,7 @@
       matches = found
       searched = q
       if (target !== undefined) {
-        const at = found.findIndex((m) => m.key === target)
+        const at = found.findIndex((m) => m.key === target && (targetIndex === undefined || m.index === targetIndex))
         target = undefined
         if (at >= 0) {
           lastQuery = q
@@ -220,7 +233,11 @@
     layer.replaceChildren(boxes)
   }
 
-  $effect(() => () => close())
+  // Leaving (another tab shows) takes the marks away; the bar's state stays in memory.
+  $effect(() => () => {
+    lazy.revealed = null
+    layer?.remove()
+  })
 </script>
 
 <svelte:window onkeydown={keydown} />

@@ -307,6 +307,71 @@ test('the settings keep Tab and Shift+Tab inside, hold the shortcuts, and the ×
   expect(document.activeElement).toBe(gear)
 })
 
+describe('a tab keeps where you were', () => {
+  const TWO = {
+    tabs: [
+      { cwd: '/a', profile: '', session: '/s/a.jsonl', title: 'Alpha' },
+      { cwd: '/b', profile: '', session: '/s/b.jsonl', title: 'Beta' },
+    ],
+    active: 0,
+    dropped: [],
+  }
+  const ctrl = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, cancelable: true }))
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+  test('the Ctrl+F bar comes back on the same match', async () => {
+    go.overrides.Messages = async () => [
+      { role: 'user', content: 'write the summary', timestamp: 1 },
+      { role: 'user', content: 'and a shorter summary', timestamp: 2 },
+    ]
+    go.overrides.RestoreTabs = async () => TWO
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    ;(document.querySelector('.scroller') as HTMLElement).focus()
+    ctrl('f')
+    await settle()
+    const input = () => document.querySelector<HTMLInputElement>('.search input')
+    input()!.value = 'summary'
+    input()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await wait(350)
+    await settle()
+    input()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+    const count = () => document.querySelector('.search .count')?.textContent?.trim()
+    expect(count()).toBe('search.count {"i":2,"n":2}')
+
+    ctrl('2')
+    await settle()
+    expect(input()).toBeNull()
+    ctrl('1')
+    await settle()
+    await wait(350)
+    await settle()
+    expect(input()?.value).toBe('summary')
+    expect(count()).toBe('search.count {"i":2,"n":2}')
+  })
+
+  test('the sidebar keeps its filter when hidden and shown again', async () => {
+    go.overrides.RestoreTabs = async () => TWO
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    const filter = () => document.querySelector<HTMLInputElement>('.side input.filter')
+    filter()!.value = 'parser'
+    filter()!.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    ctrl('b')
+    await settle()
+    expect(filter()).toBeNull()
+    ctrl('b')
+    await settle()
+    expect(filter()?.value).toBe('parser')
+    filter()!.value = ''
+    filter()!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+})
+
 describe('side panels open only when asked', () => {
   const panel = () => document.querySelector('.side-slot')
   const chipOf = (label: string) => [...document.querySelectorAll<HTMLElement>('.head .chip')].find((b) => b.textContent?.includes(label))!

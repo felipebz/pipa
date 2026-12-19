@@ -41,6 +41,21 @@ export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
 /** What closing a tab would lose: a reply in progress, running subagents, a pending request, queued messages, an unsent draft. */
 export type CloseRisk = 'reply' | 'subagents' | 'request' | 'queue' | 'draft'
 
+/** Where the user was in a tab: restored when it shows again. */
+export interface TabView {
+  /** the message at the top of the conversation's view, and how far its top sits above the view's */
+  top: { key: string; offset: number } | null
+  /** the view followed the end of the conversation */
+  following: boolean
+  /** the open Ctrl+F bar: its query and the match on show */
+  search: { query: string; key?: string; index?: number } | null
+  /** the last search request (tab.find) the bar opened for */
+  findSeq: number
+  changesFile: string | null
+  btwTopic: string | null
+  composerFocused: boolean
+}
+
 /**
  * Why omp starts again on the tab's session once nothing runs: a login or
  * logout changed its profile's credentials, or omp was updated to version.
@@ -234,6 +249,10 @@ export class TabState {
   profile: string
   /** the side panel the tab shows, null for none */
   side = $state<SidePanel | null>(null)
+  /** the subagent the Subagents panel shows */
+  selectedSub = $state<string | null>(null)
+  /** where the user was in this tab, kept while another one shows (memory only) */
+  view: TabView = { top: null, following: true, search: null, findSeq: 0, changesFile: null, btwTopic: null, composerFocused: true }
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
   dormant = $state.raw<SavedTab | null>(null)
 

@@ -67,7 +67,6 @@
   /** the tab being opened: omp starting and, for a saved conversation, reading it */
   let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
   let globalError = $state('')
-  let selectedSub = $state<string | null>(null)
   let sidebarOpen = $state(true)
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)
@@ -361,7 +360,6 @@
       const tab = adopt(r)
       tabs.push(tab)
       activeId = tab.id
-      selectedSub = null
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
       if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id, false)
@@ -527,7 +525,7 @@
 
   function openSubagent(id: string) {
     openPanel('subagents')
-    selectedSub = id
+    if (active) active.selectedSub = id
   }
 
   // Room: the conversation keeps MIN_CENTER px. Short of it, the side panel
@@ -739,7 +737,6 @@
     onSettings={() => openSettings()}
     onSelect={(id) => {
       activeId = id
-      selectedSub = null
       chooser = null
       sidebarOverlay = false
     }}
@@ -886,7 +883,7 @@
           <!-- One element either way: going over the conversation keeps the panel's state (an open diff). -->
           <div class="side-slot" class:over={!panelInline} bind:clientWidth={panelW}>
             {#if active.side === 'subagents'}
-              <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (active.side = null)} />
+              <SubagentPanel tab={active} bind:selected={active.selectedSub} onClose={() => (active.side = null)} />
             {:else if active.side === 'changes'}
               {#key active.id}
                 <ChangesPanel tab={active} onClose={() => (active.side = null)} />
