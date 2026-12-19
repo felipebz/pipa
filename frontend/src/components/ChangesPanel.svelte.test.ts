@@ -23,8 +23,11 @@ vi.mock('../lib/i18n.svelte', () => ({
 }))
 
 import ChangesPanel from './ChangesPanel.svelte'
-import { newTranscript } from '../lib/transcript'
 import type { TabState } from '../lib/tab.svelte'
+import { changesTab, type ChangesPanelTab } from '../lib/__fixtures__/changesTab'
+import type { ChangedFile } from '../lib/changes'
+
+const mountPanel = (tab: ChangesPanelTab) => mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -42,29 +45,13 @@ async function settle() {
   flushSync()
 }
 
-const file = (path: string) => ({ path, status: 'modified', staged: false, unstaged: true, binary: false, stamp: '1', added: 1, deleted: 1 })
+const file = (path: string): ChangedFile => ({ path, status: 'modified', staged: false, unstaged: true, binary: false, stamp: '1', added: 1, deleted: 1 })
 const unified = (path: string, before: string, after: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n-${before}\n+${after}\n`
 
 test('a file chosen next shows nothing of the one before, until its own diff is read', async () => {
   const files = [file('a.go'), file('b.py')]
-  const tab = {
-    id: 'tab-1',
-    cwd: '/w',
-    changes: { repo: true, root: '/w', files },
-    shownChanges: files,
-    touched: new Set<string>(),
-    toolWritten: new Map<string, string>(),
-    replyWritten: new Set<string>(),
-    duringChanges: [],
-    transcript: newTranscript(),
-    subagents: { byId: {} },
-    working: false,
-    blocked: false,
-    changesTouchedOnly: false,
-    toast: vi.fn(),
-    view: { changesFile: null },
-  } as unknown as TabState
-  app = mount(ChangesPanel, { target: document.body, props: { tab, onClose: () => {} } })
+  const tab = changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files }, shown: files } })
+  app = mountPanel(tab)
   flushSync()
   const pick = (name: string) => [...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes(name))!.click()
   const view = () => document.querySelector('.view')!
@@ -92,24 +79,8 @@ test('a file chosen next shows nothing of the one before, until its own diff is 
 
 test('the file and its diff open come back with the tab', async () => {
   const files = [file('a.go'), file('b.py')]
-  const tab = {
-    id: 'tab-1',
-    cwd: '/w',
-    changes: { repo: true, root: '/w', files },
-    shownChanges: files,
-    touched: new Set<string>(),
-    toolWritten: new Map<string, string>(),
-    replyWritten: new Set<string>(),
-    duringChanges: [],
-    transcript: newTranscript(),
-    subagents: { byId: {} },
-    working: false,
-    blocked: false,
-    changesTouchedOnly: false,
-    toast: vi.fn(),
-    view: { changesFile: null },
-  } as unknown as TabState
-  app = mount(ChangesPanel, { target: document.body, props: { tab, onClose: () => {} } })
+  const tab = changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files }, shown: files } })
+  app = mountPanel(tab)
   flushSync()
   ;[...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes('b.py'))!.click()
   flushSync()
@@ -117,7 +88,7 @@ test('the file and its diff open come back with the tab', async () => {
   await settle()
   // Another tab shows, then this one again: a new panel on the same tab.
   unmount(app)
-  app = mount(ChangesPanel, { target: document.body, props: { tab, onClose: () => {} } })
+  app = mountPanel(tab)
   await settle()
   go.pending.get('b.py')?.({ text: unified('b.py', 'x = 1', 'x = 2'), binary: false, tooLarge: false })
   await settle()
@@ -125,40 +96,21 @@ test('the file and its diff open come back with the tab', async () => {
   expect(document.querySelector('.diff')?.textContent).toContain('x = 2')
 })
 
-function noRepoTab(changes: object) {
-  return {
-    id: 'tab-1',
-    cwd: '/w',
-    changes,
-    shownChanges: [],
-    touched: new Set<string>(),
-    toolWritten: new Map<string, string>(),
-    replyWritten: new Set<string>(),
-    duringChanges: [],
-    transcript: newTranscript(),
-    subagents: { byId: {} },
-    working: false,
-    blocked: false,
-    changesTouchedOnly: false,
-    toast: vi.fn(),
-    readChanges: vi.fn(async () => {}),
-    view: { changesFile: null },
-  } as unknown as TabState
-}
+const noRepoTab = (status: NonNullable<ChangesPanelTab['changes']['status']>) => changesTab({ changes: { status } })
 
 test('git unavailable and no repository say different things; the first offers its error and a retry', async () => {
   const broken = noRepoTab({ repo: false, root: '', prefix: '', files: [], gitError: 'exec: "git": executable file not found in $PATH' })
-  app = mount(ChangesPanel, { target: document.body, props: { tab: broken, onClose: () => {} } })
+  app = mountPanel(broken)
   flushSync()
   const note = document.querySelector('.git-error')!
   expect(note.textContent).toContain('changes.noGit')
   expect(note.textContent).not.toContain('changes.noRepo')
   expect(note.querySelector('details pre')?.textContent).toBe('exec: "git": executable file not found in $PATH')
   note.querySelector<HTMLButtonElement>('.link')!.click()
-  expect(broken.readChanges).toHaveBeenCalledOnce()
+  expect(broken.changes.read).toHaveBeenCalledOnce()
   unmount(app)
 
-  app = mount(ChangesPanel, { target: document.body, props: { tab: noRepoTab({ repo: false, root: '', prefix: '', files: [] }), onClose: () => {} } })
+  app = mountPanel(noRepoTab({ repo: false, root: '', prefix: '', files: [] }))
   flushSync()
   expect(document.querySelector('.git-error')).toBeNull()
   expect(document.querySelector('.note')?.textContent).toBe('changes.noRepo')
@@ -167,26 +119,20 @@ test('git unavailable and no repository say different things; the first offers i
 test('with the filter on: a file named by a write and one changed during a bash run are listed, the bash one with its command; one changed outside any tool stays apart, and is copied only when chosen', async () => {
   go.copies.length = 0
   const files = [file('gen.go'), file('notes.md')]
-  const tab = $state({
-    id: 'tab-1',
-    cwd: '/w',
-    changes: { repo: true, root: '/w', files: [...files, file('user.txt')] },
-    shownChanges: files,
-    duringChanges: [file('user.txt')],
-    touched: new Set(['notes.md']),
-    toolWritten: new Map([['gen.go', 'go generate ./...']]),
-    replyWritten: new Set(['user.txt']),
-    transcript: newTranscript(),
-    subagents: { byId: {} },
-    working: false,
-    blocked: false,
-    changesTouchedOnly: true,
-    changesShowDuring: false,
-    changesCopyDuring: false,
-    toast: vi.fn(),
-    view: { changesFile: null },
-  })
-  app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+  const tab = $state(
+    changesTab({
+      changes: {
+        status: { repo: true, root: '/w', prefix: '', files: [...files, file('user.txt')] },
+        shown: files,
+        during: [file('user.txt')],
+        touched: new Set(['notes.md']),
+        toolWritten: new Map([['gen.go', 'go generate ./...']]),
+        replyWritten: new Set(['user.txt']),
+        touchedOnly: true,
+      },
+    }),
+  )
+  app = mountPanel(tab)
   flushSync()
   const row = (name: string) => [...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes(name))
   const copy = () => document.querySelector<HTMLButtonElement>('button[title="changes.copyAllHint"]')!
@@ -227,26 +173,20 @@ test('with the filter on: a file named by a write and one changed during a bash 
 test('the count beside the title is what the patch copies; the legend says what the marks mean; a file changed during a run or the reply says so beside its name and when reverting', async () => {
   go.copies.length = 0
   const files = [file('gen.go'), file('notes.md')]
-  const tab = $state({
-    id: 'tab-1',
-    cwd: '/w',
-    changes: { repo: true, root: '/w', files: [...files, file('user.txt')] },
-    shownChanges: files,
-    duringChanges: [file('user.txt')],
-    touched: new Set(['notes.md']),
-    toolWritten: new Map([['gen.go', 'go generate ./...']]),
-    replyWritten: new Set(['user.txt']),
-    transcript: newTranscript(),
-    subagents: { byId: {} },
-    working: false,
-    blocked: false,
-    changesTouchedOnly: true,
-    changesShowDuring: false,
-    changesCopyDuring: false,
-    toast: vi.fn(),
-    view: { changesFile: null },
-  })
-  app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+  const tab = $state(
+    changesTab({
+      changes: {
+        status: { repo: true, root: '/w', prefix: '', files: [...files, file('user.txt')] },
+        shown: files,
+        during: [file('user.txt')],
+        touched: new Set(['notes.md']),
+        toolWritten: new Map([['gen.go', 'go generate ./...']]),
+        replyWritten: new Set(['user.txt']),
+        touchedOnly: true,
+      },
+    }),
+  )
+  app = mountPanel(tab)
   flushSync()
   const row = (name: string) => [...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes(name))!
   const count = () => document.querySelector('.side header .small')?.textContent

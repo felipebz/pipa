@@ -516,13 +516,13 @@
     const was = focused
     focused = await svc.WindowFocused()
     // Back from an editor or a terminal: the files may have changed there.
-    if (focused && !was) active?.refreshChanges()
+    if (focused && !was) active?.changes.refresh()
   }
 
   // The tab on show reads its changes when it shows.
   $effect(() => {
     activeId
-    untrack(() => active?.refreshChanges(0))
+    untrack(() => active?.changes.refresh(0))
   })
 
   async function attend(tab: TabState, e: AttentionEvent) {
@@ -630,7 +630,7 @@
    * approval mode) never leaves; the panels with something in them go last.
    */
   type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
-  const changesCount = $derived(active ? (active.changes?.repo ? active.shownChanges.length : active.touched.size) : 0)
+  const changesCount = $derived(active ? (active.changes.status?.repo ? active.changes.shown.length : active.changes.touched.size) : 0)
   const headOrder = $derived.by<HeadItem[]>(() => {
     const subs = active?.subagents.list.length ?? 0
     const statuses = !!active && (!!active.usage.limit || Object.keys(active.statuses).length > 0)

@@ -836,7 +836,7 @@ describe('changes', () => {
       // Only this tab gets the reads: a tab from an earlier test may still read on a real timer.
       vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-changes' ? reads.shift()! : list())) as typeof svc.Changes)
       const tab = new TabState('tab-changes', '/work/proj', {})
-      tab.refreshChanges(0)
+      tab.changes.refresh(0)
       await vi.runAllTimersAsync()
 
       tab.handle({ type: 'agent_start' })
@@ -850,23 +850,23 @@ describe('changes', () => {
       tab.handle({ type: 'tool_execution_end', toolCallId: 'w1', toolName: 'write', result: { content: [] } })
       await vi.runAllTimersAsync()
       // A focus change reads again while the reply goes on: no tool runs.
-      tab.refreshChanges(0)
+      tab.changes.refresh(0)
       await vi.runAllTimersAsync()
       tab.handle({ type: 'agent_end', messages: [] })
       await vi.runAllTimersAsync()
       expect(reads).toEqual([])
 
-      expect(tab.touched.has('notes.md')).toBe(true)
-      expect(Object.fromEntries(tab.toolWritten)).toMatchObject({ 'fmt.go': 'go generate ./...', 'gen.go': 'go generate ./...' })
-      expect(tab.toolWritten.has('user.txt')).toBe(false)
-      expect([...tab.replyWritten]).toEqual(['user.txt'])
+      expect(tab.changes.touched.has('notes.md')).toBe(true)
+      expect(Object.fromEntries(tab.changes.toolWritten)).toMatchObject({ 'fmt.go': 'go generate ./...', 'gen.go': 'go generate ./...' })
+      expect(tab.changes.toolWritten.has('user.txt')).toBe(false)
+      expect([...tab.changes.replyWritten]).toEqual(['user.txt'])
 
       // Everything shows by default; the filter keeps what the tools name or changed while they ran.
-      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'mine.txt', 'notes.md', 'user.txt'])
-      expect(tab.duringChanges).toEqual([])
-      tab.changesTouchedOnly = true
-      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'notes.md'])
-      expect(tab.duringChanges.map((f) => f.path)).toEqual(['user.txt'])
+      expect(tab.changes.shown.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'mine.txt', 'notes.md', 'user.txt'])
+      expect(tab.changes.during).toEqual([])
+      tab.changes.touchedOnly = true
+      expect(tab.changes.shown.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'notes.md'])
+      expect(tab.changes.during.map((f) => f.path)).toEqual(['user.txt'])
     } finally {
       vi.useRealTimers()
       vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
@@ -879,7 +879,7 @@ describe('changes', () => {
       const reads = [list(), list(), list(file('out.txt', '1')), list(file('out.txt', '1'), file('mine.txt', '1'))]
       vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-sub' ? reads.shift()! : list())) as typeof svc.Changes)
       const tab = new TabState('tab-sub', '/work/proj', {})
-      tab.refreshChanges(0)
+      tab.changes.refresh(0)
       await vi.runAllTimersAsync()
       const sub = (event: object) => tab.handle({ type: 'subagent_event', payload: { id: 'S1', event } })
       sub({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'make out' } })
@@ -887,11 +887,11 @@ describe('changes', () => {
       sub({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
       await vi.runAllTimersAsync()
       tab.handle({ type: 'subagent_lifecycle', payload: { id: 'S1', agent: 'task', status: 'completed' } })
-      tab.refreshChanges(0)
+      tab.changes.refresh(0)
       await vi.runAllTimersAsync()
       expect(reads).toEqual([])
-      expect(Object.fromEntries(tab.toolWritten)).toEqual({ 'out.txt': 'make out' })
-      expect([...tab.replyWritten]).toEqual([])
+      expect(Object.fromEntries(tab.changes.toolWritten)).toEqual({ 'out.txt': 'make out' })
+      expect([...tab.changes.replyWritten]).toEqual([])
     } finally {
       vi.useRealTimers()
       vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
@@ -912,7 +912,7 @@ describe('changes', () => {
       ]
       vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-fast' ? reads.shift()! : list())) as typeof svc.Changes)
       const tab = new TabState('tab-fast', '/work/proj', {})
-      tab.refreshChanges(0)
+      tab.changes.refresh(0)
       await vi.runAllTimersAsync()
       tab.handle({ type: 'agent_start' })
       await vi.runAllTimersAsync()
@@ -921,8 +921,8 @@ describe('changes', () => {
       tab.handle({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
       await vi.runAllTimersAsync()
       expect(reads).toEqual([])
-      expect(Object.fromEntries(tab.toolWritten)).toEqual({ 'menu.svelte': 'sed -i s/a/b/ menu.svelte' })
-      expect([...tab.replyWritten]).toEqual(['mine.txt'])
+      expect(Object.fromEntries(tab.changes.toolWritten)).toEqual({ 'menu.svelte': 'sed -i s/a/b/ menu.svelte' })
+      expect([...tab.changes.replyWritten]).toEqual(['mine.txt'])
     } finally {
       vi.useRealTimers()
       vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)

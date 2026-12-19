@@ -21,12 +21,17 @@ vi.mock('../lib/bridge', () => ({
 
 import ChangesPanel from './ChangesPanel.svelte'
 import { setLocale, type Locale } from '../lib/i18n.svelte'
-import { newTranscript } from '../lib/transcript'
 import type { TabState } from '../lib/tab.svelte'
+import type { ChangedFile } from '../lib/changes'
+import { changesTab, type ChangesPanelTab } from '../lib/__fixtures__/changesTab'
 
 const OPEN = 'frontend/src/components/conversation/ApprovalPreviewDetails.svelte'
-const file = (path: string) => ({ path, status: 'modified', staged: true, unstaged: true, binary: false, stamp: '1', added: 12, deleted: 3 })
+const file = (path: string): ChangedFile => ({ path, status: 'modified', staged: true, unstaged: true, binary: false, stamp: '1', added: 12, deleted: 3 })
 const FILES = [OPEN, ...Array.from({ length: 11 }, (_, i) => `internal/service/handler_${i}.go`)].map(file)
+
+/** The panel with every file listed and OPEN open; `changes` sets where it came from. */
+const openTab = (changes: Partial<ChangesPanelTab['changes']>) =>
+  changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files: FILES }, shown: FILES, ...changes }, view: { changesFile: OPEN } })
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -63,25 +68,7 @@ describe.each([
       setLocale(locale)
       document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
       await page.viewport(w, h)
-      const tab = $state({
-        id: 'tab-1',
-        cwd: '/w',
-        changes: { repo: true, root: '/w', prefix: '', files: FILES },
-        shownChanges: FILES,
-        duringChanges: [],
-        touched: new Set<string>(),
-        toolWritten: new Map([[OPEN, 'go generate ./...']]),
-        replyWritten: new Set<string>(),
-        transcript: newTranscript(),
-        subagents: {},
-        working: false,
-        blocked: false,
-        changesTouchedOnly: false,
-        changesShowDuring: false,
-        changesCopyDuring: false,
-        toast: () => {},
-        view: { changesFile: OPEN },
-      })
+      const tab = $state(openTab({ toolWritten: new Map([[OPEN, 'go generate ./...']]) }))
       app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
       await settle()
       await new Promise((r) => setTimeout(r, 50))
@@ -118,24 +105,7 @@ describe.each([100, 125])('a narrow panel at %i percent', (scale) => {
       setLocale(locale)
       document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
       await page.viewport(720, 600)
-      const tab = $state({
-        id: 'tab-1',
-        cwd: '/w',
-        changes: { repo: true, root: '/w', prefix: '', files: FILES },
-        shownChanges: FILES,
-        duringChanges: [],
-        touched: new Set<string>(),
-        ...marks,
-        transcript: newTranscript(),
-        subagents: {},
-        working: false,
-        blocked: false,
-        changesTouchedOnly: false,
-        changesShowDuring: false,
-        changesCopyDuring: false,
-        toast: () => {},
-        view: { changesFile: OPEN },
-      })
+      const tab = $state(openTab(marks))
       app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
       await settle()
       await new Promise((r) => setTimeout(r, 50))

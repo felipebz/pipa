@@ -10,8 +10,7 @@ import { MAX_INLINE_BYTES, readTextFile, type FileAttachment } from './files'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
-import { READ_ONLY_TOOLS, changedSince, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
-import { toolSummary } from './tools'
+import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
 import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
@@ -227,55 +226,8 @@ export class TabState {
   /** why omp is starting again at the tab's request: the restart note says so */
   private reloading: ReloadReason | null = null
   private cancelTodoHide = () => {}
-  /** what changed in the tab's git repository; null until first read */
-  changes = $state.raw<ChangeList | null>(null)
-  /** the changes panel lists only files the agent's tools name or changed while they ran */
-  changesTouchedOnly = $state(false)
-  /** with the filter on, the files changed during a reply outside any tool show apart */
-  changesShowDuring = $state(false)
-  /** and the list's patch copies them too: the user chose it */
-  changesCopyDuring = $state(false)
-  private changesTimer: ReturnType<typeof setTimeout> | undefined
-  /** the pending read follows the agent's work: what changed since the last read is its */
-  private changesByAgent = false
-  /** numbers the reads, so an older one finishing late is dropped */
-  private changesSeq = 0
-  /**
-   * The windows in which a file that changes is put down to a tool: each run
-   * of a tool that may write, the main agent's or a subagent's, by call id.
-   * from: the read started just before it began; to: the last read started
-   * before it ended, null while it runs; at: when it began. A window goes
-   * once a read started after its end is applied.
-   */
-  private toolWindows = new Map<string, { label: string; from: number; to: number | null; at: number }>()
-  /**
-   * Repository paths that changed while one of the agent's tools ran, found by
-   * comparing reads: what its shell commands and scripts wrote, which no tool
-   * call names. Each with what ran. The author is still a guess: a file the
-   * user saved meanwhile lands here too. Kept for the tab's life only.
-   */
-  toolWritten = $state.raw<ReadonlyMap<string, string>>(new Map())
-  /** Repository paths that changed during a reply while none of the agent's tools ran: likely not its. */
-  replyWritten = $state.raw<ReadonlySet<string>>(new Set())
-
-  /** Repository paths of the files this conversation's edits and writes changed, subagents' included. */
-  touched = $derived.by(() => {
-    const abs = touchedPaths([this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)], this.cwd)
-    return this.changes?.repo ? repoPaths(abs, this.changes, this.cwd) : abs
-  })
-
-  /** The changed files the panel lists: with the filter on, those a tool call names or that changed while a tool ran. */
-  get shownChanges(): ChangedFile[] {
-    const files = this.changes?.files ?? []
-    return this.changesTouchedOnly ? files.filter((f) => this.touched.has(f.path) || this.toolWritten.has(f.path)) : files
-  }
-
-  /** With the filter on, the files it leaves out that changed during a reply, outside any tool. */
-  get duringChanges(): ChangedFile[] {
-    if (!this.changesTouchedOnly) return []
-    return (this.changes?.files ?? []).filter((f) => this.replyWritten.has(f.path) && !this.touched.has(f.path) && !this.toolWritten.has(f.path))
-  }
-
+  /** what changed in the tab's git repository, and what of it is the agent's */
+  changes: ChangeTracker
   /** the omp profile the tab runs, "" for the default */
   profile: string
   /** the side panel the tab shows, null for none */
@@ -316,6 +268,13 @@ export class TabState {
       looping: () => this.looping,
       sessionFile: () => this.state?.sessionFile ?? '',
       transcriptOf: (file, sub) => svc.SubagentTranscript(file, sub),
+    })
+    this.changes = new ChangeTracker({
+      id,
+      cwd,
+      working: () => this.working,
+      dormant: () => !!this.dormant,
+      transcripts: () => [this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)],
     })
     this.approval = new ApprovalModeState({
       id,
@@ -797,97 +756,6 @@ export class TabState {
     setTimeout(() => this.dismiss(t.id), level === 'error' ? 9000 : 5000)
   }
 
-  /**
-   * Reads the repository's changes again, a moment after the last call, so a
-   * burst of edits or a focus change costs one git run.
-   */
-  refreshChanges(delay = 300, byAgent = false) {
-    if (this.dormant) return
-    this.changesByAgent ||= byAgent
-    clearTimeout(this.changesTimer)
-    this.changesTimer = setTimeout(() => void this.readChanges(), delay)
-  }
-
-  /**
-   * Reads the changes now: the state the agent starts from, so that what
-   * changes during its work is told apart from what was there before.
-   */
-  async readChanges() {
-    clearTimeout(this.changesTimer)
-    // A read while the agent works, for a focus change too, counts as its work.
-    const byAgent = this.changesByAgent || this.working
-    this.changesByAgent = false
-    const seq = ++this.changesSeq
-    let next: ChangeList
-    try {
-      next = (await svc.Changes(this.id)) as ChangeList
-    } catch (e) {
-      // git missing or failing: the panel says so and works from the agent's edits.
-      next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
-    }
-    if (seq !== this.changesSeq) return
-    const before = this.changes
-    if (before?.repo && next.repo) {
-      const written = writtenBetween(before.files, next.files)
-      const windows = [...this.toolWindows.values()]
-      const stamps = new Map(next.files.map((f) => [f.path, f.stamp]))
-      const tools = new Map(this.toolWritten)
-      const reply: string[] = []
-      for (const p of written) {
-        // A read that a tool's start asked for can come back after the tool
-        // already wrote: a fast edit does. Then the file's time tells.
-        const ran = [...new Set(windows.filter((w) => w.from < seq || (w.from === seq && changedSince(stamps.get(p), w.at))).map((w) => w.label))]
-        if (ran.length) {
-          if (!tools.has(p)) tools.set(p, ran.join(', '))
-        } else if (byAgent && !tools.has(p) && !this.replyWritten.has(p)) reply.push(p)
-      }
-      if (tools.size !== this.toolWritten.size) {
-        this.toolWritten = tools
-        if (written.some((p) => this.replyWritten.has(p))) this.replyWritten = new Set([...this.replyWritten].filter((p) => !tools.has(p)))
-      }
-      if (reply.length) this.replyWritten = new Set([...this.replyWritten, ...reply])
-    }
-    for (const [id, w] of this.toolWindows) if (w.to !== null && w.to < seq) this.toolWindows.delete(id)
-    this.changes = next
-  }
-
-  /**
-   * A tool that may write starts or ends, in the main agent or a subagent
-   * (scope tells them apart): its start reads first, so what changed before
-   * is not put down to it; its end reads again.
-   */
-  private toolRun(ev: { type?: string; toolCallId?: string; toolName?: string; args?: unknown } | undefined, scope: string) {
-    if (!ev?.toolName || (ev.type !== 'tool_execution_start' && ev.type !== 'tool_execution_end') || READ_ONLY_TOOLS[ev.toolName]) return
-    const id = scope + ev.toolCallId
-    if (ev.type === 'tool_execution_start') {
-      if (this.dormant) return
-      void this.readChanges()
-      const label = truncate((toolSummary(ev.toolName, ev.args) || ev.toolName).replace(/\s+/g, ' '), 60)
-      this.toolWindows.set(id, { label, from: this.changesSeq, to: null, at: Date.now() })
-    } else {
-      const w = this.toolWindows.get(id)
-      if (w) w.to = this.changesSeq
-      this.refreshChanges(300, true)
-    }
-  }
-
-  /**
-   * Undoes one file the agent changed; not while it works, which could undo
-   * its next edit. Says why it did not, for the panel to show by the file;
-   * null when it did.
-   */
-  async revertChange(path: string): Promise<string | null> {
-    if (this.working) return t('changes.busy')
-    try {
-      await svc.RevertFile(this.id, path)
-      return null
-    } catch (e) {
-      return t('changes.revertFailed', { path, error: errorText(e) })
-    } finally {
-      this.refreshChanges(0)
-    }
-  }
-
   dismiss(id: number) {
     this.toasts = this.toasts.filter((t) => t.id !== id)
   }
@@ -902,9 +770,9 @@ export class TabState {
       return
     }
     if (ev) this.onAttention(ev)
-    if (frame.type === 'agent_start') void this.readChanges()
-    else if (frame.type === 'agent_end') this.refreshChanges(300, true)
-    this.toolRun(frame, '')
+    if (frame.type === 'agent_start') void this.changes.read()
+    else if (frame.type === 'agent_end') this.changes.refresh(300, true)
+    this.changes.toolFrame(frame, '')
     const todos = todoFrame(frame)
     if (todos === 'reload') void this.refresh()
     else if (todos === 'clear') void this.refresh().then(() => this.hideClosedTodos())
@@ -1017,7 +885,7 @@ export class TabState {
         break
       case 'subagent_event':
         this.subagents.event(frame.payload)
-        this.toolRun(frame.payload.event, `${frame.payload.id}/`)
+        this.changes.toolFrame(frame.payload.event, `${frame.payload.id}/`)
         break
     }
   }

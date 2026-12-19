@@ -1,0 +1,163 @@
+import { errorText, svc } from './bridge'
+import { t } from './i18n.svelte'
+import { truncate } from './format'
+import { toolSummary } from './tools'
+import { READ_ONLY_TOOLS, changedSince, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import type { Transcript } from './transcript'
+
+/** What the change tracker reads from its tab. */
+export type ChangeDeps = {
+  id: string
+  cwd: string
+  /** the agent, or subagents an abort left running, still work */
+  working: () => boolean
+  /** the tab's omp has not started yet: nothing to read */
+  dormant: () => boolean
+  /** the main agent's transcript and its subagents': where the edits and writes are */
+  transcripts: () => Transcript[]
+}
+
+/** What changed in the tab's git repository, and what of it is the agent's. */
+export class ChangeTracker {
+  /** what changed in the tab's git repository; null until first read */
+  status = $state.raw<ChangeList | null>(null)
+  /** the changes panel lists only files the agent's tools name or changed while they ran */
+  touchedOnly = $state(false)
+  /** with the filter on, the files changed during a reply outside any tool show apart */
+  showDuring = $state(false)
+  /** and the list's patch copies them too: the user chose it */
+  copyDuring = $state(false)
+  /**
+   * Repository paths that changed while one of the agent's tools ran, found by
+   * comparing reads: what its shell commands and scripts wrote, which no tool
+   * call names. Each with what ran. The author is still a guess: a file the
+   * user saved meanwhile lands here too. Kept for the tab's life only.
+   */
+  toolWritten = $state.raw<ReadonlyMap<string, string>>(new Map())
+  /** Repository paths that changed during a reply while none of the agent's tools ran: likely not its. */
+  replyWritten = $state.raw<ReadonlySet<string>>(new Set())
+  private timer: ReturnType<typeof setTimeout> | undefined
+  /** the pending read follows the agent's work: what changed since the last read is its */
+  private byAgent = false
+  /** numbers the reads, so an older one finishing late is dropped */
+  private seq = 0
+  /**
+   * The windows in which a file that changes is put down to a tool: each run
+   * of a tool that may write, the main agent's or a subagent's, by call id.
+   * from: the read started just before it began; to: the last read started
+   * before it ended, null while it runs; at: when it began. A window goes
+   * once a read started after its end is applied.
+   */
+  private toolWindows = new Map<string, { label: string; from: number; to: number | null; at: number }>()
+
+  constructor(private d: ChangeDeps) {}
+
+  /** Repository paths of the files this conversation's edits and writes changed, subagents' included. */
+  touched = $derived.by(() => {
+    const abs = touchedPaths(this.d.transcripts(), this.d.cwd)
+    return this.status?.repo ? repoPaths(abs, this.status, this.d.cwd) : abs
+  })
+
+  /** The changed files the panel lists: with the filter on, those a tool call names or that changed while a tool ran. */
+  get shown(): ChangedFile[] {
+    const files = this.status?.files ?? []
+    return this.touchedOnly ? files.filter((f) => this.touched.has(f.path) || this.toolWritten.has(f.path)) : files
+  }
+
+  /** With the filter on, the files it leaves out that changed during a reply, outside any tool. */
+  get during(): ChangedFile[] {
+    if (!this.touchedOnly) return []
+    return (this.status?.files ?? []).filter((f) => this.replyWritten.has(f.path) && !this.touched.has(f.path) && !this.toolWritten.has(f.path))
+  }
+
+  /**
+   * Reads the repository's changes again, a moment after the last call, so a
+   * burst of edits or a focus change costs one git run.
+   */
+  refresh(delay = 300, byAgent = false) {
+    if (this.d.dormant()) return
+    this.byAgent ||= byAgent
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.read(), delay)
+  }
+
+  /**
+   * Reads the changes now: the state the agent starts from, so that what
+   * changes during its work is told apart from what was there before.
+   */
+  async read() {
+    clearTimeout(this.timer)
+    // A read while the agent works, for a focus change too, counts as its work.
+    const byAgent = this.byAgent || this.d.working()
+    this.byAgent = false
+    const seq = ++this.seq
+    let next: ChangeList
+    try {
+      next = (await svc.Changes(this.d.id)) as ChangeList
+    } catch (e) {
+      // git missing or failing: the panel says so and works from the agent's edits.
+      next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
+    }
+    if (seq !== this.seq) return
+    const before = this.status
+    if (before?.repo && next.repo) {
+      const written = writtenBetween(before.files, next.files)
+      const windows = [...this.toolWindows.values()]
+      const stamps = new Map(next.files.map((f) => [f.path, f.stamp]))
+      const tools = new Map(this.toolWritten)
+      const reply: string[] = []
+      for (const p of written) {
+        // A read that a tool's start asked for can come back after the tool
+        // already wrote: a fast edit does. Then the file's time tells.
+        const ran = [...new Set(windows.filter((w) => w.from < seq || (w.from === seq && changedSince(stamps.get(p), w.at))).map((w) => w.label))]
+        if (ran.length) {
+          if (!tools.has(p)) tools.set(p, ran.join(', '))
+        } else if (byAgent && !tools.has(p) && !this.replyWritten.has(p)) reply.push(p)
+      }
+      if (tools.size !== this.toolWritten.size) {
+        this.toolWritten = tools
+        if (written.some((p) => this.replyWritten.has(p))) this.replyWritten = new Set([...this.replyWritten].filter((p) => !tools.has(p)))
+      }
+      if (reply.length) this.replyWritten = new Set([...this.replyWritten, ...reply])
+    }
+    for (const [id, w] of this.toolWindows) if (w.to !== null && w.to < seq) this.toolWindows.delete(id)
+    this.status = next
+  }
+
+  /**
+   * A tool that may write starts or ends, in the main agent or a subagent
+   * (scope tells them apart): its start reads first, so what changed before
+   * is not put down to it; its end reads again.
+   */
+  toolFrame(ev: { type?: string; toolCallId?: string; toolName?: string; args?: unknown } | undefined, scope: string) {
+    if (!ev?.toolName || (ev.type !== 'tool_execution_start' && ev.type !== 'tool_execution_end') || READ_ONLY_TOOLS[ev.toolName]) return
+    const id = scope + ev.toolCallId
+    if (ev.type === 'tool_execution_start') {
+      if (this.d.dormant()) return
+      void this.read()
+      const label = truncate((toolSummary(ev.toolName, ev.args) || ev.toolName).replace(/\s+/g, ' '), 60)
+      this.toolWindows.set(id, { label, from: this.seq, to: null, at: Date.now() })
+    } else {
+      const w = this.toolWindows.get(id)
+      if (w) w.to = this.seq
+      this.refresh(300, true)
+    }
+  }
+
+  /**
+   * Undoes one file the agent changed; not while it works, which could undo
+   * its next edit. Says why it did not, for the panel to show by the file;
+   * null when it did.
+   */
+  async revert(path: string): Promise<string | null> {
+    if (this.d.working()) return t('changes.busy')
+    try {
+      await svc.RevertFile(this.d.id, path)
+      return null
+    } catch (e) {
+      return t('changes.revertFailed', { path, error: errorText(e) })
+    } finally {
+      this.refresh(0)
+    }
+  }
+}

@@ -24,10 +24,10 @@
     during: boolean
   }
 
-  const repo = $derived(!!tab.changes?.repo)
+  const repo = $derived(!!tab.changes.status?.repo)
   const cwd = $derived(tab.cwd.replace(/\\/g, '/').replace(/\/+$/, ''))
   // Without git the cards are all there is: each file the agent changed, with their diffs added up.
-  const cardDiffs = $derived(repo || !tab.changes ? null : agentDiffs([tab.transcript, ...Object.values(tab.subagents.byId).map((s) => s.transcript)], tab.cwd))
+  const cardDiffs = $derived(repo || !tab.changes.status ? null : agentDiffs([tab.transcript, ...Object.values(tab.subagents.byId).map((s) => s.transcript)], tab.cwd))
   const rows = $derived.by<Row[]>(() => {
     if (cardDiffs) {
       return [...cardDiffs].map(([abs, lines]) => ({
@@ -43,19 +43,19 @@
         ...counts(lines),
       }))
     }
-    return tab.shownChanges.map(row)
+    return tab.changes.shown.map(row)
   })
   function row(f: ChangedFile): Row {
-    const touched = tab.touched.has(f.path)
-    const tool = touched ? '' : (tab.toolWritten.get(f.path) ?? '')
-    return { ...f, touched, tool, during: !touched && !tool && tab.replyWritten.has(f.path) }
+    const touched = tab.changes.touched.has(f.path)
+    const tool = touched ? '' : (tab.changes.toolWritten.get(f.path) ?? '')
+    return { ...f, touched, tool, during: !touched && !tool && tab.changes.replyWritten.has(f.path) }
   }
   const groups = $derived(groupByFolder(rows) as { dir: string; files: Row[] }[])
   /** with the filter on: the files that changed during a reply outside any tool, apart */
-  const others = $derived(repo ? tab.duringChanges.map(row) : [])
+  const others = $derived(repo ? tab.changes.during.map(row) : [])
   const otherGroups = $derived(groupByFolder(others) as { dir: string; files: Row[] }[])
   /** what the list's patch copies: the files listed, and the others only when chosen */
-  const toCopy = $derived([...rows, ...(tab.changesShowDuring && tab.changesCopyDuring ? others : [])].map((r) => r.path))
+  const toCopy = $derived([...rows, ...(tab.changes.showDuring && tab.changes.copyDuring ? others : [])].map((r) => r.path))
 
   /** the file whose diff is open; the tab keeps it */
   let selected = $state<string | null>(untrack(() => tab.view.changesFile))
@@ -77,7 +77,7 @@
   // that has no changes any more closes.
   $effect(() => {
     const path = selected
-    void tab.changes
+    void tab.changes.status
     if (!path) return
     if (!current) {
       selected = null
@@ -105,7 +105,7 @@
   }
 
   function openInEditor(path: string, line: number | undefined, e: MouseEvent) {
-    openFile(repo ? tab.changes!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
+    openFile(repo ? tab.changes.status!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
   }
 
   /** what failed last, shown in the panel by what it was about; cleared by the next try */
@@ -128,7 +128,7 @@
   async function revert(path: string) {
     reverting = true
     failed = null
-    const error = await tab.revertChange(path)
+    const error = await tab.changes.revert(path)
     if (error) failed = { path, text: error }
     else selected = null
     reverting = false
@@ -186,7 +186,7 @@
     </header>
     {#if repo}
       <label class="filter small" title={t('changes.touchedOnlyHint')}>
-        <input type="checkbox" bind:checked={tab.changesTouchedOnly} />
+        <input type="checkbox" bind:checked={tab.changes.touchedOnly} />
         {t('changes.touchedOnly')}
       </label>
       {#if marked}
@@ -196,25 +196,25 @@
           <span><span class="during">◌</span> {t('changes.legendDuring')}</span>
         </p>
       {/if}
-    {:else if tab.changes?.gitError}
+    {:else if tab.changes.status?.gitError}
       <div class="note git-error small" role="alert">
         <span>{t('changes.noGit')}</span>
-        <button class="link" onclick={() => void tab.readChanges()}>{t('changes.retry')}</button>
+        <button class="link" onclick={() => void tab.changes.read()}>{t('changes.retry')}</button>
         <details>
           <summary class="faint">{t('changes.details')}</summary>
-          <pre class="mono selectable">{tab.changes.gitError}</pre>
+          <pre class="mono selectable">{tab.changes.status.gitError}</pre>
         </details>
       </div>
-    {:else if tab.changes}
+    {:else if tab.changes.status}
       <p class="note faint small">{t('changes.noRepo')}</p>
     {/if}
     {#if failed && !failed.path}<p class="note err small" role="alert">{failed.text}</p>{/if}
     <div class="list">
-      {#if !tab.changes}
+      {#if !tab.changes.status}
         <p class="empty faint">{t('changes.loading')}</p>
       {:else if !rows.length}
         <p class="empty faint">
-          {repo && tab.changesTouchedOnly && tab.changes.files.length ? tn('changes.noneTouched', tab.changes.files.length) : t('changes.none')}
+          {repo && tab.changes.touchedOnly && tab.changes.status.files.length ? tn('changes.noneTouched', tab.changes.status.files.length) : t('changes.none')}
         </p>
       {/if}
       {#snippet fileRow(f: Row)}
@@ -238,13 +238,13 @@
         {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
       {/each}
       {#if others.length}
-        <button class="link others small" aria-expanded={tab.changesShowDuring} onclick={() => (tab.changesShowDuring = !tab.changesShowDuring)} title={t('changes.during')}>
-          {tab.changesShowDuring ? '▾' : '▸'} {tn('changes.others', others.length)}
+        <button class="link others small" aria-expanded={tab.changes.showDuring} onclick={() => (tab.changes.showDuring = !tab.changes.showDuring)} title={t('changes.during')}>
+          {tab.changes.showDuring ? '▾' : '▸'} {tn('changes.others', others.length)}
         </button>
-        {#if tab.changesShowDuring}
+        {#if tab.changes.showDuring}
           <div class="others-group">
             <label class="filter small" title={t('changes.copyDuringHint')}>
-              <input type="checkbox" bind:checked={tab.changesCopyDuring} />
+              <input type="checkbox" bind:checked={tab.changes.copyDuring} />
               {t('changes.copyDuring')}
             </label>
             {#each otherGroups as g (g.dir)}
