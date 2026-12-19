@@ -30,6 +30,7 @@ import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { i18n, t } from './i18n.svelte'
+import { copyFrom } from './clipboard'
 import { Lru } from './lru'
 
 // Each definition brings its own aliases too (cs, ps1, rb, toml, bat, h, hpp…).
@@ -371,9 +372,7 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   const copy = target.closest('[data-copy]')
   if (copy) {
     const code = copy.closest('.code')?.querySelector('code')?.textContent ?? ''
-    void navigator.clipboard.writeText(code)
-    copy.textContent = t('message.copied')
-    setTimeout(() => (copy.textContent = t('message.copy')), 1200)
+    void copyFrom(copy, code)
     ev.preventDefault()
     return
   }

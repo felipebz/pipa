@@ -71,8 +71,10 @@ type Repo struct {
 func Open(ctx context.Context, dir string) (*Repo, error) {
 	out, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
+		// git ran and said so; any other failure (no git, a refused
+		// repository) is git's to report, not a folder without one.
 		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if errors.As(err, &exit) && strings.Contains(err.Error(), "not a git repository") {
 			return nil, ErrNotRepo
 		}
 		return nil, err

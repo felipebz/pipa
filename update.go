@@ -43,7 +43,7 @@ func devOmp() bool {
 }
 
 func (s *OmpService) updater() agent.Updater {
-	return agent.Updater{Executable: ompExecutable()}
+	return agent.Updater{Executable: s.ompExecutable()}
 }
 
 // StartOmpUpdates is called once the UI listens to pipa:omp-update. The

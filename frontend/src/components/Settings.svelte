@@ -13,8 +13,16 @@
     section: initial = SECTIONS[0].id,
     profile = '',
     onUsage,
+    onOmpChanged,
     onClose,
-  }: { info: Partial<AppInfo>; section?: string; profile?: string; onUsage?: (provider: { id: string; name: string }) => void; onClose: () => void } = $props()
+  }: {
+    info: Partial<AppInfo>
+    section?: string
+    profile?: string
+    onUsage?: (provider: { id: string; name: string }) => void
+    onOmpChanged?: () => void
+    onClose: () => void
+  } = $props()
   // svelte-ignore state_referenced_locally
   let current = $state(initial)
   const section = $derived(SECTIONS.find((s) => s.id === current) ?? SECTIONS[0])
@@ -35,7 +43,7 @@
     </nav>
     <section class="content" aria-labelledby="settings-section">
       <h2 id="settings-section">{t(section.label)}</h2>
-      <section.component {info} {profile} {onUsage} />
+      <section.component {info} {profile} {onUsage} {onOmpChanged} />
     </section>
     <button class="x" onclick={onClose} aria-label={t('settings.close')} title={t('settings.close')}>✕</button>
   </div>

@@ -100,3 +100,31 @@ test('in a tab: the label opens the /btw panel, and it retries, forks and switch
   ;(document.querySelector('.sibs button[aria-label="branch.next"]') as HTMLElement).click()
   expect(tab.switchBranch).toHaveBeenCalledWith('u2')
 })
+
+test('copy says "copied" only once the clipboard has the text, and says it failed when not', async () => {
+  let finish: (ok: boolean) => void = () => {}
+  const writeText = vi.fn(() => new Promise<void>((resolve, reject) => (finish = (ok) => (ok ? resolve() : reject(new Error('denied'))))))
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  const msg: Msg = { key: 'a1', role: 'assistant', streaming: false, stopReason: 'stop', content: [{ type: 'text', text: 'the answer' }] }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
+  flushSync()
+  const button = () => document.querySelector<HTMLButtonElement>('.meta .chip')!
+
+  button().click()
+  flushSync()
+  expect(writeText).toHaveBeenCalledWith('the answer')
+  expect(button().textContent).toBe('message.copy')
+  finish(true)
+  await Promise.resolve()
+  await Promise.resolve()
+  flushSync()
+  expect(button().textContent).toBe('message.copied')
+
+  button().click()
+  finish(false)
+  await Promise.resolve()
+  await Promise.resolve()
+  flushSync()
+  expect(button().textContent).toBe('message.copyFailed')
+  expect(button().title).toBe('denied')
+})

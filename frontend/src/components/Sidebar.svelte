@@ -36,6 +36,8 @@
     onRenameSession,
     onDeleteSession,
     onOpenResult,
+    listError,
+    onRetryList,
   }: {
     tabs: TabState[]
     active: string | null
@@ -59,6 +61,9 @@
     onDeleteSession: (s: any) => Promise<void>
     /** opens a conversation found in the search at one of its messages */
     onOpenResult: (s: SessionSummary, hit: SearchHit, query: string) => void
+    /** the conversations could not be read again: why; the list is the last one read */
+    listError: string
+    onRetryList: () => void
   } = $props()
 
   // One row at a time is renamed or asked about; keys are 'tab:<id>' or a session file.
@@ -251,6 +256,12 @@
       </select>
     {/if}
   </div>
+  {#if listError && sessions.length}
+    <div class="list-error" role="alert" title={listError}>
+      <span>{tr('sidebar.listStale')}</span>
+      <button class="link" onclick={onRetryList}>{tr('sidebar.retry')}</button>
+    </div>
+  {/if}
   <div class="group scroll">
     {#each shown as s (s.file)}
       {@const label = s.title || s.preview}
@@ -331,7 +342,9 @@
     {/if}
     {#if shown.length === 0 && !searchable}
       <div class="faint none">
-        {#if byFolder && !filter && !byProfile && allOpen}
+        {#if listError && !sessions.length}
+          <span title={listError}>{tr('sidebar.listFailed')}</span> <button class="link" onclick={onRetryList}>{tr('sidebar.retry')}</button>
+        {:else if byFolder && !filter && !byProfile && allOpen}
           {tr('sidebar.noOtherInFolder')}
         {:else if byFolder && !filter && !byProfile}
           {tr('sidebar.noneInFolder')} <button class="link" onclick={() => (scope = 'all')}>{tr('sidebar.showAll')}</button>
@@ -653,6 +666,17 @@
   }
   .none {
     padding: 8px;
+    font-size: var(--fs-sm);
+  }
+  .list-error {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 8px 6px;
+    padding: 5px 8px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--warn) 12%, transparent);
+    color: var(--warn);
     font-size: var(--fs-sm);
   }
   .more-list {

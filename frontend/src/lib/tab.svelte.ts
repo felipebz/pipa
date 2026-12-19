@@ -823,9 +823,8 @@ export class TabState {
     try {
       next = (await svc.Changes(this.id)) as ChangeList
     } catch (e) {
-      // git missing or failing: the panel works from the agent's edits.
-      console.warn('changes', e)
-      next = { repo: false, root: '', prefix: '', files: [] }
+      // git missing or failing: the panel says so and works from the agent's edits.
+      next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
     }
     if (seq !== this.changesSeq) return
     const before = this.changes
@@ -836,18 +835,18 @@ export class TabState {
     this.changes = next
   }
 
-  /** Undoes one file the agent changed; not while it works, which could undo its next edit. */
-  async revertChange(path: string): Promise<boolean> {
-    if (this.working) {
-      this.toast('warning', t('changes.busy'))
-      return false
-    }
+  /**
+   * Undoes one file the agent changed; not while it works, which could undo
+   * its next edit. Says why it did not, for the panel to show by the file;
+   * null when it did.
+   */
+  async revertChange(path: string): Promise<string | null> {
+    if (this.working) return t('changes.busy')
     try {
       await svc.RevertFile(this.id, path)
-      return true
+      return null
     } catch (e) {
-      this.toast('error', t('changes.revertFailed', { path, error: errorText(e) }))
-      return false
+      return t('changes.revertFailed', { path, error: errorText(e) })
     } finally {
       this.refreshChanges(0)
     }

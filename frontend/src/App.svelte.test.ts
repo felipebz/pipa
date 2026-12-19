@@ -469,6 +469,132 @@ describe('the folder screen and the sidebar find the same', () => {
   })
 })
 
+describe('when something fails, it says what to do', () => {
+  const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)
+  const MISSING = { ompPath: '/opt/old/omp', ompFrom: 'located', ompError: 'fork/exec /opt/old/omp: no such file or directory' }
+
+  beforeEach(() => {
+    go.overrides.RestoreTabs = async () => null
+    go.overrides.StartupFolders = async () => []
+  })
+
+  test('omp missing: what was tried, locate, retry and how to install; the system error under details', async () => {
+    go.overrides.Info = async () => MISSING
+    app = mount(App, { target: document.body })
+    await settle()
+    const box = document.querySelector('.welcome .omp')!
+    expect(box.textContent).toContain('omp.triedLocated')
+    expect(box.textContent).toContain('/opt/old/omp')
+    expect([...box.querySelectorAll('.actions button')].map((b) => b.textContent?.trim())).toEqual(['omp.locate', 'omp.retry', 'omp.install'])
+    expect(box.querySelector('details pre')?.textContent).toBe(MISSING.ompError)
+    // Opening a folder would only fail again: it is not the way forward.
+    expect(document.querySelector('.welcome .big')!.classList.contains('primary')).toBe(false)
+  })
+
+  test('omp not found anywhere says it looked in the PATH', async () => {
+    go.overrides.Info = async () => ({ ompPath: 'omp', ompFrom: 'path', ompError: 'exec: "omp": executable file not found in $PATH' })
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(document.querySelector('.welcome .omp p')?.textContent?.trim()).toBe('omp.triedPath')
+  })
+
+  test('a PIPA_OMP that does not start: fix or remove it and try again; locating would not take its place', async () => {
+    go.overrides.Info = async () => ({ ompPath: '/opt/dev/omp', ompFrom: 'env', ompError: 'fork/exec /opt/dev/omp: no such file or directory' })
+    app = mount(App, { target: document.body })
+    await settle()
+    const box = document.querySelector('.welcome .omp')!
+    expect(box.textContent).toContain('omp.triedEnv')
+    expect(box.textContent).toContain('/opt/dev/omp')
+    expect(box.textContent).toContain('omp.fixEnv')
+    expect([...box.querySelectorAll('.actions button')].map((b) => b.textContent?.trim())).toEqual(['omp.retry', 'omp.install'])
+  })
+
+  test('About offers the PATH back when the omp is the one located, and checks again', async () => {
+    let located = true
+    let forgot = 0
+    go.overrides.Info = async () => (located ? { ompPath: '/opt/old/omp', ompFrom: 'located', ompVersion: '14.0.0' } : { ompPath: '/usr/bin/omp', ompFrom: 'path', ompVersion: '14.1.0' })
+    go.overrides.ForgetOmp = async () => {
+      forgot++
+      located = false
+    }
+    app = mount(App, { target: document.body })
+    await settle()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+    await settle()
+    button('settings.about')!.click()
+    await settle()
+    button('settings.ompUsePath')!.click()
+    await settle()
+    expect(forgot).toBe(1)
+    expect(document.querySelector('.about')?.textContent).toContain('/usr/bin/omp')
+    expect(button('settings.ompUsePath')).toBeUndefined()
+    // Back to the first section and closed, as the other tests expect the dialog.
+    button('settings.general')!.click()
+    await settle()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await settle()
+  })
+
+  test('Locate omp keeps the chosen one and checks again with it; a file that is no omp says why', async () => {
+    let located = ''
+    go.overrides.Info = async () => (located ? { ompPath: located, ompFrom: 'located', ompVersion: '14.0.0' } : MISSING)
+    go.overrides.LocateOmp = async () => {
+      throw new Error('/tmp/notomp: exec format error')
+    }
+    app = mount(App, { target: document.body })
+    await settle()
+    button('omp.locate')!.click()
+    await settle()
+    expect(document.querySelector('.welcome .omp details pre')?.textContent).toBe('Error: /tmp/notomp: exec format error')
+
+    go.overrides.LocateOmp = async () => (located = '/home/me/.bun/bin/omp')
+    button('omp.locate')!.click()
+    await settle()
+    expect(document.querySelector('.welcome .omp')).toBeNull()
+    expect(document.querySelector('.welcome .big')!.classList.contains('primary')).toBe(true)
+  })
+
+  test('a failed read of the conversations keeps the list read before, with a band to try again', async () => {
+    const conv = { file: '/s/old.jsonl', cwd: '/p', title: 'Old talk', preview: '', modified: new Date(1e12), profile: '' }
+    let fail = false
+    go.overrides.Sessions = async () => {
+      if (fail) throw new Error('permission denied')
+      return [conv]
+    }
+    go.overrides.PickFolder = async () => '/p'
+    go.overrides.FolderProfile = async () => ''
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(document.querySelector('.side .list-error')).toBeNull()
+
+    fail = true
+    // Opening a folder reads the list again once its tab is up.
+    document.querySelector<HTMLButtonElement>('.side button[title="sidebar.openFolder"]')!.click()
+    await settle()
+    expect(document.querySelector('.side .list-error')?.textContent).toContain('sidebar.listStale')
+    // Every project's list: the old conversation is still in it.
+    document.querySelector<HTMLButtonElement>('.side .seg button:last-child')!.click()
+    await settle()
+    expect(document.querySelector('.side .group.scroll')?.textContent).toContain('Old talk')
+
+    fail = false
+    document.querySelector<HTMLButtonElement>('.side .list-error .link')!.click()
+    await settle()
+    expect(document.querySelector('.side .list-error')).toBeNull()
+  })
+
+  test('with no list read before, the sidebar says the read failed, not that there is nothing', async () => {
+    go.overrides.Sessions = async () => {
+      throw new Error('permission denied')
+    }
+    app = mount(App, { target: document.body })
+    await settle()
+    const none = document.querySelector('.side .none')!
+    expect(none.textContent).toContain('sidebar.listFailed')
+    expect(none.textContent).not.toContain('sidebar.nothing')
+  })
+})
+
 describe('side panels open only when asked', () => {
   const panel = () => document.querySelector('.side-slot')
   const chipOf = (label: string) => [...document.querySelectorAll<HTMLElement>('.head .chip')].find((b) => b.textContent?.includes(label))!

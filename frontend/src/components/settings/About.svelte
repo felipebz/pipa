@@ -8,7 +8,17 @@
   import Row from './Row.svelte'
   import Kite from '../Kite.svelte'
 
-  let { info }: SectionProps = $props()
+  let { info, onOmpChanged }: SectionProps = $props()
+
+  /** Drops the omp located in pipa, so PATH is looked in again. */
+  async function usePath() {
+    try {
+      await svc.ForgetOmp()
+      onOmpChanged?.()
+    } catch (e) {
+      error = errorText(e)
+    }
+  }
   let error = $state('')
   /** omp's update.auto, null until read */
   let auto = $state<boolean | null>(null)
@@ -79,7 +89,12 @@
   <dt>{t('settings.ompVersion')}</dt>
   <dd class="mono">{info.ompVersion || info.ompError || '—'}</dd>
   <dt>{t('settings.ompPath')}</dt>
-  <dd class="mono path">{info.ompPath || '—'}</dd>
+  <dd>
+    <span class="mono path">{info.ompPath || '—'}</span>
+    {#if info.ompFrom === 'located'}
+      <button class="btn open" onclick={usePath} title={t('settings.ompUsePathHint')}>{t('settings.ompUsePath')}</button>
+    {/if}
+  </dd>
   <dt>{t('settings.configDir')}</dt>
   <dd>
     <span class="mono path">{info.configDir || '—'}</span>

@@ -22,6 +22,8 @@ export interface ChangeList {
   /** the tab's folder inside the repository, "" at its top */
   prefix: string
   files: ChangedFile[]
+  /** git could not run or read the folder (not the same as no repository): the error */
+  gitError?: string
 }
 
 export interface FileGroup {

@@ -14,6 +14,7 @@
   import { getContext } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
+  import { copyError, copyFrom } from '../lib/clipboard'
   import { markText } from '../lib/context'
   import { CONTINUATION } from '../lib/goal'
   import { isBtwInject, startsTurn } from '../lib/transcript'
@@ -47,7 +48,8 @@
   // its white space, so any between tags would show.
   const promptSegments = $derived(userText ? promptParts(userText) : [])
   const images = $derived(Array.isArray(msg.content) ? msg.content.filter((b: any) => b?.type === 'image') : [])
-  let copied = $state(false)
+  /** the copy button's word after a click: copied once on the clipboard, or why it is not */
+  let copied = $state<{ ok: boolean; error?: string } | null>(null)
   let viewing = $state<string | null>(null)
 
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
@@ -74,17 +76,19 @@
     if (file) onFork?.(file)
   }
 
-  function copyAll() {
-    void navigator.clipboard.writeText(contentText(msg.content))
-    copied = true
-    setTimeout(() => (copied = false), 1200)
+  async function copyAll() {
+    try {
+      await navigator.clipboard.writeText(contentText(msg.content))
+      copied = { ok: true }
+    } catch (e) {
+      copied = { ok: false, error: copyError(e) }
+    }
+    const shown = copied
+    setTimeout(() => copied === shown && (copied = null), shown.ok ? 1200 : 4000)
   }
 
   function copyCode(e: MouseEvent, code: string) {
-    const button = e.currentTarget as HTMLElement
-    void navigator.clipboard.writeText(code)
-    button.textContent = t('message.copied')
-    setTimeout(() => (button.textContent = t('message.copy')), 1200)
+    void copyFrom(e.currentTarget as HTMLElement, code)
   }
 </script>
 
@@ -149,7 +153,7 @@
     {/if}
     {#if !msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && contentText(msg.content)}
       <div class="meta">
-        <button class="chip" onclick={copyAll}>{copied ? t('message.copied') : t('message.copy')}</button>
+        <button class="chip" class:fail={copied && !copied.ok} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>
         {#if msg.model}<span class="faint">{msg.model}</span>{/if}
         {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
         {#if msg.timestamp}<time class="faint" datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}

@@ -56,6 +56,8 @@
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
   let sessions = $state<any[]>([])
+  /** the last read of the conversations failed: the list is the one before, if any */
+  let sessionsError = $state('')
   let recent = $state<{ dir: string; profile: string }[]>([])
   let profiles = $state<Profile[]>([])
   /** a folder waiting for its profile to be picked */
@@ -166,8 +168,10 @@
   async function refreshLists() {
     try {
       sessions = (await svc.Sessions(200)) ?? []
-    } catch {
-      sessions = []
+      sessionsError = ''
+    } catch (e) {
+      // The list read before stays: a failed read is not an empty list.
+      sessionsError = errorText(e)
     }
     try {
       recent = (await svc.RecentProjects()) ?? []
@@ -175,6 +179,25 @@
       recent = []
     }
     await refreshProfiles()
+  }
+
+  /** omp answered or not: the welcome says what was tried; the update check needs one that answers. */
+  function ompChecked(i: AppInfo) {
+    info = i
+    if (!i.ompError) void ompUpdates.start(i.ompVersion)
+  }
+
+  async function retryOmp() {
+    ompChecked(await svc.Info())
+  }
+
+  /** Picks the omp executable; pipa keeps it and checks again with it. A file that is no omp says why. */
+  async function locateOmp() {
+    try {
+      if (await svc.LocateOmp(t('omp.locateTitle'))) await retryOmp()
+    } catch (e) {
+      info = { ...info, ompError: errorText(e) }
+    }
   }
 
   async function renameTab(tab: TabState, title: string) {
@@ -212,11 +235,8 @@
   onMount(() => {
     void refreshLists()
     void svc.Info().then((i) => {
-      info = i
       useSystemLocale(i.locale)
-      if (i.ompError) globalError = i.ompError
-      // The update check at start; an omp that did not answer has nothing to update.
-      else void ompUpdates.start(i.ompVersion)
+      ompChecked(i)
     })
     void reopenTabs()
     void loadPrefs()
@@ -748,6 +768,8 @@
     onRenameSession={renameSession}
     onDeleteSession={deleteSession}
     onOpenResult={openResult}
+    listError={sessionsError}
+    onRetryList={refreshLists}
   />
 {/snippet}
 
@@ -912,7 +934,17 @@
         {/if}
       </div>
     {:else}
-      <Welcome {recent} home={info.home ?? ''} error={globalError} onOpenFolder={openFolder} onOpenProject={(r) => chooseIn(r.dir, r.profile)} />
+      <Welcome
+        {recent}
+        home={info.home ?? ''}
+        error={globalError}
+        omp={info.ompError ? { path: info.ompPath ?? '', from: info.ompFrom ?? '', error: info.ompError } : null}
+        onOpenFolder={openFolder}
+        onOpenProject={(r) => chooseIn(r.dir, r.profile)}
+        onLocateOmp={locateOmp}
+        onRetryOmp={retryOmp}
+        onOpenUrl={(url) => void svc.OpenURL(url)}
+      />
     {/if}
     {#if ompUpdates.notice || (tabToasts && tabToasts.length)}
       <div class="toasts">
@@ -990,7 +1022,14 @@
       />
     {/if}
     {#if settingsDialog.section}
-      <Settings {info} section={settingsDialog.section} profile={active?.profile ?? ''} onUsage={active && !active.dormant && active.hasUsage() ? showUsage : undefined} onClose={closeSettings} />
+      <Settings
+        {info}
+        section={settingsDialog.section}
+        profile={active?.profile ?? ''}
+        onUsage={active && !active.dormant && active.hasUsage() ? showUsage : undefined}
+        onOmpChanged={() => void retryOmp()}
+        onClose={closeSettings}
+      />
     {/if}
     {#if opening}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->

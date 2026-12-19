@@ -69,10 +69,15 @@ type RecentProject struct {
 // AppInfo describes the environment the UI runs in.
 type AppInfo struct {
 	OmpVersion string `json:"ompVersion"`
-	OmpError   string `json:"ompError"`
-	AgentDir   string `json:"agentDir"`
-	Home       string `json:"home"`
-	Cwd        string `json:"cwd"`
+	// OmpError is the system's error when omp did not answer, "" when it did.
+	OmpError string `json:"ompError"`
+	// OmpFrom says where OmpPath came from: "located" (chosen in pipa),
+	// "env" (PIPA_OMP) or "path" (PATH or the usual install folders; OmpPath
+	// is "omp" when none had it).
+	OmpFrom  string `json:"ompFrom"`
+	AgentDir string `json:"agentDir"`
+	Home     string `json:"home"`
+	Cwd      string `json:"cwd"`
 	// Locale is the system language (LC_ALL, LC_MESSAGES or LANG), e.g.
 	// pt_BR.UTF-8. The UI picks its language from it unless the user chose one.
 	Locale string `json:"locale"`
@@ -159,13 +164,32 @@ func (s *OmpService) ServiceShutdown() error {
 func (s *OmpService) Info() AppInfo {
 	home, _ := os.UserHomeDir()
 	cwd, _ := os.Getwd()
-	info := AppInfo{AgentDir: agent.AgentDir(""), Home: home, Cwd: cwd, Locale: systemLocale(), Version: version, OmpPath: ompExecutable(), ConfigDir: s.configDir()}
-	if v, err := agent.OmpVersion(context.Background(), info.OmpPath); err != nil {
-		info.OmpError = "omp not found in PATH (" + err.Error() + ")"
+	exe, from := s.omp()
+	info := AppInfo{AgentDir: agent.AgentDir(""), Home: home, Cwd: cwd, Locale: systemLocale(), Version: version, OmpPath: exe, OmpFrom: from, ConfigDir: s.configDir()}
+	if v, err := agent.OmpVersion(context.Background(), exe); err != nil {
+		info.OmpError = err.Error()
 	} else {
 		info.OmpVersion = v
 	}
 	return info
+}
+
+// LocateOmp asks for the omp executable and, when it answers --version,
+// keeps it in pipa's settings for every tab from then on. "" when the
+// dialog was cancelled.
+func (s *OmpService) LocateOmp(title string) (string, error) {
+	exe, err := application.Get().Dialog.OpenFile().SetTitle(title).CanChooseFiles(true).CanChooseDirectories(false).PromptForSingleSelection()
+	if err != nil || exe == "" {
+		return "", err
+	}
+	if _, err := agent.OmpVersion(context.Background(), exe); err != nil {
+		return "", fmt.Errorf("%s: %w", exe, err)
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	s.state.OmpPath = exe
+	s.state.save()
+	return exe, nil
 }
 
 // StartupFolders returns the folders passed on the command line
@@ -228,7 +252,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: s.ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
 	}
@@ -406,7 +430,7 @@ func (s *OmpService) RenameSession(file, title string) (string, error) {
 		}
 		return strings.TrimSpace(title), nil
 	}
-	return agent.RenameSession(ctx, agent.Options{Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, file, title)
+	return agent.RenameSession(ctx, agent.Options{Executable: s.ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, file, title)
 }
 
 // DeleteSessions deletes saved conversations: each file with its artifacts.
@@ -514,10 +538,36 @@ func trimState(raw json.RawMessage) json.RawMessage {
 	return out
 }
 
-func ompExecutable() string {
+// omp is the omp executable tabs run and where it came from (AppInfo.OmpFrom):
+// PIPA_OMP first, chosen for this run, then the one located in pipa, then PATH.
+func (s *OmpService) omp() (exe, from string) {
 	if exe := os.Getenv("PIPA_OMP"); exe != "" {
-		return exe
+		return exe, "env"
 	}
+	s.state.mu.Lock()
+	located := s.state.OmpPath
+	s.state.mu.Unlock()
+	if located != "" {
+		return located, "located"
+	}
+	return ompInPath(), "path"
+}
+
+// ForgetOmp drops the omp located in pipa: PATH and the usual install
+// folders are looked in again.
+func (s *OmpService) ForgetOmp() {
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	s.state.OmpPath = ""
+	s.state.save()
+}
+
+func (s *OmpService) ompExecutable() string {
+	exe, _ := s.omp()
+	return exe
+}
+
+func ompInPath() string {
 	if p, err := exec.LookPath("omp"); err == nil {
 		return p
 	}
@@ -572,6 +622,8 @@ type persisted struct {
 	Editor *EditorChoice `json:"editor,omitempty"`
 	// OmpUpdate is the last omp update check (update.go), nil before the first.
 	OmpUpdate *agent.UpdateCheck `json:"ompUpdate,omitempty"`
+	// OmpPath is the omp executable located in pipa, "" to look for one.
+	OmpPath string `json:"ompPath,omitempty"`
 }
 
 func loadPersisted() *persisted {

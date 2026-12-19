@@ -96,19 +96,29 @@
     openFile(repo ? tab.changes!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
   }
 
-  /** Copies a patch of these files, for `git apply`; the list's are what it shows. */
-  async function copyPatch(paths: string[]) {
+  /** what failed last, shown in the panel by what it was about; cleared by the next try */
+  let failed = $state<{ path: string | null; text: string } | null>(null)
+  /** the copy button that just copied, for a moment */
+  let copied = $state<string | null>(null)
+
+  /** Copies a patch of these files, for `git apply`; the list's are what it shows. Says so once it is on the clipboard. */
+  async function copyPatch(paths: string[], key: string) {
+    failed = null
     try {
       await svc.CopyPatch(tab.id, paths)
-      tab.toast('info', paths.length === 1 ? t('changes.patchCopied', { path: paths[0] }) : tn('changes.patchCopiedMany', paths.length))
+      copied = key
+      setTimeout(() => copied === key && (copied = null), 1500)
     } catch (e) {
-      tab.toast('error', t('changes.patchFailed', { error: errorText(e) }))
+      failed = { path: key === 'file' ? paths[0] : null, text: t('changes.patchFailed', { error: errorText(e) }) }
     }
   }
 
   async function revert(path: string) {
     reverting = true
-    if (await tab.revertChange(path)) selected = null
+    failed = null
+    const error = await tab.revertChange(path)
+    if (error) failed = { path, text: error }
+    else selected = null
     reverting = false
     confirming = null
   }
@@ -124,7 +134,9 @@
       {#if rows.length}<span class="faint small">{rows.length}</span>{/if}
       <span class="spacer"></span>
       {#if repo && rows.length}
-        <button class="btn ghost small" onclick={() => copyPatch(rows.map((r) => r.path))} title={t('changes.copyAllHint')}>{tn('changes.copyListed', rows.length)}</button>
+        <button class="btn ghost small" onclick={() => copyPatch(rows.map((r) => r.path), 'list')} title={t('changes.copyAllHint')}>
+          {copied === 'list' ? t('changes.copied') : tn('changes.copyListed', rows.length)}
+        </button>
       {/if}
       <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')}>✕</button>
     </header>
@@ -133,9 +145,19 @@
         <input type="checkbox" bind:checked={tab.changesTouchedOnly} />
         {t('changes.touchedOnly')}
       </label>
+    {:else if tab.changes?.gitError}
+      <div class="note git-error small" role="alert">
+        <span>{t('changes.noGit')}</span>
+        <button class="link" onclick={() => void tab.readChanges()}>{t('changes.retry')}</button>
+        <details>
+          <summary class="faint">{t('changes.details')}</summary>
+          <pre class="mono selectable">{tab.changes.gitError}</pre>
+        </details>
+      </div>
     {:else if tab.changes}
       <p class="note faint small">{t('changes.noRepo')}</p>
     {/if}
+    {#if failed && !failed.path}<p class="note err small" role="alert">{failed.text}</p>{/if}
     <div class="list">
       {#if !tab.changes}
         <p class="empty faint">{t('changes.loading')}</p>
@@ -180,7 +202,9 @@
         <span class="spacer"></span>
         {#if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>{/if}
         {#if repo}
-          <button class="btn ghost small" onclick={() => copyPatch([current.path])} title={t('changes.copyHint')}>{t('changes.copyFilePatch')}</button>
+          <button class="btn ghost small" onclick={() => copyPatch([current.path], 'file')} title={t('changes.copyHint')}>
+            {copied === 'file' ? t('changes.copied') : t('changes.copyFilePatch')}
+          </button>
         {/if}
         {#if repo}
           <button class="btn ghost small" disabled={!canRevert} onclick={() => (confirming = current.path)} title={tab.working ? t('changes.busy') : ''}>
@@ -199,6 +223,7 @@
           <button class="btn danger" disabled={reverting || !canRevert} onclick={() => revert(current.path)}>{t('changes.revert')}</button>
         </div>
       {/if}
+      {#if failed?.path === current.path}<p class="note err small" role="alert">{failed.text}</p>{/if}
       <div class="body">
         {#if !diff}
           <p class="empty faint loading">{t('changes.loading')}</p>
@@ -282,6 +307,21 @@
   .note {
     margin: 0;
     padding: 8px 14px 2px;
+  }
+  .note.err,
+  .git-error {
+    color: var(--warn);
+    white-space: pre-wrap;
+  }
+  .git-error pre {
+    white-space: pre-wrap;
+    margin: 4px 0 0;
+    color: var(--text-dim);
+  }
+  .link {
+    color: var(--accent);
+    text-decoration: underline;
+    margin-left: 6px;
   }
   .list {
     overflow-y: auto;

@@ -36,7 +36,7 @@ func (s *OmpService) accounts(profile string) (*agent.Accounts, error) {
 		r.proc.Close()
 		r.proc = nil
 	}
-	opts := agent.Options{Executable: ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile}
+	opts := agent.Options{Executable: s.ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile}
 	proc, err := agent.StartAccounts(context.Background(), opts, func(request json.RawMessage) {
 		application.Get().Event.Emit("accounts:ui", request)
 	})

@@ -53,3 +53,27 @@ func TestConfigVersion(t *testing.T) {
 		t.Fatal("build/config.yml has no info.version")
 	}
 }
+
+func TestOmpChoiceOrder(t *testing.T) {
+	// Neither PATH nor the usual install folders have one.
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	s := &OmpService{state: &persisted{path: filepath.Join(t.TempDir(), "state.json")}}
+	if exe, from := s.omp(); exe != "omp" || from != "path" {
+		t.Fatalf("nothing set: %q from %q", exe, from)
+	}
+	s.state.OmpPath = "/home/me/.bun/bin/omp"
+	if exe, from := s.omp(); exe != "/home/me/.bun/bin/omp" || from != "located" {
+		t.Fatalf("located: %q from %q", exe, from)
+	}
+	// PIPA_OMP is chosen for this run: it wins over the one located.
+	t.Setenv("PIPA_OMP", "/dev/omp")
+	if exe, from := s.omp(); exe != "/dev/omp" || from != "env" {
+		t.Fatalf("PIPA_OMP: %q from %q", exe, from)
+	}
+	s.ForgetOmp()
+	t.Setenv("PIPA_OMP", "")
+	if exe, from := s.omp(); exe != "omp" || from != "path" {
+		t.Fatalf("forgotten: %q from %q", exe, from)
+	}
+}

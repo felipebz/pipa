@@ -3,6 +3,7 @@
   import { t } from '../../lib/i18n.svelte'
   import { accounts } from '../../lib/accounts.svelte'
   import { svc } from '../../lib/bridge'
+  import { copyError } from '../../lib/clipboard'
   import type { Profile } from '../../lib/profiles'
   import type { SectionProps } from './sections'
   import Row from './Row.svelte'
@@ -10,7 +11,8 @@
   let { profile, onUsage }: SectionProps = $props()
   let profiles = $state<Profile[]>([])
   let code = $state('')
-  let copied = $state(false)
+  /** after a click: copied once on the clipboard, or why it is not */
+  let copied = $state<{ ok: boolean; error?: string } | null>(null)
   let filter = $state('')
   const shown = $derived.by(() => {
     const q = filter.trim().toLowerCase()
@@ -27,9 +29,14 @@
   })
 
   async function copy(url: string) {
-    await navigator.clipboard.writeText(url)
-    copied = true
-    setTimeout(() => (copied = false), 1500)
+    try {
+      await navigator.clipboard.writeText(url)
+      copied = { ok: true }
+    } catch (e) {
+      copied = { ok: false, error: copyError(e) }
+    }
+    const now = copied
+    setTimeout(() => copied === now && (copied = null), now.ok ? 1500 : 4000)
   }
 
   function submit(e: SubmitEvent) {
@@ -59,7 +66,7 @@
       {#if login.instructions}<p>{login.instructions}</p>{/if}
       <div class="url">
         <code class="mono ellipsis" title={login.url}>{login.url}</code>
-        <button class="btn" onclick={() => void copy(login.url!)}>{copied ? t('accounts.copied') : t('accounts.copy')}</button>
+        <button class="btn" title={copied?.error ?? ''} onclick={() => void copy(login.url!)}>{copied ? t(copied.ok ? 'accounts.copied' : 'message.copyFailed') : t('accounts.copy')}</button>
         <button class="btn" onclick={() => accounts.openLink()}>{t('accounts.openAgain')}</button>
       </div>
     {:else}

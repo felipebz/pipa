@@ -282,3 +282,11 @@ func TestPatchApplies(t *testing.T) {
 		t.Error("a file without changes was accepted")
 	}
 }
+
+func TestGitUnavailableIsNotNoRepository(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := Open(context.Background(), t.TempDir())
+	if err == nil || errors.Is(err, ErrNotRepo) {
+		t.Fatalf("got %v, want git's own error", err)
+	}
+}

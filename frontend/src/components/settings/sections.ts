@@ -15,6 +15,8 @@ export interface SectionProps {
   profile: string
   /** shows a provider's usage in the tab on show; absent when no tab can */
   onUsage?: (provider: { id: string; name: string }) => void
+  /** the omp executable changed: the app checks it again */
+  onOmpChanged?: () => void
 }
 
 export interface SettingsSection {

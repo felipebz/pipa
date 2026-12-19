@@ -117,3 +117,40 @@ test('the file and its diff open come back with the tab', async () => {
   expect(document.querySelector('.file.on')?.textContent).toContain('b.py')
   expect(document.querySelector('.diff')?.textContent).toContain('x = 2')
 })
+
+function noRepoTab(changes: object) {
+  return {
+    id: 'tab-1',
+    cwd: '/w',
+    changes,
+    shownChanges: [],
+    touched: new Set<string>(),
+    agentWritten: new Set<string>(),
+    transcript: newTranscript(),
+    subagents: {},
+    working: false,
+    blocked: false,
+    changesTouchedOnly: false,
+    toast: vi.fn(),
+    readChanges: vi.fn(async () => {}),
+    view: { changesFile: null },
+  } as unknown as TabState
+}
+
+test('git unavailable and no repository say different things; the first offers its error and a retry', async () => {
+  const broken = noRepoTab({ repo: false, root: '', prefix: '', files: [], gitError: 'exec: "git": executable file not found in $PATH' })
+  app = mount(ChangesPanel, { target: document.body, props: { tab: broken, onClose: () => {} } })
+  flushSync()
+  const note = document.querySelector('.git-error')!
+  expect(note.textContent).toContain('changes.noGit')
+  expect(note.textContent).not.toContain('changes.noRepo')
+  expect(note.querySelector('details pre')?.textContent).toBe('exec: "git": executable file not found in $PATH')
+  note.querySelector<HTMLButtonElement>('.link')!.click()
+  expect(broken.readChanges).toHaveBeenCalledOnce()
+  unmount(app)
+
+  app = mount(ChangesPanel, { target: document.body, props: { tab: noRepoTab({ repo: false, root: '', prefix: '', files: [] }), onClose: () => {} } })
+  flushSync()
+  expect(document.querySelector('.git-error')).toBeNull()
+  expect(document.querySelector('.note')?.textContent).toBe('changes.noRepo')
+})
