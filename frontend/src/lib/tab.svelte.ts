@@ -1,12 +1,12 @@
 import { untrack } from 'svelte'
-import { call, errorText, svc, type DroppedFile, type SavedTab } from './bridge'
+import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
 import { addMark, addNote, applyEvent, fromHistory, insertMarks, MARKER, newTranscript, settle, isBtwInject, type Transcript } from './transcript'
-import { bytes, contentText, truncate } from './format'
-import { mentionText, type ModelChip } from './modelMentions'
+import { contentText, truncate } from './format'
+import { mentionText } from './modelMentions'
 import { Subagents } from './subagents.svelte'
-import { dataUrl, fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
-import { MAX_INLINE_BYTES, readTextFile, type FileAttachment } from './files'
+import { fromContent, promptParams, type Attachment, type ImageContent } from './images'
+import { Draft } from './draft.svelte'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
@@ -19,13 +19,6 @@ import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './
 import { ApprovalModeState } from './approvalMode.svelte'
 import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
-
-/** What a refused file's reason says. Binary and too large come only from a file without its path, which goes inside the message. */
-const REFUSALS: Record<string, 'composer.file.binary' | 'composer.file.network' | 'composer.file.tooLargeInline'> = {
-  binary: 'composer.file.binary',
-  network: 'composer.file.network',
-  tooLarge: 'composer.file.tooLargeInline',
-}
 
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
@@ -170,16 +163,8 @@ export class TabState {
   activity = $state<string>('')
   /** set by the composer to receive set_editor_text; replaces the draft */
   editorText = $state<string | null>(null)
-  /** queued input taken back (abort, removed chip); the composer appends it to the draft */
-  restoredText = $state<string | null>(null)
-  /** images attached to the next message */
-  attachments = $state<Attachment[]>([])
-  /** text files attached to the next message */
-  files = $state<FileAttachment[]>([])
-  /** the composer's unsent text and its ^ model chips, kept while another tab shows */
-  draft: { text: string; chips: ModelChip[] } = { text: '', chips: [] }
-  /** messages sent from this tab's composer, newest first, for ↑ to bring back */
-  sent: { text: string; chips: ModelChip[] }[] = []
+  /** what the next message holds before it is sent: its text, images and files */
+  draft: Draft
   loading = $state(false)
   /** a search across conversations opened this one: Ctrl+F shows the query at that message */
   find = $state<FindRequest | null>(null)
@@ -276,6 +261,10 @@ export class TabState {
       dormant: () => !!this.dormant,
       transcripts: () => [this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)],
     })
+    this.draft = new Draft({
+      toast: (level, text) => this.toast(level, text),
+      modelInput: () => this.state?.model?.input,
+    })
     this.approval = new ApprovalModeState({
       id,
       call,
@@ -297,57 +286,6 @@ export class TabState {
     const objective = this.goal?.goal.objective ?? (mark?.kind === 'goal' ? mark.objective : '')
     if (objective) return truncate(objective.split('\n')[0], 48)
     return t('tab.newConversation')
-  }
-
-  /** Whether the model takes images. Without the model's input list, omp decides. */
-  get imagesAllowed(): boolean {
-    const input = this.state?.model?.input
-    return !Array.isArray(input) || input.includes('image')
-  }
-
-  /**
-   * Adds files the page holds (pasted, or dropped where the webview hands
-   * the files over): images shrunk, other files read as text, inside the
-   * message, as their paths are unknown.
-   */
-  async attach(files: Blob[]) {
-    const images = files.filter((f) => f.type.startsWith('image/'))
-    const others = files.filter((f) => !f.type.startsWith('image/'))
-    await this.attachImages(images)
-    for (const r of await Promise.all(others.map((f) => readTextFile(f as File)))) {
-      if (r.ok) this.files.push(r.file)
-      else this.refuse(r.name, r.reason, r.size)
-    }
-  }
-
-  /** Adds files the Go side read (dropped, picked, pasted from a file manager): images; text files, and binary or too large ones by path only. */
-  async attachDropped(files: DroppedFile[]) {
-    const images: File[] = []
-    for (const f of files) {
-      if (f.error && f.kind === 'image') this.toast('error', t(f.error === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: f.name }))
-      else if (f.error) this.refuse(f.name, f.error, f.size)
-      else if (f.kind === 'image') images.push(new File([await (await fetch(dataUrl(f))).blob()], f.name, { type: f.mimeType }))
-      else this.files.push({ name: f.name, size: f.size, path: f.path, ...(f.kind === 'path' ? { pathOnly: true } : {}) })
-    }
-    await this.attachImages(images)
-  }
-
-  /** Shrinks images and adds them to the draft. */
-  private async attachImages(files: Blob[]) {
-    if (!files.length) return
-    if (!this.imagesAllowed) {
-      this.toast('error', t('composer.imagesUnsupported'))
-      return
-    }
-    for (const r of await Promise.all(files.map((f) => prepareImage(f)))) {
-      if (r.ok) this.attachments.push(r.attachment)
-      else this.toast('error', t(r.reason === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: r.name || '—' }))
-    }
-  }
-
-  /** Says why a file was not attached. */
-  private refuse(name: string, reason: string, size: number) {
-    this.toast('error', t(REFUSALS[reason] ?? 'composer.file.unreadable', { name, size: bytes(size), limit: bytes(MAX_INLINE_BYTES) }))
   }
 
   /** The call an approval request is about; null when it is not one or the call is unknown. */
@@ -372,7 +310,7 @@ export class TabState {
     if (this.subagents.running > 0) risks.push('subagents')
     if (this.ui.length) risks.push('request')
     if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
-    if (this.draft.text.trim() || this.draft.chips.length || this.attachments.length || this.files.length) risks.push('draft')
+    if (!this.draft.empty) risks.push('draft')
     return risks
   }
 
@@ -530,7 +468,7 @@ export class TabState {
     const r = await this.navigate(id)
     if (!r) return
     this.editorText = r.editorText ?? contentText(msg.content)
-    this.attachments = images
+    this.draft.setAttachments(images, this.draft.files)
   }
 
   /** Retry: back to before a prompt and send it again, as a new branch. */
@@ -959,7 +897,7 @@ export class TabState {
     try {
       const r = (await call(this.id, 'abort_and_restore_queue')) as RestoredQueue | null
       const back = [...(r?.steering ?? []), ...(r?.followUp ?? [])]
-      this.restore(
+      this.draft.restore(
         back.map((m) => m.text).filter((s): s is string => !!s),
         back.flatMap((m) => fromContent(m.images)),
         !!r?.imagesDropped,
@@ -974,13 +912,7 @@ export class TabState {
   /** Takes a message back from the queue into the draft, with its images. */
   async removeQueued(message: string, queue: 'steering' | 'followUp') {
     const r = (await this.command('remove_queued_message', { message, queue })) as RemovedQueued | undefined
-    if (r?.removed) this.restore([message], fromContent(r.images), !!r.imagesDropped)
-  }
-
-  private restore(texts: string[], images: Attachment[], imagesDropped: boolean) {
-    if (texts.length) this.restoredText = texts.join('\n\n')
-    this.attachments.push(...images)
-    if (imagesDropped) this.toast('warning', t('composer.imagesDropped'))
+    if (r?.removed) this.draft.restore([message], fromContent(r.images), !!r.imagesDropped)
   }
 
   async command(command: string, params: Record<string, any> = {}) {

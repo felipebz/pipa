@@ -95,7 +95,7 @@
                   {#if parts.closed && turn.status === 'complete' && parts.inject.trim()}
                     <div class="iacts">
                       <button class="btn primary" disabled={tab.blocked} onclick={() => tab.send(parts.inject.trim(), tab.working ? 'steer' : 'prompt')} title={tab.working ? t('btw.sendSteerHint') : t('btw.sendHint')}>{t('btw.send')}</button>
-                      <button class="btn" onclick={() => (tab.restoredText = parts.inject.trim())} title={t('btw.editHint')}>{t('btw.edit')}</button>
+                      <button class="btn" onclick={() => (tab.draft.restored = parts.inject.trim())} title={t('btw.editHint')}>{t('btw.edit')}</button>
                     </div>
                   {/if}
                 </div>

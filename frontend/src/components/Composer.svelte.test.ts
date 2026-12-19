@@ -74,8 +74,8 @@ const CHIP = { start: 0, end: 10, selector: 'fake/model' }
 const DRAFT = '^fake/model check other paths'
 
 test('↑ then ↓ gives back the draft as it was: text, chips and cursor', async () => {
-  tab.sent = [{ text: 'an earlier prompt', chips: [] }]
-  tab.draft = { text: DRAFT, chips: [CHIP] }
+  tab.draft.sent = [{ text: 'an earlier prompt', chips: [] }]
+  tab.draft.saved = { text: DRAFT, chips: [CHIP] }
   const ta = await show()
   ta.setSelectionRange(0, 0) // Home
   key(ta, 'ArrowUp')
@@ -84,16 +84,16 @@ test('↑ then ↓ gives back the draft as it was: text, chips and cursor', asyn
   key(ta, 'ArrowDown')
   await settle()
   expect(ta.value).toBe(DRAFT)
-  expect(tab.draft.chips).toEqual([CHIP])
+  expect(tab.draft.saved.chips).toEqual([CHIP])
   expect([ta.selectionStart, ta.selectionEnd]).toEqual([0, 0])
 })
 
 test('↑, editing the message, more ↑ and ↓: the draft comes back, the edit is dropped', async () => {
-  tab.sent = [
+  tab.draft.sent = [
     { text: 'second', chips: [] },
     { text: 'first', chips: [] },
   ]
-  tab.draft = { text: DRAFT, chips: [CHIP] }
+  tab.draft.saved = { text: DRAFT, chips: [CHIP] }
   const ta = await show()
   ta.setSelectionRange(0, 0)
   key(ta, 'ArrowUp')
@@ -109,7 +109,7 @@ test('↑, editing the message, more ↑ and ↓: the draft comes back, the edit
   key(ta, 'ArrowDown')
   await settle()
   expect(ta.value).toBe(DRAFT)
-  expect(tab.draft.chips).toEqual([CHIP])
+  expect(tab.draft.saved.chips).toEqual([CHIP])
 })
 
 test.each(['ArrowDown', 'Escape'])('a recalled message of several lines does not trap the draft: Home and ↑ recall it, Ctrl+End and %s bring the draft back', async (back) => {
@@ -134,7 +134,7 @@ test.each(['ArrowDown', 'Escape'])('a recalled message of several lines does not
 })
 
 test('a draft of several lines keeps ↑ and ↓ for the caret', async () => {
-  tab.sent = [{ text: 'an earlier prompt', chips: [] }]
+  tab.draft.sent = [{ text: 'an earlier prompt', chips: [] }]
   const ta = await show()
   type(ta, 'one\ntwo')
   ta.setSelectionRange(0, 0)
@@ -145,8 +145,8 @@ test('a draft of several lines keeps ↑ and ↓ for the caret', async () => {
 
 test('a send omp refuses comes back into the empty composer: text, chips and images, not sent again', async () => {
   const image: Attachment = { name: 'a.png', mimeType: 'image/png', data: 'AAAA' } as Attachment
-  tab.draft = { text: DRAFT, chips: [CHIP] }
-  tab.attachments = [image]
+  tab.draft.saved = { text: DRAFT, chips: [CHIP] }
+  tab.draft.images = [image]
   let sends = 0
   omp.prompt = async () => {
     sends++
@@ -157,15 +157,15 @@ test('a send omp refuses comes back into the empty composer: text, chips and ima
   await settle()
   expect(sends).toBe(1)
   expect(ta.value).toBe(DRAFT)
-  expect(tab.draft.chips).toEqual([CHIP])
-  expect(tab.attachments).toEqual([image])
+  expect(tab.draft.saved.chips).toEqual([CHIP])
+  expect(tab.draft.images).toEqual([image])
   expect(tab.toasts).toEqual([])
 })
 
 test('when something new was typed meanwhile, the refused message waits behind "Restore draft"', async () => {
   let fail!: (e: Error) => void
   omp.prompt = () => new Promise((_, reject) => (fail = reject))
-  tab.draft = { text: DRAFT, chips: [CHIP] }
+  tab.draft.saved = { text: DRAFT, chips: [CHIP] }
   const ta = await show()
   key(ta, 'Enter')
   await settle()
@@ -178,7 +178,7 @@ test('when something new was typed meanwhile, the refused message waits behind "
   toast.action!.run()
   await settle()
   expect(ta.value).toBe(`something else\n\n${DRAFT}`)
-  expect(tab.draft.chips).toEqual([{ ...CHIP, start: 16, end: 26 }])
+  expect(tab.draft.saved.chips).toEqual([{ ...CHIP, start: 16, end: 26 }])
 })
 
 test('the keys legend shows only while a reply runs and the composer holds text', async () => {
@@ -203,7 +203,7 @@ test('a pending request: nothing looks busy, the plan folds, the composer keeps 
   const ta = document.querySelector('textarea')!
   type(ta, 'one\ntwo\nthree\nfour\nfive')
   ta.setSelectionRange(5, 5)
-  tab.attachments.push({ name: 'a.png', mimeType: 'image/png', data: 'AAAA' } as any)
+  tab.draft.images.push({ name: 'a.png', mimeType: 'image/png', data: 'AAAA' } as any)
   flushSync()
 
   tab.handle({ type: 'extension_ui_request', id: 'ui-1', method: 'input', title: 'Which branch?' })
@@ -321,7 +321,7 @@ test('pasting files: copied in a file manager they are read by path; held by the
 })
 
 test('sending: a text file with a path goes as an @ mention omp reads, a path-only one as a plain line with its path, one without a path its text in a block', async () => {
-  tab.files = [
+  tab.draft.files = [
     { name: 'my notes.md', size: 2048, path: '/home/me/docs/my notes.md' },
     { name: 'viewer.zip', size: 14 << 10, path: '/home/me/viewer.zip', pathOnly: true },
     { name: 'dump.log', size: 6 << 20, path: '/var/log/dump.log', pathOnly: true },
@@ -336,6 +336,6 @@ test('sending: a text file with a path goes as an @ mention omp reads, a path-on
   ])
   expect(omp.prompts[0]).not.toContain('@"/home/me/viewer.zip"')
   expect(omp.prompts[0]).not.toContain('@"/var/log/dump.log"')
-  expect(tab.files).toEqual([])
+  expect(tab.draft.files).toEqual([])
   expect(chips()).toEqual([])
 })

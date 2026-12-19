@@ -266,7 +266,7 @@
     const offClosed = onClosed((id, reason) => tabs.find((t) => t.id === id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => tabs.find((t) => t.id === id)?.onRestarting(attempt, max, reason))
     const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
-    const offDropped = onFilesDropped((files) => void active?.attachDropped(files))
+    const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
     const offFocus = onFocusChanged(refreshFocus)
@@ -357,9 +357,7 @@
       const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
       const woken = adopt(r)
       woken.side = tab.side
-      woken.draft = tab.draft
-      woken.attachments = tab.attachments
-      woken.files = tab.files
+      woken.draft.copyFrom(tab.draft)
       const i = tabs.findIndex((x) => x.id === tab.id)
       if (i < 0) {
         // Closed while it started.
@@ -430,7 +428,7 @@
   /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */
   function untouched(tab: TabState): boolean {
     const draft = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.value ?? ''
-    return tab.transcript.messages.length === 0 && !tab.attachments.length && !tab.files.length && !tab.working && !tab.ui.length && !draft.trim()
+    return tab.transcript.messages.length === 0 && !tab.draft.images.length && !tab.draft.files.length && !tab.working && !tab.ui.length && !draft.trim()
   }
 
   async function openFolder() {
@@ -479,11 +477,11 @@
   /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text, images and files; "" for nothing. */
   function recoverable(tab: TabState): string {
     const parts: string[] = []
-    if (tab.draft.text.trim() || tab.draft.chips.length) parts.push(t('closeTab.what.text'))
-    const n = tab.attachments.length
-    if (n) parts.push(tn('closeTab.what.images', n, { names: tab.attachments.map((a, i) => a.name || `#${i + 1}`).join(', ') }))
-    const f = tab.files.length
-    if (f) parts.push(tn('closeTab.what.files', f, { names: tab.files.map((x) => x.name).join(', ') }))
+    if (tab.draft.saved.text.trim() || tab.draft.saved.chips.length) parts.push(t('closeTab.what.text'))
+    const n = tab.draft.images.length
+    if (n) parts.push(tn('closeTab.what.images', n, { names: tab.draft.images.map((a, i) => a.name || `#${i + 1}`).join(', ') }))
+    const f = tab.draft.files.length
+    if (f) parts.push(tn('closeTab.what.files', f, { names: tab.draft.files.map((x) => x.name).join(', ') }))
     return parts.length ? t('closeTab.recover', { what: parts.join(t('closeTab.what.and')) }) : ''
   }
 
@@ -801,7 +799,7 @@
     dragDepth = 0
     dragging = false
     const files = transferFiles(e.dataTransfer)
-    if (files.length) void active!.attach(files)
+    if (files.length) void active!.draft.attach(files)
   }
 </script>
 
@@ -1148,7 +1146,7 @@
     {/if}
     {#if active && !chooser}
       <div class="dropzone" class:show={dragging}>
-        <span>{active.imagesAllowed ? t('composer.dropHere') : t('composer.imagesUnsupported')}</span>
+        <span>{active.draft.imagesAllowed ? t('composer.dropHere') : t('composer.imagesUnsupported')}</span>
       </div>
     {/if}
   </main>

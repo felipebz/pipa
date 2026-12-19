@@ -440,22 +440,22 @@ describe('queue and abort', () => {
       if (l.type === 'queue_update' && Array.isArray(l.followUp) && l.followUp.length) queued = { ...tab.queue }
     })
     expect(queued).toEqual({ steering: [], followUp: ['then summarize it in one line'] })
-    expect(tab.restoredText).toBe('then summarize it in one line')
+    expect(tab.draft.restored).toBe('then summarize it in one line')
     expect(tab.editorText).toBeNull()
     expect(tab.transcript.messages.at(-1)?.stopReason).toBe('aborted')
   })
 
   test('images taken back by an abort return to the draft with the text', async () => {
     const tab = new TabState('tab-1', '/work/proj', {})
-    tab.attachments.push({ mimeType: 'image/png', data: 'AAA' })
+    tab.draft.images.push({ mimeType: 'image/png', data: 'AAA' })
     replayer.next = (command) =>
       command === 'abort_and_restore_queue'
         ? { steering: [{ text: 'use this', images: [{ type: 'image', mimeType: 'image/webp', data: 'BBB' }] }], followUp: [{ text: 'then this' }] }
         : undefined
     await tab.abort()
-    expect(tab.restoredText).toBe('use this\n\nthen this')
+    expect(tab.draft.restored).toBe('use this\n\nthen this')
     // Added after what the draft already had.
-    expect(tab.attachments).toEqual([
+    expect(tab.draft.images).toEqual([
       { mimeType: 'image/png', data: 'AAA' },
       { mimeType: 'image/webp', data: 'BBB' },
     ])
@@ -468,18 +468,18 @@ describe('queue and abort', () => {
       command === 'remove_queued_message' ? { removed: true, images: [{ type: 'image', mimeType: 'image/png', data: 'CCC' }] } : undefined
     await tab.removeQueued('look at this', 'followUp')
     expect(call).toHaveBeenCalledWith('tab-1', 'remove_queued_message', { message: 'look at this', queue: 'followUp' })
-    expect(tab.restoredText).toBe('look at this')
-    expect(tab.attachments).toEqual([{ mimeType: 'image/png', data: 'CCC' }])
+    expect(tab.draft.restored).toBe('look at this')
+    expect(tab.draft.images).toEqual([{ mimeType: 'image/png', data: 'CCC' }])
 
     replayer.next = (command) => (command === 'remove_queued_message' ? { removed: true, imagesDropped: true } : undefined)
     await tab.removeQueued('and this', 'steering')
     expect(tab.toasts.map((t) => [t.level, t.text])).toEqual([['warning', 'composer.imagesDropped']])
 
     // Already delivered: nothing comes back.
-    tab.restoredText = null
+    tab.draft.restored = null
     replayer.next = (command) => (command === 'remove_queued_message' ? { removed: false } : undefined)
     await tab.removeQueued('gone', 'steering')
-    expect(tab.restoredText).toBeNull()
+    expect(tab.draft.restored).toBeNull()
   })
 })
 
@@ -504,14 +504,14 @@ describe('sending images', () => {
 
   test('a model without image input refuses attachments', async () => {
     const tab = new TabState('tab-1', '/work/proj', { model: { id: 'fake-text-model', input: ['text'] } })
-    expect(tab.imagesAllowed).toBe(false)
-    await tab.attach([new Blob(['x'], { type: 'image/png' })])
-    expect(tab.attachments).toEqual([])
+    expect(tab.draft.imagesAllowed).toBe(false)
+    await tab.draft.attach([new Blob(['x'], { type: 'image/png' })])
+    expect(tab.draft.images).toEqual([])
     expect(tab.toasts.map((t) => t.text)).toEqual(['composer.imagesUnsupported'])
 
-    expect(new TabState('tab-1', '/w', { model: { input: ['text', 'image'] } }).imagesAllowed).toBe(true)
+    expect(new TabState('tab-1', '/w', { model: { input: ['text', 'image'] } }).draft.imagesAllowed).toBe(true)
     // No model info: omp decides.
-    expect(new TabState('tab-1', '/w', {}).imagesAllowed).toBe(true)
+    expect(new TabState('tab-1', '/w', {}).draft.imagesAllowed).toBe(true)
   })
 })
 
@@ -630,7 +630,7 @@ describe('conversation with images', () => {
     expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => c[2])).toEqual(sent.map((l) => l.params))
     const users = tab.transcript.messages.filter((m) => m.role === 'user')
     expect(users.map((m) => (m.content as { type: string }[]).map((b) => b.type))).toEqual([['text', 'image'], ['text', 'image']])
-    expect(tab.attachments).toEqual([])
+    expect(tab.draft.images).toEqual([])
   })
 
   test('reopening it brings the images back from the history', async () => {

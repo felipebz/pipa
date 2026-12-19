@@ -4,6 +4,7 @@ import type { RestoredTabs, SavedTab, SavedTabs } from './bridge'
 import { approvalMode } from './approval'
 import type { Attachment } from './images'
 import type { FileAttachment } from './files'
+import type { DraftText } from './draft.svelte'
 import { TabState, type SidePanel } from './tab.svelte'
 
 const PANELS: readonly SidePanel[] = ['subagents', 'changes', 'btw']
@@ -41,20 +42,18 @@ function dormantTab(s: SavedTab, id: string): TabState {
 /** A tab closed in this run, kept in memory: what it had, and its unsent draft. */
 export interface ClosedTab {
   saved: SavedTab
-  draft: TabState['draft']
+  draft: DraftText
   attachments: Attachment[]
   files: FileAttachment[]
 }
 
 export function closedTab(tab: TabState): ClosedTab {
-  return { saved: savedTab(tab), draft: tab.draft, attachments: [...tab.attachments], files: [...tab.files] }
+  return { saved: savedTab(tab), draft: tab.draft.saved, attachments: [...tab.draft.images], files: [...tab.draft.files] }
 }
 
 /** A closed tab back, not started yet, its draft in the composer. */
 export function reopenedTab(c: ClosedTab, id: string): TabState {
   const tab = dormantTab(c.saved, id)
-  tab.draft = c.draft
-  tab.attachments = c.attachments
-  tab.files = c.files
+  tab.draft.copyFrom({ saved: c.draft, images: c.attachments, files: c.files })
   return tab
 }

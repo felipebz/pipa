@@ -37,7 +37,7 @@
 
   // Each tab gets its own composer (keyed in App), which starts from the tab's
   // draft and its sent messages.
-  const { draft: saved, sent: history } = untrack(() => tab)
+  const { saved, sent: history } = untrack(() => tab.draft)
   let text = $state(saved.text)
   let ta: HTMLTextAreaElement
   let showModels = $state(false)
@@ -65,7 +65,7 @@
   let chipsText = saved.text
 
   $effect(() => {
-    tab.draft = { text, chips }
+    tab.draft.saved = { text, chips }
   })
   /** the chips of recent texts, for undo and redo to bring them back */
   const chipMemo = new Map<string, ModelChip[]>()
@@ -131,10 +131,10 @@
 
   // Queued input taken back is added to the draft, not put in its place.
   $effect(() => {
-    if (tab.restoredText != null) {
+    if (tab.draft.restored != null) {
       const prefix = text.trim() ? `${text.trimEnd()}\n\n` : ''
-      void loadDraft(prefix, tab.restoredText, prefix ? chips : [])
-      tab.restoredText = null
+      void loadDraft(prefix, tab.draft.restored, prefix ? chips : [])
+      tab.draft.restored = null
       queueMicrotask(() => {
         resize()
         ta?.focus()
@@ -339,8 +339,8 @@
 
   function submit(mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
     const typed = serialize(text, chips).trim()
-    const images = tab.attachments
-    const files = tab.files
+    const images = tab.draft.images
+    const files = tab.draft.files
     if (!typed && !images.length && !files.length) return
     const btw = /^\/btw(?:\s+([\s\S]*))?$/.exec(typed)
     if (btw && !images.length && !files.length) {
@@ -352,7 +352,7 @@
       if (btw[1]?.trim()) void tab.askBtw(btw[1])
       return
     }
-    if (images.length && !tab.imagesAllowed) {
+    if (images.length && !tab.draft.imagesAllowed) {
       tab.toast('error', t('composer.imagesUnsupported'))
       return
     }
@@ -368,8 +368,7 @@
     histPos = -1
     parked = null
     setDraft('')
-    tab.attachments = []
-    tab.files = []
+    tab.draft.clearAttachments()
     queueMicrotask(resize)
     void tab.send(msg, mode, images).then((ok) => ok || recover(sent, images, files))
   }
@@ -379,10 +378,9 @@
    * sent again; when something new was typed meanwhile, on request from a toast.
    */
   function recover(d: { text: string; chips: ModelChip[] }, images: Attachment[], files: FileAttachment[]) {
-    if (!text.trim() && !chips.length && !tab.attachments.length && !tab.files.length) {
+    if (!text.trim() && !chips.length && !tab.draft.images.length && !tab.draft.files.length) {
       setDraft(d.text, d.chips)
-      tab.attachments = images
-      tab.files = files
+      tab.draft.setAttachments(images, files)
       queueMicrotask(resize)
       return
     }
@@ -394,8 +392,7 @@
     const prefix = text.trim() ? `${text.trimEnd()}\n\n` : ''
     const moved = d.chips.map((c) => ({ ...c, start: c.start + prefix.length, end: c.end + prefix.length }))
     setDraft(prefix + d.text, [...(prefix ? chips : []), ...moved])
-    tab.attachments.push(...images)
-    tab.files.push(...files)
+    tab.draft.addAttachments(images, files)
     queueMicrotask(resize)
   }
 
@@ -408,18 +405,18 @@
     const files = transferFiles(e.clipboardData)
     if (files.length) {
       e.preventDefault()
-      void tab.attach(files)
+      void tab.draft.attach(files)
       return
     }
     const uris = copiedFileUris(e.clipboardData)
     if (!uris.length) return
     e.preventDefault()
-    void svc.ReadFiles(uris).then((r) => tab.attachDropped(r ?? []))
+    void svc.ReadFiles(uris).then((r) => tab.draft.attachDropped(r ?? []))
   }
 
   async function pick() {
     try {
-      await tab.attachDropped((await svc.PickFiles()) ?? [])
+      await tab.draft.attachDropped((await svc.PickFiles()) ?? [])
     } catch (e) {
       tab.toast('error', errorText(e))
     }
@@ -658,23 +655,23 @@
         {/each}
       </div>
     {/if}
-    {#if !waiting && (tab.attachments.length || tab.files.length)}
+    {#if !waiting && (tab.draft.images.length || tab.draft.files.length)}
       <div class="thumbs">
-        {#each tab.attachments as a, i (i)}
+        {#each tab.draft.images as a, i (i)}
           <div class="thumb">
             <button class="open" onclick={() => (viewing = dataUrl(a))} title={a.name || t('message.attachment')}>
               <img src={dataUrl(a)} alt={a.name || t('message.attachment')} />
             </button>
-            <button class="rm" onclick={() => tab.attachments.splice(i, 1)} title={t('composer.removeImage')} aria-label={t('composer.removeImage')}>✕</button>
+            <button class="rm" onclick={() => tab.draft.images.splice(i, 1)} title={t('composer.removeImage')} aria-label={t('composer.removeImage')}>✕</button>
           </div>
         {/each}
-        {#each tab.files as f, i (i)}
+        {#each tab.draft.files as f, i (i)}
           <div class="file-chip" title={f.pathOnly ? t('composer.filePathHint', { path: f.path ?? '' }) : f.path ? t('composer.fileHint', { path: f.path }) : t('composer.fileInlineHint')}>
             <Icon name="file" size={13} />
             <span class="fname ellipsis">{f.name}</span>
             <span class="fsize faint">{bytes(f.size) || '0 B'}</span>
             {#if f.pathOnly}<span class="fkind faint">{t('composer.filePathOnly')}</span>{/if}
-            <button class="frm" onclick={() => tab.files.splice(i, 1)} title={t('composer.removeFile')} aria-label={`${t('composer.removeFile')} ${f.name}`}>✕</button>
+            <button class="frm" onclick={() => tab.draft.files.splice(i, 1)} title={t('composer.removeFile')} aria-label={`${t('composer.removeFile')} ${f.name}`}>✕</button>
           </div>
         {/each}
       </div>
@@ -699,13 +696,13 @@
         disabled={tab.blocked}
       ></textarea>
     </div>
-    {#if waiting && (text.trim() || tab.attachments.length || tab.files.length)}
+    {#if waiting && (text.trim() || tab.draft.images.length || tab.draft.files.length)}
       <span class="draft faint" title={t('composer.draftKeptHint')}
         >{[
           t('composer.draftKept'),
           draftLines > 1 ? tn('composer.draftLines', draftLines) : '',
-          tab.attachments.length ? tn('composer.draftImages', tab.attachments.length) : '',
-          tab.files.length ? tn('composer.draftFiles', tab.files.length) : '',
+          tab.draft.images.length ? tn('composer.draftImages', tab.draft.images.length) : '',
+          tab.draft.files.length ? tn('composer.draftFiles', tab.draft.files.length) : '',
         ]
           .filter(Boolean)
           .join(' · ')}</span
@@ -798,7 +795,7 @@
       {#if tab.busy}
         <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
       {:else}
-        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length && !tab.files.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
+        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.draft.images.length && !tab.draft.files.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
       {/if}
     </div>
     {/if}
