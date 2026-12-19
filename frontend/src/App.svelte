@@ -779,6 +779,7 @@
         canGoBack={!!active}
         onNew={newConversation}
         onOpen={(s) => openTab(s.cwd, s.file, s.profile)}
+        onOpenResult={openResult}
         onBack={() => (chooser = null)}
       />
     {:else if active?.dormant}

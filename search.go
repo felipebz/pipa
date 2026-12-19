@@ -39,37 +39,41 @@ const (
 	searchMaxSessions = 60
 )
 
-// searchRun is the search in progress: a new one cancels it.
+// searchRun is the search in progress of each owner (the sidebar, the
+// folder screen): a new one cancels the owner's last, not another's.
 type searchRun struct {
 	mu     sync.Mutex
-	cancel context.CancelFunc
+	cancel map[string]context.CancelFunc
 }
 
-func (r *searchRun) start() context.Context {
+func (r *searchRun) start(owner string) context.Context {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cancel != nil {
-		r.cancel()
+	if c := r.cancel[owner]; c != nil {
+		c()
+	}
+	if r.cancel == nil {
+		r.cancel = map[string]context.CancelFunc{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.cancel = cancel
+	r.cancel[owner] = cancel
 	return ctx
 }
 
-func (r *searchRun) stop() {
+func (r *searchRun) stop(owner string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cancel != nil {
-		r.cancel()
-		r.cancel = nil
+	if c := r.cancel[owner]; c != nil {
+		c()
+		delete(r.cancel, owner)
 	}
 }
 
 // SearchSessions looks for query in the messages of the saved conversations
 // in scope, newest first, and sends the results as pipa:search events
-// tagged with id. It cancels the search before it.
-func (s *OmpService) SearchSessions(id int, query string, scope SearchScope) {
-	ctx := s.search.start()
+// tagged with id. It cancels owner's search before it.
+func (s *OmpService) SearchSessions(id int, owner, query string, scope SearchScope) {
+	ctx := s.search.start(owner)
 	go func() {
 		start := time.Now()
 		emit := func(b SearchBatch) {
@@ -92,9 +96,9 @@ func (s *OmpService) SearchSessions(id int, query string, scope SearchScope) {
 	}()
 }
 
-// CancelSearch stops the search in progress.
-func (s *OmpService) CancelSearch() {
-	s.search.stop()
+// CancelSearch stops owner's search in progress.
+func (s *OmpService) CancelSearch(owner string) {
+	s.search.stop(owner)
 }
 
 func (sc SearchScope) covers(x agent.SessionSummary) bool {

@@ -16,7 +16,9 @@ const go = vi.hoisted(() => {
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
   const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {} }
-  return { overrides, svc, states, sent, replies, emit }
+  /** whoever listens to the message search's results */
+  const searchers = new Set<(batch: unknown) => void>()
+  return { overrides, svc, states, sent, replies, emit, searchers }
 })
 vi.mock('./lib/bridge', () => {
   const off = () => () => {}
@@ -37,7 +39,10 @@ vi.mock('./lib/bridge', () => {
     onCloseRequested: off,
     onActivateTab: off,
     onSessionsChanged: off,
-    onSearch: off,
+    onSearch: (fn: (batch: unknown) => void) => {
+      go.searchers.add(fn)
+      return () => go.searchers.delete(fn)
+    },
     onFocusChanged: off,
     onFilesDropped: off,
     onOmpUpdate: (fn: (status: unknown) => void) => {
@@ -369,6 +374,98 @@ describe('a tab keeps where you were', () => {
     expect(filter()?.value).toBe('parser')
     filter()!.value = ''
     filter()!.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+})
+
+describe('the folder screen and the sidebar find the same', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const conv = (n: number, title: string) => ({ file: `/s/p${n}.jsonl`, cwd: '/p', title, preview: '', modified: new Date(1e12 - n), profile: '' })
+  const OPEN = { tabs: [{ cwd: '/p', profile: '', session: '/s/p1.jsonl', title: 'Parser' }], active: 0, dropped: [] }
+  /** the message search's calls, by owner */
+  let searched: string[] = []
+
+  beforeEach(() => {
+    searched = []
+    go.overrides.RestoreTabs = async () => OPEN
+    go.overrides.StartupFolders = async () => []
+    go.overrides.PickFolder = async () => '/p'
+    go.overrides.FolderProfile = async () => ''
+    // Only the message of p3 holds "greet"; p2's title does.
+    go.overrides.SearchSessions = async (id: number, owner: string, query: string) => {
+      searched.push(`${owner} ${query}`)
+      const hit = { role: 'user', text: 'please greet the user', timestamp: 7, before: '', after: '' }
+      setTimeout(() => {
+        for (const fn of go.searchers) fn({ id, results: [{ session: conv(3, 'Old work'), hits: [hit], rank: 0 }], done: true })
+      })
+    }
+  })
+
+  async function type(input: HTMLInputElement, text: string) {
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await wait(300)
+    await settle()
+  }
+  const openFolderScreen = async () => {
+    document.querySelector<HTMLButtonElement>('.side button[title="sidebar.openFolder"]')!.click()
+    await settle()
+  }
+  const rows = (root: string) => [...document.querySelectorAll(`${root}`)].map((e) => e.textContent!.replace(/\s+/g, ' ').trim())
+
+  test('the same query finds the same conversation and the same message in both, and a found message opens there', async () => {
+    go.overrides.Sessions = async () => [conv(1, 'Parser'), conv(2, 'greet docs'), conv(3, 'Old work')]
+    app = mount(App, { target: document.body })
+    await settle()
+    await openFolderScreen()
+    await type(document.querySelector<HTMLInputElement>('.folder input.filter')!, 'greet')
+    await type(document.querySelector<HTMLInputElement>('.side input.filter')!, 'greet')
+
+    expect(searched).toEqual(['folder greet', 'sidebar greet'])
+    const folderRows = rows('.folder .row')
+    expect(folderRows[0]).toContain('greet docs')
+    expect(folderRows[1]).toContain('Old work')
+    expect(folderRows[1]).toContain('please greet the user')
+    expect(rows('.side .group.scroll > .item')[0]).toContain('greet docs')
+    expect(rows('.side .result')[0]).toContain('Old work')
+    expect(rows('.side .result')[0]).toContain('please greet the user')
+
+    // Arrows reach the message; Enter opens its conversation.
+    const input = document.querySelector<HTMLInputElement>('.folder input.filter')!
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+    expect(started.at(-1)).toEqual(['/p', '/s/p3.jsonl', '', ''])
+    // The sidebar keeps its filter across mounts.
+    await type(document.querySelector<HTMLInputElement>('.side input.filter')!, '')
+  })
+
+  test("the sidebar's folder list with its only conversation open in a tab says no other one is saved", async () => {
+    go.overrides.Sessions = async () => [conv(1, 'Parser')]
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(document.querySelector('.side .none')?.textContent?.trim()).toBe('sidebar.noOtherInFolder')
+  })
+
+  test('past the page, both lists offer to show the rest instead of hiding it', async () => {
+    go.overrides.Sessions = async () => [conv(1, 'Parser'), ...Array.from({ length: 64 }, (_, i) => conv(i + 2, `Saved ${i}`))]
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(document.querySelectorAll('.side .group.scroll > .item')).toHaveLength(60)
+    const more = document.querySelector<HTMLButtonElement>('.side .more-list')!
+    expect(more.textContent).toBe('search.showMore {"n":4}')
+    more.click()
+    await settle()
+    expect(document.querySelectorAll('.side .group.scroll > .item')).toHaveLength(64)
+
+    await openFolderScreen()
+    // The open one, a page of saved ones, then "show more".
+    expect(document.querySelectorAll('.folder .row')).toHaveLength(62)
+    const folderMore = document.querySelector<HTMLButtonElement>('.folder .row.more')!
+    expect(folderMore.textContent!.trim()).toBe('search.showMore {"n":4}')
+    folderMore.click()
+    await settle()
+    expect(document.querySelectorAll('.folder .row')).toHaveLength(65)
+    expect(document.querySelector('.folder .none')).toBeNull()
   })
 })
 

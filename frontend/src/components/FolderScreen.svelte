@@ -3,6 +3,9 @@
   import { t } from '../lib/i18n.svelte'
   import { basename, shortPath } from '../lib/paths'
   import { modelName, relTime } from '../lib/format'
+  import { snippet } from '../lib/search'
+  import { MessageSearch, PAGE, matchesFilter } from '../lib/sessionSearch.svelte'
+  import type { SearchHit, SessionSummary } from '../lib/bridge'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
 
@@ -15,6 +18,7 @@
     canGoBack,
     onNew,
     onOpen,
+    onOpenResult,
     onBack,
   }: {
     dir: string
@@ -28,6 +32,8 @@
     canGoBack: boolean
     onNew: () => void
     onOpen: (s: any) => void
+    /** opens a conversation at a message the search found */
+    onOpenResult: (s: SessionSummary, hit: SearchHit, query: string) => void
     onBack: () => void
   } = $props()
 
@@ -35,25 +41,49 @@
   let sel = $state(0)
   let list: HTMLDivElement
 
-  const shown = $derived(
-    filter
-      ? sessions.filter((s) => `${s.title} ${s.preview}`.toLowerCase().includes(filter.toLowerCase()))
-      : sessions,
-  )
+  // The same search as the sidebar's in this folder: the open conversations,
+  // the saved ones a page at a time, then the messages that hold the query.
+  const matching = $derived(sessions.filter((s) => matchesFilter(s, filter)))
+  const open = $derived(matching.filter((s) => openFiles.has(s.file)))
+  const saved = $derived(matching.filter((s) => !openFiles.has(s.file)))
+  let limit = $state(PAGE)
+  const messages = new MessageSearch('folder')
+  $effect(() => messages.listen())
+  $effect(() => messages.run(filter, { folder: dir, bucket: '', profile: '', anyProfile: true }))
+
+  type Item =
+    | { kind: 'open' | 'saved'; s: any }
+    | { kind: 'more' }
+    | { kind: 'hit'; s: SessionSummary; hit: SearchHit }
+  // Every row the arrows go through, in the order shown.
+  const items = $derived<Item[]>([
+    ...open.map((s) => ({ kind: 'open' as const, s })),
+    ...saved.slice(0, limit).map((s) => ({ kind: 'saved' as const, s })),
+    ...(saved.length > limit ? [{ kind: 'more' as const }] : []),
+    ...messages.found.flatMap((r) => (r.hits ?? []).map((hit) => ({ kind: 'hit' as const, s: r.session, hit }))),
+  ])
   $effect(() => {
     void filter
     sel = 0
+    limit = PAGE
   })
+
+  function choose(x: Item | undefined) {
+    if (!x) return
+    if (x.kind === 'more') limit += PAGE
+    else if (x.kind === 'hit') onOpenResult(x.s, x.hit, messages.searched)
+    else onOpen(x.s)
+  }
 
   function key(e: KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      if (!shown.length) return
-      sel = (sel + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length
+      if (!items.length) return
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
       queueMicrotask(() => list?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }))
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      if (shown[sel]) onOpen(shown[sel])
+      choose(items[sel])
     } else if (e.key === 'Escape' && canGoBack) {
       e.preventDefault()
       onBack()
@@ -76,27 +106,43 @@
     <div class="section">{t('folder.conversations', { n: sessions.length })}</div>
     <input class="filter" placeholder={t('sidebar.filter')} bind:value={filter} onkeydown={key} use:focus />
     <div class="list" role="listbox" aria-label={t('folder.conversations', { n: sessions.length })} bind:this={list}>
-      {#each shown as s, i (s.file)}
-        <button
-          class="row"
-          class:on={i === sel}
-          role="option"
-          aria-selected={i === sel}
-          tabindex="-1"
-          onmouseenter={() => (sel = i)}
-          onclick={() => onOpen(s)}
-        >
-          <span class="txt">
-            <span class="title ellipsis">{s.title || s.preview}</span>
-            <span class="sub faint ellipsis">
-              {[s.branches > 1 ? t('sidebar.branches', { n: s.branches }) : '', relTime(s.modified), modelName(s.model)].filter(Boolean).join(' · ')}
+      {#each items as x, i (i)}
+        {#if i === 0 && x.kind === 'open'}<div class="group">{t('sidebar.open')}</div>{/if}
+        {#if x.kind === 'saved' && (i === 0 || items[i - 1].kind === 'open')}<div class="group">{t('folder.saved')}</div>{/if}
+        {#if x.kind === 'hit' && (i === 0 || items[i - 1].kind !== 'hit')}
+          <div class="group">{t('sidebar.inMessages')}{#if messages.searching} <Kite size={9} flying />{/if}</div>
+        {/if}
+        {#if x.kind === 'more'}
+          <button class="row more" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
+            {t('search.showMore', { n: saved.length - limit })}
+          </button>
+        {:else if x.kind === 'hit'}
+          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
+            <span class="txt">
+              <span class="title ellipsis">{x.s.title || x.s.preview}</span>
+              <span class="sub faint ellipsis hit"
+                >{#each snippet(x.hit.text, messages.searched, { before: x.hit.before, after: x.hit.after, lead: 30, length: 110 }) as p, j (j)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span
+              >
             </span>
-          </span>
-          {#if openFiles.has(s.file)}<span class="tag">{t('folder.alreadyOpen')}</span>{/if}
-          {#if multiProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
-        </button>
+            {#if multiProfile}<ProfileBadge name={x.s.profile ?? ''} />{/if}
+          </button>
+        {:else}
+          {@const s = x.s}
+          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
+            <span class="txt">
+              <span class="title ellipsis">{s.title || s.preview}</span>
+              <span class="sub faint ellipsis">
+                {[s.branches > 1 ? t('sidebar.branches', { n: s.branches }) : '', relTime(s.modified), modelName(s.model)].filter(Boolean).join(' · ')}
+              </span>
+            </span>
+            {#if x.kind === 'open'}<span class="tag">{t('folder.alreadyOpen')}</span>{/if}
+            {#if multiProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+          </button>
+        {/if}
       {/each}
-      {#if shown.length === 0}<div class="faint none">{t('sidebar.nothing')}</div>{/if}
+      {#if items.length === 0}
+        <div class="faint none">{messages.searching ? t('folder.searching') : t('sidebar.nothing')}</div>
+      {/if}
     </div>
     <div class="hint faint">{t('folder.hint')}</div>
   </div>
@@ -197,6 +243,19 @@
   }
   .none {
     padding: 8px 10px;
+  }
+  .group {
+    margin: 10px 10px 4px;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    color: var(--text-faint);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .more {
+    color: var(--accent-2);
+    font-size: var(--fs-sm);
   }
   .hint {
     margin-top: 10px;

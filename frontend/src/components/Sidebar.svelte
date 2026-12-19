@@ -7,8 +7,9 @@
   import { t as tr } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
-  import { errorText, onSearch, svc, type SearchHit, type SearchResult, type SessionSummary } from '../lib/bridge'
-  import { fold, snippet } from '../lib/search'
+  import { errorText, type SearchHit, type SessionSummary } from '../lib/bridge'
+  import { snippet } from '../lib/search'
+  import { MessageSearch, PAGE, matchesFilter, searchable as canSearch } from '../lib/sessionSearch.svelte'
   import { showProfiles, type Profile } from '../lib/profiles'
   import { progress } from '../lib/todos'
   import Icon from './Icon.svelte'
@@ -142,61 +143,36 @@
   const byProfile = $derived(multi && profileFilter !== null && profiles.some((p) => p.name === profileFilter))
   const byFolder = $derived(scope === 'folder' && !!folder)
   const openFiles = $derived(new Set(tabs.map((t) => t.state?.sessionFile).filter(Boolean)))
-  const shown = $derived(
-    sessions
-      .filter((s) => !openFiles.has(s.file))
-      .filter((s) => !byProfile || (s.profile ?? '') === profileFilter)
-      .filter((s) => !byFolder || samePath(s.cwd, folder) || isInside(s.file, bucket))
-      .filter((s) => {
-        if (!filter) return true
-        const q = filter.toLowerCase()
-        return (s.title + ' ' + s.preview + ' ' + s.cwd).toLowerCase().includes(q)
-      })
-      .slice(0, 60),
-  )
+  const inScope = (s: SessionSummary) => (!byProfile || (s.profile ?? '') === profileFilter) && (!byFolder || samePath(s.cwd, folder) || isInside(s.file, bucket))
+  const listed = $derived(sessions.filter((s) => !openFiles.has(s.file) && inScope(s) && matchesFilter(s, filter)))
+  // A page at a time: past it, the list says how many more there are.
+  let limit = $state(PAGE)
+  $effect(() => {
+    void [filter, scope, profileFilter, folder]
+    limit = PAGE
+  })
+  const shown = $derived(listed.slice(0, limit))
+  /** the folder's conversations are all open in tabs: none other is saved */
+  const allOpen = $derived(byFolder && sessions.some((s) => openFiles.has(s.file) && inScope(s)))
 
   // The filter also searches the messages of every conversation in scope,
   // the far ones included: the Go side reads them a session at a time and
   // sends the results as it finds them.
   const query = $derived(filter.trim())
-  const searchable = $derived(fold(query).length >= 2)
-  let found = $state.raw<SearchResult[]>([])
-  let searching = $state(false)
-  /** the query the results are for */
-  let searched = $state('')
-  let searchId = 0
+  const searchable = $derived(canSearch(query))
+  const messages = new MessageSearch('sidebar')
+  $effect(() => messages.listen())
   $effect(() =>
-    onSearch((b) => {
-      if (b.id !== searchId) return
-      if (b.results?.length) found = [...found, ...b.results].sort((x, y) => x.rank - y.rank)
-      if (b.done) searching = false
-    }),
-  )
-  $effect(() => {
-    const q = query
-    const scope = {
+    messages.run(query, {
       folder: byFolder ? folder : '',
       bucket: byFolder ? bucket : '',
       profile: byProfile ? (profileFilter ?? '') : '',
       anyProfile: !byProfile,
-    }
-    if (!searchable) {
-      searchId++
-      found = []
-      searching = false
-      void svc.CancelSearch()
-      return
-    }
-    // Typing pauses before a search starts; the last results stay until then.
-    searching = true
-    const timer = setTimeout(() => {
-      searchId++
-      found = []
-      searched = q
-      void svc.SearchSessions(searchId, q, scope)
-    }, 250)
-    return () => clearTimeout(timer)
-  })
+    }),
+  )
+  const found = $derived(messages.found)
+  const searching = $derived(messages.searching)
+  const searched = $derived(messages.searched)
 </script>
 
 <nav class="side">
@@ -356,9 +332,14 @@
         {/if}
       </div>
     {/each}
+    {#if listed.length > shown.length}
+      <button class="link more-list" onclick={() => (limit += PAGE)}>{tr('search.showMore', { n: listed.length - shown.length })}</button>
+    {/if}
     {#if shown.length === 0 && !searchable}
       <div class="faint none">
-        {#if byFolder && !filter && !byProfile}
+        {#if byFolder && !filter && !byProfile && allOpen}
+          {tr('sidebar.noOtherInFolder')}
+        {:else if byFolder && !filter && !byProfile}
           {tr('sidebar.noneInFolder')} <button class="link" onclick={() => (scope = 'all')}>{tr('sidebar.showAll')}</button>
         {:else}
           {tr('sidebar.nothing')}
@@ -678,6 +659,10 @@
   }
   .none {
     padding: 8px;
+    font-size: var(--fs-sm);
+  }
+  .more-list {
+    margin: 2px 8px 6px;
     font-size: var(--fs-sm);
   }
   .found-head {
