@@ -66,6 +66,10 @@
     /* Off screen, a message skips layout and paint and keeps its last size, or a guess of it
        (contain-intrinsic-size, set per message). */
     content-visibility: auto;
+    /* That also clips its paint to its box: a few pixels each side, given back by the
+       margin, keep the focus ring of what sits at its edge (the reply's Copy) whole. */
+    padding-inline: 4px;
+    margin-inline: -4px;
   }
   .far {
     white-space: pre-wrap;
