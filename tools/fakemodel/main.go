@@ -21,6 +21,8 @@
 //   - "grep <pattern>" / "glob <pattern>" (at the start): a search in the project
 //   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
 //   - "ask" (at the start): an `ask` call with a question
+//   - "ask form" (at the start): an `ask` call with an HTML form of three radios
+//     named `append`, a name that is also a document property
 //   - "plan" (at the start): a `todo` list made and advanced over three calls,
 //     leaving two tasks open; then "finish the plan" closes them
 //   - "draft a plan" in plan mode (/plan draft a plan): the plan written to
@@ -156,6 +158,19 @@ const diagramAnswer = "Here is the flow.\n\n" +
 	"```svg\n<svg viewBox=\"0 0 120 40\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"20\" cy=\"20\" r=\"14\" fill=\"none\" stroke=\"var(--c1)\" stroke-width=\"3\"/><text x=\"70\" y=\"25\" fill=\"var(--fg)\" font-size=\"12\">pipa</text></svg>\n```\n\n" +
 	":::note Inline image\n<img src=\"" + tinyPNG + "\" alt=\"tiny\" width=\"32\">\n:::\n\n" +
 	"![remote](https://example.com/chart.png)\n"
+
+// askForm is an ask the agent sent, its text replaced: radios named `append`, which DOMPurify in
+// WebKit dropped, and an option with <code> in its text.
+const askForm = `<form>
+<p>What the survey found:</p>
+<ul><li>No <code>flag</code> turns it on.</li></ul>
+<fieldset>
+<legend>How to handle the file?</legend>
+<label><input type="radio" name="append" value="skip_if_file" checked> Turn it on only when there is no file. Whoever has the file goes without, but loses nothing.</label>
+<label><input type="radio" name="append" value="merge"> Pass a temporary file with <code>@&lt;the file&gt;</code> plus the text. Its content is kept, imports and all, but the lookup is copied and may drift in later versions.</label>
+<label><input type="radio" name="append" value="stop"> Stop here, no code.</label>
+</fieldset>
+</form>`
 
 const blocksAnswer = "Here is where things stand.\n\n" +
 	":::warning Breaking change\nThe `parse` function now returns an **error** too.\n:::\n\n" +
@@ -515,6 +530,8 @@ func script(req chatRequest) reply {
 		return reply{tool: m[1], args: map[string]any{"pattern": m[2]}}
 	case readRe.MatchString(text) && offered["read"]:
 		return reply{tool: "read", args: map[string]any{"path": readRe.FindStringSubmatch(text)[1]}}
+	case strings.HasPrefix(lower, "ask form") && offered["ask"]:
+		return reply{tool: "ask", args: map[string]any{"html": askForm}}
 	case strings.HasPrefix(lower, "ask") && offered["ask"]:
 		return reply{tool: "ask", args: map[string]any{"questions": []map[string]any{{
 			"id": "db", "question": "Which database should we use?",

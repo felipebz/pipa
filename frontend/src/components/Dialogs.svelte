@@ -835,6 +835,18 @@
     padding: 3px 0;
     cursor: pointer;
   }
+  /* An option: its control beside one block of text that wraps, whatever inline tags it holds. */
+  .form :global(label.choice) {
+    align-items: flex-start;
+  }
+  .form :global(label.choice > input) {
+    flex: none;
+    margin: calc((1lh - 13px) / 2) 0 0;
+  }
+  .form :global(label.choice > .opt) {
+    flex: 1;
+    min-width: 0;
+  }
   .form :global(input[type='text']),
   .form :global(input[type='number']),
   .form :global(input[type='email']),
