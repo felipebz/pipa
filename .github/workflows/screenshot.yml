@@ -34,6 +34,8 @@ jobs:
     steps:
       # Actions are pinned to full commit SHAs; the tag is in the comment.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -66,6 +68,8 @@ jobs:
         working-directory: frontend
         run: npm run screenshot || npm run screenshot -- -u
 
+      # main takes only signed commits: the commit is made through the API, which signs it as
+      # github-actions[bot]; a commit made here with git would be unsigned and the PR blocked.
       - name: Open or update the pull request
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,12 +78,23 @@ jobs:
             echo "The screenshot did not change."
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -C "$BRANCH"
-          git add docs/screenshot.png
-          git commit -m "docs: update the README screenshot"
-          git push --force origin "$BRANCH"
+          # The branch starts again from this commit of main, so the PR holds one commit.
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$GITHUB_SHA" > /dev/null
+          fi
+          base64 -w0 docs/screenshot.png > "$RUNNER_TEMP/png.b64"
+          jq -n --rawfile png "$RUNNER_TEMP/png.b64" --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$GITHUB_SHA" '{
+            query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+            variables: { input: {
+              branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+              expectedHeadOid: $head,
+              message: { headline: "docs: update the README screenshot" },
+              fileChanges: { additions: [{ path: "docs/screenshot.png", contents: $png }] }
+            } }
+          }' > "$RUNNER_TEMP/commit.json"
+          gh api graphql --input "$RUNNER_TEMP/commit.json" --jq .data.createCommitOnBranch.commit.oid
           if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr create --head "$BRANCH" --base main --title "docs: update the README screenshot" \
               --body "The app looks different from docs/screenshot.png since ${GITHUB_SHA::7}. Taken by the README screenshot workflow."
