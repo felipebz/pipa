@@ -418,10 +418,10 @@ const en = {
 
   // Closing the app
   'close.title': 'Close pipa?',
-  'close.working.one': 'A conversation is still working. Closing stops it, subagents included.',
-  'close.working.other': '{n} conversations are still working. Closing stops them, subagents included.',
+  'close.text': 'Closing pipa loses what is listed below, and it does not come back on the next start.',
   'close.quit': 'Close anyway',
-  'close.stay': 'Keep open',
+  'close.back': 'Go back',
+  'close.discard': 'Quit and discard',
   // Closing a tab
   'closeTab.title': 'Close “{tab}”?',
   'closeTab.reply': 'The reply in progress will be stopped.',
@@ -429,7 +429,7 @@ const en = {
   'closeTab.request': 'The pending request or question will go unanswered.',
   'closeTab.queue': 'The queued messages will be discarded.',
   'closeTab.draft': 'The unsent draft will be discarded.',
-  'closeTab.reopen': 'Ctrl+Shift+T reopens the tab with its draft.',
+  'closeTab.reopen': 'You can recover it with Ctrl+Shift+T until you close pipa.',
   'closeTab.stay': 'Keep open',
   'todo.title': 'Plan',
   'todo.allDone': 'All done',

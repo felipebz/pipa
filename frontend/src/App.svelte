@@ -108,11 +108,12 @@
     openSettings('about')
   }
 
-  // Closing ends every conversation: ask first when one is working or waits for an answer.
+  // Closing the window ends every conversation: ask first when one would lose
+  // something, as closing its tab would.
   function closeRequested() {
     void svc.CloseSeen()
-    const working = tabs.filter((t) => t.working || t.ui.length > 0)
-    if (working.length) closing = working
+    const atRisk = tabs.filter((t) => t.closeRisks.length)
+    if (atRisk.length) closing = atRisk
     else void quit()
   }
 
@@ -1005,10 +1006,10 @@
     {#if closing}
       <ConfirmClose
         title={t('close.title')}
-        text={tn('close.working', closing.length)}
-        items={closing.map((tab) => tab.title)}
-        confirm={t('close.quit')}
-        stay={t('close.stay')}
+        text={t('close.text')}
+        groups={closing.map((tab) => ({ name: tab.title, items: tab.closeRisks.map((r) => t(`closeTab.${r}`)) }))}
+        confirm={t('close.discard')}
+        stay={t('close.back')}
         onConfirm={() => void quit()}
         onCancel={() => (closing = null)}
       />

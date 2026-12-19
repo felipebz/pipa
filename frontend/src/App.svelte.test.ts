@@ -15,7 +15,7 @@ const go = vi.hoisted(() => {
   /** the commands sent to omp, and the replies to some */
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {} }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
   return { overrides, svc, states, sent, replies, emit, searchers }
@@ -36,7 +36,10 @@ vi.mock('./lib/bridge', () => {
     onClosed: off,
     onRestarting: off,
     onRestarted: off,
-    onCloseRequested: off,
+    onCloseRequested: (fn: () => void) => {
+      go.emit.close = fn
+      return () => {}
+    },
     onActivateTab: off,
     onSessionsChanged: off,
     onSearch: (fn: (batch: unknown) => void) => {
@@ -830,6 +833,49 @@ describe('closing a tab', () => {
     await settle()
     expect(confirmBox()).toBeNull()
     expect(closed).toEqual(['tab-1'])
+  })
+
+  describe('closing the window', () => {
+    let quits = 0
+    beforeEach(() => {
+      quits = 0
+      go.overrides.Quit = async () => void quits++
+    })
+    const button = (label: string) => [...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === label)!
+
+    test('a draft in an idle tab asks first, naming the conversation and what it loses', async () => {
+      const ta = await open()
+      type(ta, 'half a thought')
+      go.emit.close()
+      await settle()
+      expect(quits).toBe(0)
+      expect(confirmBox()?.querySelector('.name')?.textContent).toBe('hello')
+      expect(confirmBox()?.textContent).toContain('closeTab.draft')
+      expect(document.activeElement?.textContent).toBe('close.back')
+      button('close.discard').click()
+      await settle()
+      expect(quits).toBe(1)
+    })
+
+    test('going back neither quits nor touches the draft', async () => {
+      const ta = await open()
+      type(ta, 'half a thought')
+      go.emit.close()
+      await settle()
+      button('close.back').click()
+      await settle()
+      expect(confirmBox()).toBeNull()
+      expect(quits).toBe(0)
+      expect(document.querySelector('textarea')!.value).toBe('half a thought')
+    })
+
+    test('with nothing to lose it quits at once', async () => {
+      await open()
+      go.emit.close()
+      await settle()
+      expect(confirmBox()).toBeNull()
+      expect(quits).toBe(1)
+    })
   })
 })
 

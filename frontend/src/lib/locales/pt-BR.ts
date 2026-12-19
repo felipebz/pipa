@@ -402,10 +402,10 @@ const ptBR: Record<Key, string> = {
   'time.now': 'agora',
 
   'close.title': 'Fechar o pipa?',
-  'close.working.one': 'Uma conversa ainda está trabalhando. Fechar interrompe o que ela está fazendo, subagentes incluídos.',
-  'close.working.other': '{n} conversas ainda estão trabalhando. Fechar interrompe o que elas estão fazendo, subagentes incluídos.',
+  'close.text': 'Fechar o pipa perde o que está listado abaixo, e isso não volta na próxima abertura.',
   'close.quit': 'Fechar mesmo assim',
-  'close.stay': 'Manter aberto',
+  'close.back': 'Voltar',
+  'close.discard': 'Sair e descartar',
   // Fechar uma aba
   'closeTab.title': 'Fechar “{tab}”?',
   'closeTab.reply': 'A resposta em andamento será interrompida.',
@@ -413,7 +413,7 @@ const ptBR: Record<Key, string> = {
   'closeTab.request': 'O pedido ou pergunta pendente ficará sem resposta.',
   'closeTab.queue': 'As mensagens na fila serão descartadas.',
   'closeTab.draft': 'O rascunho não enviado será descartado.',
-  'closeTab.reopen': 'Ctrl+Shift+T reabre a aba com o rascunho.',
+  'closeTab.reopen': 'Você pode recuperar com Ctrl+Shift+T até fechar o pipa.',
   'closeTab.stay': 'Manter aberta',
   'todo.title': 'Plano',
   'todo.allDone': 'Tudo concluído',
