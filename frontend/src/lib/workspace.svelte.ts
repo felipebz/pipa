@@ -94,6 +94,7 @@ export class Workspace {
     for (const f of this.pending.get(r.id) ?? []) tab.handle(f)
     this.pending.delete(r.id)
     void tab.approval.load()
+    void tab.loadCommands()
     return tab
   }
 

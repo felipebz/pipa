@@ -3,6 +3,7 @@
   import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
+  import { argumentHint, completion, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import {
     draftFrom,
     insertChip,
@@ -150,15 +151,13 @@
   }
 
   // /btw is pipa's: it opens the side questions panel, and asks what follows it there.
-  const btwCommand = $derived({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
-  const slash = $derived.by(() => {
-    const m = /^\/(\S*)$/.exec(text)
-    if (!m) return []
-    const q = m[1].toLowerCase()
-    return [btwCommand, ...tab.commands.filter((c: any) => c.name !== 'btw')]
-      .filter((c: any) => c.name.toLowerCase().startsWith(q) || (c.aliases ?? []).some((a: string) => a.startsWith(q)))
-      .slice(0, 12)
-  })
+  // The rest is omp's catalog, as it is: nothing hidden or sent elsewhere.
+  const btwCommand = $derived<SlashCommand>({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
+  const catalog = $derived<SlashCommand[]>([btwCommand, ...tab.commands.filter((c: SlashCommand) => c.name !== 'btw')])
+  const slashL = $derived(slashList(text, catalog))
+  const slash = $derived<(SlashCommand | SlashSubcommand)[]>(slashL?.items ?? [])
+  /** the command's input hint, shown after "/name " while nothing follows */
+  const argHint = $derived(slashL?.kind === 'subcommands' ? null : argumentHint(text, catalog))
 
   $effect(() => {
     void slash.length
@@ -411,8 +410,9 @@
     }
   }
 
-  function complete(cmd: any) {
-    setDraft('/' + cmd.name + ' ')
+  function complete(i: number) {
+    if (!slashL) return
+    setDraft(completion(slashL, i))
     ta.focus()
   }
 
@@ -472,15 +472,17 @@
         return
       }
       if (e.key === 'Tab') {
-        complete(slash[sel])
+        complete(sel)
         e.preventDefault()
         return
       }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
-      if (slash.length && text !== '/' + slash[sel].name) {
-        complete(slash[sel])
+      // Enter completes a name being typed; one typed whole, or a command whose subcommands are
+      // only offered (nothing typed after it), is sent as it is.
+      if (slashL && text.trimEnd() !== completion(slashL, sel).trimEnd() && !(slashL.kind === 'subcommands' && text.endsWith(' '))) {
+        complete(sel)
         return
       }
       submit(e.altKey ? 'followUp' : e.ctrlKey ? 'steer' : 'prompt')
@@ -558,12 +560,24 @@
   {/if}
 
   <div class="box" class:busy={tab.phase === 'running'} class:waiting>
-    {#if slash.length}
-      <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={complete} rowClass="cmd">
+    {#if slashL}
+      <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={(c) => complete(slash.indexOf(c))} rowClass="cmd">
         {#snippet row(c)}
           <!-- The syntax on one line, what the command does on its own: the list never scrolls sideways. -->
-          <span class="syntax"><span class="mono">/{c.name}</span>{#if c.input?.hint}<span class="faint mono">{c.input.hint}</span>{/if}</span>
-          {#if c.description}<span class="dim desc">{c.description}</span>{/if}
+          {#if slashL?.kind === 'subcommands'}
+            {@const s = c as SlashSubcommand}
+            <span class="syntax"><span class="mono">/{slashL.command.name} {s.name}</span>{#if s.usage}<span class="faint mono">{s.usage}</span>{/if}</span>
+            {#if s.description}<span class="dim desc">{s.description}</span>{/if}
+          {:else}
+            {@const cmd = c as SlashCommand}
+            <span class="syntax"
+              ><span class="mono">/{cmd.name}</span>{#if cmd.input?.hint}<span class="faint mono">{cmd.input.hint}</span>{/if}{#if cmd.source && cmd.source !== 'builtin'}<span
+                  class="source"
+                  title={t('slash.sourceHint')}>{t(`slash.source.${cmd.source}`)}</span
+                >{/if}</span
+            >
+            {#if cmd.description}<span class="dim desc">{cmd.description}</span>{/if}
+          {/if}
         {/snippet}
       </Suggestions>
     {/if}
@@ -591,6 +605,8 @@
     <div class="input">
       {#if chipParts.length}
         <div class="mirror" bind:this={mirror} aria-hidden="true">{#each chipParts as p, i (i)}{#if p.chip}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
+      {:else if argHint}
+        <div class="mirror" bind:this={mirror} aria-hidden="true">{text}<span class="arg-hint">{argHint}</span></div>
       {/if}
       <textarea
         data-composer
@@ -782,5 +798,18 @@
   .ico {
     display: flex;
     flex: none;
+  }
+  /* Where a command comes from, when it is not omp's own. */
+  .source {
+    align-self: center;
+    font-size: var(--fs-xs);
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-dim);
+  }
+  /* The command's input hint after "/name ", drawn where the argument goes. */
+  .arg-hint {
+    color: var(--text-faint);
   }
 </style>

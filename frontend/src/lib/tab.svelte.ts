@@ -19,6 +19,7 @@ import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './
 import { ApprovalModeState } from './approvalMode.svelte'
 import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
+import type { SlashCommand } from './slash'
 
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
@@ -154,7 +155,10 @@ export class TabState {
   toasts = $state<Toast[]>([])
   /** the subagents this tab's agent started */
   subagents: Subagents
-  commands = $state<any[]>([])
+  /** omp's / commands (get_available_commands), kept current by available_commands_update */
+  commands = $state<SlashCommand[]>([])
+  /** counts the catalogs received, so a read that an update overtook is dropped */
+  private commandsSeq = 0
   closed = $state<string | null>(null)
   /** omp stopped and a restart is under way; reason is empty for a manual one */
   restarting = $state<{ attempt: number; max: number; reason: string } | null>(null)
@@ -390,6 +394,20 @@ export class TabState {
       )
     }
     void this.refresh(true)
+  }
+
+  /**
+   * Reads omp's / commands. An update that arrives meanwhile is newer and
+   * stays; a failed read leaves the list as it was, for the next update.
+   */
+  async loadCommands() {
+    const seq = this.commandsSeq
+    try {
+      const r = (await call(this.id, 'get_available_commands')) as { commands?: SlashCommand[] } | null
+      if (seq === this.commandsSeq && r?.commands) this.commands = r.commands
+    } catch {
+      // The catalog also comes as available_commands_update.
+    }
   }
 
   /** Reads the session's entries: the new ones since the last read, or all of them. */
@@ -808,6 +826,7 @@ export class TabState {
         break
       }
       case 'available_commands_update':
+        this.commandsSeq++
         this.commands = frame.commands ?? []
         break
       case 'command_output':
@@ -984,6 +1003,7 @@ export class TabState {
     this.state = state ?? {}
     this.subagents.clear()
     void this.approval.load()
+    void this.loadCommands()
     await this.loadHistory()
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null

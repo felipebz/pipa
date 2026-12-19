@@ -239,8 +239,8 @@ test('the / list keeps the command chosen with the arrows in view, its descripti
   type(ta, '/')
   await settle()
   const rows = () => [...document.querySelectorAll<HTMLElement>('.slash .srow')]
-  // The list shows the first dozen: the last one is past the edge of its box.
-  expect(rows()).toHaveLength(12)
+  // Every match is listed (/btw and the 30): the last one is past the edge of its box.
+  expect(rows()).toHaveLength(31)
   const first = rows().find((r) => r.querySelector('.syntax')?.textContent === '/cmd00[a|b]')!
   expect(first.querySelector('.desc')?.textContent).toBe('does thing 0')
   const seen: Element[] = []
@@ -248,11 +248,74 @@ test('the / list keeps the command chosen with the arrows in view, its descripti
     seen.push(this)
   })
   key(ta, 'ArrowUp')
-  expect(rows()[11].classList.contains('sel')).toBe(true)
-  expect(seen.at(-1)).toBe(rows()[11])
+  expect(rows()[30].classList.contains('sel')).toBe(true)
+  expect(seen.at(-1)).toBe(rows()[30])
   key(ta, 'ArrowDown')
   expect(seen.at(-1)).toBe(rows()[0])
   spy.mockRestore()
+})
+
+const CATALOG = [
+  { name: 'todo', source: 'builtin', description: 'Manage the todo list', input: { hint: '[edit|copy|start <task>]' } },
+  { name: 'mcp', source: 'builtin', description: 'Manage MCP servers', subcommands: [
+    { name: 'list', description: 'List the servers' },
+    { name: 'add', description: 'Add a server', usage: '<name> [--scope project|user]' },
+    { name: 'reload', description: 'Reload the servers' },
+  ] },
+  { name: 'review-pr', source: 'skill', description: 'Review a pull request' },
+  { name: 'gh:issue', source: 'mcp_prompt', description: 'Open an issue' },
+  { name: 'deploy', source: 'custom', description: 'Ship it' },
+  { name: 'lint', source: 'extension', description: 'Lint the tree' },
+  { name: 'notes', source: 'file', description: 'Project notes' },
+] as const
+
+test('the / list marks where a command comes from when it is not omp\'s own', async () => {
+  tab.commands = structuredClone(CATALOG) as any
+  const ta = await show()
+  type(ta, '/')
+  await settle()
+  const marks = Object.fromEntries([...document.querySelectorAll('.slash .srow')].map((r) => [r.querySelector('.syntax .mono')?.textContent, r.querySelector('.source')?.textContent ?? '']))
+  expect(marks).toMatchObject({ '/todo': '', '/mcp': '', '/btw': '', '/review-pr': 'slash.source.skill', '/gh:issue': 'slash.source.mcp_prompt', '/deploy': 'slash.source.custom', '/lint': 'slash.source.extension', '/notes': 'slash.source.file' })
+})
+
+test('after "/name ", a command\'s subcommands are listed with their usage; Tab completes one, Enter sends what is typed', async () => {
+  tab.commands = structuredClone(CATALOG) as any
+  const ta = await show()
+  const rows = () => [...document.querySelectorAll('.slash .srow')].map((r) => r.textContent?.replace(/\s+/g, ' ').trim())
+  type(ta, '/mc')
+  key(ta, 'Enter')
+  expect(ta.value).toBe('/mcp ')
+  await settle()
+  expect(rows()).toEqual(['/mcp list List the servers', '/mcp add<name> [--scope project|user] Add a server', '/mcp reload Reload the servers'])
+  type(ta, '/mcp re')
+  expect(rows()).toEqual(['/mcp reload Reload the servers'])
+  key(ta, 'Tab')
+  expect(ta.value).toBe('/mcp reload ')
+  expect(document.querySelector('.slash')).toBeNull()
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['/mcp reload'])
+
+  // Only offered, the subcommands do not hold back the command alone.
+  type(ta, '/mcp ')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts.at(-1)).toBe('/mcp')
+})
+
+test('a command\'s input hint shows where its argument goes while the argument is empty', async () => {
+  tab.commands = structuredClone(CATALOG) as any
+  const ta = await show()
+  const hint = () => document.querySelector('.mirror .arg-hint')?.textContent
+  type(ta, '/todo')
+  expect(hint()).toBeUndefined()
+  type(ta, '/todo ')
+  expect(hint()).toBe('[edit|copy|start <task>]')
+  type(ta, '/todo start')
+  expect(hint()).toBeUndefined()
+  // An unknown command has none.
+  type(ta, '/nope ')
+  expect(hint()).toBeUndefined()
 })
 
 const TEXT = { name: 'notes.md', kind: 'text', path: '/home/me/docs/my notes.md', size: 2048, mimeType: '', data: '', error: '' }

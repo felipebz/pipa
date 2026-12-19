@@ -1363,3 +1363,33 @@ describe('plan mode', () => {
     expect(new TabState('tab-3', '/work/proj', { planModeEnabled: true }).goalBlock).toBe('goal.plan')
   })
 })
+
+describe('the / command catalog', () => {
+  const catalog = (...names: string[]) => names.map((name) => ({ name, source: 'builtin' as const }))
+
+  test('is read from omp when the tab opens, and each available_commands_update replaces it', async () => {
+    vi.mocked(call).mockResolvedValueOnce({ commands: catalog('todo', 'jobs') })
+    const tab = new TabState('t', '/w', {})
+    await tab.loadCommands()
+    expect(call).toHaveBeenCalledWith('t', 'get_available_commands')
+    expect(tab.commands.map((c) => c.name)).toEqual(['todo', 'jobs'])
+    // A skill installed: omp sends the whole catalog again.
+    tab.handle({ type: 'available_commands_update', commands: [...catalog('todo', 'jobs'), { name: 'review', source: 'skill' }] })
+    expect(tab.commands.map((c) => [c.name, c.source])).toEqual([['todo', 'builtin'], ['jobs', 'builtin'], ['review', 'skill']])
+  })
+
+  test('an update that arrives while it is read is newer and stays; a failed read keeps the list', async () => {
+    let answer!: (v: unknown) => void
+    vi.mocked(call).mockImplementationOnce(() => new Promise((r) => (answer = r)))
+    const tab = new TabState('t', '/w', {})
+    const read = tab.loadCommands()
+    tab.handle({ type: 'available_commands_update', commands: catalog('new') })
+    answer({ commands: catalog('old') })
+    await read
+    expect(tab.commands.map((c) => c.name)).toEqual(['new'])
+
+    vi.mocked(call).mockRejectedValueOnce(new Error('omp closed'))
+    await tab.loadCommands()
+    expect(tab.commands.map((c) => c.name)).toEqual(['new'])
+  })
+})
