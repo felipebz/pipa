@@ -819,14 +819,19 @@ describe('changes', () => {
   const file = (path: string, stamp: string): ChangedFile => ({ path, status: 'modified', staged: false, unstaged: true, added: 1, deleted: 0, binary: false, stamp })
   const list = (...files: ChangedFile[]): ChangeList => ({ repo: true, root: '/work/proj', prefix: '', files })
 
-  test('what the agent writes from the shell counts as its change; what was there before, or came while it was idle, does not', async () => {
+  test("a file is the agent's tools' when a tool call names it or it changed while one ran; a file saved during the reply outside any tool is set apart", async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
+      const generated = [file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '1')]
       const reads = [
-        list(file('mine.txt', '1')),
-        list(file('fmt.go', '1'), file('mine.txt', '1')),
-        list(file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '1')),
-        list(file('fmt.go', '2'), file('gen.go', '1'), file('mine.txt', '2')),
+        list(file('mine.txt', '1')), // the tab opens
+        list(file('mine.txt', '1')), // the reply starts
+        list(file('mine.txt', '1')), // the bash run starts
+        list(...generated), // it ended: it wrote gen.go and changed fmt.go
+        list(...generated), // the write starts
+        list(...generated, file('notes.md', '1')), // it ended
+        list(...generated, file('notes.md', '1'), file('user.txt', '1')), // the user saved user.txt meanwhile, no tool running
+        list(...generated, file('notes.md', '1'), file('user.txt', '1')), // the reply ends
       ]
       // Only this tab gets the reads: a tab from an earlier test may still read on a real timer.
       vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-changes' ? reads.shift()! : list())) as typeof svc.Changes)
@@ -834,26 +839,59 @@ describe('changes', () => {
       tab.refreshChanges(0)
       await vi.runAllTimersAsync()
 
-      // A turn whose bash run writes gen.go and changes fmt.go, which the user had not touched.
       tab.handle({ type: 'agent_start' })
       await vi.runAllTimersAsync()
-      tab.handle({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
-      tab.handle({ type: 'agent_end', messages: [] })
+      tab.handle({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'go generate ./...' } })
       await vi.runAllTimersAsync()
-      // Guessed from the reads, kept apart from what tool calls name.
-      expect(tab.touched.size).toBe(0)
-      expect([...tab.agentWritten].sort()).toEqual(['fmt.go', 'gen.go'])
-
-      // The user saves mine.txt in an editor and comes back: not the agent's.
-      tab.handle({ type: 'session_settled' })
+      tab.handle({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'tool_execution_start', toolCallId: 'w1', toolName: 'write', args: { path: 'notes.md', content: 'x' } })
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'tool_execution_end', toolCallId: 'w1', toolName: 'write', result: { content: [] } })
+      await vi.runAllTimersAsync()
+      // A focus change reads again while the reply goes on: no tool runs.
       tab.refreshChanges(0)
       await vi.runAllTimersAsync()
-      expect(tab.changes?.files.find((f) => f.path === 'mine.txt')?.stamp).toBe('2')
-      // Everything shows by default; the filter keeps what the agent may have written.
-      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'mine.txt'])
+      tab.handle({ type: 'agent_end', messages: [] })
+      await vi.runAllTimersAsync()
+      expect(reads).toEqual([])
+
+      expect(tab.touched.has('notes.md')).toBe(true)
+      expect(Object.fromEntries(tab.toolWritten)).toMatchObject({ 'fmt.go': 'go generate ./...', 'gen.go': 'go generate ./...' })
+      expect(tab.toolWritten.has('user.txt')).toBe(false)
+      expect([...tab.replyWritten]).toEqual(['user.txt'])
+
+      // Everything shows by default; the filter keeps what the tools name or changed while they ran.
+      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'mine.txt', 'notes.md', 'user.txt'])
+      expect(tab.duringChanges).toEqual([])
       tab.changesTouchedOnly = true
-      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go'])
-      expect([...tab.agentWritten].sort()).toEqual(['fmt.go', 'gen.go'])
+      expect(tab.shownChanges.map((f) => f.path)).toEqual(['fmt.go', 'gen.go', 'notes.md'])
+      expect(tab.duringChanges.map((f) => f.path)).toEqual(['user.txt'])
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
+    }
+  })
+
+  test("a subagent's bash run counts too; a file saved with no reply going on counts for nobody", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const reads = [list(), list(), list(file('out.txt', '1')), list(file('out.txt', '1'), file('mine.txt', '1'))]
+      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-sub' ? reads.shift()! : list())) as typeof svc.Changes)
+      const tab = new TabState('tab-sub', '/work/proj', {})
+      tab.refreshChanges(0)
+      await vi.runAllTimersAsync()
+      const sub = (event: object) => tab.handle({ type: 'subagent_event', payload: { id: 'S1', event } })
+      sub({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'make out' } })
+      await vi.runAllTimersAsync()
+      sub({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'subagent_lifecycle', payload: { id: 'S1', agent: 'task', status: 'completed' } })
+      tab.refreshChanges(0)
+      await vi.runAllTimersAsync()
+      expect(reads).toEqual([])
+      expect(Object.fromEntries(tab.toolWritten)).toEqual({ 'out.txt': 'make out' })
+      expect([...tab.replyWritten]).toEqual([])
     } finally {
       vi.useRealTimers()
       vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)

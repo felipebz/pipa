@@ -12,11 +12,13 @@
 
   /**
    * A row of the list: a file git reports, or, without git, one the agent
-   * changed. touched: a tool call of the agent names it; during: it changed
-   * while the agent worked, which may have been someone else.
+   * changed. touched: a tool call of the agent names it; tool: what ran while
+   * it changed, "" for none; during: it changed during a reply while none of
+   * the agent's tools ran, which may have been someone else.
    */
   interface Row extends ChangedFile {
     touched: boolean
+    tool: string
     during: boolean
   }
 
@@ -34,23 +36,31 @@
         binary: false,
         stamp: '',
         touched: true,
+        tool: '',
         during: false,
         ...counts(lines),
       }))
     }
-    return tab.shownChanges.map((f) => {
-      const touched = tab.touched.has(f.path)
-      return { ...f, touched, during: !touched && tab.agentWritten.has(f.path) }
-    })
+    return tab.shownChanges.map(row)
   })
+  function row(f: ChangedFile): Row {
+    const touched = tab.touched.has(f.path)
+    const tool = touched ? '' : (tab.toolWritten.get(f.path) ?? '')
+    return { ...f, touched, tool, during: !touched && !tool && tab.replyWritten.has(f.path) }
+  }
   const groups = $derived(groupByFolder(rows) as { dir: string; files: Row[] }[])
+  /** with the filter on: the files that changed during a reply outside any tool, apart */
+  const others = $derived(repo ? tab.duringChanges.map(row) : [])
+  const otherGroups = $derived(groupByFolder(others) as { dir: string; files: Row[] }[])
+  /** what the list's patch copies: the files listed, and the others only when chosen */
+  const toCopy = $derived([...rows, ...(tab.changesShowDuring && tab.changesCopyDuring ? others : [])].map((r) => r.path))
 
   /** the file whose diff is open; the tab keeps it */
   let selected = $state<string | null>(untrack(() => tab.view.changesFile))
   $effect(() => {
     tab.view.changesFile = selected
   })
-  const current = $derived(rows.find((r) => r.path === selected))
+  const current = $derived(rows.find((r) => r.path === selected) ?? others.find((r) => r.path === selected))
   // The diff read last, with the file it is of: until the selected file's
   // arrives, the previous one is not shown under its name.
   let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string } | null>(null)
@@ -133,9 +143,9 @@
       <span class="ttl">{t('changes.title')}</span>
       {#if rows.length}<span class="faint small">{rows.length}</span>{/if}
       <span class="spacer"></span>
-      {#if repo && rows.length}
-        <button class="btn ghost small" onclick={() => copyPatch(rows.map((r) => r.path), 'list')} title={t('changes.copyAllHint')}>
-          {copied === 'list' ? t('changes.copied') : tn('changes.copyListed', rows.length)}
+      {#if repo && toCopy.length}
+        <button class="btn ghost small" onclick={() => copyPatch(toCopy, 'list')} title={t('changes.copyAllHint')}>
+          {copied === 'list' ? t('changes.copied') : tn('changes.copyListed', toCopy.length)}
         </button>
       {/if}
       <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
@@ -166,24 +176,43 @@
           {repo && tab.changesTouchedOnly && tab.changes.files.length ? tn('changes.noneTouched', tab.changes.files.length) : t('changes.none')}
         </p>
       {/if}
+      {#snippet fileRow(f: Row)}
+        <button class="file" class:on={f.path === selected} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
+          <span class="st {f.status}" title={t(`changes.status.${f.status}`)}>{STATUS[f.status]}</span>
+          <span class="fname mono ellipsis" class:gone={f.status === 'deleted'}>{name(f.path)}</span>
+          {#if f.during}<span class="during" title={t('changes.during')}>◌</span>
+          {:else if f.tool}<span class="by-tool" title={t('changes.byTool', { tool: f.tool })}>◐</span>
+          {:else if f.touched && repo}<span class="agent" title={t('changes.touched')}>●</span>{/if}
+          <span class="spacer"></span>
+          {#if f.binary}
+            <span class="faint small">{t('changes.binary')}</span>
+          {:else}
+            {#if f.added}<span class="plus mono small">+{f.added}</span>{/if}
+            {#if f.deleted}<span class="minus mono small">−{f.deleted}</span>{/if}
+          {/if}
+        </button>
+      {/snippet}
       {#each groups as g (g.dir)}
         {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
-        {#each g.files as f (f.path)}
-          <button class="file" class:on={f.path === selected} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
-            <span class="st {f.status}" title={t(`changes.status.${f.status}`)}>{STATUS[f.status]}</span>
-            <span class="fname mono ellipsis" class:gone={f.status === 'deleted'}>{name(f.path)}</span>
-            {#if f.during}<span class="during" title={t('changes.during')}>◌</span>
-            {:else if f.touched && repo}<span class="agent" title={t('changes.touched')}>●</span>{/if}
-            <span class="spacer"></span>
-            {#if f.binary}
-              <span class="faint small">{t('changes.binary')}</span>
-            {:else}
-              {#if f.added}<span class="plus mono small">+{f.added}</span>{/if}
-              {#if f.deleted}<span class="minus mono small">−{f.deleted}</span>{/if}
-            {/if}
-          </button>
-        {/each}
+        {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
       {/each}
+      {#if others.length}
+        <button class="link others small" aria-expanded={tab.changesShowDuring} onclick={() => (tab.changesShowDuring = !tab.changesShowDuring)} title={t('changes.during')}>
+          {tab.changesShowDuring ? '▾' : '▸'} {tn('changes.others', others.length)}
+        </button>
+        {#if tab.changesShowDuring}
+          <div class="others-group">
+            <label class="filter small" title={t('changes.copyDuringHint')}>
+              <input type="checkbox" bind:checked={tab.changesCopyDuring} />
+              {t('changes.copyDuring')}
+            </label>
+            {#each otherGroups as g (g.dir)}
+              {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
+              {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
+            {/each}
+          </div>
+        {/if}
+      {/if}
     </div>
   </div>
 
@@ -200,7 +229,8 @@
         </button>
         {#if current.staged && current.unstaged}<span class="faint small">{t('changes.partlyStaged')}</span>{:else if current.staged}<span class="faint small">{t('changes.staged')}</span>{/if}
         <span class="spacer"></span>
-        {#if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>{/if}
+        {#if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>
+        {:else if current.tool}<span class="faint small ellipsis tool-note" title={t('changes.byTool', { tool: current.tool })}>{t('changes.byTool', { tool: current.tool })}</span>{/if}
         {#if repo}
           <button class="btn ghost small" onclick={() => copyPatch([current.path], 'file')} title={t('changes.copyHint')}>
             {copied === 'file' ? t('changes.copied') : t('changes.copyFilePatch')}
@@ -396,6 +426,23 @@
   .agent {
     color: var(--text-dim);
     font-size: calc(8px * var(--ui-scale));
+  }
+  .by-tool {
+    color: var(--text-dim);
+    font-size: var(--fs-xs);
+  }
+  .others {
+    display: block;
+    margin: 8px 0 2px;
+    color: var(--text-dim);
+  }
+  .others-group {
+    border-left: 2px solid var(--border);
+    padding-left: 6px;
+  }
+  .tool-note {
+    min-width: 0;
+    max-width: 40%;
   }
   .during {
     color: var(--warn);

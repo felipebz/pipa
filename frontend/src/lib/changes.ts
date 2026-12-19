@@ -35,6 +35,27 @@ export interface FileGroup {
 /** Tools whose runs change files the agent names. */
 const FILE_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true, apply_patch: true }
 
+/**
+ * Tools that only read: a file that changes while one of them runs is not
+ * put down to it. task is here as its subagents' own runs are watched.
+ */
+export const READ_ONLY_TOOLS: Record<string, true> = {
+  read: true,
+  grep: true,
+  find: true,
+  glob: true,
+  ast_grep: true,
+  lsp: true,
+  web_search: true,
+  fetch: true,
+  ask: true,
+  todo_write: true,
+  task: true,
+  await: true,
+  inspect_image: true,
+  checkpoint: true,
+}
+
 /** A path with forward slashes, without a trailing one. */
 function slashes(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '')

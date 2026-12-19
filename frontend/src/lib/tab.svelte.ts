@@ -9,7 +9,8 @@ import { fromContent, prepareImage, promptParams, type Attachment, type ImageCon
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
-import { repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { READ_ONLY_TOOLS, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { toolSummary } from './tools'
 import { modesOf, parseContextReport, type ContextReport } from './context'
 import { parseResetList, parseUsageReport, usageLimitOf, type ResetAccount, type UsageLimitState, type UsageReport } from './usage'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
@@ -17,9 +18,6 @@ import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './
 import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from './approval'
 import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
-
-/** Tools that may change files: their end reads the repository's changes again. */
-const CHANGING_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true, apply_patch: true, bash: true, eval: true }
 
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
@@ -248,20 +246,34 @@ export class TabState {
   private cancelTodoHide = () => {}
   /** what changed in the tab's git repository; null until first read */
   changes = $state.raw<ChangeList | null>(null)
-  /** the changes panel lists only files the agent changed */
+  /** the changes panel lists only files the agent's tools name or changed while they ran */
   changesTouchedOnly = $state(false)
+  /** with the filter on, the files changed during a reply outside any tool show apart */
+  changesShowDuring = $state(false)
+  /** and the list's patch copies them too: the user chose it */
+  changesCopyDuring = $state(false)
   private changesTimer: ReturnType<typeof setTimeout> | undefined
   /** the pending read follows the agent's work: what changed since the last read is its */
   private changesByAgent = false
   /** numbers the reads, so an older one finishing late is dropped */
   private changesSeq = 0
   /**
-   * Repository paths written while the agent worked, found by comparing reads
-   * before and after: what its shell commands and scripts changed, which no
-   * tool call names. The author is a guess: a file the user saved meanwhile
-   * lands here too. Kept for the tab's life only.
+   * The windows in which a file that changes is put down to a tool: each run
+   * of a tool that may write, the main agent's or a subagent's, by call id.
+   * from: the read started just before it began; to: the last read started
+   * before it ended, null while it runs. A window goes once a read started
+   * after its end is applied.
    */
-  agentWritten = $state.raw<ReadonlySet<string>>(new Set())
+  private toolWindows = new Map<string, { label: string; from: number; to: number | null }>()
+  /**
+   * Repository paths that changed while one of the agent's tools ran, found by
+   * comparing reads: what its shell commands and scripts wrote, which no tool
+   * call names. Each with what ran. The author is still a guess: a file the
+   * user saved meanwhile lands here too. Kept for the tab's life only.
+   */
+  toolWritten = $state.raw<ReadonlyMap<string, string>>(new Map())
+  /** Repository paths that changed during a reply while none of the agent's tools ran: likely not its. */
+  replyWritten = $state.raw<ReadonlySet<string>>(new Set())
 
   /** Repository paths of the files this conversation's edits and writes changed, subagents' included. */
   touched = $derived.by(() => {
@@ -269,10 +281,16 @@ export class TabState {
     return this.changes?.repo ? repoPaths(abs, this.changes, this.cwd) : abs
   })
 
-  /** The changed files the panel and its button show. */
+  /** The changed files the panel lists: with the filter on, those a tool call names or that changed while a tool ran. */
   get shownChanges(): ChangedFile[] {
     const files = this.changes?.files ?? []
-    return this.changesTouchedOnly ? files.filter((f) => this.touched.has(f.path) || this.agentWritten.has(f.path)) : files
+    return this.changesTouchedOnly ? files.filter((f) => this.touched.has(f.path) || this.toolWritten.has(f.path)) : files
+  }
+
+  /** With the filter on, the files it leaves out that changed during a reply, outside any tool. */
+  get duringChanges(): ChangedFile[] {
+    if (!this.changesTouchedOnly) return []
+    return (this.changes?.files ?? []).filter((f) => this.replyWritten.has(f.path) && !this.touched.has(f.path) && !this.toolWritten.has(f.path))
   }
 
   /** the omp profile the tab runs, "" for the default */
@@ -846,11 +864,41 @@ export class TabState {
     }
     if (seq !== this.changesSeq) return
     const before = this.changes
-    if (byAgent && before?.repo && next.repo) {
+    if (before?.repo && next.repo) {
       const written = writtenBetween(before.files, next.files)
-      if (written.length) this.agentWritten = new Set([...this.agentWritten, ...written])
+      const ran = [...new Set([...this.toolWindows.values()].filter((w) => w.from < seq).map((w) => w.label))]
+      if (written.length && ran.length) {
+        const tools = new Map(this.toolWritten)
+        for (const p of written) if (!tools.has(p)) tools.set(p, ran.join(', '))
+        this.toolWritten = tools
+        if (written.some((p) => this.replyWritten.has(p))) this.replyWritten = new Set([...this.replyWritten].filter((p) => !tools.has(p)))
+      } else if (written.length && byAgent) {
+        const reply = written.filter((p) => !this.toolWritten.has(p) && !this.replyWritten.has(p))
+        if (reply.length) this.replyWritten = new Set([...this.replyWritten, ...reply])
+      }
     }
+    for (const [id, w] of this.toolWindows) if (w.to !== null && w.to < seq) this.toolWindows.delete(id)
     this.changes = next
+  }
+
+  /**
+   * A tool that may write starts or ends, in the main agent or a subagent
+   * (scope tells them apart): its start reads first, so what changed before
+   * is not put down to it; its end reads again.
+   */
+  private toolRun(ev: { type?: string; toolCallId?: string; toolName?: string; args?: unknown } | undefined, scope: string) {
+    if (!ev?.toolName || (ev.type !== 'tool_execution_start' && ev.type !== 'tool_execution_end') || READ_ONLY_TOOLS[ev.toolName]) return
+    const id = scope + ev.toolCallId
+    if (ev.type === 'tool_execution_start') {
+      if (this.dormant) return
+      void this.readChanges()
+      const label = truncate((toolSummary(ev.toolName, ev.args) || ev.toolName).replace(/\s+/g, ' '), 60)
+      this.toolWindows.set(id, { label, from: this.changesSeq, to: null })
+    } else {
+      const w = this.toolWindows.get(id)
+      if (w) w.to = this.changesSeq
+      this.refreshChanges(300, true)
+    }
   }
 
   /**
@@ -937,7 +985,8 @@ export class TabState {
     }
     if (ev) this.onAttention(ev)
     if (frame.type === 'agent_start') void this.readChanges()
-    else if (frame.type === 'agent_end' || (frame.type === 'tool_execution_end' && CHANGING_TOOLS[frame.toolName])) this.refreshChanges(300, true)
+    else if (frame.type === 'agent_end') this.refreshChanges(300, true)
+    this.toolRun(frame, '')
     const todos = todoFrame(frame)
     if (todos === 'reload') void this.refresh()
     else if (todos === 'clear') void this.refresh().then(() => this.hideClosedTodos())
@@ -1069,6 +1118,7 @@ export class TabState {
           s = this.subagents[p.id]
         }
         applyEvent(s.transcript, p.event, true)
+        this.toolRun(p.event, `${p.id}/`)
         break
       }
     }

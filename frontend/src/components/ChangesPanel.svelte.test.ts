@@ -5,16 +5,19 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 // FileDiff answers when the test says: each call waits for its file's diff.
 const go = vi.hoisted(() => {
   const pending = new Map<string, (d: { text: string; binary: boolean; tooLarge: boolean }) => void>()
+  /** each patch copied, as the files it holds */
+  const copies: string[][] = []
   const svc = {
     FileDiff: (_tab: string, path: string) => new Promise((resolve) => pending.set(path, resolve)),
     ExistingFiles: async () => [],
+    CopyPatch: async (_tab: string, paths: string[]) => void copies.push(paths),
   }
-  return { pending, svc }
+  return { pending, copies, svc }
 })
 vi.mock('../lib/bridge', () => ({ svc: go.svc, errorText: String }))
 vi.mock('../lib/i18n.svelte', () => ({
-  t: (key: string) => key,
-  tn: (key: string) => key,
+  t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
+  tn: (key: string, n: number) => `${key} ${n}`,
   has: () => false,
   i18n: { locale: 'en' },
 }))
@@ -50,7 +53,9 @@ test('a file chosen next shows nothing of the one before, until its own diff is 
     changes: { repo: true, root: '/w', files },
     shownChanges: files,
     touched: new Set<string>(),
-    agentWritten: new Set<string>(),
+    toolWritten: new Map<string, string>(),
+    replyWritten: new Set<string>(),
+    duringChanges: [],
     transcript: newTranscript(),
     subagents: {},
     working: false,
@@ -93,7 +98,9 @@ test('the file and its diff open come back with the tab', async () => {
     changes: { repo: true, root: '/w', files },
     shownChanges: files,
     touched: new Set<string>(),
-    agentWritten: new Set<string>(),
+    toolWritten: new Map<string, string>(),
+    replyWritten: new Set<string>(),
+    duringChanges: [],
     transcript: newTranscript(),
     subagents: {},
     working: false,
@@ -125,7 +132,9 @@ function noRepoTab(changes: object) {
     changes,
     shownChanges: [],
     touched: new Set<string>(),
-    agentWritten: new Set<string>(),
+    toolWritten: new Map<string, string>(),
+    replyWritten: new Set<string>(),
+    duringChanges: [],
     transcript: newTranscript(),
     subagents: {},
     working: false,
@@ -153,4 +162,64 @@ test('git unavailable and no repository say different things; the first offers i
   flushSync()
   expect(document.querySelector('.git-error')).toBeNull()
   expect(document.querySelector('.note')?.textContent).toBe('changes.noRepo')
+})
+
+test('with the filter on: a file named by a write and one changed during a bash run are listed, the bash one with its command; one changed outside any tool stays apart, and is copied only when chosen', async () => {
+  go.copies.length = 0
+  const files = [file('gen.go'), file('notes.md')]
+  const tab = $state({
+    id: 'tab-1',
+    cwd: '/w',
+    changes: { repo: true, root: '/w', files: [...files, file('user.txt')] },
+    shownChanges: files,
+    duringChanges: [file('user.txt')],
+    touched: new Set(['notes.md']),
+    toolWritten: new Map([['gen.go', 'go generate ./...']]),
+    replyWritten: new Set(['user.txt']),
+    transcript: newTranscript(),
+    subagents: {},
+    working: false,
+    blocked: false,
+    changesTouchedOnly: true,
+    changesShowDuring: false,
+    changesCopyDuring: false,
+    toast: vi.fn(),
+    view: { changesFile: null },
+  })
+  app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+  flushSync()
+  const row = (name: string) => [...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes(name))
+  const copy = () => document.querySelector<HTMLButtonElement>('button[title="changes.copyAllHint"]')!
+  const include = () => document.querySelector<HTMLInputElement>('.others-group input[type="checkbox"]')!
+
+  expect(row('notes.md')?.querySelector('.agent')).not.toBeNull()
+  expect(row('gen.go')?.querySelector('.by-tool')?.getAttribute('title')).toBe('changes.byTool {"tool":"go generate ./..."}')
+  // Outside any tool: not listed, only counted under the list.
+  expect(row('user.txt')).toBeUndefined()
+  const others = document.querySelector<HTMLButtonElement>('.others')!
+  expect(others.textContent).toContain('changes.others 1')
+  expect(copy().textContent?.trim()).toBe('changes.copyListed 2')
+
+  // Shown, it stands apart with its hollow mark, and the patch still leaves it out.
+  others.click()
+  flushSync()
+  expect(document.querySelector('.others-group')?.contains(row('user.txt')!)).toBe(true)
+  expect(row('user.txt')?.querySelector('.during')).not.toBeNull()
+  expect(include().checked).toBe(false)
+  expect(copy().textContent?.trim()).toBe('changes.copyListed 2')
+  // Chosen, the button counts it; left out again, it does not.
+  include().click()
+  flushSync()
+  expect(copy().textContent?.trim()).toBe('changes.copyListed 3')
+  include().click()
+  flushSync()
+  copy().click()
+  await settle()
+  expect(go.copies.at(-1)).toEqual(['gen.go', 'notes.md'])
+
+  include().click()
+  flushSync()
+  copy().click()
+  await settle()
+  expect(go.copies.at(-1)).toEqual(['gen.go', 'notes.md', 'user.txt'])
 })
