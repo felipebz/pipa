@@ -23,11 +23,12 @@
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
+  import Suggestions from './Suggestions.svelte'
   import TodoPanel from './TodoPanel.svelte'
   import GoalBar from './GoalBar.svelte'
   import ComposerBar from './ComposerBar.svelte'
 
-  import { flushSync, tick, untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { prefs } from '../lib/prefs.svelte'
 
   let { tab }: { tab: TabState } = $props()
@@ -38,12 +39,9 @@
   let text = $state(saved.text)
   let ta: HTMLTextAreaElement
   let sel = $state(0)
-  let slashList = $state<HTMLDivElement>()
-  /** Moves the command chosen with the arrows, keeping it in view past the list's edge. */
+  /** Moves the command chosen with the arrows; the list keeps it in view. */
   function moveSel(by: number) {
     sel = (sel + by + slash.length) % slash.length
-    flushSync()
-    slashList?.querySelector('.srow.sel')?.scrollIntoView({ block: 'nearest' })
   }
   let histPos = -1
   /** the draft ↑ left for the history, back when ↓ returns past the newest message */
@@ -561,37 +559,31 @@
 
   <div class="box" class:busy={tab.phase === 'running'} class:waiting>
     {#if slash.length}
-      <div class="slash" bind:this={slashList}>
-        {#each slash as c, i (c.name)}
+      <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={complete} rowClass="cmd">
+        {#snippet row(c)}
           <!-- The syntax on one line, what the command does on its own: the list never scrolls sideways. -->
-          <button class="srow cmd" class:sel={i === sel} onmouseenter={() => (sel = i)} onclick={() => complete(c)}>
-            <span class="syntax"><span class="mono">/{c.name}</span>{#if c.input?.hint}<span class="faint mono">{c.input.hint}</span>{/if}</span>
-            {#if c.description}<span class="dim desc">{c.description}</span>{/if}
-          </button>
-        {/each}
-      </div>
+          <span class="syntax"><span class="mono">/{c.name}</span>{#if c.input?.hint}<span class="faint mono">{c.input.hint}</span>{/if}</span>
+          {#if c.description}<span class="dim desc">{c.description}</span>{/if}
+        {/snippet}
+      </Suggestions>
     {/if}
     {#if mentionOpen}
-      <div class="slash mention" style:left="{popLeft}px" role="listbox" aria-label={t('composer.mentions')}>
-        {#each hits as h, i (h.path)}
+      <Suggestions items={hits} selected={msel} key={(h) => h.path} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox>
+        {#snippet row(h)}
           {@const cut = h.path.lastIndexOf('/') + 1}
-          <button class="srow" class:sel={i === msel} role="option" aria-selected={i === msel} onmouseenter={() => (msel = i)} onmousedown={(e) => e.preventDefault()} onclick={() => chooseMention(h)}>
-            <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
-            <span class="mono ellipsis"><span class="faint">{h.path.slice(0, cut)}</span>{h.path.slice(cut)}{h.dir ? '/' : ''}</span>
-          </button>
-        {/each}
-      </div>
+          <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
+          <span class="mono ellipsis"><span class="faint">{h.path.slice(0, cut)}</span>{h.path.slice(cut)}{h.dir ? '/' : ''}</span>
+        {/snippet}
+      </Suggestions>
     {/if}
     {#if modelOpen}
-      <div class="slash mention" style:left="{popLeft}px" role="listbox" aria-label={t('composer.modelMentions')}>
-        {#each options as o, i (o.selector)}
-          <button class="srow" class:sel={i === msel} role="option" aria-selected={i === msel} onmouseenter={() => (msel = i)} onmousedown={(e) => e.preventDefault()} onclick={() => chooseModel(o)}>
-            <span class="faint ico mono">^</span>
-            <span class="ellipsis">{o.name}</span>
-            <span class="faint mono ellipsis">{o.selector}</span>
-          </button>
-        {/each}
-      </div>
+      <Suggestions items={options} selected={msel} key={(o) => o.selector} onHover={(i) => (msel = i)} onPick={chooseModel} mention left={popLeft} label={t('composer.modelMentions')} listbox>
+        {#snippet row(o)}
+          <span class="faint ico mono">^</span>
+          <span class="ellipsis">{o.name}</span>
+          <span class="faint mono ellipsis">{o.selector}</span>
+        {/snippet}
+      </Suggestions>
     {/if}
     {#if !waiting && (tab.draft.images.length || tab.draft.files.length)}
       <AttachmentStrip {tab} />
@@ -775,38 +767,7 @@
   textarea::placeholder {
     color: var(--text-faint);
   }
-  .slash {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 0;
-    right: 0;
-    background: var(--bg-elev2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 4px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-    z-index: 30;
-    max-height: 320px;
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-  .srow {
-    display: flex;
-    gap: 10px;
-    align-items: baseline;
-    width: 100%;
-    text-align: left;
-    padding: 5px 8px;
-    border-radius: var(--radius);
-  }
-  .srow.sel {
-    background: var(--sel-bg);
-  }
-  .srow.cmd {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 1px;
-  }
+  /* What the suggestion rows show: they are drawn here, in the rows of Suggestions. */
   .syntax {
     display: flex;
     flex-wrap: wrap;
@@ -817,14 +778,6 @@
   .desc {
     font-size: var(--fs-sm);
     overflow-wrap: anywhere;
-  }
-  .mention {
-    right: auto;
-    width: 440px;
-    max-width: 100%;
-  }
-  .mention .srow {
-    align-items: center;
   }
   .ico {
     display: flex;
