@@ -75,6 +75,30 @@
   background: rgba(255, 122, 61, 0.3);
 }
 
+/* omp's magic keywords (lib/magicKeywords.ts), in the composer and in the prompts omp applied them to: a tint, a line under, a faint glow, a color each. */
+.magic {
+  --kw: var(--accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--kw) 13%, transparent);
+  box-shadow:
+    inset 0 -1.5px 0 color-mix(in srgb, var(--kw) 80%, transparent),
+    0 0 10px color-mix(in srgb, var(--kw) 22%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.magic.kw-chillax {
+  --kw: var(--accent-2);
+}
+.magic.kw-orchestrate {
+  --kw: #a78bfa;
+}
+.magic.kw-workflow {
+  --kw: var(--ok);
+}
+.magic.kw-jevify {
+  --kw: #f48fb1;
+}
+
 /* Search in a conversation (SearchBar): boxes over every match, the one shown apart. */
 .search-layer {
   position: absolute;

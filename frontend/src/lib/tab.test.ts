@@ -642,6 +642,19 @@ test('reopen loads the saved transcript', async () => {
   expect(Object.values(tab.transcript.tools).map((r) => `${r.name}:${r.status}`)).toEqual(['write:done', 'edit:done'])
 })
 
+test("a prompt's magic keywords are the ones omp sent a notice for ahead of it, live and reopened", async () => {
+  // jevify is off in the recording's config; the last prompt's word is a file name.
+  for (const name of ['magic-keywords', 'reopen-magic-keywords']) {
+    const tab = await play(name)
+    const prompts = tab.transcript.messages.filter((m) => m.role === 'user').map((m) => [contentText(m.content), m.keywords])
+    expect(prompts, name).toEqual([
+      ['please ultrathink about it, and orchestrate it too; `chillax` stays code', ['ultrathink', 'orchestrate']],
+      ['jevify the list, then workflowz it', ['workflow']],
+      ['no keyword here: ultrathink.md is a file', undefined],
+    ])
+  }
+})
+
 describe('conversation with images', () => {
   test('the prompts carry the recorded images, and the tab shows them', async () => {
     const tab = await play('image')

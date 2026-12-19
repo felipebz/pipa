@@ -15,6 +15,7 @@
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, stamp, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
+  import { MAGIC_KEYWORDS, keywordParts } from '../lib/magicKeywords'
   import { promptParts } from '../lib/prompt'
   import { highlight } from '../lib/markdown'
   import Markdown from './Markdown.svelte'
@@ -59,6 +60,8 @@
   // as chips. The template keeps a prompt's parts on one line: the prompt keeps
   // its white space, so any between tags would show.
   const promptSegments = $derived(userText ? promptParts(userText) : [])
+  // The magic keywords omp applied to this prompt, by the notices it sent ahead of it.
+  const applied = $derived(msg.keywords ? MAGIC_KEYWORDS.filter((k) => msg.keywords!.includes(k.id)) : [])
   const images = $derived(Array.isArray(msg.content) ? msg.content.filter((b: any) => b?.type === 'image') : [])
   /** the copy button's word after a click: copied once on the clipboard, or why it is not */
   let copied = $state<{ ok: boolean; error?: string } | null>(null)
@@ -176,7 +179,7 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class="shots" class:below={!!userText}>
+        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class="shots" class:below={!!userText}>
             {#each images as img, i (i)}
               <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
             {/each}
@@ -369,6 +372,11 @@
     padding: 0 4px;
     border-radius: 3px;
     background: var(--match-bg);
+  }
+  /* A magic keyword omp applied: in its color too, as text the composer cannot color. */
+  .prompt .magic {
+    color: var(--kw);
+    text-shadow: 0 0 8px color-mix(in srgb, var(--kw) 40%, transparent);
   }
   .prompt {
     max-width: 78%;

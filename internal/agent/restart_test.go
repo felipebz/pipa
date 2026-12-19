@@ -270,9 +270,10 @@ func (f *fakeLogins) answer(send func(string), id, value string, cancelled bool)
 }
 
 // fakeConfig answers omp config get and set for tools.approvalMode, and for
-// update.auto and hideThinkingBlock (fakeBoolSetting). The mode in
-// PIPA_FAKE_PROJECT_MODE stands for a project config over the profile's;
-// PIPA_FAKE_OLD_OMP fails as an omp without the settings would.
+// update.auto and hideThinkingBlock (fakeBoolSetting); and config list --json,
+// with jevify off and, in the "work" profile, every magic keyword off. The
+// mode in PIPA_FAKE_PROJECT_MODE stands for a project config over the
+// profile's; PIPA_FAKE_OLD_OMP fails as an omp without the settings would.
 func fakeConfig(dir string, args []string) int {
 	profile := os.Getenv("OMP_PROFILE")
 	cwd, _ := os.Getwd()
@@ -283,6 +284,17 @@ func fakeConfig(dir string, args []string) int {
 	key := ""
 	if len(args) >= 2 {
 		key = args[1]
+	}
+	if len(args) == 2 && args[0] == "list" && args[1] == "--json" {
+		fmt.Printf(`{
+  "hideThinkingBlock": {"value": true, "type": "boolean", "description": ""},
+  "providers.secret": {"redacted": true, "type": "string", "description": ""},
+  "magicKeywords.enabled": {"value": %t, "type": "boolean", "description": ""},
+  "magicKeywords.ultrathink": {"value": true, "type": "boolean", "description": ""},
+  "magicKeywords.jevify": {"value": false, "type": "boolean", "description": ""}
+}
+`, profile != "work")
+		return 0
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == "hideThinkingBlock") {
 		return fakeBoolSetting(dir, profile, key, args)

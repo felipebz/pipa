@@ -322,6 +322,33 @@ test('a command\'s input hint shows where its argument goes while the argument i
   expect(hint()).toBeUndefined()
 })
 
+test('omp\'s magic keywords show under the text as typed, with what each does; not in code, inside a word, after a command omp runs itself, nor when turned off', async () => {
+  // jevify is off in the profile's config.
+  omp.svc.MagicKeywords = async (profile: string) => (profile === 'keywords' ? { enabled: true, jevify: false } : {})
+  tab = new TabState('tab-1', '/work', {}, 'keywords')
+  tab.commands = structuredClone(CATALOG) as any
+  tab.draft.saved = { text: '^fake/model', chips: [{ start: 0, end: 11, selector: 'fake/model' }] }
+  const ta = await show()
+  const marks = () => [...document.querySelectorAll('.mirror mark, .mirror .magic')].map((m) => `${m.tagName === 'MARK' ? 'chip' : m.className.replace(/\s*svelte-\w+/, '')}:${m.textContent}`)
+  const note = () => [...document.querySelectorAll('.magic-note > span')].map((s) => s.textContent)
+
+  // Beside a model chip: both are drawn under the text, where they are.
+  type(ta, '^fake/model, ultrathink!')
+  expect(marks()).toEqual(['chip:^fake/model', 'magic kw-ultrathink:ultrathink'])
+  expect(note()).toEqual(['ultrathink magic.ultrathink'])
+
+  type(ta, 'chillax, then workflowz and jevify; `orchestrate` and ultrathink.ts are not')
+  expect(marks()).toEqual(['magic kw-chillax:chillax', 'magic kw-workflow:workflowz'])
+  expect(note()).toEqual(['chillax magic.chillax', 'workflowz magic.workflow'])
+
+  // A skill or a prompt file sends its text; a command omp runs itself does not.
+  type(ta, '/review-pr ultrathink')
+  expect(marks()).toEqual(['magic kw-ultrathink:ultrathink'])
+  type(ta, '/todo ultrathink')
+  expect(marks()).toEqual([])
+  expect(document.querySelector('.magic-note')).toBeNull()
+})
+
 const TEXT = { name: 'notes.md', kind: 'text', path: '/home/me/docs/my notes.md', size: 2048, mimeType: '', data: '', error: '' }
 const chips = () => [...document.querySelectorAll('.file-chip')].map((c) => [c.querySelector('.fname')?.textContent, c.querySelector('.fsize')?.textContent])
 

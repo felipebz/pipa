@@ -3,7 +3,9 @@
   import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
-  import { argumentHint, codeParts, completion, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
+  import { argumentHint, codeParts, completion, findCommand, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
+  import { keywordRanges, type MagicKeyword } from '../lib/magicKeywords'
+  import { keywordsOn } from '../lib/magicSettings.svelte'
   import {
     draftFrom,
     insertChip,
@@ -289,21 +291,39 @@
     untrack(() => void tick().then(resize))
   })
 
-  // The chips are drawn under the text, so the mirror has the textarea's text.
-  const chipParts = $derived.by(() => {
-    if (!chips.length || chipsText !== text) return []
-    const out: { text: string; chip: boolean }[] = []
+  // omp's magic keywords in the text: what omp would apply on send. A command
+  // omp runs itself sends no prompt; a skill or a prompt file sends its text.
+  const prompting = $derived.by(() => {
+    const name = /^\/(\S+)/.exec(text)?.[1]
+    const c = name ? findCommand(catalog, name) : undefined
+    return !c || c.source === 'skill' || c.source === 'file'
+  })
+  const magic = $derived.by(() => {
+    if (!prompting) return []
+    const placed = chipsText === text ? chips : []
+    return keywordRanges(text, keywordsOn(tab.profile)).filter((r) => !placed.some((c) => r.from < c.end && r.to > c.start))
+  })
+  /** each keyword the text has, once */
+  const magicFound = $derived([...new Set(magic.map((r) => r.keyword))])
+
+  // The chips and the keywords are drawn under the text, so the mirror has the textarea's text.
+  const mirrorParts = $derived.by(() => {
+    const marks: { start: number; end: number; keyword?: MagicKeyword }[] = chipsText === text ? [...chips] : []
+    for (const r of magic) marks.push({ start: r.from, end: r.to, keyword: r.keyword })
+    if (!marks.length) return []
+    marks.sort((a, b) => a.start - b.start)
+    const out: { text: string; chip?: boolean; keyword?: MagicKeyword }[] = []
     let at = 0
-    for (const c of chips) {
-      out.push({ text: text.slice(at, c.start), chip: false }, { text: text.slice(c.start, c.end), chip: true })
-      at = c.end
+    for (const m of marks) {
+      out.push({ text: text.slice(at, m.start) }, { text: text.slice(m.start, m.end), chip: !m.keyword, keyword: m.keyword })
+      at = m.end
     }
-    out.push({ text: text.slice(at) + '\n', chip: false })
+    out.push({ text: text.slice(at) + '\n' })
     return out
   })
 
   $effect(() => {
-    if (chipParts.length) queueMicrotask(resize)
+    if (mirrorParts.length) queueMicrotask(resize)
   })
 
   /** Backspace and Delete take a chip whole; the arrows step over it. */
@@ -606,8 +626,8 @@
       <AttachmentStrip {tab} />
     {/if}
     <div class="input">
-      {#if chipParts.length}
-        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each chipParts as p, i (i)}{#if p.chip}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
+      {#if mirrorParts.length}
+        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
       {:else if argHint}
         <div class="mirror" bind:this={mirror} aria-hidden="true">{text}<span class="arg-hint">{argHint}</span></div>
       {/if}
@@ -638,6 +658,11 @@
           .filter(Boolean)
           .join(' · ')}</span
       >
+    {/if}
+    {#if !waiting && magicFound.length}
+      <div class="magic-note" title={t('magic.onSend')}>
+        {#each magicFound as k (k.id)}<span><span class="magic kw-{k.id}">{k.word}</span> {t(k.hint)}</span>{/each}
+      </div>
     {/if}
     {#if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     {#if !waiting}
@@ -700,6 +725,25 @@
   }
   .box.busy {
     border-color: var(--running);
+  }
+  /* The keywords the text has, with what each does on send. */
+  .magic-note {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 8px 14px 4px 30px;
+    padding-top: 7px;
+    border-top: 1px dashed var(--border);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  /* In the legend the word is only named: its color, no glow, so it does not read as typed text. */
+  .magic-note .magic {
+    color: var(--kw);
+    font-family: var(--mono);
+    background: none;
+    box-shadow: none;
+    margin-right: 4px;
   }
   .keys {
     padding: 0 14px 2px;

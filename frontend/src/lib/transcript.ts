@@ -2,6 +2,7 @@
 // plain objects so they work on Svelte $state proxies and in tests alike.
 
 import { registeredMentions, type ModelMention } from './modelMentions'
+import { noticeKeyword } from './magicKeywords'
 import type { GoalMark } from './goal'
 import type { PlanMark } from './plan'
 
@@ -29,6 +30,8 @@ export interface Msg {
   command?: string
   /** a skill the user invoked (omp's skill-prompt message): its name */
   skill?: string
+  /** a prompt's magic keywords omp applied: the ids of the notices it sent ahead of it */
+  keywords?: string[]
 }
 
 /** A divider's facts. */
@@ -145,13 +148,24 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
 
 function upsert(t: Transcript, key: string, m: any, streaming: boolean) {
   const msg = fromMessage(key, m, streaming)
-  const i = t.index[key]
-  if (i == null) {
-    t.index[key] = t.messages.length
+  const i = t.index[key] ?? t.messages.length
+  if (msg.role === 'user') msg.keywords = appliedKeywords(t, i)
+  if (i === t.messages.length) {
+    t.index[key] = i
     t.messages.push(msg)
   } else {
     t.messages[i] = msg
   }
+}
+
+/** The keywords omp applied to the prompt at i: the notices among the hidden messages just ahead of it. */
+function appliedKeywords(t: Transcript, i: number): string[] | undefined {
+  const ids: string[] = []
+  for (let j = i - 1; j >= 0 && t.messages[j].role === 'custom' && t.messages[j].display === false; j--) {
+    const k = noticeKeyword(t.messages[j].customType)
+    if (k) ids.unshift(k.id)
+  }
+  return ids.length ? ids : undefined
 }
 
 /** Records the tool calls of an assistant message so cards can show args before execution starts. */

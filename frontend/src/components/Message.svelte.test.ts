@@ -189,3 +189,18 @@ test('a skill the user invoked shows as "Skill: <name>", folded, not as a notice
   expect(d.querySelector('summary')?.textContent).toBe('message.skill')
   expect(d.hasAttribute('open')).toBe(false)
 })
+
+test('a prompt marks the magic keywords omp applied to it, where they stand as prose; not one it sent no notice for', () => {
+  const text = 'ultrathink this; `ultrathink` is code and chillax was off'
+  const shown = (keywords?: string[]) => {
+    const msg: Msg = { key: 'u1', role: 'user', attribution: 'user', streaming: false, content: [{ type: 'text', text }], keywords }
+    app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
+    flushSync()
+    const out = [document.querySelector('.prompt')!.textContent, ...[...document.querySelectorAll('.prompt .magic')].map((m) => `${m.textContent} ${m.getAttribute('title')}`)]
+    unmount(app)
+    app = null
+    return out
+  }
+  expect(shown(['ultrathink'])).toEqual(['ultrathink this; ultrathink is code and chillax was off', 'ultrathink magic.applied'])
+  expect(shown()).toEqual(['ultrathink this; ultrathink is code and chillax was off'])
+})
