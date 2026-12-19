@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
-  import { t } from '../lib/i18n.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText } from '../lib/bridge'
   import { openSettings } from '../lib/settings.svelte'
   import { layer } from '../lib/layers'
@@ -15,6 +15,14 @@
   let loading = $state(true)
   let input: HTMLInputElement
   let seq = 0
+  /** the row whose roles all show, after its "+N roles" */
+  let expanded = $state<string | null>(null)
+
+  /** The roles a row holds: the one it is listed for and the default first, the rest after. */
+  function rolesOf(row: any): { role: string; label?: string }[] {
+    const rank = (r: { role: string }) => (r.role === row.role ? 0 : r.role === 'default' ? 1 : 2)
+    return [...(row.roles ?? [])].sort((a, b) => rank(a) - rank(b))
+  }
 
   async function load(q: string) {
     const mine = ++seq
@@ -85,16 +93,36 @@
       <div class="msg faint">{t('models.none')}</div>
     {/if}
     {#each rows as row, i (row.provider + '/' + row.id + (row.role ?? ''))}
+      {@const roles = rolesOf(row)}
+      {@const key = row.provider + '/' + row.id + (row.role ?? '')}
+      {@const shown = expanded === key ? roles : roles.slice(0, 2)}
       {#if recent > 0 && i === recent}<div class="sep"></div>{/if}
-      <button class="row" class:sel={i === sel} onmouseenter={() => (sel = i)} onclick={() => pick(row)}>
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => pick(row)}>
         <span class="check">{row.current ? '●' : ''}</span>
-        <span class="nm ellipsis">{row.role ? `@${row.role}` : row.name || row.id}</span>
-        <span class="prov faint mono ellipsis">{row.provider}/{row.id}</span>
-        {#each row.roles ?? [] as r (r.role)}
-          <span class="role">{r.label || r.role}</span>
-        {/each}
-        {#if row.overContext}<span class="warn">{t('models.overContext')}</span>{/if}
-      </button>
+        <div class="txt">
+          <!-- The model has its line: the roles never push it into the ellipsis. -->
+          <div class="line">
+            <span class="nm">{row.role ? `@${row.role}` : row.name || row.id}</span>
+            <span class="prov faint mono">{row.provider}/{row.id}</span>
+          </div>
+          {#if roles.length || row.overContext}
+            <div class="line roles">
+              {#each shown as r (r.role)}<span class="role">{r.label || r.role}</span>{/each}
+              {#if roles.length > shown.length}
+                <button
+                  class="more faint"
+                  onclick={(e) => {
+                    e.stopPropagation()
+                    expanded = key
+                  }}>{tn('models.moreRoles', roles.length - shown.length)}</button
+                >
+              {/if}
+              {#if row.overContext}<span class="warn">{t('models.overContext')}</span>{/if}
+            </div>
+          {/if}
+        </div>
+      </div>
     {/each}
   </div>
 </div>
@@ -133,29 +161,53 @@
   }
   .row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     width: 100%;
     padding: 6px 8px;
     border-radius: var(--radius);
     text-align: left;
+    cursor: pointer;
   }
   .row.sel {
     background: var(--bg-active);
   }
   .check {
     width: 10px;
+    flex: none;
     color: var(--accent);
     font-size: 9px;
+    line-height: 1.6;
   }
-  .nm {
-    flex: none;
-    max-width: 45%;
+  .txt {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+  }
+  .line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    min-width: 0;
   }
   .prov {
-    flex: 1;
-    min-width: 0;
     font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
+  }
+  .roles {
+    gap: 4px;
+  }
+  .more {
+    font-size: var(--fs-xs);
+    padding: 1px 4px;
+    border-radius: var(--radius);
+  }
+  .more:hover {
+    color: var(--text);
+    background: var(--bg-hover);
   }
   .role {
     font-size: var(--fs-xs);

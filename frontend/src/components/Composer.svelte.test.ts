@@ -174,3 +174,25 @@ test('a pending request: nothing looks busy, the plan folds to its current step 
   expect(document.querySelector('.todos.open')).not.toBeNull()
   expect(document.querySelector('.box.busy')).not.toBeNull()
 })
+
+test('the / list keeps the command chosen with the arrows in view, its description on a line of its own', async () => {
+  tab.commands = Array.from({ length: 30 }, (_, i) => ({ name: `cmd${String(i).padStart(2, '0')}`, description: `does thing ${i}`, input: { hint: '[a|b]' } }))
+  const ta = await show()
+  type(ta, '/')
+  await settle()
+  const rows = () => [...document.querySelectorAll<HTMLElement>('.slash .srow')]
+  // The list shows the first dozen: the last one is past the edge of its box.
+  expect(rows()).toHaveLength(12)
+  const first = rows().find((r) => r.querySelector('.syntax')?.textContent === '/cmd00[a|b]')!
+  expect(first.querySelector('.desc')?.textContent).toBe('does thing 0')
+  const seen: Element[] = []
+  const spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+    seen.push(this)
+  })
+  key(ta, 'ArrowUp')
+  expect(rows()[11].classList.contains('sel')).toBe(true)
+  expect(seen.at(-1)).toBe(rows()[11])
+  key(ta, 'ArrowDown')
+  expect(seen.at(-1)).toBe(rows()[0])
+  spy.mockRestore()
+})

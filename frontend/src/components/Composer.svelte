@@ -29,7 +29,7 @@
   import ContextMenu from './ContextMenu.svelte'
   import { layer } from '../lib/layers'
 
-  import { tick, untrack } from 'svelte'
+  import { flushSync, tick, untrack } from 'svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -44,6 +44,13 @@
   let showContext = $state(false)
   let levels = $state<string[]>([])
   let sel = $state(0)
+  let slashList = $state<HTMLDivElement>()
+  /** Moves the command chosen with the arrows, keeping it in view past the list's edge. */
+  function moveSel(by: number) {
+    sel = (sel + by + slash.length) % slash.length
+    flushSync()
+    slashList?.querySelector('.srow.sel')?.scrollIntoView({ block: 'nearest' })
+  }
   let histPos = -1
   /** the draft ↑ left for the history, back when ↓ returns past the newest message */
   let parked: { text: string; chips: ModelChip[]; start: number; end: number; dir: 'forward' | 'backward' | 'none' } | null = null
@@ -439,12 +446,12 @@
     if (chipKey(e)) return
     if (slash.length) {
       if (e.key === 'ArrowDown') {
-        sel = (sel + 1) % slash.length
+        moveSel(1)
         e.preventDefault()
         return
       }
       if (e.key === 'ArrowUp') {
-        sel = (sel - 1 + slash.length) % slash.length
+        moveSel(-1)
         e.preventDefault()
         return
       }
@@ -570,12 +577,12 @@
 
   <div class="box" class:busy={tab.phase === 'running'}>
     {#if slash.length}
-      <div class="slash">
+      <div class="slash" bind:this={slashList}>
         {#each slash as c, i (c.name)}
-          <button class="srow" class:sel={i === sel} onmouseenter={() => (sel = i)} onclick={() => complete(c)}>
-            <span class="mono">/{c.name}</span>
-            {#if c.input?.hint}<span class="faint mono">{c.input.hint}</span>{/if}
-            <span class="dim ellipsis">{c.description ?? ''}</span>
+          <!-- The syntax on one line, what the command does on its own: the list never scrolls sideways. -->
+          <button class="srow cmd" class:sel={i === sel} onmouseenter={() => (sel = i)} onclick={() => complete(c)}>
+            <span class="syntax"><span class="mono">/{c.name}</span>{#if c.input?.hint}<span class="faint mono">{c.input.hint}</span>{/if}</span>
+            {#if c.description}<span class="dim desc">{c.description}</span>{/if}
           </button>
         {/each}
       </div>
@@ -712,7 +719,7 @@
             aria-expanded={showContext}
           >
             <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
-            <span class="faint">{tab.contextRunning ? '…' : `${Math.round(ctxPct)}%`}</span>
+            <span class="faint ctxlabel">{tab.contextRunning ? `${t('context.title')} …` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
           </button>
           {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
         </div>
@@ -992,6 +999,7 @@
     z-index: 30;
     max-height: 320px;
     overflow-y: auto;
+    overflow-x: hidden;
   }
   .srow {
     display: flex;
@@ -1004,6 +1012,22 @@
   }
   .srow.sel {
     background: var(--bg-active);
+  }
+  .srow.cmd {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+  }
+  .syntax {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .desc {
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
   .mention {
     right: auto;

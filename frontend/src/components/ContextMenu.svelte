@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
-  import { t } from '../lib/i18n.svelte'
+  import { has, t } from '../lib/i18n.svelte'
   import { tokens } from '../lib/format'
   import { commandLine, modesOf, type ContextMode } from '../lib/context'
   import { markKind } from '../lib/transcript'
@@ -27,7 +27,8 @@
   const handoff = $derived(modesOf(tab.commands, 'handoff') !== null)
   const block = $derived(tab.contextBlock)
 
-  let showModes = $state(false)
+  /** the action whose modes show, after its ▾ */
+  let showModes = $state<'compact' | 'shake' | null>(null)
   /** the compact mode, or the handoff, whose focus field is open */
   let focusing = $state<{ command: 'compact' | 'handoff'; mode?: string } | null>(null)
   let focus = $state('')
@@ -56,6 +57,17 @@
   function openUsage() {
     tab.sideRequest = 'usage'
     onClose()
+  }
+
+  /** A mode in words: ours for the shake modes pipa knows, else omp's description, else its name. */
+  function effect(command: string, m: ContextMode): string {
+    const key = `context.mode.${command}.${m.name}`
+    return has(key) ? t(key) : m.description || m.name
+  }
+
+  function toggleModes(which: 'compact' | 'shake') {
+    showModes = showModes === which ? null : which
+    focusing = null
   }
 
   function focusKey(e: KeyboardEvent) {
@@ -112,30 +124,26 @@
   {/if}
   {#if block}<div class="block faint">{block}</div>{/if}
 
-  {#if tab.hasUsage()}
-    <div class="section">
-      <div class="row">
-        <button class="btn" onclick={openUsage}>{t('usage.open')}…</button>
-      </div>
-      <div class="hint faint">{t('usage.openHint')}</div>
-    </div>
-  {/if}
-
-  {#if compactModes}
-    <div class="section">
-      <div class="row">
-        <button class="btn primary" disabled={!!block} title={block ?? t('context.compactHint')} onclick={() => run('compact')}>{t('context.compact')}</button>
+  <!-- One line per action, clickable whole: its known name, what it does, the command it runs. -->
+  <div class="actions">
+    {#if compactModes}
+      <div class="action">
+        <button class="act" disabled={!!block} title={block ?? undefined} onclick={() => run('compact')}>
+          <span class="name">{t('context.compact')}</span>
+          <span class="desc faint">{t('context.compactHint')}</span>
+          <span class="cmd faint mono">/compact</span>
+        </button>
         {#if compactModes.length}
-          <button class="link faint" onclick={() => (showModes = !showModes)} aria-expanded={showModes}>{t('context.modes')} {showModes ? '▴' : '▾'}</button>
+          <button class="more" onclick={() => toggleModes('compact')} aria-expanded={showModes === 'compact'} aria-label={t('context.modes')} title={t('context.modes')}>{showModes === 'compact' ? '▴' : '▾'}</button>
         {/if}
       </div>
-      <div class="hint faint">{t('context.compactHint')}</div>
-      {#if showModes}
+      {#if showModes === 'compact'}
         <div class="modes">
           {#each compactModes as m (m.name)}
+            <!-- The mode's name, the one /compact takes; omp's long description on one line, whole in the tooltip. -->
             <button class="mode" disabled={!!block} title={block ?? m.description} onclick={() => pick(m)}>
-              <span class="mono">{m.name}</span>
-              {#if m.description}<span class="faint">{m.description}</span>{/if}
+              <span class="name">{m.name}</span>
+              {#if m.description}<span class="desc faint">{m.description}</span>{/if}
             </button>
             {#if focusing?.command === 'compact' && focusing.mode === m.name}
               <div class="focus">
@@ -146,52 +154,72 @@
           {/each}
         </div>
       {/if}
-    </div>
-  {/if}
+    {/if}
 
-  {#if shakeModes}
-    <div class="section">
-      <div class="row">
-        <span class="name">{t('context.shake')}</span>
-        {#each shakeModes.length ? shakeModes : [{ name: '', description: undefined }] as m (m.name)}
-          <button class="btn" disabled={!!block} title={block ?? m.description} onclick={() => run('shake', m.name || undefined)}>{m.name || t('context.run')}</button>
-        {/each}
-      </div>
-      <div class="hint faint">{t('context.shakeHint')}</div>
-    </div>
-  {/if}
-
-  {#if handoff}
-    <div class="section">
-      <div class="row">
-        <span class="name">{t('context.handoff')}</span>
-        {#if focusing?.command === 'handoff'}
-          <div class="focus grow">
-            <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} use:autofocus />
-            <button class="btn" disabled={!!block} onclick={() => run('handoff', undefined, focus)}>{t('context.run')}</button>
-          </div>
-        {:else}
-          <button class="btn" disabled={!!block} title={block ?? t('context.handoffHint')} onclick={() => ((focusing = { command: 'handoff' }), (focus = ''))}>{t('context.handoff')}…</button>
+    {#if shakeModes}
+      <div class="action">
+        <button class="act" disabled={!!block} title={block ?? undefined} onclick={() => run('shake')}>
+          <span class="name">{t('context.shake')}</span>
+          <span class="desc faint">{t('context.shakeHint')}</span>
+          <span class="cmd faint mono">/shake</span>
+        </button>
+        {#if shakeModes.length}
+          <button class="more" onclick={() => toggleModes('shake')} aria-expanded={showModes === 'shake'} aria-label={t('context.modes')} title={t('context.modes')}>{showModes === 'shake' ? '▴' : '▾'}</button>
         {/if}
       </div>
-      <div class="hint faint">{t('context.handoffHint')}</div>
-    </div>
-  {/if}
+      {#if showModes === 'shake'}
+        <div class="modes">
+          {#each shakeModes as m (m.name)}
+            <button class="mode" disabled={!!block} title={block ?? m.description} onclick={() => run('shake', m.name)}>{effect('shake', m)}</button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
 
-  <div class="section">
+    {#if handoff}
+      <div class="action">
+        <button class="act" disabled={!!block} title={block ?? undefined} onclick={() => ((focusing = { command: 'handoff' }), (focus = ''), (showModes = null))}>
+          <span class="name">{t('context.handoff')}</span>
+          <span class="desc faint">{t('context.handoffHint')}</span>
+          <span class="cmd faint mono">/handoff</span>
+        </button>
+      </div>
+      {#if focusing?.command === 'handoff'}
+        <div class="focus">
+          <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} use:autofocus />
+          <button class="btn" disabled={!!block} onclick={() => run('handoff', undefined, focus)}>{t('context.run')}</button>
+        </div>
+      {/if}
+    {/if}
+
     {#if confirmClear}
-      <div class="confirm">{t('context.clearConfirm')}</div>
-      <div class="row end">
-        <button class="btn" onclick={() => (confirmClear = false)}>{t('context.cancel')}</button>
-        <button class="btn danger" disabled={!!block} title={block ?? undefined} onclick={clear}>{t('context.clear')}</button>
+      <div class="confirm">
+        <div>{t('context.clearConfirm')}</div>
+        <div class="row end">
+          <button class="btn" onclick={() => (confirmClear = false)}>{t('context.cancel')}</button>
+          <button class="btn danger" disabled={!!block} title={block ?? undefined} onclick={clear}>{t('context.clearNow')}</button>
+        </div>
       </div>
     {:else}
-      <div class="row">
-        <button class="btn" disabled={!!block} title={block ?? t('context.clearHint')} onclick={() => (confirmClear = true)}>{t('context.clear')}…</button>
+      <div class="action">
+        <button class="act" disabled={!!block} title={block ?? undefined} onclick={() => (confirmClear = true)}>
+          <span class="name">{t('context.clear')}…</span>
+          <span class="desc faint">{t('context.clearHint')}</span>
+        </button>
       </div>
-      <div class="hint faint">{t('context.clearHint')}</div>
     {/if}
   </div>
+
+  {#if tab.hasUsage()}
+    <!-- The account's usage is not the context's: last, apart. -->
+    <div class="actions apart">
+      <div class="action">
+        <button class="act" title={t('usage.openHint')} onclick={openUsage}>
+          <span class="name">{t('usage.open')}…</span>
+        </button>
+      </div>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -210,7 +238,9 @@
     width: 360px;
     max-width: calc(100vw - 24px);
     max-height: 70vh;
-    overflow: auto;
+    /* The scrollbar's room always kept (its track is clear): WebKit leaves the content
+       narrowed after a list of modes opens and closes, when the bar comes and goes. */
+    overflow: hidden scroll;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -301,27 +331,71 @@
     background: var(--bg);
     border-radius: var(--radius);
   }
-  .section {
-    padding: 10px 12px;
+  .actions {
+    padding: 4px;
     border-top: 1px solid var(--border);
+  }
+  .action {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+  }
+  .act {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 8px;
+    padding: 6px 8px;
+    text-align: left;
+    border-radius: var(--radius);
+  }
+  .act:hover:not(:disabled),
+  .more:hover,
+  .mode:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .act:disabled,
+  .mode:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .name {
+    color: var(--text);
+  }
+  /* Under the name and the command, the whole width: one line where it fits. */
+  .desc {
+    grid-column: 1 / -1;
+    font-size: var(--fs-xs);
+  }
+  /* omp's descriptions of its modes run long: one line, whole in the tooltip. */
+  .mode .desc {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The command omp runs, for those who know it by that name: beside the name. */
+  .cmd {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: var(--fs-xs);
+  }
+  .more {
+    flex: none;
+    width: 26px;
+    border-radius: var(--radius);
+    color: var(--text-dim);
   }
   .row {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
   }
   .row.end {
     justify-content: flex-end;
     margin-top: 8px;
-  }
-  .name {
-    min-width: 64px;
-    color: var(--text);
-  }
-  .hint {
-    margin-top: 4px;
-    font-size: var(--fs-xs);
   }
   .btn {
     height: 26px;
@@ -335,47 +409,28 @@
   .btn.danger:not(:disabled) {
     color: var(--err);
   }
-  .link {
-    font-size: var(--fs-xs);
-    padding: 2px 4px;
-  }
-  .link:hover {
-    color: var(--text);
-  }
   .modes {
-    margin-top: 8px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
+    margin: 0 0 4px 12px;
   }
   .mode {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    width: 100%;
+    align-items: baseline;
+    gap: 10px;
+    min-width: 0;
     padding: 5px 8px;
     text-align: left;
     border-radius: var(--radius);
   }
-  .mode:hover:not(:disabled) {
-    background: var(--bg-hover);
-  }
-  .mode:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-  .mode .faint {
-    font-size: var(--fs-xs);
+  .mode .name {
+    flex: none;
   }
   .focus {
     display: flex;
     gap: 6px;
-    margin: 2px 0 6px 8px;
-  }
-  .focus.grow {
-    flex: 1;
-    margin: 0;
+    margin: 2px 0 6px 12px;
   }
   .focus input {
     flex: 1;
@@ -388,6 +443,7 @@
     color: var(--text);
   }
   .confirm {
+    padding: 6px 8px;
     line-height: 1.5;
   }
 </style>
