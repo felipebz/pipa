@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -618,102 +617,6 @@ func ompCandidates() []string {
 	out = append(out, filepath.Join(home, ".bun", "bin", "omp.exe"))
 	if dir := os.Getenv("APPDATA"); dir != "" {
 		out = append(out, filepath.Join(dir, "npm", "omp.cmd"))
-	}
-	return out
-}
-
-// persisted is the small amount of state kept between runs.
-type persisted struct {
-	mu     sync.Mutex
-	path   string
-	Recent []string `json:"recent"`
-	// Profiles maps a folder to the named profile last used there.
-	Profiles map[string]string `json:"profiles,omitempty"`
-	// Notify is nil until the notification settings are first changed.
-	Notify *NotifySettings `json:"notify,omitempty"`
-	// Window is nil until the window is first closed.
-	Window *windowSize `json:"window,omitempty"`
-	// ReopenTabs is nil until the option is first changed: on by default.
-	ReopenTabs *bool `json:"reopenTabs,omitempty"`
-	// Editor is nil until an editor is chosen: the first one found in PATH.
-	Editor *EditorChoice `json:"editor,omitempty"`
-	// OmpUpdate is the last omp update check (update.go), nil before the first.
-	OmpUpdate *agent.UpdateCheck `json:"ompUpdate,omitempty"`
-	// OmpPath is the omp executable located in pipa, "" to look for one.
-	OmpPath string `json:"ompPath,omitempty"`
-	// UIScale and CodeScale are percents, 0 until first changed: 100.
-	UIScale   int `json:"uiScale,omitempty"`
-	CodeScale int `json:"codeScale,omitempty"`
-	// SessionApprovals maps a session file to the approval mode chosen in its
-	// tab (approvals.go); a session that follows its profile's has none.
-	SessionApprovals map[string]string `json:"sessionApprovals,omitempty"`
-}
-
-func loadPersisted() *persisted {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return &persisted{}
-	}
-	p := &persisted{path: filepath.Join(dir, "pipa", "state.json")}
-	b, err := os.ReadFile(p.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		// First run after the rename from omp-gui: carry the recent projects over.
-		// The next addRecent writes them to the new path.
-		b, err = os.ReadFile(filepath.Join(dir, "omp-gui", "state.json"))
-	}
-	if err == nil {
-		_ = json.Unmarshal(b, p)
-	}
-	if p.pruneSessionApprovals() {
-		p.save()
-	}
-	return p
-}
-
-func (p *persisted) addRecent(dir, profile string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.Recent = slices.DeleteFunc(p.Recent, func(d string) bool { return d == dir })
-	p.Recent = append([]string{dir}, p.Recent...)
-	if len(p.Recent) > 15 {
-		p.Recent = p.Recent[:15]
-	}
-	if profile == "" {
-		delete(p.Profiles, dir)
-	} else {
-		if p.Profiles == nil {
-			p.Profiles = map[string]string{}
-		}
-		p.Profiles[dir] = profile
-	}
-	p.save()
-}
-
-// save writes the state; the caller holds mu.
-func (p *persisted) save() {
-	if p.path == "" {
-		return
-	}
-	if b, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = os.MkdirAll(filepath.Dir(p.path), 0o755)
-		_ = os.WriteFile(p.path, b, 0o644)
-	}
-}
-
-func (p *persisted) profile(dir string) string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.Profiles[dir]
-}
-
-func (p *persisted) recent() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	out := make([]string, 0, len(p.Recent))
-	for _, d := range p.Recent {
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
-			out = append(out, d)
-		}
 	}
 	return out
 }
