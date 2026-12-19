@@ -104,7 +104,50 @@
       }
     },
   }
+
+  // Tab groups (:::tabs): the tab picked in each, by the group's place in the reply, so a
+  // reply still streaming (its HTML replaced on every token) keeps them as they were.
+  const picked = new Map<number, number>()
+  const tabGroups = () => [...root.querySelectorAll<HTMLElement>('[data-tabs]')]
+  function pickTab(group: HTMLElement, i: number) {
+    const tabs = group.querySelectorAll<HTMLElement>(':scope > .tablist > [role="tab"]')
+    if (!tabs[i]) return
+    tabs.forEach((tab, j) => {
+      tab.setAttribute('aria-selected', String(j === i))
+      tab.tabIndex = j === i ? 0 : -1
+    })
+    group.querySelectorAll<HTMLElement>(':scope > [role="tabpanel"]').forEach((p, j) => (p.hidden = j !== i))
+  }
+  $effect(() => {
+    if (!html.includes('data-tabs') || !picked.size) return
+    const groups = tabGroups()
+    for (const [g, i] of picked) if (groups[g]) pickTab(groups[g], i)
+  })
+  /** Picks tab i of the group `tab` is in, and focuses it when asked (the arrows move the focus with the choice). */
+  function choose(tab: HTMLElement, i: number, focus: boolean) {
+    const group = tab.closest<HTMLElement>('[data-tabs]')!
+    const tabs = group.querySelectorAll<HTMLElement>(':scope > .tablist > [role="tab"]')
+    i = (i + tabs.length) % tabs.length
+    picked.set(tabGroups().indexOf(group), i)
+    pickTab(group, i)
+    if (focus) tabs[i].focus()
+  }
+  function click(e: MouseEvent) {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"][data-tab]')
+    if (tab && root.contains(tab)) choose(tab, Number(tab.dataset.tab), false)
+    else markdownClick(e, links)
+  }
+  function keydown(e: KeyboardEvent) {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"][data-tab]')
+    if (!tab || e.ctrlKey || e.altKey || e.metaKey) return
+    const i = Number(tab.dataset.tab)
+    const count = tab.parentElement!.children.length
+    const to = ({ ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: count - 1 } as Record<string, number>)[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    choose(tab, to, true)
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="md selectable" bind:this={root} onclick={(e) => markdownClick(e, links)}>{@html html}</div>
+<div class="md selectable" bind:this={root} onclick={click} onkeydown={keydown}>{@html html}</div>

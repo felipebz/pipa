@@ -387,8 +387,7 @@ kbd {
 .md .callout.tip {
   --tone: var(--ok);
 }
-.md .callout.important,
-.md .callout.insight {
+.md .callout.important {
   --tone: var(--accent);
 }
 .md .callout.warning {
@@ -404,7 +403,10 @@ kbd {
 }
 .md .callout > :last-child,
 .md .fold > :last-child,
-.md .block > :last-child {
+.md .block > :last-child,
+.md .tabpanel > :last-child,
+.md .column > :last-child,
+.md .step-body > :last-child {
   margin-bottom: 0;
 }
 .md details.fold {
@@ -427,30 +429,133 @@ kbd {
   font-weight: 600;
   margin-bottom: 0.4em;
 }
-/* Side by side: the boxes inside columns, cards and tabs. */
-.md .block.columns,
+/* Cards: boxes in a wrapping grid. */
 .md .block.cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 12px;
 }
-.md .block.cards > .block,
-.md .block.tabs > .block {
+.md .block.cards > .block {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 0.65em 0.9em;
   margin: 0;
 }
-.md .block.tabs {
+/* Tabs: one panel at a time, picked in the bar above (Markdown.svelte). */
+.md .tabs {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin: 0 0 0.9em;
+}
+.md .tablist {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
 }
-.md .block.tab > .block-title {
-  color: var(--accent-2);
+.md .tablist > .tab {
+  padding: 0.35em 0.9em;
+  color: var(--text-dim);
   font-size: var(--fs-sm);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
 }
-.md .block.steps ul,
+.md .tablist > .tab:hover {
+  color: var(--hover-fg);
+}
+.md .tablist > .tab[aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--sel-mark);
+}
+.md .tablist > .tab:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.md .tabpanel {
+  padding: 0.65em 0.9em;
+}
+/* Columns: side by side, one under the other once the reply is too narrow for them. */
+.md .columns {
+  container-type: inline-size;
+  margin: 0 0 0.9em;
+}
+.md .columns-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+/* Stacked when a column would get less than about 230px. */
+@container (max-width: 480px) {
+  .md .columns-grid {
+    grid-auto-flow: row;
+  }
+}
+@container (max-width: 720px) {
+  .md .columns-grid:has(> :nth-child(3)) {
+    grid-auto-flow: row;
+  }
+}
+.md .column-title {
+  font-weight: 600;
+  margin-bottom: 0.4em;
+}
+/* Steps: a vertical timeline, each step marked by its status, a line down to the next. */
+.md ol.steps {
+  list-style: none;
+  padding-left: 0;
+  margin: 0 0 0.9em;
+}
+.md ol.steps > .step {
+  position: relative;
+  display: flex;
+  gap: 0.7em;
+  margin: 0;
+  padding-bottom: 0.6em;
+}
+.md ol.steps > .step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: calc(0.65em - 0.5px);
+  top: 1.6em;
+  bottom: -0.1em;
+  border-left: 1px solid color-mix(in srgb, var(--text-faint) 45%, transparent);
+}
+/* A circle on the line, as tall as a line of text: ✓ done, ✗ failed, empty for pending. */
+.md .step-mark {
+  flex: none;
+  box-sizing: border-box;
+  width: 1.3em;
+  height: 1.3em;
+  margin-top: 0.2em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 1em;
+  line-height: 1;
+}
+.md .step.done > .step-mark {
+  color: var(--ok);
+}
+.md .step.failed > .step-mark {
+  color: var(--err);
+}
+.md .step.pending > .step-mark {
+  color: var(--text-faint);
+}
+.md .step-body {
+  min-width: 0;
+  flex: 1;
+}
+/* A block still open, or one never closed: its fence lines show as the text they are. */
+.md .directive-text {
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: var(--fs-code);
+  margin: 0;
+}
 .md .block.stats ul,
 .md .block.tree ul {
   list-style: none;

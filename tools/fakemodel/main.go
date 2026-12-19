@@ -34,6 +34,8 @@
 //     the README screenshot's scenario, a read, an edit and a test run
 //   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
 //     an inline data: image and a web image (shown as a link, never fetched)
+//   - "blocks": a Markdown answer with omp's rich blocks: a callout, an
+//     alert, tabs, columns and a timeline of steps ("slowly" streams it slowly)
 //   - anything else: a streamed Markdown answer, preceded by streamed
 //     reasoning when the message contains "think"
 //
@@ -154,6 +156,14 @@ const diagramAnswer = "Here is the flow.\n\n" +
 	"```svg\n<svg viewBox=\"0 0 120 40\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"20\" cy=\"20\" r=\"14\" fill=\"none\" stroke=\"var(--c1)\" stroke-width=\"3\"/><text x=\"70\" y=\"25\" fill=\"var(--fg)\" font-size=\"12\">pipa</text></svg>\n```\n\n" +
 	":::note Inline image\n<img src=\"" + tinyPNG + "\" alt=\"tiny\" width=\"32\">\n:::\n\n" +
 	"![remote](https://example.com/chart.png)\n"
+
+const blocksAnswer = "Here is where things stand.\n\n" +
+	":::warning Breaking change\nThe `parse` function now returns an **error** too.\n:::\n\n" +
+	"> [!TIP] Faster builds\n> Run `go build -trimpath` once the cache is warm.\n\n" +
+	"::::tabs\n:::tab Go\n```go\nv, err := parse(src)\n```\n:::\n:::tab TypeScript\n```ts\nconst v = parse(src)\n```\n:::\n::::\n\n" +
+	"::::columns\n:::column Before\n- one file\n- no tests\n:::\n:::column After\n- `lexer.go` and `parser.go`\n- 12 tests\n:::\n::::\n\n" +
+	":::steps\n- ✓ Split the lexer out\n- ✓ Ran the tests\n- ✗ Benchmark: 3% slower\n- ○ Update the docs\n:::\n\n" +
+	"That's all for now."
 
 // The todo calls of the plan scenario, one per model call, then its answer.
 var (
@@ -516,6 +526,9 @@ func script(req chatRequest) reply {
 	}
 	if strings.Contains(lower, "diagram") {
 		return reply{text: diagramAnswer}
+	}
+	if strings.Contains(lower, "blocks") {
+		return reply{text: blocksAnswer, slow: strings.Contains(lower, "slowly")}
 	}
 	rep := reply{text: markdownAnswer, slow: strings.Contains(lower, "slowly")}
 	if strings.Contains(lower, "think") {

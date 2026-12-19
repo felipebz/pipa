@@ -1,4 +1,5 @@
-import { Marked, type Token, type TokenizerAndRendererExtension } from 'marked'
+import { Marked, type Parser, type Token, type TokenizerAndRendererExtension } from 'marked'
+import { alertExtension, CALLOUTS, directiveExtension, directiveOpenRenderer, directiveTextRenderer, groupPanels, type DirectiveToken, type Panel, type StepStatus, type StepsList } from './directives'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
@@ -201,50 +202,79 @@ function inlineImageHtml(img: InlineImage): string {
 /** SVG sources that loaded as images: a reply re-rendered while streaming shows them at once. */
 export const loadedSvgs = new Set<string>()
 
-const callouts = ['note', 'tip', 'important', 'warning', 'caution', 'insight']
+const STEP_GLYPH: Record<StepStatus, string> = { done: '✓', failed: '✗', pending: '' }
 
-interface DirectiveToken {
-  type: 'directive'
-  raw: string
-  kind: string
-  title: Token[]
-  tokens: Token[]
+/** A step list of a `steps` block: a vertical timeline, each step marked by its status. */
+function stepsHtml(parser: Parser, list: StepsList): string {
+  const items = (list.steps ?? []).map(
+    (s) =>
+      `<li class="step ${s.status}"><span class="step-mark" aria-label="${t(`md.step.${s.status}`)}">${STEP_GLYPH[s.status]}</span>` +
+      `<div class="step-body">${parser.parse(s.tokens)}</div></li>`,
+  )
+  return `<ol class="steps">${items.join('')}</ol>`
 }
 
-/**
- * Container blocks omp lets the model write: ':::name Title' … ':::', nested by giving the
- * outer fence more colons. Callouts (note, warning…) and details have their own look; the
- * rest (tabs, columns, cards, steps, stats, tree) are titled boxes styled by name. One not
- * closed yet, while streaming, runs to the end of the text.
- */
-const directive: TokenizerAndRendererExtension = {
-  name: 'directive',
-  level: 'block',
-  start: (src) => /^:{3,}[a-z]/im.exec(src)?.index,
-  tokenizer(src) {
-    const m = /^(:{3,})([a-z][\w-]*)[ \t]*([^\n]*)(?:\n([\s\S]*?))?(?:\n\1(?!:)[ \t]*(?=\n|$)|$)/i.exec(src)
-    if (!m) return undefined
-    const token: DirectiveToken = { type: 'directive', raw: m[0], kind: m[2].toLowerCase(), title: [], tokens: [] }
-    this.lexer.inline(m[3].trim(), token.title)
-    this.lexer.blockTokens(m[4] ?? '', token.tokens)
-    return token
-  },
-  renderer(tok) {
-    const { kind, title, tokens } = tok as unknown as DirectiveToken
-    const body = this.parser.parse(tokens)
-    const head = title.length ? this.parser.parseInline(title) : ''
-    if (callouts.includes(kind)) {
-      return `<div class="callout ${kind}"><div class="callout-title">${head || t(`md.${kind}` as 'md.note')}</div>${body}</div>`
-    }
-    if (kind === 'details') return `<details class="fold"><summary>${head || t('md.details')}</summary>${body}</details>`
-    return `<div class="block ${kind}">${head ? `<div class="block-title">${head}</div>` : ''}${body}</div>`
-  },
+/** A tab group: a tab bar (Markdown.svelte switches it, by click or arrows) over its panels, the first shown. */
+function tabsHtml(parser: Parser, panels: Panel[]): string {
+  const tabs = panels.map(
+    (p, i) =>
+      `<button type="button" class="tab" role="tab" data-tab="${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">` +
+      `${p.member.title.length ? parser.parseInline(p.member.title) : t('md.tab', { n: i + 1 })}</button>`,
+  )
+  const bodies = panels.map((p, i) => `<div class="tabpanel" role="tabpanel"${i ? ' hidden' : ''}>${parser.parse(p.blocks)}</div>`)
+  return `<div class="tabs" data-tabs><div class="tablist" role="tablist">${tabs.join('')}</div>${bodies.join('')}</div>`
+}
+
+/** Columns side by side, one under the other when the reply is narrow (style.css). */
+function columnsHtml(parser: Parser, panels: Panel[]): string {
+  const cols = panels.map(
+    (p) => `<div class="column">${p.member.title.length ? `<div class="column-title">${parser.parseInline(p.member.title)}</div>` : ''}${parser.parse(p.blocks)}</div>`,
+  )
+  return `<div class="columns"><div class="columns-grid">${cols.join('')}</div></div>`
+}
+
+function directiveHtml(parser: Parser, d: DirectiveToken): string {
+  const head = d.title.length ? parser.parseInline(d.title) : ''
+  const titled = head ? `<div class="block-title">${head}</div>` : ''
+  if (CALLOUTS.includes(d.name)) {
+    return `<div class="callout ${d.name}"><div class="callout-title">${head || t(`md.${d.name}` as 'md.note')}</div>${parser.parse(d.tokens)}</div>`
+  }
+  if (d.name === 'details') return `<details class="fold"><summary>${head || t('md.details')}</summary>${parser.parse(d.tokens)}</details>`
+  if (d.name === 'tabs' || d.name === 'tab' || d.name === 'columns' || d.name === 'column') {
+    const panels = groupPanels(d)
+    // A group with no member in it shows its body as it is.
+    if (!panels) return `<div class="block ${d.name}">${titled}${parser.parse(d.tokens)}</div>`
+    const group = d.name.startsWith('tab') ? tabsHtml(parser, panels) : columnsHtml(parser, panels)
+    // A lone tab's or column's title is its label; a group's own title goes above it.
+    const own = d.name === 'tabs' || d.name === 'columns' ? titled : ''
+    return own ? `<div class="block">${own}${group}</div>` : group
+  }
+  if (d.name === 'steps') {
+    const body = d.tokens.map((c) => (c.type === 'list' && (c as StepsList).steps ? stepsHtml(parser, c as StepsList) : parser.parse([c]))).join('')
+    return `<div class="block steps">${titled}${body}</div>`
+  }
+  return `<div class="block ${d.name}">${titled}${parser.parse(d.tokens)}</div>`
 }
 
 const md = new Marked({
   gfm: true,
   breaks: false,
-  extensions: [directive],
+  extensions: [
+    {
+      ...directiveExtension,
+      renderer(tok) {
+        return directiveHtml(this.parser, tok as unknown as DirectiveToken)
+      },
+    },
+    {
+      ...alertExtension,
+      renderer(tok) {
+        return directiveHtml(this.parser, tok as unknown as DirectiveToken)
+      },
+    },
+    directiveOpenRenderer,
+    directiveTextRenderer,
+  ],
   renderer: {
     // Raw HTML from the model is shown as text, never rendered; a lone <img> tag is the one exception.
     html({ text }) {
