@@ -282,7 +282,7 @@
     const r = route(e, focused, tab.id === workspace.activeId && !chooser, prefs.notify)
     if (!r.mark) return
     tab.attention = e.kind
-    if (r.system) void svc.Notify(tab.id, tab.title, attentionText(e)).catch(() => {})
+    if (r.system) void svc.Notify(tab.id, tab.label, attentionText(e)).catch(() => {})
     if (r.taskbar) void svc.RequestAttention()
   }
 
@@ -597,7 +597,7 @@
       <ConfirmClose
         title={t('close.title')}
         text={t('close.text')}
-        groups={closing.map((tab) => ({ name: tab.title, items: tab.closeRisks.map((r) => t(`closeTab.${r}`)) }))}
+        groups={closing.map((tab) => ({ name: tab.label, items: tab.closeRisks.map((r) => t(`closeTab.${r}`)) }))}
         confirm={t('close.discard')}
         stay={t('close.back')}
         onConfirm={() => void quit()}

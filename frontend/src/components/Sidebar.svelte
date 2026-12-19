@@ -208,7 +208,7 @@
                   onblur={() => (editing = null)}
                 />
               {:else}
-                <span class="ellipsis">{t.title}</span>
+                <span class="ellipsis">{t.label}</span>
                 {#if multi || t.profile}<ProfileBadge name={t.profile} />{/if}
               {/if}
             </div>

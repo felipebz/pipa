@@ -198,7 +198,9 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	if mode != "" {
 		args = append(args, "--approval-mode", mode)
 	}
-	p, err := startProcess(ctx, exe, append(args, t.opts.ExtraArgs...), t.opts.Cwd, t.opts.Env)
+	// Extensions' setTitle reaches RPC hosts only when asked for: the tab shows it as its name.
+	env := append(slices.Clip(t.opts.Env), "PI_RPC_EMIT_TITLE=1")
+	p, err := startProcess(ctx, exe, append(args, t.opts.ExtraArgs...), t.opts.Cwd, env)
 	if err != nil {
 		return nil, err
 	}

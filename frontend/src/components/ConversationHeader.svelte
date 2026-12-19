@@ -145,7 +145,7 @@
   {#if multiProfile || tab.profile}<ProfileBadge name={tab.profile} />{/if}
   <div class="titles" bind:this={titlesEl}>
     <div class="title-row">
-      <span class="title ellipsis" title={tab.title} style:--title-min="{Math.min(tab.title.length, 8)}ch">{tab.title}</span>
+      <span class="title ellipsis" title={tab.label} style:--title-min="{Math.min(tab.label.length, 8)}ch">{tab.label}</span>
       {#if tab.phase !== 'idle'}
         <span class="phase" role="status"
           ><StatusDot state={tab.phase} named />{t(`phase.${tab.phase}`)}{#if tab.phase === 'needsYou' && tab.subagents.running}<span class="faint">

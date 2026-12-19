@@ -21,6 +21,13 @@ import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
 import type { SlashCommand } from './slash'
 
+/** An extension's widget: lines it wrote for the terminal, over or under the composer. */
+export interface Widget {
+  key: string
+  lines: string[]
+  placement: 'aboveEditor' | 'belowEditor'
+}
+
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
   steering?: { text?: string; images?: ImageContent[] }[]
@@ -152,6 +159,10 @@ export class TabState {
       (across tab switches), dropped once it is answered, cancelled or expires. Never saved. */
   requestDrafts = new Map<string, RequestDraft>()
   statuses = $state<Record<string, string>>({})
+  /** extensions' widgets (setWidget), one per key, in the order they first came */
+  widgets = $state<Widget[]>([])
+  /** the title an extension set (setTitle): the tab's while it is open, never saved */
+  extensionTitle = $state('')
   toasts = $state<Toast[]>([])
   /** the subagents this tab's agent started */
   subagents: Subagents
@@ -286,6 +297,28 @@ export class TabState {
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
+  }
+
+  /** What the tab shows as its name: the title an extension set, else the conversation's. */
+  get label(): string {
+    return this.extensionTitle || this.title
+  }
+
+  /**
+   * Puts an extension's widget in place, or takes it away when it has no
+   * lines. One that changes keeps its place among the others.
+   */
+  private setWidget(key: unknown, lines: unknown, placement: unknown) {
+    if (typeof key !== 'string') return
+    const text = Array.isArray(lines) ? lines.map(String) : []
+    const i = this.widgets.findIndex((w) => w.key === key)
+    if (!text.length) {
+      if (i >= 0) this.widgets.splice(i, 1)
+      return
+    }
+    const w: Widget = { key, lines: text, placement: placement === 'belowEditor' ? 'belowEditor' : 'aboveEditor' }
+    if (i >= 0) this.widgets[i] = w
+    else this.widgets.push(w)
   }
 
   get title(): string {
@@ -897,7 +930,11 @@ export class TabState {
         else delete this.statuses[req.statusKey]
         return
       case 'setWidget':
+        this.setWidget(req.widgetKey, req.widgetLines, req.widgetPlacement)
+        return
       case 'setTitle':
+        // A blank title gives the conversation's back.
+        this.extensionTitle = String(req.title ?? '').trim()
         return
       case 'set_editor_text':
         this.editorText = req.text ?? ''
@@ -1010,12 +1047,15 @@ export class TabState {
 
   /**
    * omp stopped and attempt n of a restart is coming. Its dialogs and the
-   * reply in progress die with it.
+   * reply in progress die with it; so do the extensions' widgets and title,
+   * which they set again in the new one.
    */
   onRestarting(attempt: number, max: number, reason: string) {
     if (!this.restarting) this.lostReply = this.busy
     this.restarting = { attempt, max, reason }
     this.closed = null
+    this.widgets = []
+    this.extensionTitle = ''
     this.stopped()
   }
 

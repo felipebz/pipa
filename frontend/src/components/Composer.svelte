@@ -27,6 +27,7 @@
   import Suggestions from './Suggestions.svelte'
   import TodoPanel from './TodoPanel.svelte'
   import GoalBar from './GoalBar.svelte'
+  import ExtensionWidgets from './ExtensionWidgets.svelte'
   import ComposerBar from './ComposerBar.svelte'
 
   import { tick, untrack } from 'svelte'
@@ -559,6 +560,7 @@
     </div>
   {/if}
 
+  {#if !waiting}<ExtensionWidgets widgets={tab.widgets} placement="aboveEditor" />{/if}
   <div class="box" class:busy={tab.phase === 'running'} class:waiting>
     {#if slashL}
       <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={(c) => complete(slash.indexOf(c))} rowClass="cmd">
@@ -642,6 +644,7 @@
     <ComposerBar {tab} onPick={() => void pick()} onSubmit={() => submit()} canSend={!!text.trim() || tab.draft.images.length > 0 || tab.draft.files.length > 0} />
     {/if}
   </div>
+  {#if !waiting}<ExtensionWidgets widgets={tab.widgets} placement="belowEditor" />{/if}
 </div>
 
 <svelte:window onfocusin={focusMoved} />

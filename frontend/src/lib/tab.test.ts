@@ -1444,3 +1444,40 @@ test('a / command\'s output that arrives after omp\'s answer still goes under it
   tab.handle({ type: 'command_output', text: 'No background jobs running.' })
   expect(tab.transcript.messages.filter((m) => m.role === 'command').map((m) => [m.command, m.content])).toEqual([['/jobs', 'No background jobs running.']])
 })
+
+describe('extensions\' widgets and title', () => {
+  const widget = (key: string, lines?: string[], placement?: string) => ({ type: 'extension_ui_request', id: `w-${key}`, method: 'setWidget', widgetKey: key, widgetLines: lines, widgetPlacement: placement })
+  const shown = (tab: TabState) => tab.widgets.map((w) => [w.key, w.placement, w.lines.join('|')])
+
+  test('kept per key in the order they came, above the composer unless said; changed in place; taken away without lines', () => {
+    const tab = new TabState('t', '/w', {})
+    tab.handle(widget('build', ['✓ build']))
+    tab.handle(widget('clock', ['12:00'], 'belowEditor'))
+    tab.handle(widget('queue', ['3 jobs'], 'aboveEditor'))
+    expect(shown(tab)).toEqual([['build', 'aboveEditor', '✓ build'], ['clock', 'belowEditor', '12:00'], ['queue', 'aboveEditor', '3 jobs']])
+    tab.handle(widget('build', ['✗ build', 'see log'], 'belowEditor'))
+    expect(shown(tab)[0]).toEqual(['build', 'belowEditor', '✗ build|see log'])
+    tab.handle(widget('clock', []))
+    tab.handle(widget('queue'))
+    expect(shown(tab)).toEqual([['build', 'belowEditor', '✗ build|see log']])
+    // None of it waits for an answer.
+    expect(tab.ui).toEqual([])
+  })
+
+  test('a title an extension sets names the tab while it is open; blank gives the conversation\'s back; never saved', () => {
+    const tab = new TabState('t', '/w', { sessionName: 'Fix the parser' })
+    tab.handle({ type: 'extension_ui_request', id: 't1', method: 'setTitle', title: 'Deploying…' })
+    expect([tab.label, tab.title]).toEqual(['Deploying…', 'Fix the parser'])
+    tab.handle({ type: 'extension_ui_request', id: 't2', method: 'setTitle', title: '  ' })
+    expect(tab.label).toBe('Fix the parser')
+  })
+
+  test('gone when omp restarts: the extensions set them again in the new one', () => {
+    const tab = new TabState('t', '/w', {})
+    tab.handle(widget('build', ['✓ build']))
+    tab.handle({ type: 'extension_ui_request', id: 't1', method: 'setTitle', title: 'Deploying…' })
+    tab.onRestarting(1, 3, '')
+    expect(tab.widgets).toEqual([])
+    expect(tab.extensionTitle).toBe('')
+  })
+})

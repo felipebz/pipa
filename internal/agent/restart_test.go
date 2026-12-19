@@ -61,6 +61,7 @@ func fakeOmp(plan, dir string) int {
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("launch-%d", n)), []byte(strconv.Itoa(os.Getpid())), 0o644)
 	profile, set := os.LookupEnv("OMP_PROFILE")
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("profile-%d", n)), []byte(fmt.Sprintf("%v %q %q", set, profile, os.Args[1:])), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("title-env-%d", n)), []byte(os.Getenv("PI_RPC_EMIT_TITLE")), 0o644)
 	mode := modes[min(n, len(modes))-1]
 	switch mode {
 	case "dead":

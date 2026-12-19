@@ -195,6 +195,10 @@ func TestTabPassesProfileToOmp(t *testing.T) {
 	if got := launchedProfile(t, dir, 1); !strings.HasPrefix(got, `true "work" `) {
 		t.Errorf("named profile: fake omp saw %s", got)
 	}
+	// Extensions' setTitle comes to the tab, which shows it as its name.
+	if b, _ := os.ReadFile(filepath.Join(dir, "title-env-1")); string(b) != "1" {
+		t.Errorf("PI_RPC_EMIT_TITLE: fake omp saw %q", b)
+	}
 	if tab.Profile != "work" {
 		t.Errorf("tab profile %q", tab.Profile)
 	}
