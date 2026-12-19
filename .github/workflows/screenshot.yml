@@ -1,0 +1,86 @@
+name: README screenshot
+
+# Takes the README's screenshot again (frontend/src/readme.screenshot.ts) and,
+# when it changed beyond antialiasing, opens or updates a pull request with it.
+# A pull request opened with GITHUB_TOKEN needs "Allow GitHub Actions to create
+# and approve pull requests" in the repository's Actions settings, and does not
+# start other workflows: it changes only docs/screenshot.png.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "tools/readme-scene/**"
+      - ".github/workflows/screenshot.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  screenshot:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      NPM_CONFIG_IGNORE_SCRIPTS: "true"
+      BRANCH: readme-screenshot
+    steps:
+      # Actions are pinned to full commit SHAs; the tag is in the comment.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # frontend/bindings (not in git) come from the Go services, which build against GTK and WebKitGTK.
+      - name: Install GTK 4 and WebKitGTK 6
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      - name: Generate the bindings
+        run: wails3 generate bindings -clean=true -ts -i
+
+      - name: Install the browser
+        working-directory: frontend
+        run: npm ci && npx playwright install --with-deps chromium
+
+      # Matches: nothing to do. Differs: take it again.
+      - name: Take the screenshot
+        working-directory: frontend
+        run: npm run screenshot || npm run screenshot -- -u
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$(git status --porcelain -- docs/screenshot.png)" ]; then
+            echo "The screenshot did not change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add docs/screenshot.png
+          git commit -m "docs: update the README screenshot"
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head "$BRANCH" --base main --title "docs: update the README screenshot" \
+              --body "The app looks different from docs/screenshot.png since ${GITHUB_SHA::7}. Taken by the README screenshot workflow."
+          fi

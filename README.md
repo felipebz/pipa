@@ -9,28 +9,7 @@ A desktop GUI for [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`), built
 
 Platforms: Linux is the main platform. Windows support is experimental: CI builds and tests it, but it gets less use.
 
-## Features
-
-- Multiple conversations open at once, each backed by its own `omp` process.
-- Reopens the tabs from the last run.
-- Files the conversation names (tool cards, diffs, inline code, compiler errors) open in your editor at their line.
-- Browse and resume sessions saved by omp, filtered by folder (like `omp --resume`); the list follows changes on disk.
-- Search the messages of saved conversations from the list's filter.
-- Streaming chat with reasoning and Markdown with syntax highlighting.
-- Tool cards: shell output, edit diffs, written files, searches, and more.
-- Subagent panel: live list of agents spawned by the `task` tool, with the model and reasoning level each runs on and its task, their transcripts in real time, steering and cancellation.
-- Tool approvals show what they approve (an edit's diff, the file a write makes, the whole shell command, the code a nested call runs in, the subagents a task starts, which then run without asking) and mark the waiting tool card; `ask` forms and extension dialogs too.
-- The tab's tool approval mode in the header, with Yolo flagged; change it for that tab only or as the profile's default, and forget what "Ask and remember" remembered. A mode chosen for a tab stays with its conversation: reopening it (from the list, at a start, with Ctrl+Shift+T) or forking it keeps the mode.
-- Model picker with roles, reasoning level, context usage, and cost.
-- Log in and out of the providers' accounts (OAuth) from the settings, per omp profile.
-- Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
-- Goal mode: set an objective (with an optional token budget) the agent keeps working toward over turns of its own; pause, resume or drop it from the bar above the composer, with dividers in the conversation when it is set, completed, out of budget or dropped.
-- Side questions (`/btw`) in a side panel: ask about the conversation without interrupting it, even mid-reply, in topics with follow-ups; the answer can draft an instruction to send to the conversation.
-- Steer the agent mid-response or queue messages for later.
-- Attach images by pasting, dropping or picking them; large ones are scaled down before sending.
-- `/` commands with autocomplete, `@` to mention files and `^` to tag a model for subagents.
-- Keeps omp up to date: as pipa starts (at most every 6 hours) it checks for a new omp and offers it, or installs it with omp's `update.auto` on; open tabs move to the new version once idle. The settings' About section shows the last check and turns `update.auto` on and off.
-- English and Brazilian Portuguese UI, following the system locale and switchable from the sidebar.
+![A conversation in pipa: the agent read a file, edited it and ran its tests](docs/screenshot.png)
 
 ## Requirements
 

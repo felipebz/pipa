@@ -9,7 +9,8 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "screenshot": "PIPA_SCREENSHOT=1 vitest run --project screenshot"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

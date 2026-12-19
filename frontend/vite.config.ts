@@ -46,6 +46,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port,
     strictPort: true,
+    // The README screenshot's reference is docs/screenshot.png, outside the frontend.
+    ...(process.env.PIPA_SCREENSHOT ? { fs: { allow: [".", "../docs"] } } : {}),
   },
   // The CSP stays out of the test runner's own page.
   plugins: [...(process.env.VITEST ? [] : [csp()]), svelte(), wails("./bindings")],
@@ -73,6 +75,31 @@ export default defineConfig({
           browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: LAYOUT_BROWSER }] },
         },
       },
+      // The README's screenshot (src/readme.screenshot.ts), only with `npm run screenshot`: its
+      // picture depends on the fonts of the machine that takes it, and CI's is the reference.
+      ...(process.env.PIPA_SCREENSHOT
+        ? [
+            {
+              extends: true,
+              test: {
+                name: "screenshot",
+                include: ["src/**/*.screenshot.ts"],
+                browser: {
+                  enabled: true,
+                  headless: true,
+                  // Twice the pixels, sharp on high-density screens; no animations, so the picture is stable.
+                  provider: playwright({ contextOptions: { deviceScaleFactor: 2, reducedMotion: "reduce" } }),
+                  instances: [{ browser: "chromium" as const }],
+                  expect: {
+                    toMatchScreenshot: {
+                      resolveScreenshotPath: ({ root }: { root: string }) => `${root}/../docs/screenshot.png`,
+                    },
+                  },
+                },
+              },
+            },
+          ]
+        : []),
     ],
   },
 });

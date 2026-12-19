@@ -28,6 +28,8 @@
 //     the Nth ("N rounds" in the objective, else 3); "slowly" in it slows them
 //   - a /btw side question: the question back, with an <inject> block when
 //     omp asks for a prompt for the main conversation
+//   - "... jitter to the backoff ..." in the project of tools/readme-scene:
+//     the README screenshot's scenario, a read, an edit and a test run
 //   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
 //     an inline data: image and a web image (shown as a link, never fetched)
 //   - anything else: a streamed Markdown answer, preceded by streamed
@@ -203,6 +205,53 @@ func planReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	return reply{text: answer, slow: slow}, true
 }
 
+// The README screenshot's scenario (tools/readme-scene): asked to add jitter
+// to the backoff, it reads the file, edits it and runs its tests, one call
+// per model call, then sums up.
+var jitterSteps = []reply{
+	{
+		reasoning: "Every client that failed in the outage waits the same 200ms << attempt, so they all retry in the same instant. Full jitter spreads them out; the cap has to stay.",
+		text:      "I'll start with the backoff itself.",
+		tool:      "read",
+		args:      map[string]any{"path": "internal/retry/backoff.go"},
+	},
+	{
+		text: "`Backoff` returns the same delay to every client. I'll keep the cap and pick a random delay up to it (full jitter).",
+		tool: "edit",
+		args: map[string]any{"input": "@@:open internal/retry/backoff.go\n" +
+			"@@:find\n\t\"context\"\n\t\"time\"\n@@:rep\n\t\"context\"\n\t\"math/rand/v2\"\n\t\"time\"\n" +
+			"@@:find\n\tif d > 30*time.Second {\n\t\treturn 30 * time.Second\n\t}\n\treturn d\n" +
+			"@@:rep\n\tif d > 30*time.Second {\n\t\td = 30 * time.Second\n\t}\n\t// Full jitter: clients that failed together do not retry together.\n\treturn time.Duration(rand.Int64N(int64(d) + 1))\n"},
+	},
+	{
+		text: "Now the tests, which check the cap.",
+		tool: "bash",
+		args: map[string]any{"command": "go test ./internal/retry/"},
+	},
+}
+
+// jitterReply answers the README scenario; ok is false outside it.
+func jitterReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	user := -1
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			user = i
+			break
+		}
+	}
+	if user < 0 || !strings.Contains(strings.ToLower(userText(req.Messages[user].Content)), "jitter to the backoff") {
+		return reply{}, false
+	}
+	made := 0
+	for _, m := range req.Messages[user+1:] {
+		made += len(m.ToolCalls)
+	}
+	if made < len(jitterSteps) && offered[jitterSteps[made].tool] {
+		return jitterSteps[made], true
+	}
+	return reply{text: "Done. `Backoff` now waits a random time up to the old delay, still capped at 30s, so clients that failed together spread their retries out. The tests pass."}, true
+}
+
 var (
 	objectiveRe = regexp.MustCompile(`(?s)<objective>\s*(.*?)\s*</objective>`)
 	roundsRe    = regexp.MustCompile(`(\d+) rounds?`)
@@ -325,6 +374,9 @@ func script(req chatRequest) reply {
 		return reply{text: summaryAnswer}
 	}
 	if rep, ok := btwReply(req); ok {
+		return rep
+	}
+	if rep, ok := jitterReply(req, offered); ok {
 		return rep
 	}
 	if rep, ok := planReply(req, offered); ok {
@@ -500,7 +552,15 @@ func serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if rep.tool != "" {
-		send(chunk(map[string]any{"role": "assistant", "content": "I'll use the `" + rep.tool + "` tool."}, nil))
+		for _, part := range chunkText(rep.reasoning) {
+			send(chunk(map[string]any{"role": "assistant", "reasoning_content": part}, nil))
+			time.Sleep(*delay)
+		}
+		lead := rep.text
+		if lead == "" {
+			lead = "I'll use the `" + rep.tool + "` tool."
+		}
+		send(chunk(map[string]any{"role": "assistant", "content": lead}, nil))
 		args, _ := json.Marshal(rep.args)
 		// Slowly, the arguments come in pieces, as a model writes them.
 		pieces := []string{string(args)}
