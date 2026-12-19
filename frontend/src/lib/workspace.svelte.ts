@@ -1,17 +1,29 @@
+import { untrack } from 'svelte'
 import { errorText, svc, type DroppedTab, type TabInfo } from './bridge'
 import { t } from './i18n.svelte'
-import { basename } from './paths'
+import { basename, samePath } from './paths'
 import { TabState, reloadFreeTabs } from './tab.svelte'
-import { dormantTabs, snapshot } from './restore'
+import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
 
 /** What the workspace asks of the app. */
 export type WorkspaceDeps = {
   /** an event of a tab that needs you; the app decides where it shows */
   onAttention: (tab: TabState, e: AttentionEvent) => void
-  /** opens a folder from the command line in a new tab, as the app opens one */
-  openFolder: (dir: string) => Promise<void>
+  /** an open goes ahead: the folder's conversations, if they show, make way for the tab */
+  leaveChooser: () => void
+  /** what went wrong opening a tab, said in the window and on the tab on show; "" as an open starts */
+  report: (error: string) => void
+  /** a new conversation nobody used yet: a saved one opened now takes its place */
+  untouched: (tab: TabState) => boolean
+  /** the title the list knows for a saved conversation, for the opening screen */
+  knownTitle: (sessionFile: string) => string | undefined
+  /** the conversations changed: the lists read them again */
+  refreshLists: () => void
 }
+
+/** A tab being opened: omp starting and, for a saved conversation, reading it. */
+export type Opening = { cwd: string; file: string; title: string }
 
 /**
  * The open tabs and which one shows, the frames for them, and their saving:
@@ -31,6 +43,16 @@ export class Workspace {
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   // Frames for tabs that are still opening are held until the tab exists.
   private pending = new Map<string, any[]>()
+  /** the tab being opened */
+  opening = $state<Opening | null>(null)
+  /** settles when the open under way ends: an open asked for meanwhile waits for it */
+  private openEnded: Promise<void> = Promise.resolve()
+  private endOpen = () => {}
+  /** why a reopened tab failed to start, by tab id: it waits for a retry */
+  wakeFailed = $state<Record<string, string>>({})
+  /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
+  private closedTabs: ClosedTab[] = []
+  private reopened = 0
 
   constructor(private d: WorkspaceDeps) {
     $effect(() => {
@@ -44,6 +66,11 @@ export class Workspace {
     // starts omp again on its session once nothing runs in it: a reply in
     // progress would be lost.
     $effect(() => reloadFreeTabs(this.tabs))
+    // A reopened tab starts its omp the first time it shows.
+    $effect(() => {
+      const tab = this.active
+      if (tab?.dormant && !this.opening && !this.wakeFailed[tab.id]) untrack(() => void this.wake(tab))
+    })
   }
 
   find(id: string): TabState | undefined {
@@ -100,11 +127,110 @@ export class Workspace {
     // Saved tabs that could not be read are written over only once something changes after
     // the start (an open, a close, a tab switch): not with an empty list, nor with what the start opened.
     if (!failure) this.restored = true
-    for (const dir of folders) await this.d.openFolder(dir)
+    for (const dir of folders) await this.open(dir, '', await svc.FolderProfile(dir))
     if (failure) {
       this.savedTabs = JSON.stringify(snapshot(this.tabs, this.activeId))
       this.restored = true
     }
+  }
+
+  /** Shows a tab is opening; an open asked for meanwhile waits for endOpening. */
+  private startOpening(o: Opening) {
+    this.opening = o
+    this.openEnded = new Promise((resolve) => (this.endOpen = resolve))
+  }
+
+  private endOpening() {
+    this.opening = null
+    this.endOpen()
+  }
+
+  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
+  private async wake(tab: TabState) {
+    const s = tab.dormant!
+    this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title })
+    try {
+      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
+      const woken = this.adopt(r)
+      woken.side = tab.side
+      woken.draft.copyFrom(tab.draft)
+      const i = this.tabs.findIndex((x) => x.id === tab.id)
+      if (i < 0) {
+        // Closed while it started.
+        void svc.CloseTab(r.id)
+        return
+      }
+      this.tabs[i] = woken
+      if (this.activeId === tab.id) this.activeId = woken.id
+      if (s.session) await woken.loadHistory()
+      else void woken.refresh()
+    } catch (e) {
+      this.wakeFailed = { ...this.wakeFailed, [tab.id]: errorText(e) }
+    } finally {
+      this.endOpening()
+      this.d.refreshLists()
+    }
+  }
+
+  retryWake(tab: TabState) {
+    const { [tab.id]: _, ...rest } = this.wakeFailed
+    this.wakeFailed = rest
+  }
+
+  /** approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's) */
+  async open(cwd: string, sessionFile = '', profile = '', approval = '') {
+    // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
+    while (this.opening) await this.openEnded
+    this.d.leaveChooser()
+    const existing = sessionFile && this.tabs.find((t) => t.state?.sessionFile === sessionFile)
+    if (existing) {
+      this.activeId = existing.id
+      return
+    }
+    // A past conversation opened over a new one nobody used yet takes its place. Decided
+    // now: the draft in the composer is the active tab's until the new tab shows.
+    const prev = this.active
+    const replace = !!sessionFile && !!prev && !prev.dormant && this.d.untouched(prev)
+    this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd) })
+    this.d.report('')
+    try {
+      const r = await svc.OpenTab(cwd, sessionFile, profile, approval)
+      const tab = this.adopt(r)
+      this.tabs.push(tab)
+      this.activeId = tab.id
+      if (sessionFile) await tab.loadHistory()
+      else void tab.refresh()
+      if (replace && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
+    } catch (e) {
+      this.d.report(errorText(e))
+    } finally {
+      this.endOpening()
+      this.d.refreshLists()
+    }
+  }
+
+  /** Closes a tab; `remember` keeps it for Ctrl+Shift+T, with its draft. */
+  async close(id: string, remember = true) {
+    const i = this.tabs.findIndex((t) => t.id === id)
+    if (i < 0) return
+    if (remember) {
+      this.closedTabs.push(closedTab(this.tabs[i]))
+      if (this.closedTabs.length > 20) this.closedTabs.shift()
+    }
+    this.tabs.splice(i, 1)
+    if (this.activeId === id) this.activeId = this.tabs[Math.min(i, this.tabs.length - 1)]?.id ?? null
+    void svc.Withdraw(id)
+    await svc.CloseTab(id)
+    this.d.refreshLists()
+  }
+
+  /** Ctrl+Shift+T: the last tab closed in this run, with its draft; its omp starts as it shows. */
+  reopenClosed() {
+    const c = this.closedTabs.pop()
+    if (!c) return
+    const tab = reopenedTab(c, `closed-${++this.reopened}`)
+    this.tabs.push(tab)
+    this.activeId = tab.id
   }
 }
 

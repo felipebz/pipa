@@ -21,8 +21,7 @@
   import { TabState } from './lib/tab.svelte'
   import { Workspace } from './lib/workspace.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
-  import { closedTab, reopenedTab, type ClosedTab } from './lib/restore'
-  import { basename, dirname, samePath, shortPath } from './lib/paths'
+  import { dirname, samePath, shortPath } from './lib/paths'
   import { transferFiles } from './lib/files'
   import { Lists } from './lib/lists.svelte'
   import { Room } from './lib/room.svelte'
@@ -53,7 +52,17 @@
 
   const workspace = new Workspace({
     onAttention: (tab, e) => void attend(tab, e),
-    openFolder: async (dir) => openTab(dir, '', await svc.FolderProfile(dir)),
+    leaveChooser: () => (chooser = null),
+    report: (error) => {
+      globalError = error
+      if (error && active) active.toast('error', error)
+    },
+    untouched,
+    knownTitle: (file) => {
+      const s = lists.sessions.find((s) => samePath(s.file, file))
+      return s?.title || s?.preview
+    },
+    refreshLists: () => void lists.refresh(),
   })
   const lists = new Lists()
   /** a folder waiting for its profile to be picked */
@@ -61,20 +70,6 @@
   /** a folder just opened, showing its conversations before anything starts */
   let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
   let info = $state<Partial<AppInfo>>({})
-  /** the tab being opened: omp starting and, for a saved conversation, reading it */
-  let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
-  /** settles when the open under way ends: an open asked for meanwhile waits for it */
-  let openEnded: Promise<void> = Promise.resolve()
-  let endOpen = () => {}
-  /** Shows a tab is opening; an open asked for meanwhile waits for endOpening. */
-  function startOpening(o: NonNullable<typeof opening>) {
-    opening = o
-    openEnded = new Promise((resolve) => (endOpen = resolve))
-  }
-  function endOpening() {
-    opening = null
-    endOpen()
-  }
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)
@@ -82,9 +77,6 @@
   let closing = $state<TabState[] | null>(null)
   /** the tab asked about before it closes: it holds something closing would lose */
   let closingTab = $state<TabState | null>(null)
-  /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
-  const closedTabs: ClosedTab[] = []
-  let reopened = 0
   /** the window has the focus: events of the tab on show need no mark */
   let focused = $state(true)
 
@@ -200,85 +192,10 @@
     }
   })
 
-  /** why a reopened tab failed to start, by tab id: it waits for a retry */
-  let wakeFailed = $state<Record<string, string>>({})
-
-  // A reopened tab starts its omp the first time it shows.
-  $effect(() => {
-    const tab = active
-    if (tab?.dormant && !opening && !wakeFailed[tab.id]) untrack(() => void wake(tab))
-  })
-
-  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
-  async function wake(tab: TabState) {
-    const s = tab.dormant!
-    startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title })
-    try {
-      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
-      const woken = workspace.adopt(r)
-      woken.side = tab.side
-      woken.draft.copyFrom(tab.draft)
-      const i = workspace.tabs.findIndex((x) => x.id === tab.id)
-      if (i < 0) {
-        // Closed while it started.
-        void svc.CloseTab(r.id)
-        return
-      }
-      workspace.tabs[i] = woken
-      if (workspace.activeId === tab.id) workspace.activeId = woken.id
-      if (s.session) await woken.loadHistory()
-      else void woken.refresh()
-    } catch (e) {
-      wakeFailed = { ...wakeFailed, [tab.id]: errorText(e) }
-    } finally {
-      endOpening()
-      void lists.refresh()
-    }
-  }
-
-  function retryWake(tab: TabState) {
-    const { [tab.id]: _, ...rest } = wakeFailed
-    wakeFailed = rest
-  }
-
-  /** approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's) */
-  async function openTab(cwd: string, sessionFile = '', profile = '', approval = '') {
-    // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
-    while (opening) await openEnded
-    chooser = null
-    const existing = sessionFile && workspace.tabs.find((t) => t.state?.sessionFile === sessionFile)
-    if (existing) {
-      workspace.activeId = existing.id
-      return
-    }
-    // A past conversation opened over a new one nobody used yet takes its place. Decided
-    // now: the draft in the composer is the active tab's until the new tab shows.
-    const prev = active
-    const replace = !!sessionFile && !!prev && !prev.dormant && untouched(prev)
-    const known = sessionFile ? lists.sessions.find((s) => samePath(s.file, sessionFile)) : undefined
-    startOpening({ cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) })
-    globalError = ''
-    try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile, approval)
-      const tab = workspace.adopt(r)
-      workspace.tabs.push(tab)
-      workspace.activeId = tab.id
-      if (sessionFile) await tab.loadHistory()
-      else void tab.refresh()
-      if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id, false)
-    } catch (e) {
-      globalError = errorText(e)
-      if (active) active.toast('error', globalError)
-    } finally {
-      endOpening()
-      void lists.refresh()
-    }
-  }
-
   /** Opens a conversation the search found and shows the query at the message it was found in. */
   let findSeq = 0
   async function openResult(s: SessionSummary, hit: SearchHit, query: string) {
-    await openTab(s.cwd, s.file, s.profile)
+    await workspace.open(s.cwd, s.file, s.profile)
     const tab = workspace.tabs.find((t) => samePath(t.state?.sessionFile ?? '', s.file))
     if (!tab) return
     workspace.activeId = tab.id
@@ -317,7 +234,7 @@
     chooser = null
     await lists.refreshProfiles()
     if (lists.multiProfile) picking = { folder: dir, initial }
-    else await openTab(dir, '', initial)
+    else await workspace.open(dir, '', initial)
   }
 
   function newConversation() {
@@ -331,7 +248,7 @@
     const tab = workspace.tabs.find((t) => t.id === id)
     if (!tab) return
     if (tab.closeRisks.length) closingTab = tab
-    else void closeTab(id)
+    else void workspace.close(id)
   }
 
   /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text, images and files; "" for nothing. */
@@ -343,29 +260,6 @@
     const f = tab.draft.files.length
     if (f) parts.push(tn('closeTab.what.files', f, { names: tab.draft.files.map((x) => x.name).join(', ') }))
     return parts.length ? t('closeTab.recover', { what: parts.join(t('closeTab.what.and')) }) : ''
-  }
-
-  async function closeTab(id: string, remember = true) {
-    const i = workspace.tabs.findIndex((t) => t.id === id)
-    if (i < 0) return
-    if (remember) {
-      closedTabs.push(closedTab(workspace.tabs[i]))
-      if (closedTabs.length > 20) closedTabs.shift()
-    }
-    workspace.tabs.splice(i, 1)
-    if (workspace.activeId === id) workspace.activeId = workspace.tabs[Math.min(i, workspace.tabs.length - 1)]?.id ?? null
-    void svc.Withdraw(id)
-    await svc.CloseTab(id)
-    void lists.refresh()
-  }
-
-  /** Ctrl+Shift+T: the last tab closed in this run, with its draft; its omp starts as it shows. */
-  function reopenClosed() {
-    const c = closedTabs.pop()
-    if (!c) return
-    const tab = reopenedTab(c, `closed-${++reopened}`)
-    workspace.tabs.push(tab)
-    workspace.activeId = tab.id
   }
 
   // A tab needs you: attention.ts decides where that shows, given the focus;
@@ -465,7 +359,7 @@
       if (settingsDialog.section) closeSettings()
       else openSettings()
     } else if (k === 't' && e.shiftKey) {
-      reopenClosed()
+      workspace.reopenClosed()
     } else if (k === 't') {
       newConversation()
     } else if (k === 'o') {
@@ -541,7 +435,7 @@
   <Sidebar
     tabs={workspace.tabs}
     active={workspace.activeId}
-    opening={opening?.file ?? null}
+    opening={workspace.opening?.file ?? null}
     sessions={lists.sessions}
     folder={active?.cwd ?? ''}
     bucket={dirname(active?.state?.sessionFile ?? '')}
@@ -557,7 +451,7 @@
     onClose={requestClose}
     onNew={newConversation}
     onOpenFolder={openFolder}
-    onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
+    onOpenSession={(s) => workspace.open(s.cwd, s.file, s.profile)}
     onRenameTab={renameTab}
     onRenameSession={(s, title) => lists.renameSession(s, title)}
     onDeleteSession={(s) => lists.deleteSession(s)}
@@ -594,16 +488,16 @@
         multiProfile={lists.multiProfile}
         canGoBack={!!active}
         onNew={newConversation}
-        onOpen={(s) => openTab(s.cwd, s.file, s.profile)}
+        onOpen={(s) => workspace.open(s.cwd, s.file, s.profile)}
         onOpenResult={openResult}
         onBack={() => (chooser = null)}
       />
     {:else if active?.dormant}
       <!-- A reopened tab starting its omp: the opening overlay shows; a failed start waits here for a retry. -->
-      {#if wakeFailed[active.id]}
+      {#if workspace.wakeFailed[active.id]}
         <div class="closed wake">
-          <span class="selectable">{t('restore.failed', { error: wakeFailed[active.id] })}</span>
-          <button class="btn" onclick={() => retryWake(active)}>{t('app.reopen')}</button>
+          <span class="selectable">{t('restore.failed', { error: workspace.wakeFailed[active.id] })}</span>
+          <button class="btn" onclick={() => workspace.retryWake(active)}>{t('app.reopen')}</button>
         </div>
       {/if}
     {:else if active}
@@ -620,7 +514,7 @@
         <div class="center">
           {#key active.id}
             <!-- A fork keeps the mode chosen in the tab it came from. -->
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => openTab(active.cwd, file, active.profile, active.approval.info.own ?? '')} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '')} />
           {/key}
           <Dialogs tab={active} />
           {#if active.restarting}
@@ -691,7 +585,7 @@
         onPick={(name) => {
           const dir = picking!.folder
           picking = null
-          void openTab(dir, '', name)
+          void workspace.open(dir, '', name)
         }}
         onCancel={() => (picking = null)}
       />
@@ -722,7 +616,7 @@
         onConfirm={() => {
           const id = tab.id
           closingTab = null
-          void closeTab(id)
+          void workspace.close(id)
         }}
         onCancel={() => (closingTab = null)}
       />
@@ -737,12 +631,12 @@
         onClose={closeSettings}
       />
     {/if}
-    {#if opening}
+    {#if workspace.opening}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
       <div class="opening" role="status">
         <Kite size={22} flying />
-        <div class="title ellipsis">{opening.file ? t('app.openingConversation', { title: opening.title }) : t('app.starting')}</div>
-        <div class="faint mono small ellipsis">{shortPath(opening.cwd, info.home ?? '')}</div>
+        <div class="title ellipsis">{workspace.opening.file ? t('app.openingConversation', { title: workspace.opening.title }) : t('app.starting')}</div>
+        <div class="faint mono small ellipsis">{shortPath(workspace.opening.cwd, info.home ?? '')}</div>
       </div>
     {/if}
     {#if active && !chooser}
