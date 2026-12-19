@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,12 +54,6 @@ type TabInfo struct {
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string          `json:"profile"`
 	State   json.RawMessage `json:"state"`
-}
-
-// RecentProject is a recently opened folder and the profile last used there.
-type RecentProject struct {
-	Dir     string `json:"dir"`
-	Profile string `json:"profile"`
 }
 
 // OmpService is the bridge between the UI and the omp processes.
@@ -368,81 +361,6 @@ func (s *OmpService) Respond(id string, response map[string]any) error {
 		return err
 	}
 	return tab.Respond(response)
-}
-
-// Sessions lists saved conversations, newest first.
-func (s *OmpService) Sessions(limit int) []agent.SessionSummary {
-	return s.sessions.List(limit)
-}
-
-// RenameSession gives a saved conversation a title and returns the title as
-// omp stored it. A tab that has the conversation open renames it itself;
-// otherwise a short-lived omp process does.
-func (s *OmpService) RenameSession(file, title string) (string, error) {
-	ctx := context.Background()
-	if tab := s.tabWithSession(file); tab != nil {
-		if _, err := tab.Call(ctx, "set_session_name", map[string]any{"name": title}); err != nil {
-			return "", err
-		}
-		return strings.TrimSpace(title), nil
-	}
-	return agent.RenameSession(ctx, agent.Options{Executable: s.ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, file, title)
-}
-
-// DeleteSessions deletes saved conversations: each file with its artifacts.
-// It deletes none when a tab has one of them open.
-func (s *OmpService) DeleteSessions(files []string) error {
-	for _, f := range files {
-		if s.tabWithSession(f) != nil {
-			return fmt.Errorf("the conversation is open in a tab: %s", f)
-		}
-	}
-	var errs []error
-	for _, f := range files {
-		err := agent.DeleteSession(f)
-		if err == nil {
-			s.state.setSessionApproval(f, "")
-		}
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
-}
-
-func (s *OmpService) tabWithSession(file string) *agent.Tab {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, tab := range s.tabs {
-		if agent.SameFile(tab.SessionFile(), file) {
-			return tab
-		}
-	}
-	return nil
-}
-
-// RecentProjects lists recently opened folders that still exist, with the
-// profile last used in each.
-func (s *OmpService) RecentProjects() []RecentProject {
-	dirs := s.state.recent()
-	profiles := agent.Profiles()
-	out := make([]RecentProject, len(dirs))
-	for i, d := range dirs {
-		out[i] = RecentProject{Dir: d, Profile: s.folderProfile(d, profiles)}
-	}
-	return out
-}
-
-// FolderProfile returns the profile last used in dir, "" for the default or
-// when that profile is gone.
-func (s *OmpService) FolderProfile(dir string) string {
-	return s.folderProfile(dir, agent.Profiles())
-}
-
-func (s *OmpService) folderProfile(dir string, profiles []agent.Profile) string {
-	name := s.state.profile(dir)
-	if name != "" && slices.ContainsFunc(profiles, func(p agent.Profile) bool { return p.Name == name }) {
-		return name
-	}
-	return ""
 }
 
 // OpenURL opens a link in the system browser.
