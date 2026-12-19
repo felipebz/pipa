@@ -669,10 +669,11 @@
           </div>
         {/each}
         {#each tab.files as f, i (i)}
-          <div class="file-chip" title={f.path ? t('composer.fileHint', { path: f.path }) : t('composer.fileInlineHint')}>
+          <div class="file-chip" title={f.pathOnly ? t('composer.filePathHint', { path: f.path ?? '' }) : f.path ? t('composer.fileHint', { path: f.path }) : t('composer.fileInlineHint')}>
             <Icon name="file" size={13} />
             <span class="fname ellipsis">{f.name}</span>
             <span class="fsize faint">{bytes(f.size) || '0 B'}</span>
+            {#if f.pathOnly}<span class="fkind faint">{t('composer.filePathOnly')}</span>{/if}
             <button class="frm" onclick={() => tab.files.splice(i, 1)} title={t('composer.removeFile')} aria-label={`${t('composer.removeFile')} ${f.name}`}>✕</button>
           </div>
         {/each}
@@ -1047,6 +1048,13 @@
   .file-chip .fsize {
     flex: none;
     font-size: var(--fs-xs);
+  }
+  .file-chip .fkind {
+    flex: none;
+    font-size: var(--fs-xs);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0 4px;
   }
   .file-chip .frm {
     flex: none;

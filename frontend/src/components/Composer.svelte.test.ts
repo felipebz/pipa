@@ -268,24 +268,28 @@ function paste(ta: HTMLTextAreaElement, files: File[], uris = '') {
   return e
 }
 
-test('the attach button picks text files: each a chip with its name and size, removable; a binary or too large one is refused with why', async () => {
+test('the attach button picks files: a text one is read by the agent; a binary or too large one goes by its path only, marked so; each removable', async () => {
   omp.svc.PickFiles = async () => [
     TEXT,
-    { name: 'app', kind: '', path: '', size: 4096, mimeType: '', data: '', error: 'binary' },
-    { name: 'dump.log', kind: 'text', path: '', size: 6 << 20, mimeType: '', data: '', error: 'tooLarge' },
+    { name: 'viewer.zip', kind: 'path', path: '/home/me/viewer.zip', size: 14 << 10, mimeType: '', data: '', error: '' },
+    { name: 'dump.log', kind: 'path', path: '/var/log/dump.log', size: 6 << 20, mimeType: '', data: '', error: '' },
   ]
   await show()
   document.querySelector<HTMLButtonElement>('.chip.attach')!.click()
   await settle()
-  expect(chips()).toEqual([['notes.md', '2.0 KB']])
-  expect(document.querySelector('.file-chip')?.getAttribute('title')).toContain('/home/me/docs/my notes.md')
-  expect(tab.toasts.map((x) => x.text)).toEqual([
-    'composer.file.binary {"name":"app","size":"4.0 KB","limit":"5.0 MB"}',
-    'composer.file.tooLarge {"name":"dump.log","size":"6.0 MB","limit":"5.0 MB"}',
+  expect(chips()).toEqual([
+    ['notes.md', '2.0 KB'],
+    ['viewer.zip', '14 KB'],
+    ['dump.log', '6.0 MB'],
   ])
+  const all = [...document.querySelectorAll('.file-chip')]
+  expect(all.map((c) => c.querySelector('.fkind')?.textContent ?? null)).toEqual([null, 'composer.filePathOnly', 'composer.filePathOnly'])
+  expect(all[0].getAttribute('title')).toBe('composer.fileHint {"path":"/home/me/docs/my notes.md"}')
+  expect(all[1].getAttribute('title')).toBe('composer.filePathHint {"path":"/home/me/viewer.zip"}')
+  expect(tab.toasts).toEqual([])
   document.querySelector<HTMLButtonElement>('.file-chip .frm')!.click()
   flushSync()
-  expect(chips()).toEqual([])
+  expect(chips().map(([n]) => n)).toEqual(['viewer.zip', 'dump.log'])
 })
 
 test('pasting files: copied in a file manager they are read by path; held by the page, a text one goes in the message, a binary or large one is refused', async () => {
@@ -316,16 +320,22 @@ test('pasting files: copied in a file manager they are read by path; held by the
   expect(paste(ta, []).defaultPrevented).toBe(false)
 })
 
-test('sending: a file with a path goes as an @ mention omp reads, one without its text in a block under its name', async () => {
+test('sending: a text file with a path goes as an @ mention omp reads, a path-only one as a plain line with its path, one without a path its text in a block', async () => {
   tab.files = [
     { name: 'my notes.md', size: 2048, path: '/home/me/docs/my notes.md' },
+    { name: 'viewer.zip', size: 14 << 10, path: '/home/me/viewer.zip', pathOnly: true },
+    { name: 'dump.log', size: 6 << 20, path: '/var/log/dump.log', pathOnly: true },
     { name: 'todo.txt', size: 11, text: 'run ```tests```\n' },
   ]
   const ta = await show()
   type(ta, 'look at these')
   key(ta, 'Enter')
   await settle()
-  expect(omp.prompts).toEqual(['look at these\n\n@"/home/me/docs/my notes.md"\n\ntodo.txt:\n````\nrun ```tests```\n````'])
+  expect(omp.prompts).toEqual([
+    'look at these\n\n@"/home/me/docs/my notes.md"\n\nAttached file (path only): /home/me/viewer.zip\nAttached file (path only): /var/log/dump.log\n\ntodo.txt:\n````\nrun ```tests```\n````',
+  ])
+  expect(omp.prompts[0]).not.toContain('@"/home/me/viewer.zip"')
+  expect(omp.prompts[0]).not.toContain('@"/var/log/dump.log"')
   expect(tab.files).toEqual([])
   expect(chips()).toEqual([])
 })

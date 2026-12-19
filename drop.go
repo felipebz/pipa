@@ -25,10 +25,11 @@ var maxTextFile int64 = 5 << 20
 const sniffBytes = 8 << 10
 
 // DroppedFile is a file dropped, pasted or picked to attach: an image with
-// its bytes, or a text file by its absolute path (omp reads it); else why
-// not. Kind: "image" or "text". Error: "binary", "tooLarge", "unreadable" or
-// "network" (a path on another machine, which is not touched); ReadImage
-// also says "notImage".
+// its bytes; a text file by its absolute path (omp reads it); or, for a
+// binary file or a text file larger than omp reads, only its path (the
+// agent opens it with its tools); else why not. Kind: "image", "text" or
+// "path". Error: "tooLarge" (an image), "unreadable" or "network" (a path
+// on another machine, which is not touched); ReadImage also says "notImage".
 type DroppedFile struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
@@ -131,19 +132,19 @@ func readOne(p string) DroppedFile {
 			return d
 		}
 		d.MimeType, d.Data = mime, base64.StdEncoding.EncodeToString(append(head, rest...))
-	case strings.HasPrefix(mime, "text/") && (strings.Contains(mime, "utf-16") || !bytes.Contains(head, []byte{0})):
+	case strings.HasPrefix(mime, "text/") && (strings.Contains(mime, "utf-16") || !bytes.Contains(head, []byte{0})) && d.Size <= maxTextFile:
 		d.Kind = "text"
-		if d.Size > maxTextFile {
-			d.Error = "tooLarge"
-			return d
-		}
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			abs = p
-		}
-		d.Path = abs
+		d.Path = absPath(p)
 	default:
-		d.Error = "binary"
+		d.Kind = "path"
+		d.Path = absPath(p)
 	}
 	return d
+}
+
+func absPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
 }

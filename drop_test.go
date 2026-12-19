@@ -24,7 +24,7 @@ func TestReadDropped(t *testing.T) {
 	notes := write("notes.txt", []byte("package main\n\nfunc main() {}\n"))
 	big := write("big.png", append(png, make([]byte, 64)...))
 	long := write("long.log", []byte("a line of a log that is too long to attach\n"))
-	// An executable: not text, whatever its name says.
+	// An executable: not text, whatever its name says; it goes by its path.
 	elf := write("tool.txt", append([]byte("\x7fELF\x02\x01\x01\x00"), make([]byte, 64)...))
 
 	oldImage, oldText := maxDroppedImage, maxTextFile
@@ -36,8 +36,8 @@ func TestReadDropped(t *testing.T) {
 		{Name: "shot.dat", Kind: "image", MimeType: "image/png", Data: base64.StdEncoding.EncodeToString(png), Size: int64(len(png))},
 		{Name: "notes.txt", Kind: "text", Path: notes, Size: 29},
 		{Name: "big.png", Kind: "image", Size: int64(len(png) + 64), Error: "tooLarge"},
-		{Name: "long.log", Kind: "text", Size: 43, Error: "tooLarge"},
-		{Name: "tool.txt", Size: 72, Error: "binary"},
+		{Name: "long.log", Kind: "path", Path: long, Size: 43},
+		{Name: "tool.txt", Kind: "path", Path: elf, Size: 72},
 		{Name: "missing.png", Error: "unreadable"},
 		{Name: filepath.Base(dir), Error: "unreadable"},
 	}

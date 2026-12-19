@@ -6,7 +6,7 @@ import { bytes, contentText, truncate } from './format'
 import { mentionText, type ModelChip } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
 import { dataUrl, fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
-import { MAX_INLINE_BYTES, MAX_MENTION_BYTES, readTextFile, type FileAttachment } from './files'
+import { MAX_INLINE_BYTES, readTextFile, type FileAttachment } from './files'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
@@ -20,11 +20,11 @@ import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from '.
 import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
 
-/** What a refused file's reason says. */
-const REFUSALS: Record<string, 'composer.file.binary' | 'composer.file.network' | 'composer.file.tooLarge'> = {
+/** What a refused file's reason says. Binary and too large come only from a file without its path, which goes inside the message. */
+const REFUSALS: Record<string, 'composer.file.binary' | 'composer.file.network' | 'composer.file.tooLargeInline'> = {
   binary: 'composer.file.binary',
   network: 'composer.file.network',
-  tooLarge: 'composer.file.tooLarge',
+  tooLarge: 'composer.file.tooLargeInline',
 }
 
 /** abort_and_restore_queue's result: the queued input taken back. */
@@ -352,18 +352,18 @@ export class TabState {
     await this.attachImages(images)
     for (const r of await Promise.all(others.map((f) => readTextFile(f as File)))) {
       if (r.ok) this.files.push(r.file)
-      else this.refuse(r.name, r.reason, r.size, true)
+      else this.refuse(r.name, r.reason, r.size)
     }
   }
 
-  /** Adds files the Go side read (dropped, picked, pasted from a file manager): images, and text files by path. */
+  /** Adds files the Go side read (dropped, picked, pasted from a file manager): images; text files, and binary or too large ones by path only. */
   async attachDropped(files: DroppedFile[]) {
     const images: File[] = []
     for (const f of files) {
       if (f.error && f.kind === 'image') this.toast('error', t(f.error === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: f.name }))
-      else if (f.error) this.refuse(f.name, f.error, f.size, false)
+      else if (f.error) this.refuse(f.name, f.error, f.size)
       else if (f.kind === 'image') images.push(new File([await (await fetch(dataUrl(f))).blob()], f.name, { type: f.mimeType }))
-      else this.files.push({ name: f.name, size: f.size, path: f.path })
+      else this.files.push({ name: f.name, size: f.size, path: f.path, ...(f.kind === 'path' ? { pathOnly: true } : {}) })
     }
     await this.attachImages(images)
   }
@@ -381,10 +381,9 @@ export class TabState {
     }
   }
 
-  /** Says why a file was not attached; inline: it was to go inside the message, which takes less. */
-  private refuse(name: string, reason: string, size: number, inline: boolean) {
-    const key = inline && reason === 'tooLarge' ? 'composer.file.tooLargeInline' : (REFUSALS[reason] ?? 'composer.file.unreadable')
-    this.toast('error', t(key, { name, size: bytes(size), limit: bytes(inline ? MAX_INLINE_BYTES : MAX_MENTION_BYTES) }))
+  /** Says why a file was not attached. */
+  private refuse(name: string, reason: string, size: number) {
+    this.toast('error', t(REFUSALS[reason] ?? 'composer.file.unreadable', { name, size: bytes(size), limit: bytes(MAX_INLINE_BYTES) }))
   }
 
   get subagentList(): Subagent[] {

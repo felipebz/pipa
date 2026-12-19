@@ -1,23 +1,26 @@
-// Text files attached to prompts. A file whose path pipa knows (picked,
+// Files attached to prompts. A text file whose path pipa knows (picked,
 // dropped on Linux, pasted from a file manager) goes as an @ mention with
 // that absolute path: omp reads it, outside the conversation's folder too
-// (utils/file-mentions.ts resolves an absolute path as it is). A file the
-// page has without its path (dropped or pasted where the webview hands over
-// the file itself) goes inside the message, as a block under its name.
+// (utils/file-mentions.ts resolves an absolute path as it is). A binary file
+// or a text file larger than omp reads goes by its path only, as plain text:
+// a mention would have omp try to read it; the agent opens it with its tools
+// if it needs to. A file the page has without its path (dropped or pasted
+// where the webview hands over the file itself) goes inside the message, as
+// a block under its name, and only if it is text.
 
-/** A text file in the composer. */
+/** A file in the composer. */
 export interface FileAttachment {
   name: string
   /** bytes */
   size: number
-  /** absolute path: sent as an @ mention */
+  /** absolute path: sent as an @ mention, or as plain text when pathOnly */
   path?: string
+  /** the agent gets only the path: the file is binary, or larger than omp reads */
+  pathOnly?: boolean
   /** the file's text, when its path is unknown */
   text?: string
 }
 
-/** omp reads a mentioned file up to this size and skips a larger one; the Go side refuses those. */
-export const MAX_MENTION_BYTES = 5 << 20
 /** The largest file put inside the message: it has to fit omp's command frame with the rest. */
 export const MAX_INLINE_BYTES = 256 << 10
 /** How much of a file tells text from binary. */
@@ -35,12 +38,13 @@ export function block(name: string, text: string): string {
   return `${name}:\n${fence}\n${text.replace(/\n$/, '')}\n${fence}`
 }
 
-/** The message with its files after the text: the mentions on one line, each block apart. */
+/** The message with its files after the text: the mentions on one line, the path-only files one per line, each block apart. */
 export function withFiles(message: string, files: FileAttachment[]): string {
   if (!files.length) return message
-  const mentions = files.flatMap((f) => (f.path ? [mention(f.path)] : [])).join(' ')
+  const mentions = files.flatMap((f) => (f.path && !f.pathOnly ? [mention(f.path)] : [])).join(' ')
+  const paths = files.flatMap((f) => (f.path && f.pathOnly ? [`Attached file (path only): ${f.path}`] : [])).join('\n')
   const blocks = files.flatMap((f) => (!f.path && f.text !== undefined ? [block(f.name, f.text)] : []))
-  return [message, mentions, ...blocks].filter(Boolean).join('\n\n')
+  return [message, mentions, paths, ...blocks].filter(Boolean).join('\n\n')
 }
 
 export type ReadText = { ok: true; file: FileAttachment } | { ok: false; reason: 'binary' | 'tooLarge' | 'unreadable'; name: string; size: number }
