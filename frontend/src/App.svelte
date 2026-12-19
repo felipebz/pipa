@@ -70,6 +70,18 @@
   let info = $state<Partial<AppInfo>>({})
   /** the tab being opened: omp starting and, for a saved conversation, reading it */
   let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
+  /** settles when the open under way ends: an open asked for meanwhile waits for it */
+  let openEnded: Promise<void> = Promise.resolve()
+  let endOpen = () => {}
+  /** Shows a tab is opening; an open asked for meanwhile waits for endOpening. */
+  function startOpening(o: NonNullable<typeof opening>) {
+    opening = o
+    openEnded = new Promise((resolve) => (endOpen = resolve))
+  }
+  function endOpening() {
+    opening = null
+    endOpen()
+  }
   let globalError = $state('')
   let sidebarOpen = $state(true)
   /** the conversation tree of the active tab is open */
@@ -149,15 +161,14 @@
     }
   }
 
-  /** saved tabs that could not come back, said once a tab shows */
-  let dropped = $state<DroppedTab[]>([])
+  /** what went wrong bringing back the last run's tabs, said once a tab shows */
+  let restoreNotice = $state('')
   $effect(() => {
-    if (!dropped.length || !restored) return
-    const text = t('restore.dropped', { tabs: dropped.map(droppedText).join('; ') })
-    if (active && !active.dormant) active.toast('warning', text)
+    if (!restoreNotice || !restored) return
+    if (active && !active.dormant) active.toast('warning', restoreNotice)
     else if (tabs.length) return
-    else globalError = text
-    dropped = []
+    else globalError = restoreNotice
+    restoreNotice = ''
   })
 
   function droppedText(d: DroppedTab): string {
@@ -301,14 +312,22 @@
    * Folders on the command line open after them.
    */
   async function reopenTabs() {
-    const r = await svc.RestoreTabs().catch(() => null)
+    let failure = ''
+    const r = await svc.RestoreTabs().catch((e) => ((failure = errorText(e)), null))
     const saved = r ? dormantTabs(r) : []
     tabs.push(...saved)
     const folders = (await svc.StartupFolders()) ?? []
     if (!folders.length && r && r.active >= 0) activeId = saved[r.active]?.id ?? null
-    dropped = r?.dropped ?? []
-    restored = true
+    if (failure) restoreNotice = t('restore.unreadable', { error: failure })
+    else if (r?.dropped?.length) restoreNotice = t('restore.dropped', { tabs: r.dropped.map(droppedText).join('; ') })
+    // Saved tabs that could not be read are written over only once something changes after
+    // the start (an open, a close, a tab switch): not with an empty list, nor with what the start opened.
+    if (!failure) restored = true
     for (const dir of folders) await openTab(dir, '', await svc.FolderProfile(dir))
+    if (failure) {
+      savedTabs = JSON.stringify(snapshot(tabs, activeId))
+      restored = true
+    }
   }
 
   /** A tab for a started omp, given the frames that came before it. */
@@ -333,7 +352,7 @@
   /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
   async function wake(tab: TabState) {
     const s = tab.dormant!
-    opening = { cwd: s.cwd, file: s.session ?? '', title: tab.title }
+    startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title })
     try {
       const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
       const woken = adopt(r)
@@ -354,7 +373,7 @@
     } catch (e) {
       wakeFailed = { ...wakeFailed, [tab.id]: errorText(e) }
     } finally {
-      opening = null
+      endOpening()
       void refreshLists()
     }
   }
@@ -366,7 +385,8 @@
 
   /** approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's) */
   async function openTab(cwd: string, sessionFile = '', profile = '', approval = '') {
-    if (opening) return
+    // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
+    while (opening) await openEnded
     chooser = null
     const existing = sessionFile && tabs.find((t) => t.state?.sessionFile === sessionFile)
     if (existing) {
@@ -378,7 +398,7 @@
     const prev = active
     const replace = !!sessionFile && !!prev && !prev.dormant && untouched(prev)
     const known = sessionFile ? sessions.find((s) => samePath(s.file, sessionFile)) : undefined
-    opening = { cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) }
+    startOpening({ cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) })
     globalError = ''
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile, approval)
@@ -392,7 +412,7 @@
       globalError = errorText(e)
       if (active) active.toast('error', globalError)
     } finally {
-      opening = null
+      endOpening()
       void refreshLists()
     }
   }

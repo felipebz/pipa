@@ -312,6 +312,7 @@ const en = {
   'update.tabReloaded': 'omp started again on version {version}.',
   'update.reloadFailed': 'omp could not start again on the new version: {error}',
   'restore.dropped': 'Some tabs did not come back: {tabs}',
+  'restore.unreadable': 'The tabs of the last session could not be reopened ({error}). They are kept until you open, close or switch a tab.',
   'restore.reason.folder': 'folder gone',
   'restore.reason.session': 'conversation deleted',
   'restore.reason.profile': 'profile {profile} removed',

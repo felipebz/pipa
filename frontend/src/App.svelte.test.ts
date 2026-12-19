@@ -187,6 +187,74 @@ test('the tabs are saved after a change, not before the saved ones are back', as
   expect(last.tabs[0].session).toBe('/s/a.jsonl')
 })
 
+test('saved tabs that could not be read are said, and not written over by the start: only by a later change', async () => {
+  const saves: { tabs: { cwd: string }[] }[] = []
+  go.overrides.SaveTabs = async (t: { tabs: { cwd: string }[] }) => void saves.push(t)
+  go.overrides.RestoreTabs = async () => {
+    throw new Error('tabs.json: unexpected end of JSON input')
+  }
+  go.overrides.StartupFolders = async () => ['/cli']
+  go.overrides.FolderProfile = async () => ''
+  app = mount(App, { target: document.body })
+  await settle()
+  await new Promise((r) => setTimeout(r, 700))
+  expect(started).toEqual([['/cli', '', '', '']])
+  expect(saves).toEqual([])
+  expect(document.querySelector('.toast.warning')?.textContent).toContain('restore.unreadable')
+  expect(document.querySelector('.toast.warning')?.textContent).toContain('unexpected end of JSON input')
+
+  // A tab opened afterwards: from now on the tabs are saved again.
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
+  await settle()
+  await new Promise((r) => setTimeout(r, 700))
+  expect(saves.at(-1)?.tabs.map((t) => t.cwd)).toEqual(['/cli', '/cli'])
+})
+
+test('with no tab open, saved tabs that could not be read are said on the start screen and nothing is saved', async () => {
+  const saves: unknown[] = []
+  go.overrides.SaveTabs = async (t: unknown) => void saves.push(t)
+  go.overrides.RestoreTabs = async () => {
+    throw new Error('permission denied')
+  }
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  await new Promise((r) => setTimeout(r, 700))
+  expect(saves).toEqual([])
+  expect(document.body.textContent).toContain('restore.unreadable')
+})
+
+test('a tab asked for while another opens is not lost: it opens once that one is done', async () => {
+  let release!: () => void
+  let calls = 0
+  const open = go.overrides.OpenTab
+  go.overrides.OpenTab = async (...args: string[]) => {
+    // The second open (the first Ctrl+T) hangs until released.
+    if (++calls === 2) await new Promise<void>((r) => (release = r))
+    return open(...args)
+  }
+  go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
+  go.overrides.StartupFolders = async () => ['/cli']
+  go.overrides.FolderProfile = async () => ''
+  app = mount(App, { target: document.body })
+  await settle()
+  const ctrlT = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
+  ctrlT()
+  await settle()
+  expect(document.querySelector('.opening')).not.toBeNull()
+
+  // Another Ctrl+T while that one is opening: it waits instead of being dropped.
+  ctrlT()
+  await settle()
+  expect(started).toHaveLength(1)
+
+  release()
+  await settle()
+  expect(started.map(([cwd]) => cwd)).toEqual(['/cli', '/cli', '/cli'])
+  expect(sidebarTabs()).toHaveLength(3)
+  expect(document.querySelector('.opening')).toBeNull()
+})
+
 test('the settings open from the gear and Ctrl+, and close with Esc or a click outside', async () => {
   go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
   go.overrides.StartupFolders = async () => []

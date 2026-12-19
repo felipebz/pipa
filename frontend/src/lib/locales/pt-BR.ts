@@ -302,6 +302,7 @@ const ptBR: Record<Key, string> = {
   'update.tabReloaded': 'O omp reiniciou na versão {version}.',
   'update.reloadFailed': 'O omp não reiniciou na versão nova: {error}',
   'restore.dropped': 'Algumas abas não voltaram: {tabs}',
+  'restore.unreadable': 'Não foi possível reabrir as abas da última sessão ({error}). Elas ficam guardadas até você abrir, fechar ou trocar de aba.',
   'restore.reason.folder': 'pasta não existe mais',
   'restore.reason.session': 'conversa apagada',
   'restore.reason.profile': 'perfil {profile} removido',
