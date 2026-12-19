@@ -9,7 +9,7 @@ import { fromContent, prepareImage, promptParams, type Attachment, type ImageCon
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
-import { READ_ONLY_TOOLS, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { READ_ONLY_TOOLS, changedSince, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import { toolSummary } from './tools'
 import { modesOf, parseContextReport, type ContextReport } from './context'
 import { parseResetList, parseUsageReport, usageLimitOf, type ResetAccount, type UsageLimitState, type UsageReport } from './usage'
@@ -261,10 +261,10 @@ export class TabState {
    * The windows in which a file that changes is put down to a tool: each run
    * of a tool that may write, the main agent's or a subagent's, by call id.
    * from: the read started just before it began; to: the last read started
-   * before it ended, null while it runs. A window goes once a read started
-   * after its end is applied.
+   * before it ended, null while it runs; at: when it began. A window goes
+   * once a read started after its end is applied.
    */
-  private toolWindows = new Map<string, { label: string; from: number; to: number | null }>()
+  private toolWindows = new Map<string, { label: string; from: number; to: number | null; at: number }>()
   /**
    * Repository paths that changed while one of the agent's tools ran, found by
    * comparing reads: what its shell commands and scripts wrote, which no tool
@@ -866,16 +866,23 @@ export class TabState {
     const before = this.changes
     if (before?.repo && next.repo) {
       const written = writtenBetween(before.files, next.files)
-      const ran = [...new Set([...this.toolWindows.values()].filter((w) => w.from < seq).map((w) => w.label))]
-      if (written.length && ran.length) {
-        const tools = new Map(this.toolWritten)
-        for (const p of written) if (!tools.has(p)) tools.set(p, ran.join(', '))
+      const windows = [...this.toolWindows.values()]
+      const stamps = new Map(next.files.map((f) => [f.path, f.stamp]))
+      const tools = new Map(this.toolWritten)
+      const reply: string[] = []
+      for (const p of written) {
+        // A read that a tool's start asked for can come back after the tool
+        // already wrote: a fast edit does. Then the file's time tells.
+        const ran = [...new Set(windows.filter((w) => w.from < seq || (w.from === seq && changedSince(stamps.get(p), w.at))).map((w) => w.label))]
+        if (ran.length) {
+          if (!tools.has(p)) tools.set(p, ran.join(', '))
+        } else if (byAgent && !tools.has(p) && !this.replyWritten.has(p)) reply.push(p)
+      }
+      if (tools.size !== this.toolWritten.size) {
         this.toolWritten = tools
         if (written.some((p) => this.replyWritten.has(p))) this.replyWritten = new Set([...this.replyWritten].filter((p) => !tools.has(p)))
-      } else if (written.length && byAgent) {
-        const reply = written.filter((p) => !this.toolWritten.has(p) && !this.replyWritten.has(p))
-        if (reply.length) this.replyWritten = new Set([...this.replyWritten, ...reply])
       }
+      if (reply.length) this.replyWritten = new Set([...this.replyWritten, ...reply])
     }
     for (const [id, w] of this.toolWindows) if (w.to !== null && w.to < seq) this.toolWindows.delete(id)
     this.changes = next
@@ -893,7 +900,7 @@ export class TabState {
       if (this.dormant) return
       void this.readChanges()
       const label = truncate((toolSummary(ev.toolName, ev.args) || ev.toolName).replace(/\s+/g, ' '), 60)
-      this.toolWindows.set(id, { label, from: this.changesSeq, to: null })
+      this.toolWindows.set(id, { label, from: this.changesSeq, to: null, at: Date.now() })
     } else {
       const w = this.toolWindows.get(id)
       if (w) w.to = this.changesSeq

@@ -43,3 +43,18 @@ export function history(name: string): unknown[] {
   if (!r || !Array.isArray(r.data)) throw new Error(`${name} has no get_messages response`)
   return r.data
 }
+
+// Entries cut from omp session files (.jsonl), with their paths moved under /work/proj.
+const sessions = import.meta.glob('./*.jsonl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+
+/** The messages of a session file's entries, as `get_messages` gives them. */
+export function sessionMessages(name: string): unknown[] {
+  const raw = sessions[`./${name}.jsonl`]
+  if (raw == null) throw new Error(`no session fixture ${name}`)
+  return raw
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l))
+    .filter((e) => e.type === 'message')
+    .map((e) => e.message)
+}

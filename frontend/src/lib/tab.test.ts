@@ -897,6 +897,37 @@ describe('changes', () => {
       vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
     }
   })
+
+  test("a tool that wrote before the read its start asked for came back is still the one that wrote; a file saved long before is not", async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      // The stamp's time is when the run wrote: now, as it starts.
+      const now = `1:${Date.now()}000000`
+      const old = `1:${Date.now() - 60_000}000000`
+      const reads = [
+        list(), // the tab opens
+        list(), // the reply starts
+        list(file('menu.svelte', now), file('mine.txt', old)), // the run starts: it already wrote; the user saved a minute ago
+        list(file('menu.svelte', now), file('mine.txt', old)), // it ended
+      ]
+      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-fast' ? reads.shift()! : list())) as typeof svc.Changes)
+      const tab = new TabState('tab-fast', '/work/proj', {})
+      tab.refreshChanges(0)
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'agent_start' })
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'tool_execution_start', toolCallId: 'b1', toolName: 'bash', args: { command: 'sed -i s/a/b/ menu.svelte' } })
+      await vi.runAllTimersAsync()
+      tab.handle({ type: 'tool_execution_end', toolCallId: 'b1', toolName: 'bash', result: { content: [] } })
+      await vi.runAllTimersAsync()
+      expect(reads).toEqual([])
+      expect(Object.fromEntries(tab.toolWritten)).toEqual({ 'menu.svelte': 'sed -i s/a/b/ menu.svelte' })
+      expect([...tab.replyWritten]).toEqual(['mine.txt'])
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
+    }
+  })
 })
 
 describe('context actions', () => {

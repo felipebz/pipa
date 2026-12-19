@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { agentDiffs, groupByFolder, parseUnified, repoPaths, touchedPaths, type ChangedFile } from './changes'
 import { applyEvent, fromHistory, newTranscript, type Transcript } from './transcript'
-import { history, recording } from './__fixtures__/recordings'
+import { history, recording, sessionMessages } from './__fixtures__/recordings'
 
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
 
@@ -50,6 +50,44 @@ describe('files the agent touched', () => {
     )
     expect([...abs]).toEqual(['C:/repo/app/sub/a.ts', 'C:/Repo/App/b.ts', 'C:/repo/other/c.ts', 'C:/Elsewhere/d.ts'])
     expect([...repoPaths(abs, { root: 'C:\\repo', prefix: 'app' }, 'C:\\repo\\app')]).toEqual(['app/sub/a.ts', 'app/b.ts', 'other/c.ts'])
+  })
+
+  // The call as omp wrote it to a session (paths moved under /work/proj): an edit of
+  // three files, whose result names each in perFileResults and has no path of its own.
+  it('come from each file of an edit of several files, reopened and live', () => {
+    const want = [
+      '/work/proj/frontend/src/lib/locales/en.ts',
+      '/work/proj/frontend/src/lib/locales/pt-BR.ts',
+      '/work/proj/frontend/src/components/ApprovalMenu.svelte',
+    ]
+    const messages = sessionMessages('multi-file-edit') as any[]
+    expect([...touchedPaths([fromHistory(messages)], '/work/proj')]).toEqual(want)
+
+    const call = messages[0].content[0]
+    const result = messages[1]
+    const live = newTranscript()
+    applyEvent(live, { type: 'tool_execution_start', toolCallId: call.id, toolName: call.name, args: call.arguments })
+    applyEvent(live, { type: 'tool_execution_end', toolCallId: call.id, toolName: call.name, result: { content: result.content, details: result.details } })
+    expect([...touchedPaths([live], '/work/proj')]).toEqual(want)
+
+    // A result without paths: the call's file sections name them.
+    expect([...touchedPaths([run('edit', call.arguments, {})], '/work/proj')]).toEqual(want)
+  })
+
+  it('come from the other tools that write: a write, a move, an applied ast_edit, a resolved preview; not a discarded or failed one', () => {
+    const abs = touchedPaths(
+      [
+        run('write', { path: 'w.ts', content: '' }, { resolvedPath: '/work/proj/w.ts' }),
+        run('edit', { input: '' }, { path: '/work/proj/new.ts', sourcePath: '/work/proj/old.ts', move: '/work/proj/new.ts' }),
+        run('ast_edit', { ops: [] }, { applied: true, files: ['src/a.ts'], cwd: '/work/proj' }),
+        run('ast_edit', { ops: [] }, { applied: false, files: ['src/staged.ts'], cwd: '/work/proj' }),
+        run('resolve', { action: 'apply' }, { action: 'apply', sourceToolName: 'ast_edit', sourceResultDetails: { applied: true, files: ['src/b.ts'] } }),
+        run('resolve', { action: 'discard' }, { action: 'discard', sourceToolName: 'ast_edit' }),
+        run('edit', { input: '[x.ts#AAAA]\n[bad.ts#BBBB]\n' }, { perFileResults: [{ path: '/work/proj/x.ts', diff: '' }, { path: '/work/proj/bad.ts', isError: true }] }),
+      ],
+      '/work/proj',
+    )
+    expect([...abs]).toEqual(['/work/proj/w.ts', '/work/proj/new.ts', '/work/proj/old.ts', '/work/proj/src/a.ts', '/work/proj/src/b.ts', '/work/proj/x.ts'])
   })
 
   it('reach the root through its real path when the folder is a link', () => {
@@ -102,5 +140,15 @@ describe('changes', () => {
     expect(lines.filter((l) => l.kind === '@').map((l) => l.text)).toEqual(['write', 'edit'])
     expect(lines.filter((l) => l.kind === '-').map((l) => l.text)).toEqual(['\treturn "hello"'])
     expect(lines.filter((l) => l.kind === '+').map((l) => l.text)).toContain('\treturn "hello, world"')
+  })
+
+  it('without git, an edit of several files gives each file its own diff', () => {
+    const diffs = agentDiffs([fromHistory(sessionMessages('multi-file-edit'))], '/work/proj')
+    expect([...diffs.keys()]).toEqual([
+      '/work/proj/frontend/src/lib/locales/en.ts',
+      '/work/proj/frontend/src/lib/locales/pt-BR.ts',
+      '/work/proj/frontend/src/components/ApprovalMenu.svelte',
+    ])
+    for (const lines of diffs.values()) expect(lines.filter((l) => l.kind !== '@').map((l) => l.kind + l.text)).toEqual(['-  old', '+  // changed'])
   })
 })

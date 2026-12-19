@@ -223,3 +223,71 @@ test('with the filter on: a file named by a write and one changed during a bash 
   await settle()
   expect(go.copies.at(-1)).toEqual(['gen.go', 'notes.md', 'user.txt'])
 })
+
+test('the count beside the title is what the patch copies; the legend says what the marks mean; a file changed during a run or the reply says so beside its name and when reverting', async () => {
+  go.copies.length = 0
+  const files = [file('gen.go'), file('notes.md')]
+  const tab = $state({
+    id: 'tab-1',
+    cwd: '/w',
+    changes: { repo: true, root: '/w', files: [...files, file('user.txt')] },
+    shownChanges: files,
+    duringChanges: [file('user.txt')],
+    touched: new Set(['notes.md']),
+    toolWritten: new Map([['gen.go', 'go generate ./...']]),
+    replyWritten: new Set(['user.txt']),
+    transcript: newTranscript(),
+    subagents: {},
+    working: false,
+    blocked: false,
+    changesTouchedOnly: true,
+    changesShowDuring: false,
+    changesCopyDuring: false,
+    toast: vi.fn(),
+    view: { changesFile: null },
+  })
+  app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+  flushSync()
+  const row = (name: string) => [...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes(name))!
+  const count = () => document.querySelector('.side header .small')?.textContent
+  const label = () => document.querySelector<HTMLButtonElement>('button[title="changes.copyAllHint"]')!.textContent?.trim()
+  const others = () => document.querySelector<HTMLButtonElement>('.others')!
+  const include = () => document.querySelector<HTMLInputElement>('.others-group input[type="checkbox"]')!
+  const click = (e: HTMLElement) => (e.click(), flushSync())
+
+  expect([count(), label()]).toEqual(['2', 'changes.copyListed 2'])
+  click(others())
+  click(include())
+  expect([count(), label()]).toEqual(['3', 'changes.copyListed 3'])
+  // Folded away, the others leave the patch, and the count with them.
+  click(others())
+  expect([count(), label()]).toEqual(['2', 'changes.copyListed 2'])
+  click(others())
+  expect([count(), label()]).toEqual(['3', 'changes.copyListed 3'])
+  // What the button copies is what the count said.
+  click(document.querySelector<HTMLButtonElement>('button[title="changes.copyAllHint"]')!)
+  await settle()
+  expect(go.copies.at(-1)).toEqual(['gen.go', 'notes.md', 'user.txt'])
+
+  // Each mark, with what it means in words, without hovering.
+  const legend = [...document.querySelectorAll('.legend > span')].map((s) => s.textContent?.trim())
+  expect(legend).toEqual(['● changes.legendTouched', '◐ changes.legendTool', '◌ changes.legendDuring'])
+
+  const origin = () => document.querySelector('.view .origin')?.textContent?.trim()
+  const revertNote = () => {
+    click(document.querySelector<HTMLButtonElement>('.view button[aria-label="changes.revert"]')!)
+    const note = document.querySelector('.confirm .confirm-note')?.textContent?.trim()
+    click([...document.querySelectorAll<HTMLButtonElement>('.confirm .btn')].find((b) => b.textContent === 'changes.cancel')!)
+    return note
+  }
+  click(row('gen.go'))
+  expect(origin()).toBe('changes.byTool {"tool":"go generate ./..."}')
+  expect(revertNote()).toBe('changes.revertNoteTool {"tool":"go generate ./..."}')
+  click(row('user.txt'))
+  expect(origin()).toBe('changes.duringShort')
+  expect(revertNote()).toBe('changes.revertNoteDuring')
+  // Named by a tool call: nothing to warn about.
+  click(row('notes.md'))
+  expect(origin()).toBeUndefined()
+  expect(revertNote()).toBeUndefined()
+})

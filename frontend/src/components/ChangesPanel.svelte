@@ -7,7 +7,7 @@
   import { firstChange, highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
   import { openFile } from '../lib/open'
   import { langForPath } from '../lib/markdown'
-  import { fit } from '../lib/fit'
+  import { fit, shed } from '../lib/fit'
   import Icon from './Icon.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
@@ -137,10 +137,35 @@
 
   const STATUS: Record<ChangedFile['status'], string> = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: 'U' }
   const name = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+  const folder = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')))
+  /** any row with a mark: the legend says what each one means */
+  const marked = $derived(repo && [...rows, ...others].some((r) => r.touched || r.tool || r.during))
+
+  /** where the open file's change came from, when no tool call names it: what ran, or the reply */
+  const origin = $derived(!current || current.touched ? null : current.tool ? t('changes.byTool', { tool: current.tool }) : current.during ? t('changes.duringShort') : null)
+  const originHint = $derived(current?.during && !current.tool ? t('changes.during') : (origin ?? ''))
+  /** the open file's stage, beside its name */
+  const stage = $derived(!current?.staged ? null : current.unstaged ? t('changes.partlyStaged') : t('changes.staged'))
 
   // Too narrow for the headers' labels: their buttons show icons, with the label as their name and in their hint.
   let sideTight = $state(false)
-  let viewTight = $state(false)
+  // The open file's header gives way in steps: first its notes (stage, origin) go to a line of
+  // their own under the name, then the buttons show icons. Counted per file, as the header is.
+  let shedding = $state({ path: '', n: 0 })
+  const shedN = $derived(current && shedding.path === current.path ? shedding.n : 0)
+  const hasNotes = $derived(!!(origin || stage))
+  const notesBelow = $derived(hasNotes && shedN >= 1)
+  const viewTight = $derived(shedN >= (hasNotes ? 2 : 1))
+  let headRow = $state<HTMLElement>()
+  let baseEl = $state<HTMLElement>()
+  let dirEl = $state<HTMLElement>()
+  /** how much wider an element would have to be to show all it holds */
+  const over = (e: HTMLElement | undefined) => (e ? Math.max(0, e.scrollWidth - e.clientWidth) : 0)
+  /**
+   * A cut file name counts as no room, which brings the icons; while the notes
+   * share the row, a cut folder does too, which sends them under it.
+   */
+  const headExcess = () => over(headRow) + over(baseEl) + (shedN === 0 && hasNotes ? over(dirEl) : 0)
   const listLabel = $derived(copied === 'list' ? t('changes.copied') : tn('changes.copyListed', toCopy.length))
   const fileLabel = $derived(copied === 'file' ? t('changes.copied') : t('changes.copyFilePatch'))
   const hint = (tight: boolean, label: string, text: string) => (tight ? (text ? `${label}. ${text}` : label) : text)
@@ -150,7 +175,7 @@
   <div class="side">
     <header use:fit={(v) => (sideTight = v)}>
       <span class="ttl">{t('changes.title')}</span>
-      {#if rows.length}<span class="faint small">{rows.length}</span>{/if}
+      {#if toCopy.length}<span class="faint small">{toCopy.length}</span>{/if}
       <span class="spacer"></span>
       {#if repo && toCopy.length}
         <button class="btn ghost small" class:icon={sideTight} onclick={() => copyPatch(toCopy, 'list')} title={hint(sideTight, listLabel, t('changes.copyAllHint'))} aria-label={listLabel}>
@@ -164,6 +189,13 @@
         <input type="checkbox" bind:checked={tab.changesTouchedOnly} />
         {t('changes.touchedOnly')}
       </label>
+      {#if marked}
+        <p class="legend faint small">
+          <span><span class="agent">●</span> {t('changes.legendTouched')}</span>
+          <span><span class="by-tool">◐</span> {t('changes.legendTool')}</span>
+          <span><span class="during">◌</span> {t('changes.legendDuring')}</span>
+        </p>
+      {/if}
     {:else if tab.changes?.gitError}
       <div class="note git-error small" role="alert">
         <span>{t('changes.noGit')}</span>
@@ -227,43 +259,58 @@
 
   {#if current}
     <section class="view">
-      <header use:fit={(v) => (viewTight = v)}>
-        <button
-          class="link mono ellipsis"
-          onclick={(e) => openInEditor(current.path, diff ? firstChange(diff.lines) : undefined, e)}
-          title={t('changes.openHint')}
-          disabled={current.status === 'deleted'}
-        >
-          {current.path}
-        </button>
-        {#if current.staged && current.unstaged}<span class="faint small">{t('changes.partlyStaged')}</span>{:else if current.staged}<span class="faint small">{t('changes.staged')}</span>{/if}
-        <span class="spacer"></span>
-        <!-- Notes go first when the room is short: the list's marks say the same. -->
-        {#if viewTight}{:else if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>
-        {:else if current.tool}<span class="faint small ellipsis tool-note" title={t('changes.byTool', { tool: current.tool })}>{t('changes.byTool', { tool: current.tool })}</span>{/if}
-        {#if repo}
-          <button class="btn ghost small" class:icon={viewTight} onclick={() => copyPatch([current.path], 'file')} title={hint(viewTight, fileLabel, t('changes.copyHint'))} aria-label={fileLabel}>
-            {#if viewTight}<Icon name={copied === 'file' ? 'check' : 'copy'} size={14} />{:else}{fileLabel}{/if}
-          </button>
-        {/if}
-        {#if repo}
-          <button
-            class="btn ghost small"
-            class:icon={viewTight}
-            disabled={!canRevert}
-            onclick={() => (confirming = current.path)}
-            title={hint(viewTight, t('changes.revert'), tab.working ? t('changes.busy') : '')}
-            aria-label={t('changes.revert')}
+      {#key current.path}
+        <header>
+          <div
+            class="head-row"
+            bind:this={headRow}
+            use:shed={{ max: () => (hasNotes ? 2 : 1), set: (n) => (shedding = { path: current.path, n }), excess: headExcess }}
           >
-            {#if viewTight}<Icon name="undo" size={14} />{:else}{t('changes.revert')}{/if}
-          </button>
-        {/if}
-        <button class="btn ghost" onclick={() => (selected = null)} title={t('changes.closeDiff')} aria-label={t('changes.closeDiff')}>✕</button>
-      </header>
+            <button
+              class="link mono path"
+              onclick={(e) => openInEditor(current.path, diff ? firstChange(diff.lines) : undefined, e)}
+              title={`${current.path}\n${t('changes.openHint')}`}
+              aria-label={current.path}
+              disabled={current.status === 'deleted'}
+            >
+              {#if folder(current.path)}<span class="folder" bind:this={dirEl}>{folder(current.path)}/</span>{/if}<span class="base" bind:this={baseEl}>{name(current.path)}</span>
+            </button>
+            {#if !notesBelow}
+              {#if stage}<span class="state faint small">{stage}</span>{/if}
+              {#if origin}<span class="origin faint small" title={originHint}>{origin}</span>{/if}
+            {/if}
+            <span class="spacer"></span>
+            {#if repo}
+              <button class="btn ghost small" class:icon={viewTight} onclick={() => copyPatch([current.path], 'file')} title={hint(viewTight, fileLabel, t('changes.copyHint'))} aria-label={fileLabel}>
+                {#if viewTight}<Icon name={copied === 'file' ? 'check' : 'copy'} size={14} />{:else}{fileLabel}{/if}
+              </button>
+              <button
+                class="btn ghost small"
+                class:icon={viewTight}
+                disabled={!canRevert}
+                onclick={() => (confirming = current.path)}
+                title={hint(viewTight, t('changes.revert'), tab.working ? t('changes.busy') : '')}
+                aria-label={t('changes.revert')}
+              >
+                {#if viewTight}<Icon name="undo" size={14} />{:else}{t('changes.revert')}{/if}
+              </button>
+            {/if}
+            <button class="btn ghost" onclick={() => (selected = null)} title={t('changes.closeDiff')} aria-label={t('changes.closeDiff')}>✕</button>
+          </div>
+          {#if notesBelow}
+            <div class="notes faint small">
+              {#if stage}<span class="state">{stage}</span>{/if}
+              {#if origin}<span class="origin" title={originHint}>{origin}</span>{/if}
+            </div>
+          {/if}
+        </header>
+      {/key}
       {#if confirming === current.path}
         <div class="confirm" role="alertdialog">
-          <span>
+          <span class="confirm-text">
             {current.status === 'untracked' || current.status === 'added' ? t('changes.confirmTrash', { path: current.path }) : t('changes.confirmRevert', { path: current.path })}
+            {#if current.tool && !current.touched}<span class="confirm-note">{t('changes.revertNoteTool', { tool: current.tool })}</span>
+            {:else if current.during}<span class="confirm-note">{t('changes.revertNoteDuring')}</span>{/if}
           </span>
           <span class="spacer"></span>
           <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
@@ -338,13 +385,84 @@
     overflow: hidden;
   }
   header > .btn,
-  header > .ttl {
+  header > .ttl,
+  .head-row > .btn {
     flex: none;
   }
-  /* the open file's path gives way first, down to a few letters */
-  .view header .link {
+  /* the open file's header: its row, and under it the notes when the row has no room for them */
+  .view > header {
+    flex-direction: column;
+    align-items: stretch;
+    height: auto;
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+  }
+  .head-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 44px;
+    padding: 0 8px 0 14px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  /* the open file's path gives way first, its folder before its name, down to a few letters */
+  .view .path {
+    display: flex;
     flex: 0 1 auto;
     min-width: 6em;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .path .folder {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* the name keeps its width while the folder has some left; past that it is cut with an ellipsis */
+  .path .base {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* never broken word by word: whole beside the name, or a line of its own under it */
+  .origin,
+  .state {
+    flex: none;
+    white-space: nowrap;
+  }
+  .notes {
+    display: flex;
+    gap: 8px;
+    padding: 0 14px 8px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .notes .origin {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin: 0;
+    padding: 4px 14px 2px;
+  }
+  /* the question takes what room the buttons leave, a long path broken anywhere */
+  .confirm-text {
+    flex: 1 1 16em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .confirm-note {
+    display: block;
+    color: var(--text-dim);
   }
   .ttl {
     font-weight: 600;
@@ -468,10 +586,6 @@
     border-left: 2px solid var(--border);
     padding-left: 6px;
   }
-  .tool-note {
-    min-width: 4em;
-    max-width: 40%;
-  }
   .btn.icon {
     padding: 0 6px;
   }
@@ -494,8 +608,10 @@
     text-decoration: underline;
     color: var(--hover-fg);
   }
+  /* narrow, the buttons go under the question */
   .confirm {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 8px 14px;

@@ -32,8 +32,11 @@ export interface FileGroup {
   files: ChangedFile[]
 }
 
-/** Tools whose runs change files the agent names. */
-const FILE_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true, apply_patch: true }
+/**
+ * Tools whose runs change files the agent names. resolve applies a change an
+ * edit or ast_edit staged as a preview, and carries that tool's details.
+ */
+const FILE_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true, apply_patch: true, resolve: true }
 
 /**
  * Tools that only read: a file that changes while one of them runs is not
@@ -82,13 +85,40 @@ function normalize(p: string): string {
   return head + out.join('/')
 }
 
-/** The paths a file tool run names, absolute when it says so, else relative to cwd. */
-function runPaths(run: ToolRun): string[] {
-  const out: string[] = []
-  const d = run.result?.details
-  for (const p of [d?.path, d?.resolvedPath, run.args?.path]) if (typeof p === 'string' && p) out.push(p)
-  for (const m of String(run.args?.input ?? '').matchAll(/^@@:open\s+(.+)$/gm)) out.push(m[1].trim())
-  for (const m of String(run.args?.input ?? run.args?.patch ?? '').matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)) out.push(m[1].trim())
+/**
+ * The files a file tool run changed, each with its diff when the run has one:
+ * what its result reports, else what its call names. A path is absolute when
+ * it says so, else relative to cwd.
+ */
+function runFiles(run: ToolRun): { path: string; diff?: string }[] {
+  let d = run.result?.details
+  if (run.name === 'resolve') d = d?.action === 'apply' ? d.sourceResultDetails : undefined
+  const out: { path: string; diff?: string }[] = []
+  const add = (path: unknown, diff?: unknown) => {
+    if (typeof path === 'string' && path) out.push({ path, diff: typeof diff === 'string' ? diff : undefined })
+  }
+  if (Array.isArray(d?.perFileResults)) {
+    // An edit of several files reports each, and no path of its own; a move names its source too.
+    for (const f of d.perFileResults) {
+      if (f?.isError || f?.rejected) continue
+      add(f?.path, f?.diff)
+      add(f?.sourcePath)
+    }
+  } else if (d?.path || d?.resolvedPath) {
+    add(d.path, d.diff)
+    if (d.resolvedPath !== d.path) add(d.resolvedPath, d.path ? undefined : d.diff)
+    add(d.sourcePath)
+  } else if (d?.applied && Array.isArray(d.files)) {
+    // ast_edit: the files it changed, relative to the folder it ran in.
+    for (const f of d.files) add(typeof d.cwd === 'string' && typeof f === 'string' && !absolute(slashes(f)) ? `${d.cwd}/${f}` : f)
+  }
+  if (out.length || run.name === 'resolve' || run.name === 'ast_edit') return out
+  // No paths in the result: what the call names, each file section of its input included.
+  add(run.args?.path)
+  const input = String(run.args?.input ?? run.args?.patch ?? '')
+  for (const m of input.matchAll(/^\[([^\]\n]+)#[0-9A-Za-z]{4}\]\s*$/gm)) add(m[1].trim())
+  for (const m of input.matchAll(/^@@:open\s+(.+)$/gm)) add(m[1].trim())
+  for (const m of input.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)) add(m[1].trim())
   return out
 }
 
@@ -103,8 +133,8 @@ export function touchedPaths(transcripts: Transcript[], cwd: string): Set<string
   for (const tr of transcripts) {
     for (const run of Object.values(tr.tools)) {
       if (!FILE_TOOLS[run.name] || run.status !== 'done') continue
-      for (const p of runPaths(run)) {
-        const s = slashes(p)
+      for (const f of runFiles(run)) {
+        const s = slashes(f.path)
         out.add(normalize(absolute(s) ? s : `${base}/${s}`))
       }
     }
@@ -142,6 +172,19 @@ export function repoPaths(abs: Set<string>, list: Pick<ChangeList, 'root' | 'pre
 export function writtenBetween(before: ChangedFile[], after: ChangedFile[]): string[] {
   const was = new Map(before.map((f) => [f.path, `${f.status} ${f.staged} ${f.unstaged} ${f.stamp}`]))
   return after.filter((f) => was.get(f.path) !== `${f.status} ${f.staged} ${f.unstaged} ${f.stamp}`).map((f) => f.path)
+}
+
+/** A tool's start event reaches the tab a moment after the tool began, which a fast edit outruns. */
+const START_SLACK_MS = 2000
+
+/**
+ * Whether a file with this stamp (`size:mtime in ns`) changed at or after a
+ * time in ms, near enough. A file gone has no time left: it counts.
+ */
+export function changedSince(stamp: string | undefined, at: number): boolean {
+  if (!stamp) return true
+  const ns = Number(stamp.slice(stamp.indexOf(':') + 1))
+  return !Number.isFinite(ns) || ns / 1e6 >= at - START_SLACK_MS
 }
 
 /** Files grouped by folder, folders and files in path order. */
@@ -212,22 +255,21 @@ export function agentDiffs(transcripts: Transcript[], cwd: string): Map<string, 
     .filter((r) => FILE_TOOLS[r.name] && r.status === 'done')
     .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
   for (const run of runs) {
-    const d = run.result?.details
-    const p = runPaths(run)[0]
-    if (!p) continue
-    const s = slashes(p)
-    const abs = normalize(absolute(s) ? s : `${base}/${s}`)
-    let lines: DiffLine[] | null = null
-    if (typeof d?.diff === 'string') lines = parseDiff(d.diff)
-    else if (run.name === 'write' && typeof run.args?.content === 'string') {
-      const rows = run.args.content.split('\n')
-      if (rows.at(-1) === '') rows.pop()
-      lines = rows.map((text: string, i: number) => ({ kind: '+' as const, num: String(i + 1), text }))
+    for (const f of runFiles(run)) {
+      const s = slashes(f.path)
+      const abs = normalize(absolute(s) ? s : `${base}/${s}`)
+      let lines: DiffLine[] | null = null
+      if (f.diff !== undefined) lines = parseDiff(f.diff)
+      else if (run.name === 'write' && typeof run.args?.content === 'string') {
+        const rows = run.args.content.split('\n')
+        if (rows.at(-1) === '') rows.pop()
+        lines = rows.map((text: string, i: number) => ({ kind: '+' as const, num: String(i + 1), text }))
+      }
+      if (!lines) continue
+      const all = out.get(abs) ?? []
+      all.push({ kind: '@', num: '', text: run.name }, ...lines)
+      out.set(abs, all)
     }
-    if (!lines) continue
-    const all = out.get(abs) ?? []
-    all.push({ kind: '@', num: '', text: run.name }, ...lines)
-    out.set(abs, all)
   }
   return out
 }
