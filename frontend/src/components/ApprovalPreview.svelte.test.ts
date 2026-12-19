@@ -117,7 +117,9 @@ describe('approval dialog', () => {
     expect(text('.from')).toBe('permission.fromTab {"tab":"My tab"}')
     expect(text('.text')).toBe('Allow tool: write')
     const opts = [...document.querySelectorAll<HTMLButtonElement>('.opt span:not(.desc)')].map((s) => s.textContent)
-    expect(opts).toEqual(requests[0].options)
+    // omp's options, translated; the answer still sends its text.
+    expect(requests[0].options).toEqual(['Approve', 'Approve write for this session', 'Deny'])
+    expect(opts).toEqual(['dialog.opt.approve', 'dialog.opt.session {"what":"write"}', 'dialog.opt.deny'])
     document.querySelectorAll<HTMLButtonElement>('.opt')[2].click()
     expect(t.answer).toHaveBeenCalledWith(requests[0].id, { value: 'Deny' })
   })

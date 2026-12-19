@@ -7,6 +7,8 @@
   import { firstChange, highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
   import { openFile } from '../lib/open'
   import { langForPath } from '../lib/markdown'
+  import { fit } from '../lib/fit'
+  import Icon from './Icon.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -135,17 +137,24 @@
 
   const STATUS: Record<ChangedFile['status'], string> = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: 'U' }
   const name = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+
+  // Too narrow for the headers' labels: their buttons show icons, with the label as their name and in their hint.
+  let sideTight = $state(false)
+  let viewTight = $state(false)
+  const listLabel = $derived(copied === 'list' ? t('changes.copied') : tn('changes.copyListed', toCopy.length))
+  const fileLabel = $derived(copied === 'file' ? t('changes.copied') : t('changes.copyFilePatch'))
+  const hint = (tight: boolean, label: string, text: string) => (tight ? (text ? `${label}. ${text}` : label) : text)
 </script>
 
 <aside class="panel" class:wide={!!current}>
   <div class="side">
-    <header>
+    <header use:fit={(v) => (sideTight = v)}>
       <span class="ttl">{t('changes.title')}</span>
       {#if rows.length}<span class="faint small">{rows.length}</span>{/if}
       <span class="spacer"></span>
       {#if repo && toCopy.length}
-        <button class="btn ghost small" onclick={() => copyPatch(toCopy, 'list')} title={t('changes.copyAllHint')}>
-          {copied === 'list' ? t('changes.copied') : tn('changes.copyListed', toCopy.length)}
+        <button class="btn ghost small" class:icon={sideTight} onclick={() => copyPatch(toCopy, 'list')} title={hint(sideTight, listLabel, t('changes.copyAllHint'))} aria-label={listLabel}>
+          {#if sideTight}<Icon name={copied === 'list' ? 'check' : 'copy'} size={14} />{:else}{listLabel}{/if}
         </button>
       {/if}
       <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
@@ -218,7 +227,7 @@
 
   {#if current}
     <section class="view">
-      <header>
+      <header use:fit={(v) => (viewTight = v)}>
         <button
           class="link mono ellipsis"
           onclick={(e) => openInEditor(current.path, diff ? firstChange(diff.lines) : undefined, e)}
@@ -229,16 +238,24 @@
         </button>
         {#if current.staged && current.unstaged}<span class="faint small">{t('changes.partlyStaged')}</span>{:else if current.staged}<span class="faint small">{t('changes.staged')}</span>{/if}
         <span class="spacer"></span>
-        {#if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>
+        <!-- Notes go first when the room is short: the list's marks say the same. -->
+        {#if viewTight}{:else if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>
         {:else if current.tool}<span class="faint small ellipsis tool-note" title={t('changes.byTool', { tool: current.tool })}>{t('changes.byTool', { tool: current.tool })}</span>{/if}
         {#if repo}
-          <button class="btn ghost small" onclick={() => copyPatch([current.path], 'file')} title={t('changes.copyHint')}>
-            {copied === 'file' ? t('changes.copied') : t('changes.copyFilePatch')}
+          <button class="btn ghost small" class:icon={viewTight} onclick={() => copyPatch([current.path], 'file')} title={hint(viewTight, fileLabel, t('changes.copyHint'))} aria-label={fileLabel}>
+            {#if viewTight}<Icon name={copied === 'file' ? 'check' : 'copy'} size={14} />{:else}{fileLabel}{/if}
           </button>
         {/if}
         {#if repo}
-          <button class="btn ghost small" disabled={!canRevert} onclick={() => (confirming = current.path)} title={tab.working ? t('changes.busy') : ''}>
-            {t('changes.revert')}
+          <button
+            class="btn ghost small"
+            class:icon={viewTight}
+            disabled={!canRevert}
+            onclick={() => (confirming = current.path)}
+            title={hint(viewTight, t('changes.revert'), tab.working ? t('changes.busy') : '')}
+            aria-label={t('changes.revert')}
+          >
+            {#if viewTight}<Icon name="undo" size={14} />{:else}{t('changes.revert')}{/if}
           </button>
         {/if}
         <button class="btn ghost" onclick={() => (selected = null)} title={t('changes.closeDiff')} aria-label={t('changes.closeDiff')}>✕</button>
@@ -311,12 +328,23 @@
   header {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     height: 44px;
     padding: 0 8px 0 14px;
     border-bottom: 1px solid var(--border-soft);
     flex: none;
     min-width: 0;
+    /* never over the next pane: past its icons, a header clips */
+    overflow: hidden;
+  }
+  header > .btn,
+  header > .ttl {
+    flex: none;
+  }
+  /* the open file's path gives way first, down to a few letters */
+  .view header .link {
+    flex: 0 1 auto;
+    min-width: 6em;
   }
   .ttl {
     font-weight: 600;
@@ -441,8 +469,11 @@
     padding-left: 6px;
   }
   .tool-note {
-    min-width: 0;
+    min-width: 4em;
     max-width: 40%;
+  }
+  .btn.icon {
+    padding: 0 6px;
   }
   .during {
     color: var(--warn);

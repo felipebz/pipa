@@ -1,6 +1,6 @@
 <script lang="ts">
   // Small stroke icons (Lucide-style paths), so the UI does not depend on emoji fonts.
-  let { name, size = 15 }: { name: 'folder' | 'file' | 'edit' | 'panel' | 'plus' | 'paperclip' | 'trash' | 'bell' | 'bellOff' | 'shield' | 'alert' | 'settings'; size?: number } = $props()
+  let { name, size = 15 }: { name: 'folder' | 'file' | 'edit' | 'panel' | 'plus' | 'paperclip' | 'trash' | 'bell' | 'bellOff' | 'shield' | 'alert' | 'settings' | 'copy' | 'check' | 'undo'; size?: number } = $props()
   const paths: Record<string, string> = {
     folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
     file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5',
@@ -14,6 +14,9 @@
     bellOff: 'M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5 M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7 M10.3 21a1.94 1.94 0 0 0 3.4 0 M2 2l20 20',
     shield: 'M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z',
     alert: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z M12 9v4 M12 17h.01',
+    copy: 'M9 9h11v11H9z M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+    check: 'M20 6L9 17l-5-5',
+    undo: 'M9 14L4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   }
 </script>
 

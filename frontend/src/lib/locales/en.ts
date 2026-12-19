@@ -98,6 +98,15 @@ const en = {
 
   // Dialogs
   'dialog.permission': 'Permission required',
+  'dialog.opt.approve': 'Approve',
+  'dialog.opt.once': 'Approve once',
+  'dialog.opt.file': 'Approve the file',
+  'dialog.opt.always': 'Always approve',
+  'dialog.opt.alwaysFile': 'Always approve the file',
+  'dialog.opt.dir': 'Approve the folder: {what}',
+  'dialog.opt.alwaysDir': 'Always approve the folder: {what}',
+  'dialog.opt.session': 'Approve {what} for this session',
+  'dialog.opt.deny': 'Deny',
   'permission.fromTab': 'From the tab {tab}',
   'permission.fromSubagent': 'From the tab {tab}, subagent {agent}',
   'permission.asked': 'Asked for',
