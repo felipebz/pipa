@@ -4,7 +4,7 @@
   // focus goes back to what opened it. The element marked data-autofocus takes
   // the focus when it opens; else the first control does.
   import type { Snippet } from 'svelte'
-  import { pushLayer } from '../lib/layers'
+  import { cycleFocus, pushLayer } from '../lib/layers'
 
   let {
     onClose,
@@ -34,17 +34,7 @@
 
   // Tab and Shift+Tab go round inside: nothing behind can take the focus.
   function keydown(e: KeyboardEvent) {
-    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return
-    const dlg = e.currentTarget as HTMLDialogElement
-    const all = [...dlg.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
-      (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && !el.closest('[inert], [hidden]'),
-    )
-    if (!all.length) return e.preventDefault()
-    const at = all.indexOf(document.activeElement as HTMLElement)
-    const next = e.shiftKey ? (at <= 0 ? all.length - 1 : -1) : at === all.length - 1 || at < 0 ? 0 : -1
-    if (next < 0) return
-    e.preventDefault()
-    all[next].focus()
+    cycleFocus(e, e.currentTarget as HTMLDialogElement)
   }
 </script>
 

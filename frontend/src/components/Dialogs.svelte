@@ -6,7 +6,7 @@
   import { requestHead } from '../lib/permission'
   import { approvalOptionLabel } from '../lib/approvalOptions'
   import { toolSummary } from '../lib/tools'
-  import { layerOpen } from '../lib/layers'
+  import { cycleFocus, layerOpen } from '../lib/layers'
   import ApprovalPreview from './ApprovalPreview.svelte'
 
   let { tab }: { tab: TabState } = $props()
@@ -291,6 +291,7 @@
       if (stale && !editable(e.target) && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
       return
     }
+    if (reviewing) cycleFocus(e, box!)
     if (e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -339,6 +340,23 @@
   let need = 0
   let width = 0
 
+  /** The height an approval's preview shows at least, a few lines of code; all of a shorter one. */
+  function previewRoom(): { visible: number; wanted: number } | null {
+    const preview = box?.querySelector<HTMLElement>('.scroll > .preview')
+    const scroll = preview?.parentElement
+    if (!preview || !scroll) return null
+    const pr = preview.getBoundingClientRect()
+    const sr = scroll.getBoundingClientRect()
+    const visible = Math.max(0, Math.min(pr.bottom, sr.bottom) - Math.max(pr.top, sr.top))
+    const pre = preview.querySelector<HTMLElement>('pre')
+    if (!pre) return { visible, wanted: Math.min(preview.scrollHeight, pr.height) }
+    const css = getComputedStyle(pre)
+    // what comes before the code (the file's name, a label), then four of its lines
+    const before = pre.getBoundingClientRect().top - pr.top + preview.scrollTop
+    const lines = before + parseFloat(css.paddingTop) + 4 * (parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.5)
+    return { visible, wanted: Math.min(preview.scrollHeight, Math.ceil(lines)) }
+  }
+
   function fit() {
     if (!host || !box || reviewing) return
     const w = host.clientWidth
@@ -352,8 +370,13 @@
     }
     if (!compact) {
       const scroll = box.querySelector<HTMLElement>(':scope > .scroll')
+      const room = previewRoom()
+      // Its answers past the bottom, or a preview cut below a few readable lines: the button instead.
       if (box.scrollHeight > box.clientHeight + 1) {
-        need = box.scrollHeight - (scroll?.clientHeight ?? 0)
+        need = box.scrollHeight - (scroll?.clientHeight ?? 0) + (room?.wanted ?? 0)
+        compact = true
+      } else if (room && room.visible < room.wanted - 1) {
+        need = box.clientHeight - room.visible + room.wanted
         compact = true
       }
     } else {
@@ -362,6 +385,15 @@
       if (host.offsetHeight + (history?.clientHeight ?? 0) >= need + 4) compact = false
     }
   }
+
+  // Reviewed over the conversation, what is behind it (the conversation, the plan, the composer) can't take the focus.
+  $effect(() => {
+    const slot = host
+    if (!reviewing || !slot?.parentElement) return
+    const behind = [...slot.parentElement.children].filter((el) => el !== slot && !el.hasAttribute('inert'))
+    for (const el of behind) el.setAttribute('inert', '')
+    return () => behind.forEach((el) => el.removeAttribute('inert'))
+  })
 
   $effect(() => {
     const el = host

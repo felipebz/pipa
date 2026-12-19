@@ -70,3 +70,21 @@ if (typeof window !== 'undefined') {
     true,
   )
 }
+
+/**
+ * Tab and Shift+Tab go round inside root, for a modal layer: nothing behind
+ * it can take the focus. From root itself (focused, not one of its controls)
+ * Tab goes to the first control, Shift+Tab to the last.
+ */
+export function cycleFocus(e: KeyboardEvent, root: HTMLElement) {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return
+  const all = [...root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
+    (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && !el.closest('[inert], [hidden]'),
+  )
+  if (!all.length) return e.preventDefault()
+  const at = all.indexOf(document.activeElement as HTMLElement)
+  const next = e.shiftKey ? (at <= 0 ? all.length - 1 : -1) : at === all.length - 1 || at < 0 ? 0 : -1
+  if (next < 0) return
+  e.preventDefault()
+  all[next].focus()
+}

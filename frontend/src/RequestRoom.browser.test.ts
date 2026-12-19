@@ -2,7 +2,7 @@
 // used to lose its answers: its title, its target and every answer must be on screen,
 // or else only the button that opens it, never an answer shown alone.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { flushSync, mount, tick, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
@@ -175,4 +175,87 @@ test('too short for the request: a button opens it over the conversation; Esc go
   expect(onScreen(document.querySelector('.review-btn'))).toBe(true)
   expect(go.answers).toEqual([])
   expect(document.activeElement).toBe(document.querySelector('.review-btn'))
+})
+
+/** A plan of a few tasks, from a todo call. */
+const PLAN = [
+  {
+    type: 'tool_execution_end',
+    toolCallId: 't1',
+    toolName: 'todo',
+    result: {
+      content: [],
+      details: { phases: [{ name: 'Rollout', tasks: Array.from({ length: 5 }, (_, i) => ({ content: `Drain node ${i + 1} and wait for the pods`, status: i ? 'pending' : 'in_progress' })) }] },
+    },
+  },
+]
+const BASH_200 = `kubectl -n monitoring get pods -o wide --field-selector=status.phase!=Running --sort-by=.metadata.creationTimestamp | grep node-exporter | awk '{print $1, $7}' | head -n 40 && echo all-pods-were-checked`
+
+describe('the preview never thins to a strip', () => {
+  const previews: Case[] = [
+    CASES[0],
+    { name: 'bash of 200 characters', frames: approval('b2', 'bash', { command: BASH_200 }, `Allow tool: bash\nCommand: ${BASH_200}`), target: '$ kubectl', answers: ['Approve', 'Deny'] },
+  ]
+  describe.each([100, 125])('at 720x480, %i percent', (scale) => {
+    describe.each([false, true])('with the plan open: %s', (planOpen) => {
+      test.each(previews)('$name: four lines of the preview show, or the button stands in', async (c) => {
+        expect(BASH_200.length).toBeGreaterThanOrEqual(200)
+        await open(720, 480, scale, false, { ...c, frames: [...PLAN, ...c.frames] })
+        if (planOpen) {
+          document.querySelector<HTMLElement>('.todos .bar')!.click()
+          await settle()
+          await new Promise((r) => setTimeout(r, 50))
+          await settle()
+        }
+        expect(!!document.querySelector('.todos.open')).toBe(planOpen)
+        const review = document.querySelector('.review-btn')
+        if (review && onScreen(review)) return
+        const preview = document.querySelector<HTMLElement>('.dialog .preview')!
+        const pre = preview.querySelector<HTMLElement>('pre')!
+        const line = parseFloat(getComputedStyle(pre).lineHeight)
+        // What of the code shows: from its top to the bottom of what the request leaves visible.
+        const scroll = preview.parentElement!.getBoundingClientRect()
+        const shown = Math.min(scroll.bottom, preview.getBoundingClientRect().bottom) - pre.getBoundingClientRect().top - parseFloat(getComputedStyle(pre).paddingTop)
+        const lines = pre.textContent!.split('\n').length
+        expect(shown / line, 'lines of code in view').toBeGreaterThanOrEqual(Math.min(4, lines) - 0.1)
+      })
+    })
+  })
+})
+
+describe('a request opened over the conversation holds the focus', () => {
+  test.each([100, 125])('%i percent: Tab stays in it, typing does not reach the composer, Enter on no option sends nothing; Esc gives the draft back', async (scale) => {
+    await open(720, 300, scale, true, CASES[0])
+    const composer = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+    document.querySelector<HTMLElement>('.review-btn')!.click()
+    await settle()
+    const box = document.querySelector<HTMLElement>('.dialog.review')!
+    // focusRequest focuses the request itself, never an option.
+    expect(document.activeElement).toBe(box)
+    // What is behind can't take the focus.
+    expect(composer.closest('[inert]'), 'the composer is inert').not.toBeNull()
+    for (let i = 0; i < 6; i++) {
+      await userEvent.keyboard('{Tab}')
+      expect(box.contains(document.activeElement), `Tab ${i + 1} stays in the request`).toBe(true)
+    }
+    for (let i = 0; i < 2; i++) {
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      expect(box.contains(document.activeElement), `Shift+Tab ${i + 1} stays in the request`).toBe(true)
+    }
+    // Back on the request itself, no option focused: typing and Enter do nothing.
+    box.focus()
+    await userEvent.keyboard('rascunho teste{Enter}')
+    await settle()
+    expect(composer.value).toBe('one\ntwo\nthree\nfour\nfive')
+    expect(go.answers).toEqual([])
+    expect(document.querySelector('.dialog.review')).not.toBeNull()
+
+    await userEvent.keyboard('{Escape}')
+    await settle()
+    expect(document.querySelector('.dialog.review')).toBeNull()
+    expect(document.activeElement).toBe(document.querySelector('.review-btn'))
+    expect(composer.closest('[inert]'), 'the composer is back').toBeNull()
+    expect(composer.value).toBe('one\ntwo\nthree\nfour\nfive')
+    expect(go.answers).toEqual([])
+  })
 })
