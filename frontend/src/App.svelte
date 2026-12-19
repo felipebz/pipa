@@ -54,6 +54,7 @@
   import Icon from './components/Icon.svelte'
   import ApprovalMenu from './components/ApprovalMenu.svelte'
   import { layer, openModal } from './lib/layers'
+  import { shed } from './lib/fit'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -591,6 +592,42 @@
   const sidebarInline = $derived(sidebarWanted && fits(SIDEBAR + (panelInline ? wantW : 0)))
   const sidebarShown = $derived(sidebarInline || sidebarOverlay)
 
+  /**
+   * What leaves the conversation's header for "⋯" when it has no room, first
+   * to last. What says which work this is (its name, folder, state and
+   * approval mode) never leaves; the panels with something in them go last.
+   */
+  type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
+  const changesCount = $derived(active ? (active.changes?.repo ? active.shownChanges.length : active.touched.size) : 0)
+  const headOrder = $derived.by<HeadItem[]>(() => {
+    const subs = active?.subagentList.length ?? 0
+    const statuses = !!active && (!!active.usageLimit || Object.keys(active.statuses).length > 0)
+    return [
+      'newSession',
+      'tree',
+      'btw',
+      ...(changesCount ? [] : (['changes'] as const)),
+      ...(subs ? [] : (['subagents'] as const)),
+      'bell',
+      ...(statuses ? (['statuses'] as const) : []),
+      ...(changesCount ? (['changes'] as const) : []),
+      ...(subs ? (['subagents'] as const) : []),
+    ]
+  })
+  let headOutN = $state(0)
+  const headOut = $derived(new Set(headOrder.slice(0, headOutN)))
+  let headEl = $state<HTMLElement>()
+  let titlesEl = $state<HTMLElement>()
+  /** How much the header lacks: what goes past its edge, and what its name, state and folder are cut below their least. */
+  const headExcess = () =>
+    Math.max(0, (headEl?.scrollWidth ?? 0) - (headEl?.clientWidth ?? 0)) + Math.max(0, (titlesEl?.scrollWidth ?? 0) - (titlesEl?.clientWidth ?? 0))
+  /** the folder's path, cut in its middle: the folder's own name always shows */
+  const headPath = $derived.by(() => {
+    const p = active ? shortPath(active.cwd, info.home ?? '') : ''
+    const cut = p.replace(/[\\/]+$/, '').search(/[^\\/]+$/)
+    return cut > 0 ? { dir: p.slice(0, cut), name: p.slice(cut) } : { dir: '', name: p }
+  })
+
   /** Shows a panel the user asked for: the sidebar steps aside if that makes room, else it shows over the conversation. */
   function openPanel(p: SidePanel) {
     if (!active) return
@@ -822,12 +859,12 @@
         </div>
       {/if}
     {:else if active}
-      <header class="head">
+      <header class="head" bind:this={headEl} use:shed={{ max: () => headOrder.length, set: (n) => (headOutN = n), excess: headExcess }}>
         {#if !sidebarShown}{@render sidebarButton(false)}{/if}
         {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
-        <div class="titles">
+        <div class="titles" bind:this={titlesEl}>
           <div class="title-row">
-            <span class="title ellipsis">{active.title}</span>
+            <span class="title ellipsis" title={active.title} style:--title-min="{Math.min(active.title.length, 8)}ch">{active.title}</span>
             {#if active.phase !== 'idle'}
               <span class="phase" role="status"
                 ><StatusDot state={active.phase} named />{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.runningSubagents}<span class="faint">
@@ -836,60 +873,100 @@
               >
             {/if}
           </div>
-          <div class="path faint mono ellipsis">{shortPath(active.cwd, info.home ?? '')}</div>
+          <div class="path faint mono" title={active.cwd}>
+            {#if headPath.dir}<span class="dir ellipsis">{headPath.dir}</span>{/if}<span class="name">{headPath.name}</span>
+          </div>
         </div>
         <span class="spacer"></span>
-        {#each Object.entries(active.statuses) as [k, v] (k)}
-          <span class="status faint ellipsis" title={k}>{v}</span>
-        {/each}
-        {#if active.usageLimit}
-          {@const limit = limitText(active.usageLimit)}
-          <button class="chip limit ellipsis" onclick={() => openPanel('usage')} title={limit}>{limit}</button>
+        {#if !headOut.has('statuses')}
+          {#each Object.entries(active.statuses) as [k, v] (k)}
+            <span class="status faint ellipsis" title={k}>{v}</span>
+          {/each}
+          {#if active.usageLimit}
+            {@const limit = limitText(active.usageLimit)}
+            <button class="chip limit ellipsis" onclick={() => openPanel('usage')} title={limit}>{limit}</button>
+          {/if}
         {/if}
-        <!-- In a narrow header the tree and the new session go to "⋯". -->
-        <button class="chip wide-only" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
-        <button class="chip wide-only" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
-        <div class="pop narrow-only">
-          <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
-          {#if headMore}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div class="backdrop" onclick={() => (headMore = false)}></div>
-            <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }}>
-              <button class="item" role="menuitem" onclick={() => ((headMore = false), (treeOpen = true))}>{t('tree.open')}</button>
-              <button class="item" role="menuitem" onclick={() => ((headMore = false), active.newSession())}>{t('app.newSession')}</button>
-            </div>
-          {/if}
-        </div>
-        <button class="chip" class:on={panelShown && active.side === 'btw'} onclick={() => togglePanel('btw')} title={t('btw.hint')}>
-          {t('btw.chip')}
-          {#if active.btwRunning}<span class="count">…</span>{/if}
-        </button>
+        {#if !headOut.has('tree')}<button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>{/if}
+        {#if !headOut.has('newSession')}<button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>{/if}
+        {#if headOut.size}
+          <div class="pop">
+            <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
+            {#if headMore}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="backdrop" onclick={() => (headMore = false)}></div>
+              <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }}>
+                {#each headOrder.filter((x) => headOut.has(x)) as item (item)}
+                  {#if item === 'newSession'}
+                    <button class="item" role="menuitem" title={t('app.newSessionHint')} onclick={() => ((headMore = false), active.newSession())}>{t('app.newSession')}</button>
+                  {:else if item === 'tree'}
+                    <button class="item" role="menuitem" title={t('tree.openHint')} onclick={() => ((headMore = false), (treeOpen = true))}>{t('tree.open')}</button>
+                  {:else if item === 'btw'}
+                    <button class="item" role="menuitem" title={t('btw.hint')} onclick={() => ((headMore = false), togglePanel('btw'))}>
+                      <span>{t('btw.chip')}</span>{#if active.btwRunning}<span class="count">…</span>{/if}<kbd>/btw</kbd>
+                    </button>
+                  {:else if item === 'changes'}
+                    <button class="item" role="menuitem" title={t('changes.hint')} onclick={() => ((headMore = false), togglePanel('changes'))}>
+                      <span>{t('changes.title')}</span>{#if changesCount}<span class="faint">{changesCount}</span>{/if}
+                    </button>
+                  {:else if item === 'subagents'}
+                    <button class="item" role="menuitem" title={t('app.subagentsHint')} onclick={() => ((headMore = false), togglePanel('subagents'))}>
+                      <span>{t('app.subagents')}</span>{#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}<kbd>Ctrl+J</kbd>
+                    </button>
+                  {:else if item === 'bell'}
+                    <button class="item" role="menuitemcheckbox" aria-checked={prefs.notify.enabled} onclick={() => ((headMore = false), void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } }))}>
+                      <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} size={13} /><span>{t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}</span>
+                    </button>
+                  {:else if item === 'statuses'}
+                    {#each Object.entries(active.statuses) as [k, v] (k)}
+                      <div class="item faint" title={k}>{v}</div>
+                    {/each}
+                    {#if active.usageLimit}
+                      <button class="item limit" role="menuitem" onclick={() => ((headMore = false), openPanel('usage'))}>{limitText(active.usageLimit)}</button>
+                    {/if}
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+        {#if !headOut.has('btw')}
+          <button class="chip" class:on={panelShown && active.side === 'btw'} onclick={() => togglePanel('btw')} title={t('btw.hint')}>
+            {t('btw.chip')}
+            {#if active.btwRunning}<span class="count">…</span>{/if}
+          </button>
+        {/if}
         <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
-        <button class="chip" class:on={panelShown && active.side === 'changes'} onclick={() => togglePanel('changes')} title={t('changes.hint')}>
-          {t('changes.title')}
-          {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}
-            {@const n = active.changes?.repo ? active.shownChanges.length : active.touched.size}
-            {#key n}<span class="faint" class:pulse={!motion.reduced}>{n}</span>{/key}
-          {/if}
-        </button>
-        <button class="chip" class:on={panelShown && active.side === 'subagents'} onclick={() => togglePanel('subagents')} title={t('app.subagentsHint')}>
-          {t('app.subagents')}
-          {#key active.subagentList.length}
-            {#if active.runningSubagents}<span class="count" class:pulse={!motion.reduced}>{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint" class:pulse={!motion.reduced}>{active.subagentList.length}</span>{/if}
-          {/key}
-        </button>
+        {#if !headOut.has('changes')}
+          <button class="chip" class:on={panelShown && active.side === 'changes'} onclick={() => togglePanel('changes')} title={t('changes.hint')}>
+            {t('changes.title')}
+            {#if changesCount}
+              {#key changesCount}<span class="faint" class:pulse={!motion.reduced}>{changesCount}</span>{/key}
+            {/if}
+          </button>
+        {/if}
+        {#if !headOut.has('subagents')}
+          <button class="chip" class:on={panelShown && active.side === 'subagents'} onclick={() => togglePanel('subagents')} title={t('app.subagentsHint')}>
+            {t('app.subagents')}
+            {#key active.subagentList.length}
+              {#if active.runningSubagents}<span class="count" class:pulse={!motion.reduced}>{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint" class:pulse={!motion.reduced}>{active.subagentList.length}</span>{/if}
+            {/key}
+          </button>
+        {/if}
         {#key active.id}
           <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.loadApproval())} />
         {/key}
-        <button
-          class="chip"
-          aria-pressed={prefs.notify.enabled}
-          aria-label={t('notify.toggle')}
-          title={t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}
-          onclick={() => void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } })}
-        >
-          <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
-        </button>
+        {#if !headOut.has('bell')}
+          <button
+            class="chip"
+            aria-pressed={prefs.notify.enabled}
+            aria-label={t('notify.toggle')}
+            title={t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}
+            onclick={() => void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } })}
+          >
+            <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
+          </button>
+        {/if}
       </header>
       <div class="body">
         <div class="center">
@@ -1079,23 +1156,15 @@
     flex: none;
   }
   .titles {
-    min-width: 120px;
+    /* it gives way; below its content's least (a few letters of the name, the state, the folder's own name) things go to "⋯" instead */
+    min-width: 0;
     flex: 0 1 auto;
+    overflow: hidden;
     line-height: 1.2;
   }
-  .head {
-    container-type: inline-size;
-  }
-  .narrow-only {
-    display: none;
-  }
-  @container (max-width: 860px) {
-    .wide-only {
-      display: none;
-    }
-    .narrow-only {
-      display: block;
-    }
+  /* What stays in the header keeps its size; the name and the path give way, and the rest goes to "⋯". */
+  .head > :global(*:not(.titles):not(.spacer):not(.status):not(.limit)) {
+    flex: none;
   }
   .pop {
     position: relative;
@@ -1109,7 +1178,7 @@
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
-    min-width: 160px;
+    min-width: 200px;
     padding: 4px;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
@@ -1121,12 +1190,23 @@
     outline: none;
   }
   .hmenu .item {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     text-align: left;
     padding: 5px 10px;
     border-radius: var(--radius);
     white-space: nowrap;
+  }
+  .hmenu .item kbd {
+    margin-left: auto;
+    padding-left: 16px;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  .hmenu .item.limit {
+    color: var(--warn);
   }
   .hmenu .item:hover {
     background: var(--hover-bg);
@@ -1184,8 +1264,9 @@
     align-items: baseline;
     min-width: 0;
   }
+  /* the name gives way down to a few letters (all of a short one) */
   .title-row .title {
-    min-width: 0;
+    min-width: min(6em, var(--title-min));
     flex: 0 1 auto;
   }
   .phase {
@@ -1199,7 +1280,18 @@
     color: var(--text-dim);
   }
   .path {
+    display: flex;
+    min-width: 0;
     font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
+  /* the middle of the path gives way; its end, the folder's own name, does not */
+  .path .dir {
+    min-width: 1.5em;
+    flex: 0 1 auto;
+  }
+  .path .name {
+    flex: none;
   }
   .spacer {
     flex: 1;
@@ -1207,6 +1299,7 @@
   .status {
     font-size: var(--fs-xs);
     max-width: 220px;
+    min-width: 3em;
   }
   .chip.limit {
     max-width: 280px;
