@@ -6,7 +6,7 @@ import { reloadAfterUpdate } from './ompUpdate.svelte'
 import type { AttentionEvent } from './attention'
 import { CONTINUATION } from './goal'
 import { injectOf, latestTurn, turnsOf } from './btw'
-import { isBtwInject, markKind, newTranscript, startsTurn, type ContextMark, type Mark } from './transcript'
+import { fromHistory, isBtwInject, markKind, newTranscript, startsTurn, type ContextMark, type Mark } from './transcript'
 import { modesOf } from './context'
 import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
@@ -952,7 +952,7 @@ describe('changes', () => {
 
 describe('context actions', () => {
   const marks = (tab: TabState) => tab.transcript.messages.filter((m) => m.mark).map((m) => m.mark)
-  const commandNotes = (tab: TabState) => tab.transcript.messages.filter((m) => m.role === 'command').map((m) => m.content)
+  const commandNotes = (tab: TabState) => tab.transcript.messages.filter((m) => m.role === 'command').map((m) => [m.command, m.content])
 
   test('the menu leaves a divider with the context before and after; an action that changed nothing shows its output', async () => {
     const tab = await play('context')
@@ -967,7 +967,7 @@ describe('context actions', () => {
     ])
     // The shake and the compaction's own outputs give way to their dividers;
     // the typed /shake that found nothing shows what omp said.
-    expect(commandNotes(tab)).toEqual(['Nothing to shake.'])
+    expect(commandNotes(tab)).toEqual([['/shake', 'Nothing to shake.']])
     expect(tab.context.running).toBe(false)
     expect(tab.context.block).toBeNull()
   })
@@ -1392,4 +1392,55 @@ describe('the / command catalog', () => {
     await tab.loadCommands()
     expect(tab.commands.map((c) => c.name)).toEqual(['new'])
   })
+})
+
+describe('/ commands omp runs itself', () => {
+  const last = (tab: TabState) => tab.transcript.messages.at(-1)
+  /** omp answering a prompt: the outputs come first, then whether the agent took it */
+  const answer = (tab: TabState, outputs: string[], agentInvoked?: boolean) =>
+    vi.mocked(call).mockImplementationOnce(async () => {
+      for (const text of outputs) tab.handle({ type: 'command_output', text })
+      return agentInvoked === undefined ? {} : { agentInvoked }
+    })
+
+  test('show the command typed, its output under it, more output added to it', async () => {
+    const tab = new TabState('t', '/w', {})
+    answer(tab, ['## [19.8.4]', '- more'], false)
+    await tab.send('/changelog last ')
+    expect(tab.transcript.messages.filter((m) => m.role === 'command')).toHaveLength(1)
+    expect(last(tab)).toMatchObject({ role: 'command', command: '/changelog last', content: '## [19.8.4]\n\n- more' })
+  })
+
+  test('one without output shows alone; one omp made a prompt of (a skill) shows none, its message is omp\'s', async () => {
+    const tab = new TabState('t', '/w', {})
+    answer(tab, [], false)
+    await tab.send('/fast')
+    expect(last(tab)).toMatchObject({ role: 'command', command: '/fast', content: '' })
+    const n = tab.transcript.messages.length
+    answer(tab, [], true)
+    await tab.send('/skill:release-notes')
+    answer(tab, [])
+    await tab.send('/review the diff')
+    expect(tab.transcript.messages).toHaveLength(n)
+  })
+
+  test('an output no typed command waits for is a note of its own', async () => {
+    const tab = new TabState('t', '/w', {})
+    tab.handle({ type: 'command_output', text: 'Reloaded.' })
+    expect(last(tab)).toMatchObject({ role: 'command', content: 'Reloaded.' })
+    expect(last(tab)?.command).toBeUndefined()
+  })
+
+  test('a skill-prompt message carries the skill\'s name', () => {
+    const t = fromHistory([{ role: 'custom', customType: 'skill-prompt', attribution: 'user', display: true, details: { name: 'release-notes' }, content: 'x', timestamp: 1 }])
+    expect(t.messages[0].skill).toBe('release-notes')
+  })
+})
+
+test('a / command\'s output that arrives after omp\'s answer still goes under it', async () => {
+  const tab = new TabState('t', '/w', {})
+  vi.mocked(call).mockResolvedValueOnce({ agentInvoked: false })
+  await tab.send('/jobs')
+  tab.handle({ type: 'command_output', text: 'No background jobs running.' })
+  expect(tab.transcript.messages.filter((m) => m.role === 'command').map((m) => [m.command, m.content])).toEqual([['/jobs', 'No background jobs running.']])
 })

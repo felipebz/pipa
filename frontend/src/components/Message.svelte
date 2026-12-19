@@ -3,6 +3,10 @@
   // and block: the choice holds through the rest of the reply, and when a
   // reply far from the view comes back.
   const thinkingToggled = new WeakMap<object, Map<string, boolean>>()
+  // Long command outputs the user unfolded, by conversation and message.
+  const outputsShown = new WeakMap<object, Set<string>>()
+  /** A command output longer than this many lines starts folded. */
+  export const FOLD_LINES = 30
 </script>
 
 <script lang="ts">
@@ -93,6 +97,16 @@
   function lastLine(text: string): string {
     const lines = text.trimEnd().split('\n')
     return (lines.at(-1) ?? '').trim()
+  }
+
+  // A long command output starts folded; "show all" holds for the conversation.
+  let outputShown = $state(untrack(() => outputsShown.get(transcript)?.has(msg.key) ?? false))
+  function toggleOutput() {
+    outputShown = !outputShown
+    let s = outputsShown.get(transcript)
+    if (!s) outputsShown.set(transcript, (s = new Set()))
+    if (outputShown) s.add(msg.key)
+    else s.delete(msg.key)
   }
 
   // Branching: the session entry of this message, the other branches at a prompt,
@@ -223,7 +237,18 @@
     {/each}
   </div>
 {:else if msg.role === 'command'}
-  <pre class="note command mono selectable">{msg.content}</pre>
+  {#if msg.command}
+    <!-- The / command typed, as the user's: what the output below answers. -->
+    <div class="user"><div class="prompt slash mono selectable">{msg.command}</div></div>
+  {/if}
+  {#if contentText(msg.content)}
+    {@const long = contentText(msg.content).split('\n').length > FOLD_LINES}
+    {@const folded = long && !outputShown}
+    <div class="note command out" class:linked={!!msg.command} class:folded>
+      <div class="out-body selectable"><Markdown text={contentText(msg.content)} breaks /></div>
+      {#if long}<button class="link more" aria-expanded={!folded} onclick={toggleOutput}>{folded ? t('message.showAll') : t('message.showLess')}</button>{/if}
+    </div>
+  {/if}
 {:else if msg.role === 'error'}
   <div class="note error selectable">{msg.content}</div>
 {:else if msg.role === 'info'}
@@ -231,8 +256,9 @@
 {:else if msg.role === 'bashExecution'}
   <pre class="note command mono selectable">$ {(msg as any).content}</pre>
 {:else if msg.role !== 'toolResult' && msg.display !== false && contentText(msg.content)}
-  <details class="sys">
-    <summary>{msg.customType ? t('message.notice', { type: msg.customType }) : t('message.systemNotice')}</summary>
+  <!-- A skill the user invoked: what omp sent the model for it, folded under the skill's name. -->
+  <details class="sys" class:skill={msg.skill != null}>
+    <summary>{msg.skill != null ? t('message.skill', { name: msg.skill }) : msg.customType ? t('message.notice', { type: msg.customType }) : t('message.systemNotice')}</summary>
     <div class="sys-body selectable">{contentText(msg.content)}</div>
   </details>
 {/if}
@@ -488,6 +514,27 @@
     padding: 2px 12px;
     color: var(--text-dim);
   }
+  /* A command's output, as Markdown; under the command it answers. */
+  .note.command.out {
+    white-space: normal;
+  }
+  .note.command.out.linked {
+    margin-top: 6px;
+  }
+  .folded .out-body {
+    max-height: calc(1.55em * 16);
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  }
+  .more {
+    margin-top: 4px;
+    font-size: var(--fs-xs);
+  }
+  /* The / command typed: one compact line, in mono. */
+  .prompt.slash {
+    padding: 4px 12px;
+    font-size: var(--fs-sm);
+  }
   .note.error {
     background: color-mix(in srgb, var(--err) 8%, transparent);
     border-left: 2px solid var(--err);
@@ -503,6 +550,12 @@
     margin: 6px 0;
     font-size: var(--fs-sm);
     color: var(--text-faint);
+  }
+  /* A skill invoked reads as the user's step, not as a notice. */
+  .sys.skill summary {
+    font-family: var(--font);
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
   }
   .sys summary {
     cursor: pointer;

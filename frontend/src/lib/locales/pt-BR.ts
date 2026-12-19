@@ -175,6 +175,9 @@ const ptBR: Record<Key, string> = {
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrompido',
   'message.notice': 'Aviso: {type}',
+  'message.skill': 'Skill: {name}',
+  'message.showAll': 'Mostrar tudo',
+  'message.showLess': 'Mostrar menos',
   'message.systemNotice': 'Aviso do sistema',
 
   'models.search': 'Buscar modelo (provider/ filtra, @ lista papéis)',

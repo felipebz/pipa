@@ -183,6 +183,9 @@ const en = {
   'message.tokens': '{n} tokens',
   'message.aborted': 'interrupted',
   'message.notice': 'Notice: {type}',
+  'message.skill': 'Skill: {name}',
+  'message.showAll': 'Show all',
+  'message.showLess': 'Show less',
   'message.systemNotice': 'System notice',
 
   // Model picker

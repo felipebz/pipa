@@ -262,7 +262,7 @@ const CATALOG = [
     { name: 'add', description: 'Add a server', usage: '<name> [--scope project|user]' },
     { name: 'reload', description: 'Reload the servers' },
   ] },
-  { name: 'review-pr', source: 'skill', description: 'Review a pull request' },
+  { name: 'review-pr', source: 'skill', description: 'Review a pull request (`gh` needed)' },
   { name: 'gh:issue', source: 'mcp_prompt', description: 'Open an issue' },
   { name: 'deploy', source: 'custom', description: 'Ship it' },
   { name: 'lint', source: 'extension', description: 'Lint the tree' },
@@ -275,6 +275,10 @@ test('the / list marks where a command comes from when it is not omp\'s own', as
   type(ta, '/')
   await settle()
   const marks = Object.fromEntries([...document.querySelectorAll('.slash .srow')].map((r) => [r.querySelector('.syntax .mono')?.textContent, r.querySelector('.source')?.textContent ?? '']))
+  // Its `code` spans show as code.
+  const review = [...document.querySelectorAll('.slash .srow')].find((r) => r.querySelector('.syntax .mono')?.textContent === '/review-pr')!
+  expect(review.querySelector('.desc code')?.textContent).toBe('gh')
+  expect(review.querySelector('.desc')?.textContent).toBe('Review a pull request (gh needed)')
   expect(marks).toMatchObject({ '/todo': '', '/mcp': '', '/btw': '', '/review-pr': 'slash.source.skill', '/gh:issue': 'slash.source.mcp_prompt', '/deploy': 'slash.source.custom', '/lint': 'slash.source.extension', '/notes': 'slash.source.file' })
 })
 

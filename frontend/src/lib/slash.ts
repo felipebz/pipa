@@ -87,3 +87,8 @@ export function argumentHint(text: string, commands: SlashCommand[]): string | n
   const m = /^\/(\S+) +$/.exec(text)
   return (m && findCommand(commands, m[1])?.input?.hint) || null
 }
+
+/** A description cut at its `code` spans, which show as inline code; no other Markdown. */
+export function codeParts(text: string): { text: string; code: boolean }[] {
+  return text.split(/`([^`\n]+)`/).flatMap((s, i) => (s ? [{ text: s, code: i % 2 === 1 }] : []))
+}

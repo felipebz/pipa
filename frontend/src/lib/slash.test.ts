@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { argumentHint, completion, findCommand, matchCommands, slashList, type SlashCommand } from './slash'
+import { argumentHint, codeParts, completion, findCommand, matchCommands, slashList, type SlashCommand } from './slash'
 
 const CATALOG: SlashCommand[] = [
   { name: 'session', source: 'builtin', description: 'Show session info', subcommands: [{ name: 'info', description: 'Show the session' }, { name: 'delete', description: 'Delete it' }] },
@@ -53,5 +53,16 @@ describe('the / list', () => {
     expect(argumentHint('/todo', CATALOG)).toBeNull()
     expect(argumentHint('/todo edit', CATALOG)).toBeNull()
     expect(argumentHint('/jobs ', CATALOG)).toBeNull()
+  })
+})
+
+describe('a description in the / list', () => {
+  it('shows its `code` spans as code, and nothing else as Markdown', () => {
+    expect(codeParts('Reload (`keep` keeps the **cache**)')).toEqual([
+      { text: 'Reload (', code: false },
+      { text: 'keep', code: true },
+      { text: ' keeps the **cache**)', code: false },
+    ])
+    expect(codeParts('a lone ` stays')).toEqual([{ text: 'a lone ` stays', code: false }])
   })
 })

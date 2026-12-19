@@ -128,3 +128,64 @@ test('copy says "copied" only once the clipboard has the text, and says it faile
   expect(button().textContent).toBe('message.copyFailed')
   expect(button().title).toBe('denied')
 })
+
+// A / command omp ran itself: the command as the user's, its output under it as Markdown.
+// (happy-dom's DOMPurify drops the tag of the first element: the outputs start with text.)
+function command(msg: Partial<Msg>) {
+  const full: Msg = { key: 'n1', role: 'command', streaming: false, content: '', ...msg }
+  app = mount(Message, { target: document.body, props: { msg: full, transcript: newTranscript() } })
+  flushSync()
+}
+
+test('a command omp ran shows what was typed, in mono, over its output as Markdown; only code blocks stay mono', () => {
+  command({ command: '/changelog last', content: 'Changelog\n## [19.8.4]\n- `edit` keeps blank lines\n\n```sh\nomp update\n```' })
+  expect(document.querySelector('.user .prompt.slash.mono')?.textContent).toBe('/changelog last')
+  const out = document.querySelector('.note.command.out.linked')!
+  expect(out.classList.contains('mono')).toBe(false)
+  expect(out.querySelector('h2')?.textContent).toBe('[19.8.4]')
+  expect(out.querySelector('li code')?.textContent).toBe('edit')
+  expect(out.querySelector('pre code')?.textContent).toBe('omp update')
+  expect(out.querySelector('.more')).toBeNull()
+})
+
+test('a command without output shows alone; an output nobody typed a command for shows alone, its lines kept', () => {
+  command({ command: '/fast' })
+  expect(document.querySelector('.prompt.slash')?.textContent).toBe('/fast')
+  expect(document.querySelector('.note.command')).toBeNull()
+  unmount(app!)
+  command({ content: 'Session: 01a\nTitle: demo\nCWD: /tmp' })
+  expect(document.querySelector('.prompt.slash')).toBeNull()
+  expect(document.querySelector('.note.command.out')?.classList.contains('linked')).toBe(false)
+  // Each line of the output stays a line.
+  expect(document.querySelectorAll('.note.command.out br')).toHaveLength(2)
+})
+
+test('a long output starts folded, the start showing; "show all" unfolds it and holds when it comes back', () => {
+  const content = ['Tools', ...Array.from({ length: 40 }, (_, i) => `- tool${i}`)].join('\n')
+  const transcript = newTranscript()
+  const msg: Msg = { key: 'n2', role: 'command', command: '/tools', streaming: false, content }
+  app = mount(Message, { target: document.body, props: { msg, transcript } })
+  flushSync()
+  const out = () => document.querySelector('.note.command.out')!
+  const more = () => out().querySelector<HTMLButtonElement>('.more')!
+  expect(out().classList.contains('folded')).toBe(true)
+  expect(out().textContent).toContain('tool0')
+  expect(more().textContent).toBe('message.showAll')
+  more().click()
+  flushSync()
+  expect(out().classList.contains('folded')).toBe(false)
+  expect(more().textContent).toBe('message.showLess')
+  unmount(app)
+  app = mount(Message, { target: document.body, props: { msg, transcript } })
+  flushSync()
+  expect(out().classList.contains('folded')).toBe(false)
+})
+
+test('a skill the user invoked shows as "Skill: <name>", folded, not as a notice', () => {
+  const msg: Msg = { key: 's1', role: 'custom', customType: 'skill-prompt', skill: 'release-notes', attribution: 'user', streaming: false, content: '[IMPORTANT: User invoked the "release-notes" skill]' }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
+  flushSync()
+  const d = document.querySelector('details.sys.skill')!
+  expect(d.querySelector('summary')?.textContent).toBe('message.skill')
+  expect(d.hasAttribute('open')).toBe(false)
+})

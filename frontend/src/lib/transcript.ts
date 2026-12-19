@@ -25,6 +25,10 @@ export interface Msg {
   mentions?: ModelMention[]
   /** a divider: a change to the model's context (compaction, shake, clear) or to the goal */
   mark?: Mark
+  /** a command note: the / command typed that omp ran itself, which the note's output (its content) answers */
+  command?: string
+  /** a skill the user invoked (omp's skill-prompt message): its name */
+  skill?: string
 }
 
 /** A divider's facts. */
@@ -135,6 +139,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     files: Array.isArray(m?.files) ? m.files.map((f: any) => ({ path: String(f?.path ?? ''), skippedReason: f?.skippedReason })) : undefined,
     mentions: registeredMentions(m?.richText),
     mark: messageMark(m),
+    skill: m?.role === 'custom' && m.customType === 'skill-prompt' && typeof m.details?.name === 'string' ? m.details.name : undefined,
   }
 }
 
@@ -301,6 +306,22 @@ export function addNote(t: Transcript, role: 'command' | 'error' | 'info', text:
   const key = `n${++t.seq}`
   t.index[key] = t.messages.length
   t.messages.push({ key, role, content: text, streaming: false, timestamp: Date.now() })
+}
+
+/** Appends a / command omp ran itself, with its output when it gave one; its key, for more output. */
+export function addCommand(t: Transcript, command: string, output = ''): string {
+  const key = `n${++t.seq}`
+  t.index[key] = t.messages.length
+  t.messages.push({ key, role: 'command', command, content: output, streaming: false, timestamp: Date.now() })
+  return key
+}
+
+/** Adds a later output of the same command under the ones before. */
+export function appendOutput(t: Transcript, key: string, output: string) {
+  const i = t.index[key]
+  const m = i == null ? undefined : t.messages[i]
+  if (!m) return
+  t.messages[i] = { ...m, content: m.content ? `${m.content}\n\n${output}` : output }
 }
 
 /** Appends a divider for what a context action or a goal did. */

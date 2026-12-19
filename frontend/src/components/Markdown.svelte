@@ -13,8 +13,9 @@
   import { drawDiagrams } from '../lib/mermaid'
   import { parseFileRef, type FileRef } from '../lib/filerefs'
 
-  let { text }: { text: string } = $props()
-  const html = $derived(renderMarkdown(text ?? ''))
+  /** breaks: a line break in the text is one on screen (a command's output, laid out by lines) */
+  let { text, breaks = false }: { text: string; breaks?: boolean } = $props()
+  const html = $derived(renderMarkdown(text ?? '', breaks))
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
 
   // Diagrams: those drawn before come back at once; new ones wait for the text

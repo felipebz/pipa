@@ -43,6 +43,8 @@ const folds = new Lru<string, string>(5000)
  * until opened.
  */
 export function searchText(msg: Msg): string {
+  // A command: what was typed, and its output as it shows, without markdown.
+  if (msg.role === 'command') return [msg.command, markdownText(String(msg.content ?? ''))].filter(Boolean).join('\n')
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
   if (msg.role === 'user') return promptText(mentionText(contentText(msg.content), msg.mentions))
   if (msg.role !== 'assistant') return contentText(msg.content)

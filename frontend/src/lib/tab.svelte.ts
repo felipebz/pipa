@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
-import { addMark, addNote, applyEvent, fromHistory, insertMarks, MARKER, newTranscript, settle, isBtwInject, type Transcript } from './transcript'
+import { addCommand, addMark, addNote, appendOutput, applyEvent, fromHistory, insertMarks, MARKER, newTranscript, settle, isBtwInject, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
 import { mentionText } from './modelMentions'
 import { Subagents } from './subagents.svelte'
@@ -183,6 +183,12 @@ export class TabState {
   private entryLoad: Promise<void> = Promise.resolve()
   /** commands sent for their output (/context, /usage), not for the chat */
   private outputs: CommandOutputs
+  /**
+   * / commands sent whose answer has not come, oldest first: omp runs one
+   * itself before it answers, so a command_output meanwhile is its output.
+   * key: the note that shows it in the conversation, once there is one.
+   */
+  private slashSent: { text: string; key: string | null }[] = []
   /** the context window: /context's breakdown and the actions that shrink it */
   context: ContextState
   /** the account's usage: /usage, its saved resets and its limit */
@@ -832,7 +838,7 @@ export class TabState {
       case 'command_output':
         // /context and /usage run at once, even during a reply, so their
         // output comes before that of an action sent after them.
-        if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) addNote(this.transcript, 'command', frame.text ?? '')
+        if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) this.commandOutput(frame.text ?? '')
         break
       case 'notice':
         this.toast(frame.level ?? 'info', frame.message ?? '')
@@ -923,6 +929,8 @@ export class TabState {
 
   /** Sends a message; false when omp refused it (the error is noted in the conversation). */
   async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []): Promise<boolean> {
+    const slash = text.trimStart().startsWith('/') ? { text: text.trim(), key: null as string | null } : null
+    if (slash) this.slashSent.push(slash)
     try {
       if (mode === 'prompt' && this.busy) mode = 'steer'
       if (mode === 'prompt') {
@@ -931,14 +939,35 @@ export class TabState {
       }
       const r = (await call(this.id, 'prompt', promptParams(text, images, mode))) as { agentInvoked?: boolean } | null
       // A slash command omp ran itself (/shake, /compact) starts no turn, so no
-      // frame says it is over.
-      if (r?.agentInvoked === false) void this.refresh()
+      // frame says it is over. omp records no message for it: the command shows
+      // here, over its output if it gave one. One it made a prompt of (a skill,
+      // a custom command) shows as the message omp records.
+      if (r?.agentInvoked === false) {
+        if (slash && !slash.key) slash.key = addCommand(this.transcript, slash.text)
+        void this.refresh()
+      }
       return true
     } catch (e) {
       addNote(this.transcript, 'error', errorText(e))
       void this.refresh()
       return false
+    } finally {
+      if (slash) this.slashSent.splice(this.slashSent.indexOf(slash), 1)
     }
+  }
+
+  /**
+   * A command's output in the conversation: under the / command it answers,
+   * when one waits. The answer and the output travel apart and may arrive in
+   * either order: one right after a command already shown is its own too.
+   */
+  private commandOutput(text: string) {
+    const slash = this.slashSent[0]
+    const prev = this.transcript.messages.at(-1)
+    if (slash?.key) appendOutput(this.transcript, slash.key, text)
+    else if (slash) slash.key = addCommand(this.transcript, slash.text, text)
+    else if (prev?.role === 'command' && prev.command) appendOutput(this.transcript, prev.key, text)
+    else addNote(this.transcript, 'command', text)
   }
 
   /** The context tokens get_state last gave. */

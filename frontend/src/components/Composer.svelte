@@ -3,7 +3,7 @@
   import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
-  import { argumentHint, completion, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
+  import { argumentHint, codeParts, completion, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import {
     draftFrom,
     insertChip,
@@ -563,11 +563,12 @@
     {#if slashL}
       <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={(c) => complete(slash.indexOf(c))} rowClass="cmd">
         {#snippet row(c)}
+          {#snippet desc(text: string)}<span class="dim desc">{#each codeParts(text) as p, i (i)}{#if p.code}<code class="inline">{p.text}</code>{:else}{p.text}{/if}{/each}</span>{/snippet}
           <!-- The syntax on one line, what the command does on its own: the list never scrolls sideways. -->
           {#if slashL?.kind === 'subcommands'}
             {@const s = c as SlashSubcommand}
             <span class="syntax"><span class="mono">/{slashL.command.name} {s.name}</span>{#if s.usage}<span class="faint mono">{s.usage}</span>{/if}</span>
-            {#if s.description}<span class="dim desc">{s.description}</span>{/if}
+            {#if s.description}{@render desc(s.description)}{/if}
           {:else}
             {@const cmd = c as SlashCommand}
             <span class="syntax"
@@ -576,7 +577,7 @@
                   title={t('slash.sourceHint')}>{t(`slash.source.${cmd.source}`)}</span
                 >{/if}</span
             >
-            {#if cmd.description}<span class="dim desc">{cmd.description}</span>{/if}
+            {#if cmd.description}{@render desc(cmd.description)}{/if}
           {/if}
         {/snippet}
       </Suggestions>
@@ -811,5 +812,12 @@
   /* The command's input hint after "/name ", drawn where the argument goes. */
   .arg-hint {
     color: var(--text-faint);
+  }
+  .desc code {
+    font-family: var(--mono);
+    font-size: 0.92em;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--bg-hover);
   }
 </style>

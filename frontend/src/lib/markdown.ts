@@ -346,20 +346,20 @@ export function markdownText(src: string): string {
   return out.join('')
 }
 
-/** The reply as HTML, before sanitizing. */
-export function markdownHtml(src: string): string {
-  return md.parse(src, { async: false }) as string
+/** The reply as HTML, before sanitizing; breaks: each line break is one on screen. */
+export function markdownHtml(src: string, breaks = false): string {
+  return md.parse(src, { async: false, breaks }) as string
 }
 
 // Enough for every reply of a long conversation, so scrolling back renders none twice.
 const cache = new Lru<string, string>(3000)
 
-export function renderMarkdown(src: string): string {
+export function renderMarkdown(src: string, breaks = false): string {
   // The code block header is translated, so a language switch needs new HTML.
-  const key = `${i18n.locale}\0${src}`
+  const key = `${i18n.locale}\0${breaks ? 'b' : ''}\0${src}`
   const hit = cache.get(key)
   if (hit != null) return hit
-  const html = DOMPurify.sanitize(markdownHtml(src), {
+  const html = DOMPurify.sanitize(markdownHtml(src, breaks), {
     ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
     ALLOWED_URI_REGEXP: allowedUri,
   })
