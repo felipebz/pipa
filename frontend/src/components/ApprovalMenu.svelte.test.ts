@@ -13,9 +13,10 @@ import type { TabState } from '../lib/tab.svelte'
 import { effectiveMode, type Approval, type ApprovalMode } from '../lib/approval'
 
 /** The parts of a tab the menu reads and calls. */
-function fakeTab(approval: Approval, working = false) {
+function fakeTab(approval: Approval, working = false, profile = '') {
   const tab = $state({
     approval,
+    profile,
     working,
     blocked: false,
     get approvalMode() {
@@ -106,6 +107,25 @@ describe('approval menu', () => {
     flushSync()
     ui.click(ui.button('approval.reset'))
     expect(tab.setTabApproval).toHaveBeenCalledWith('')
+  })
+
+  test('applies to the tab by default; the profile changes only through its own, named action', () => {
+    const tab = fakeTab({ profile: 'yolo', own: null }, false, 'work')
+    const ui = show(tab)
+    ui.click(ui.chip())
+    ui.click(document.querySelectorAll<HTMLButtonElement>('.menu .mode')[2])
+    // The one primary action is this tab's.
+    const primary = document.querySelectorAll<HTMLButtonElement>('.menu .btn.primary')
+    expect([...primary].map((b) => b.textContent!.trim())).toEqual(['approval.thisTab'])
+    ui.click(primary[0])
+    expect(tab.setTabApproval).toHaveBeenCalledWith('write')
+    expect(tab.setProfileApproval).not.toHaveBeenCalled()
+
+    // The profile's default is a secondary action that names the profile.
+    ui.click(ui.chip())
+    const profile = document.querySelector<HTMLButtonElement>('.menu .btn.profile')!
+    expect(profile.classList.contains('primary')).toBe(false)
+    expect(profile.textContent!.trim()).toBe('approval.profile {"profile":"work"}')
   })
 
   test('offers to forget remembered approvals in Ask and remember only', () => {

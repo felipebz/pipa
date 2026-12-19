@@ -1135,7 +1135,7 @@ describe('tool approval', () => {
     const tab = new TabState('tab-1', '/work/proj', {})
     expect(await tab.setProfileApproval('write')).toBe(true)
     expect(tab.approval.profile).toBe('write')
-    expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['info', 'approval.profileSaved']])
+    expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['info', 'approval.profileSavedNone']])
     vi.mocked(svc.SetProfileApprovalMode).mockResolvedValueOnce({ profile: 'always-ask', own: '' })
     await tab.setProfileApproval('write')
     expect(tab.approval.profile).toBe('always-ask')

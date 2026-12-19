@@ -84,19 +84,19 @@
             {#if choice === m}<span class="desc faint">{t(`approval.desc.${m}`)}</span>{/if}
           </button>
         {/each}
+        <!-- The tab is what the menu changes; the profile's default is a separate, named step. -->
         <div class="actions">
           <button
-            class="btn"
+            class="btn primary"
             disabled={!choice || !canRestart || choice === tab.approval.own}
             title={canRestart ? t('approval.thisTabHint') : t('approval.busyHint')}
             onclick={() => choice && thisTab(choice)}>{t('approval.thisTab')}</button
           >
-          <button
-            class="btn primary"
-            disabled={!choice || saving}
-            title={t('approval.profileHint')}
-            onclick={() => choice && profileDefault(choice)}>{t('approval.profile')}</button
-          >
+        </div>
+        <div class="extra">
+          <button class="btn ghost profile" disabled={!choice || saving} title={t('approval.profileHint')} onclick={() => choice && profileDefault(choice)}>
+            {tab.profile ? t('approval.profile', { profile: tab.profile }) : t('approval.profileNone')}
+          </button>
         </div>
         {#if tab.approval.own}
           <div class="extra">

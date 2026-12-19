@@ -733,7 +733,8 @@ export class TabState {
     }
     const read = this.approval.profile
     if (read && read !== mode) this.toast('warning', t('approval.projectOverrides', { mode: t(`approval.mode.${read}`) }))
-    else this.toast('info', t('approval.profileSaved', { mode: t(`approval.mode.${mode}`) }))
+    else if (this.profile) this.toast('info', t('approval.profileSaved', { mode: t(`approval.mode.${mode}`), profile: this.profile }))
+    else this.toast('info', t('approval.profileSavedNone', { mode: t(`approval.mode.${mode}`) }))
     return true
   }
 

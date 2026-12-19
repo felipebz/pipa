@@ -124,12 +124,12 @@
       {#if rows.length}<span class="faint small">{rows.length}</span>{/if}
       <span class="spacer"></span>
       {#if repo && rows.length}
-        <button class="btn ghost small" onclick={() => copyPatch(rows.map((r) => r.path))} title={t('changes.copyAllHint')}>{t('changes.copyPatch')}</button>
+        <button class="btn ghost small" onclick={() => copyPatch(rows.map((r) => r.path))} title={t('changes.copyAllHint')}>{tn('changes.copyListed', rows.length)}</button>
       {/if}
       <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')}>✕</button>
     </header>
     {#if repo}
-      <label class="filter small">
+      <label class="filter small" title={t('changes.touchedOnlyHint')}>
         <input type="checkbox" bind:checked={tab.changesTouchedOnly} />
         {t('changes.touchedOnly')}
       </label>
@@ -180,7 +180,7 @@
         <span class="spacer"></span>
         {#if current.during}<span class="faint small" title={t('changes.during')}>{t('changes.duringShort')}</span>{/if}
         {#if repo}
-          <button class="btn ghost small" onclick={() => copyPatch([current.path])} title={t('changes.copyHint')}>{t('changes.copyPatch')}</button>
+          <button class="btn ghost small" onclick={() => copyPatch([current.path])} title={t('changes.copyHint')}>{t('changes.copyFilePatch')}</button>
         {/if}
         {#if repo}
           <button class="btn ghost small" disabled={!canRevert} onclick={() => (confirming = current.path)} title={tab.working ? t('changes.busy') : ''}>
