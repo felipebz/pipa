@@ -79,12 +79,19 @@ func TestApprovalOfAGoneConversationGoes(t *testing.T) {
 
 	// At the next start, entries of files gone meanwhile are dropped too.
 	_ = os.Remove(b)
+	// Point the user config directory at dir on every OS: XDG_CONFIG_HOME on Linux,
+	// HOME on macOS, AppData on Windows.
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "pipa"), 0o755); err != nil {
+	t.Setenv("AppData", dir)
+	cfg, err := os.UserConfigDir()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(path, filepath.Join(dir, "pipa", "state.json")); err != nil {
+	if err := os.MkdirAll(filepath.Join(cfg, "pipa"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, filepath.Join(cfg, "pipa", "state.json")); err != nil {
 		t.Fatal(err)
 	}
 	loaded := loadPersisted()
