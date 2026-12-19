@@ -23,7 +23,7 @@
   import { TabState, reloadFreeTabs, type SidePanel } from './lib/tab.svelte'
   import StatusDot from './components/StatusDot.svelte'
   import { motion } from './lib/motion.svelte'
-  import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
+  import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { transferFiles } from './lib/files'
@@ -41,6 +41,7 @@
   import UsagePanel from './components/UsagePanel.svelte'
   import { limitText } from './lib/usage'
   import Welcome from './components/Welcome.svelte'
+  import Toasts from './components/Toasts.svelte'
   import FolderScreen from './components/FolderScreen.svelte'
   import BranchTree from './components/BranchTree.svelte'
   import ProfileBadge from './components/ProfileBadge.svelte'
@@ -99,21 +100,8 @@
   let focused = $state(true)
 
   const active = $derived(tabs.find((t) => t.id === activeId))
-  /** the toasts of the tab on show: none while a folder's conversations or a reopened tab starting show instead */
-  const tabToasts = $derived(!chooser && active && !active.dormant ? active.toasts : null)
-
-  function updateText(n: UpdateNotice): string {
-    switch (n.kind) {
-      case 'available':
-        return t('update.available', { version: n.version })
-      case 'updating':
-        return t('update.updating', { version: n.version })
-      case 'updated':
-        return t('update.updated', { version: n.version })
-      case 'failed':
-        return t('update.failed', { error: n.message })
-    }
-  }
+  /** the tab whose toasts show: none while a folder's conversations or a reopened tab starting show instead */
+  const toastTab = $derived(!chooser && active && !active.dormant ? active : null)
 
   function showUpdateDetails() {
     ompUpdates.dismiss()
@@ -1050,37 +1038,7 @@
         onOpenUrl={(url) => void svc.OpenURL(url)}
       />
     {/if}
-    {#if ompUpdates.notice || (tabToasts && tabToasts.length)}
-      <div class="toasts">
-        {#if ompUpdates.notice}
-          {@const n = ompUpdates.notice}
-          <div class="toast" class:error={n.kind === 'failed'} role="status">
-            {#if n.kind === 'updating'}<Kite size={10} flying />{/if}
-            <span class="selectable">{updateText(n)}</span>
-            {#if n.kind === 'available'}<button class="btn" onclick={() => void ompUpdates.install(true)}>{t('update.install')}</button>{/if}
-            {#if n.kind === 'failed'}<button class="btn" onclick={showUpdateDetails}>{t('update.details')}</button>{/if}
-            {#if n.kind !== 'updating'}<button class="x" onclick={() => ompUpdates.dismiss()} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>{/if}
-          </div>
-        {/if}
-        {#each tabToasts ?? [] as toast (toast.id)}
-          <div class="toast {toast.level}">
-            <span class="selectable">{toast.text}</span>
-            {#if toast.url}<button class="btn" onclick={() => svc.OpenURL(toast.url!)}>{t('app.openLink')}</button>{/if}
-            {#if toast.action}
-              {@const a = toast.action}
-              <button
-                class="btn"
-                onclick={() => {
-                  a.run()
-                  active?.dismiss(toast.id)
-                }}>{a.label}</button
-              >
-            {/if}
-            <button class="x" onclick={() => active?.dismiss(toast.id)} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>
-          </div>
-        {/each}
-      </div>
-    {/if}
+    <Toasts tab={toastTab} onUpdateDetails={showUpdateDetails} />
     {#if picking}
       <ProfilePicker
         folder={picking.folder}
@@ -1424,38 +1382,6 @@
     background: var(--bg-elev);
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
-  }
-  .toasts {
-    position: absolute;
-    top: 52px;
-    right: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    z-index: 50;
-    max-width: 420px;
-  }
-  .toast {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: var(--bg-elev2);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--text-faint);
-    border-radius: var(--radius);
-    padding: 8px 10px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    font-size: var(--fs-sm);
-  }
-  .toast.error {
-    border-left-color: var(--err);
-  }
-  .toast.warning {
-    border-left-color: var(--warn);
-  }
-  .toast .x {
-    color: var(--text-faint);
-    margin-left: auto;
   }
   .opening {
     position: absolute;
