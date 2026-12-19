@@ -27,6 +27,7 @@ export function commandLine(name: string, mode?: string, focus?: string): string
 
 /** A divider's text: what ran, and the context tokens before and after; or what happened to a goal, and what it took. */
 export function markText(m: Mark): string {
+  if (m.kind === 'plan') return t(m.on ? 'plan.mark.on' : 'plan.mark.off')
   if (m.kind === 'goal') {
     const head = t(`goal.mark.${m.status}`, { objective: truncate(m.objective, 80) })
     if (m.status === 'set') return m.tokenBudget ? `${head} · ${t('goal.budgetOf', { budget: tokens(m.tokenBudget) })}` : head

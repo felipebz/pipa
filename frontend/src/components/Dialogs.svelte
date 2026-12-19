@@ -8,12 +8,32 @@
   import { toolSummary } from '../lib/tools'
   import { cycleFocus, layerOpen } from '../lib/layers'
   import ApprovalPreview from './ApprovalPreview.svelte'
+  import Markdown from './Markdown.svelte'
+  import { svc } from '../lib/bridge'
+  import { openFile } from '../lib/open'
+  import { planPreview, planSlug } from '../lib/plan'
 
   let { tab }: { tab: TabState } = $props()
 
   const req = $derived<UiRequest | undefined>(tab.ui[0])
   // An approval shows what it approves when its call is known; else only omp's text, as before.
   const target = $derived(req ? tab.approvalTargetOf(req) : null)
+  /** The plan a plan approval asks about: its file, read whole (null when it can't be, undefined until then). */
+  const planPath = $derived(req?.method === 'select' && req.approval && req.planFilePath ? (req.planFilePath as string) : null)
+  const planName = $derived(planPath ? planSlug(req?.title, planPath) : '')
+  let planText = $state<string | null | undefined>(undefined)
+  $effect(() => {
+    const path = planPath
+    void req?.id
+    planText = undefined
+    if (!path) return
+    let live = true
+    svc.ReadText(path).then(
+      (text) => live && (planText = text),
+      () => live && (planText = null),
+    )
+    return () => (live = false)
+  })
   let value = $state('')
   let formEl = $state<HTMLFormElement>()
   let box = $state<HTMLDivElement>()
@@ -247,8 +267,15 @@
     })
   })
 
+  /** omp's option that approves a plan; the other one leaves the agent waiting for what to change. */
+  const APPROVE_PLAN = 'Approve and execute'
+
   function answer(response: Record<string, any>) {
-    if (req) void tab.answer(req.id, response)
+    if (!req) return
+    void tab.answer(req.id, response)
+    // A plan to refine: what to change is written in the composer.
+    if (planPath && response.value !== undefined && response.value !== APPROVE_PLAN)
+      void tick().then(() => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]:not(:disabled)')?.focus())
   }
 
   function cancel() {
@@ -320,6 +347,7 @@
   /** What an approval acts on, always in view: the file it writes or edits, the command it runs. */
   const targetLine = $derived.by(() => {
     if (!req?.approval) return null
+    if (planPath) return t('plan.approve', { slug: planName })
     const run = target?.run
     const a = run?.args && typeof run.args === 'object' ? run.args : {}
     if (run?.name === 'bash' && typeof a.command === 'string') return '$ ' + a.command
@@ -349,6 +377,12 @@
     const sr = scroll.getBoundingClientRect()
     const visible = Math.max(0, Math.min(pr.bottom, sr.bottom) - Math.max(pr.top, sr.top))
     const pre = preview.querySelector<HTMLElement>('pre')
+    // A plan reads as prose: a few of its lines, whatever it starts with.
+    if (preview.classList.contains('plan')) {
+      const css = getComputedStyle(preview)
+      const line = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.5 || 20
+      return { visible, wanted: Math.min(preview.scrollHeight, Math.ceil((parseFloat(css.paddingTop) || 0) + 5 * line)) }
+    }
     if (!pre) return { visible, wanted: Math.min(preview.scrollHeight, pr.height) }
     const css = getComputedStyle(pre)
     // what comes before the code (the file's name, a label), then four of its lines
@@ -460,7 +494,30 @@
         {/if}
       </div>
     {/if}
-    {#if req.method === 'select'}
+    {#if req.method === 'select' && planPath}
+      <div class="title">{t('plan.approve', { slug: planName })}</div>
+      <div class="scroll">
+        <div class="preview plan selectable">
+          {#if planText != null}
+            <Markdown text={planText} />
+          {:else if planText === null}
+            <div class="faint small">{t('plan.unread')}</div>
+            <div class="text selectable">{planPreview(req.title)}</div>
+          {/if}
+        </div>
+      </div>
+      <div class="options">
+        {#each req.options ?? [] as opt, i (i)}
+          <button class="opt" class:primary={opt === APPROVE_PLAN} onclick={() => answer({ value: opt })}>
+            <kbd>{i + 1}</kbd>
+            <span>{approvalOptionLabel(opt)}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="actions">
+        <button class="btn ghost" onclick={() => planPath && openFile('', planPath, {}, undefined, (m) => tab.toast('error', m))}>{t('plan.openEditor')}</button>
+      </div>
+    {:else if req.method === 'select'}
       <div class="title">{req.approval ? t('dialog.permission') : t('dialog.choose')}</div>
       {#if targetLine}<div class="target mono selectable" title={targetLine}>{targetLine}</div>{/if}
       <div class="scroll">
@@ -693,6 +750,21 @@
   .options {
     display: flex;
     flex-direction: column;
+  }
+  .plan {
+    max-height: min(46vh, 440px);
+    overflow: auto;
+    margin-bottom: 10px;
+    padding: 4px 12px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+  .opt.primary {
+    font-weight: 600;
+  }
+  .opt.primary kbd {
+    color: var(--accent);
   }
   .opt {
     display: flex;

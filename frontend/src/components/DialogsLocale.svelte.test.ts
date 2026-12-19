@@ -4,7 +4,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { flushSync, mount, unmount } from 'svelte'
 
-vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [], ReadText: async () => '# Plan' }, errorText: String }))
 
 import Dialogs from './Dialogs.svelte'
 import { setLocale } from '../lib/i18n.svelte'
@@ -65,4 +65,17 @@ test('without grants omp offers Approve; a select that is not an approval keeps 
   app = null
   show(['Approve', 'Deny'], false)
   expect(labels()).toEqual(['Approve', 'Deny'])
+})
+
+test("a plan approval, in Portuguese: its title, its options, and omp's text in the answer", () => {
+  setLocale('pt-BR')
+  const req = { id: 'p1', method: 'select', title: 'Approve plan "demo" and start implementation?\n\n# Plan', options: ['Approve and execute', 'Refine plan'], approval: true, planFilePath: '/s/local/demo-plan.md' } as unknown as UiRequest
+  const tab = $state({ ui: [req], title: 'My tab', cwd: '/work', approvalTargetOf: () => null, answer: vi.fn(), requestDrafts: new Map() })
+  app = mount(Dialogs, { target: document.body, props: { tab: tab as typeof tab & TabState } })
+  flushSync()
+  expect(document.querySelector('.title')?.textContent).toBe('Aprovar o plano demo?')
+  expect(labels()).toEqual(['Aprovar e executar', 'Refinar o plano'])
+  expect(document.querySelector('.actions .btn')?.textContent).toBe('Abrir no editor')
+  document.querySelectorAll<HTMLButtonElement>('.opt')[1].click()
+  expect(tab.answer).toHaveBeenCalledWith('p1', { value: 'Refine plan' })
 })

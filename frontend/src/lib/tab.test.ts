@@ -115,6 +115,12 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
             from = null
             break
           }
+          const plan = /^\/plan (on|off)$/.exec(message)
+          if (plan) {
+            // The composer's plan chip.
+            await tab.setPlanMode(plan[1] === 'on')
+            break
+          }
           const mode = p.streamingBehavior === 'steer' || p.streamingBehavior === 'followUp' ? p.streamingBehavior : 'prompt'
           await tab.send(message, mode, fromContent(p.images as ImageContent[] | undefined))
           break
@@ -1290,5 +1296,56 @@ describe('what was done in a pending request', () => {
     vi.mocked(svc.Respond).mockRejectedValueOnce(new Error('gone'))
     await tab.answer('ui-1', { data: {} })
     expect(tab.requestDrafts.has('ui-1')).toBe(true)
+  })
+})
+
+describe('plan mode', () => {
+  const planMarksOf = (tab: TabState) => tab.transcript.messages.flatMap((m) => (m.mark?.kind === 'plan' ? [m.mark.on ? 'on' : 'off'] : []))
+
+  test("the plan chip follows get_state, sends /plan on and off, and leaves a divider instead of omp's note", async () => {
+    const seen: boolean[] = []
+    const tab = await play('plan-mode', (tab, l) => {
+      if (l.pipa === 'response' && l.command === 'get_state') seen.push(tab.planMode)
+    })
+    const prompts = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message)
+    expect(prompts.slice(0, 2)).toEqual(['/plan on', '/plan off'])
+    // Read before the chip, after /plan on, after /plan off, while the plan waited, and after its approval.
+    expect(seen).toEqual([false, true, false, true, false])
+    expect(tab.planMode).toBe(false)
+    // Live: on and off from the chip, on with /plan <task>, off once the plan was approved.
+    expect(planMarksOf(tab)).toEqual(['on', 'off', 'on', 'off'])
+    expect(tab.transcript.messages.filter((m) => m.role === 'command').map((m) => m.content)).toEqual([])
+  })
+
+  test('the plan approval carries its file, and refine then approve answer with the option chosen', async () => {
+    const asked: Record<string, unknown>[] = []
+    await play('plan-mode', (tab, l) => {
+      if (l.type === 'extension_ui_request' && l.method === 'select') asked.push({ ...tab.ui[0] })
+    })
+    expect(asked).toHaveLength(2)
+    for (const r of asked) {
+      expect(r).toMatchObject({ approval: true, options: ['Approve and execute', 'Refine plan'], planFilePath: expect.stringMatching(/\/local\/demo-plan\.md$/) })
+      expect(String(r.title)).toMatch(/^Approve plan "demo" and start implementation\?\n\n# Split the parser/)
+    }
+    expect(vi.mocked(svc.Respond).mock.calls.map((c) => c[1])).toEqual([
+      { id: asked[0].id, value: 'Refine plan' },
+      { id: asked[1].id, value: 'Approve and execute' },
+    ])
+  })
+
+  test('plan mode cannot change under a goal, during a reply, or while omp is down', async () => {
+    const goal = { id: 'g1', objective: 'Ship it', status: 'active', tokensUsed: 10, timeUsedSeconds: 1, createdAt: 1, updatedAt: 1 }
+    const tab = new TabState('tab-1', '/work/proj', { goal: { enabled: true, mode: 'active', goal } })
+    expect(tab.planBlock).toBe('plan.goal')
+    await tab.setPlanMode(true)
+    const busy = new TabState('tab-2', '/work/proj', {})
+    busy.busy = true
+    expect(busy.planBlock).toBe('plan.busy')
+    busy.busy = false
+    busy.closed = 'gone'
+    expect(busy.planBlock).toBe('goal.closed')
+    expect(vi.mocked(call)).not.toHaveBeenCalled()
+    // In plan mode, no goal either.
+    expect(new TabState('tab-3', '/work/proj', { planModeEnabled: true }).goalBlock).toBe('goal.plan')
   })
 })

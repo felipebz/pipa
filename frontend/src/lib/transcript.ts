@@ -3,6 +3,7 @@
 
 import { registeredMentions, type ModelMention } from './modelMentions'
 import type { GoalMark } from './goal'
+import type { PlanMark } from './plan'
 
 export interface Msg {
   key: string
@@ -27,7 +28,7 @@ export interface Msg {
 }
 
 /** A divider's facts. */
-export type Mark = ContextMark | GoalMark
+export type Mark = ContextMark | GoalMark | PlanMark
 
 /** What a context action did: a divider in the conversation. */
 export interface ContextMark {

@@ -604,7 +604,7 @@
         onselect={syncCaret}
         onpaste={paste}
         rows="1"
-        placeholder={tab.busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
+        placeholder={tab.busy ? t('composer.placeholderBusy') : tab.planMode ? t('composer.placeholderPlan') : t('composer.placeholder')}
         disabled={tab.blocked}
       ></textarea>
     </div>

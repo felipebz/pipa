@@ -4,6 +4,7 @@
 
 import { BTW_INJECT, markOf, type Mark } from './transcript'
 import { goalMarks, type GoalRecord } from './goal'
+import { planMarks } from './plan'
 
 /** An entry as the Go side trims it (EntrySummary). */
 export interface Entry {
@@ -125,7 +126,7 @@ export class SessionTree {
       const at = isMessage(this.byId.get(e.anchor)) ? e.anchor : this.messageParent(e.anchor)
       if (at) found.push({ pos, at, mark: markOf(e.mark) })
     })
-    for (const { at: pos, mark } of goalMarks(path)) found.push({ pos, at: this.messageParent(path[pos].id), mark })
+    for (const { at: pos, mark } of [...goalMarks(path), ...planMarks(path)]) found.push({ pos, at: this.messageParent(path[pos].id), mark })
     const out = new Map<string, Mark[]>()
     for (const f of found.sort((a, b) => a.pos - b.pos)) out.set(f.at, [...(out.get(f.at) ?? []), f.mark])
     return out

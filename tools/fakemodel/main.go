@@ -23,6 +23,8 @@
 //   - "ask" (at the start): an `ask` call with a question
 //   - "plan" (at the start): a `todo` list made and advanced over three calls,
 //     leaving two tasks open; then "finish the plan" closes them
+//   - "draft a plan" in plan mode (/plan draft a plan): the plan written to
+//     local://demo-plan.md, then a `propose` call asking to approve it
 //   - an active goal (omp offers the `goal` tool): a step (a `bash` echo) for
 //     each of omp's hidden continuations, then a `goal` call completing it at
 //     the Nth ("N rounds" in the objective, else 3); "slowly" in it slows them
@@ -62,7 +64,8 @@ type chatMessage struct {
 	Content   json.RawMessage `json:"content"`
 	ToolCalls []struct {
 		Function struct {
-			Name string `json:"name"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
 		} `json:"function"`
 	} `json:"tool_calls"`
 }
@@ -164,6 +167,55 @@ var (
 	}
 	finishSteps = []map[string]any{{"op": "done", "phase": "Fix"}}
 )
+
+// demoPlan is the plan the plan mode scenario writes.
+const demoPlan = "# Split the parser\n\n## Context\nThe parser and the UI share one file.\n\n## Approach\n1. Move the tokenizer to `lexer.go`.\n2. Keep the parser's API as it is.\n\n## Verification\nRun the parser's tests.\n"
+
+// proposeReply answers the plan mode scenario ("draft a plan" in plan mode):
+// the plan written to local://demo-plan.md, then proposed (with the
+// `propose` tool, or `propose demo` run with bash when omp mounts it as a
+// command, as RPC does), then a word on how its review went. ok is false
+// outside the scenario.
+func proposeReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	planning := false
+	for _, m := range req.Messages {
+		if strings.Contains(contentText(m.Content), "Plan mode active.") {
+			planning = true
+			break
+		}
+	}
+	if !planning || (!offered["propose"] && !offered["bash"]) {
+		return reply{}, false
+	}
+	user := -1
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" && strings.Contains(strings.ToLower(userText(req.Messages[i].Content)), "draft a plan") {
+			user = i
+			break
+		}
+	}
+	if user < 0 {
+		return reply{}, false
+	}
+	wrote, proposed := false, false
+	for _, m := range req.Messages[user+1:] {
+		for _, c := range m.ToolCalls {
+			wrote = wrote || c.Function.Name == "write"
+			proposed = proposed || c.Function.Name == "propose" || (c.Function.Name == "bash" && strings.Contains(c.Function.Arguments, "propose demo"))
+		}
+	}
+	switch {
+	case !wrote:
+		return reply{text: "I'll write the plan down.", tool: "write", args: map[string]any{"path": "local://demo-plan.md", "content": demoPlan}}, true
+	case !proposed && offered["propose"]:
+		return reply{text: "The plan is ready for review.", tool: "propose", args: map[string]any{"title": "demo"}}, true
+	case !proposed:
+		return reply{text: "The plan is ready for review.", tool: "bash", args: map[string]any{"command": "propose demo"}}, true
+	case strings.Contains(contentText(req.Messages[len(req.Messages)-1].Content), "Plan approved"):
+		return reply{text: "Approved: I'll split the parser now."}, true
+	}
+	return reply{text: "I'll wait for your feedback on the plan."}, true
+}
 
 // planReply answers the plan scenario: the next todo call after the prompt,
 // or the closing answer once they all ran. ok is false outside the scenario.
@@ -377,6 +429,9 @@ func script(req chatRequest) reply {
 		return rep
 	}
 	if rep, ok := jitterReply(req, offered); ok {
+		return rep
+	}
+	if rep, ok := proposeReply(req, offered); ok {
 		return rep
 	}
 	if rep, ok := planReply(req, offered); ok {

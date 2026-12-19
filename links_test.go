@@ -68,3 +68,31 @@ func TestReadImage(t *testing.T) {
 		}
 	}
 }
+
+func TestReadText(t *testing.T) {
+	dir := t.TempDir()
+	plan := filepath.Join(dir, "demo-plan.md")
+	bin := filepath.Join(dir, "blob.bin")
+	if err := os.WriteFile(plan, []byte("# Plan\n\n1. Do it.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, []byte{0, 1, 2, 0, 3}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &OmpService{}
+	if got, err := s.ReadText(plan); err != nil || got != "# Plan\n\n1. Do it.\n" {
+		t.Errorf("ReadText(plan) = %q, %v", got, err)
+	}
+	for _, c := range []struct{ target, err string }{
+		{bin, "binary"},
+		{filepath.Join(dir, "missing.md"), "unreadable"},
+		{"demo-plan.md", "unreadable"},
+		{`\\server\share\plan.md`, "network"},
+		{"//server/share/plan.md", "network"},
+		{"file://server/share/plan.md", "network"},
+	} {
+		if _, err := s.ReadText(c.target); err == nil || err.Error() != c.err {
+			t.Errorf("ReadText(%q) error = %v; want %s", c.target, err, c.err)
+		}
+	}
+}

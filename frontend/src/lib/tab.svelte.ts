@@ -525,7 +525,12 @@ export class TabState {
   /** Reads omp's state; load: after opening, a branch move or a restart, not a change seen live. */
   async refresh(load = false) {
     try {
-      this.state = await call(this.id, 'get_state')
+      const next = await call(this.id, 'get_state')
+      // omp sends no event for plan mode: a change seen live leaves its divider where the conversation is.
+      const planned = this.state?.planModeEnabled
+      const planning = next?.planModeEnabled
+      if (!load && planned != null && planning != null && planned !== planning) addMark(this.transcript, { kind: 'plan', on: !!planning })
+      this.state = next
       this.queue = {
         steering: this.state?.queuedMessages?.steering ?? [],
         followUp: this.state?.queuedMessages?.followUp ?? [],
@@ -590,8 +595,31 @@ export class TabState {
   get goalBlock(): string | null {
     if (this.blocked) return t('goal.closed')
     if (this.goal) return t('goal.exists')
-    if (this.tree.mode === 'plan') return t('goal.plan')
+    if (this.planMode || this.tree.mode === 'plan') return t('goal.plan')
     return null
+  }
+
+  /** Whether omp is in plan mode: the agent only reads and writes its plan. */
+  get planMode(): boolean {
+    return !!this.state?.planModeEnabled
+  }
+
+  /** Why plan mode cannot be turned on or off now, or null: omp refuses it under a goal, and it waits for the reply. */
+  get planBlock(): string | null {
+    if (this.blocked) return t('goal.closed')
+    if (this.goal) return t('plan.goal')
+    if (this.working || this.loading || this.moving) return t('plan.busy')
+    return null
+  }
+
+  /** Turns plan mode on or off with /plan; omp's answer goes to a toast only when it refused. */
+  async setPlanMode(on: boolean) {
+    if (this.planBlock || this.planMode === on) return
+    let said = ''
+    const sent = await this.outputs.promptFor(on ? '/plan on' : '/plan off', (text) => (said = text))
+    await this.refresh()
+    if (!sent) this.toast('error', t('plan.failed'))
+    else if (this.planMode !== on && said) this.toast('warning', said)
   }
 
   /** Sets a goal: the agent starts on it at once, or after the reply in progress. */

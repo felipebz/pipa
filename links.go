@@ -41,6 +41,32 @@ func (s *OmpService) OpenPath(base, target string) error {
 	}
 }
 
+// ReadText reads a text file the UI shows whole, as the plan an approval asks
+// about: target is an absolute path or a file:// URL. A network path is
+// refused without being touched, and so are a binary file and one larger
+// than omp reads: the error is what readOne says ("network", "unreadable").
+func (s *OmpService) ReadText(target string) (string, error) {
+	path, err := resolveLink("", target)
+	if networkPath(target, path) {
+		return "", errors.New("network")
+	}
+	if err != nil || !filepath.IsAbs(path) {
+		return "", errors.New("unreadable")
+	}
+	f := readOne(path)
+	switch {
+	case f.Error != "":
+		return "", errors.New(f.Error)
+	case f.Kind != "text":
+		return "", errors.New("binary")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", errors.New("unreadable")
+	}
+	return string(b), nil
+}
+
 // ReadImage reads an image a reply shows inline (<img src="...">): target
 // as in OpenPath. The result is a DroppedFile, with Error set when the file
 // is missing, too large, not an image or on the network. SVG is taken by its extension, as
