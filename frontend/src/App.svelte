@@ -27,7 +27,7 @@
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { transferFiles } from './lib/files'
-  import { showProfiles, type Profile } from './lib/profiles'
+  import { Lists } from './lib/lists.svelte'
   import { route, type AttentionEvent } from './lib/attention'
   import { loadPrefs, prefs, setPrefs, stepUiScale } from './lib/prefs.svelte'
   import { truncate } from './lib/format'
@@ -58,16 +58,11 @@
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
-  let sessions = $state<any[]>([])
-  /** the last read of the conversations failed: the list is the one before, if any */
-  let sessionsError = $state('')
-  let recent = $state<{ dir: string; profile: string }[]>([])
-  let profiles = $state<Profile[]>([])
+  const lists = new Lists()
   /** a folder waiting for its profile to be picked */
   let picking = $state<{ folder: string; initial: string } | null>(null)
   /** a folder just opened, showing its conversations before anything starts */
   let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
-  const multiProfile = $derived(showProfiles(profiles))
   let info = $state<Partial<AppInfo>>({})
   /** the tab being opened: omp starting and, for a saved conversation, reading it */
   let opening = $state<{ cwd: string; file: string; title: string } | null>(null)
@@ -167,22 +162,6 @@
   // Frames for tabs that are still opening are held until the tab exists.
   const pending = new Map<string, any[]>()
 
-  async function refreshLists() {
-    try {
-      sessions = (await svc.Sessions(200)) ?? []
-      sessionsError = ''
-    } catch (e) {
-      // The list read before stays: a failed read is not an empty list.
-      sessionsError = errorText(e)
-    }
-    try {
-      recent = (await svc.RecentProjects()) ?? []
-    } catch {
-      recent = []
-    }
-    await refreshProfiles()
-  }
-
   /** omp answered or not: the welcome says what was tried; the update check needs one that answers. */
   function ompChecked(i: AppInfo) {
     info = i
@@ -212,30 +191,11 @@
       await call(tab.id, 'set_session_name', { name: title })
       await tab.refresh()
     }
-    void refreshLists()
-  }
-
-  async function renameSession(s: any, title: string) {
-    await svc.RenameSession(s.file, title)
-    await refreshLists()
-  }
-
-  // A row stands for its family: the branches folded into it go too.
-  async function deleteSession(s: any) {
-    await svc.DeleteSessions([s.file, ...(s.family ?? [])])
-    await refreshLists()
-  }
-
-  async function refreshProfiles() {
-    try {
-      profiles = (await svc.Profiles()) ?? []
-    } catch {
-      profiles = []
-    }
+    void lists.refresh()
   }
 
   onMount(() => {
-    void refreshLists()
+    void lists.refresh()
     void svc.Info().then((i) => {
       useSystemLocale(i.locale)
       ompChecked(i)
@@ -261,7 +221,7 @@
     window.addEventListener('focus', refreshFocus)
     window.addEventListener('blur', refreshFocus)
     // The Go side watches the session folders.
-    const offSessions = onSessionsChanged(refreshLists)
+    const offSessions = onSessionsChanged(() => void lists.refresh())
     // A login or logout reaches a running omp only when it starts again: see the effect below.
     const offAccounts = accounts.onCredentialsChanged((profile) => {
       for (const t of tabs) if (t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
@@ -360,7 +320,7 @@
       wakeFailed = { ...wakeFailed, [tab.id]: errorText(e) }
     } finally {
       endOpening()
-      void refreshLists()
+      void lists.refresh()
     }
   }
 
@@ -383,7 +343,7 @@
     // now: the draft in the composer is the active tab's until the new tab shows.
     const prev = active
     const replace = !!sessionFile && !!prev && !prev.dormant && untouched(prev)
-    const known = sessionFile ? sessions.find((s) => samePath(s.file, sessionFile)) : undefined
+    const known = sessionFile ? lists.sessions.find((s) => samePath(s.file, sessionFile)) : undefined
     startOpening({ cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) })
     globalError = ''
     try {
@@ -399,7 +359,7 @@
       if (active) active.toast('error', globalError)
     } finally {
       endOpening()
-      void refreshLists()
+      void lists.refresh()
     }
   }
 
@@ -443,8 +403,8 @@
   /** Opens a new conversation in dir, asking for the profile when there is a choice. */
   async function startProject(dir: string, initial: string) {
     chooser = null
-    await refreshProfiles()
-    if (showProfiles(profiles)) picking = { folder: dir, initial }
+    await lists.refreshProfiles()
+    if (lists.multiProfile) picking = { folder: dir, initial }
     else await openTab(dir, '', initial)
   }
 
@@ -484,7 +444,7 @@
     if (activeId === id) activeId = tabs[Math.min(i, tabs.length - 1)]?.id ?? null
     void svc.Withdraw(id)
     await svc.CloseTab(id)
-    void refreshLists()
+    void lists.refresh()
   }
 
   /** Ctrl+Shift+T: the last tab closed in this run, with its draft; its omp starts as it shows. */
@@ -799,11 +759,11 @@
     {tabs}
     active={activeId}
     opening={opening?.file ?? null}
-    {sessions}
+    sessions={lists.sessions}
     folder={active?.cwd ?? ''}
     bucket={dirname(active?.state?.sessionFile ?? '')}
     home={info.home ?? ''}
-    {profiles}
+    profiles={lists.profiles}
     version={info.ompVersion ?? ''}
     onSettings={() => openSettings()}
     onSelect={(id) => {
@@ -816,11 +776,11 @@
     onOpenFolder={openFolder}
     onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
     onRenameTab={renameTab}
-    onRenameSession={renameSession}
-    onDeleteSession={deleteSession}
+    onRenameSession={(s, title) => lists.renameSession(s, title)}
+    onDeleteSession={(s) => lists.deleteSession(s)}
     onOpenResult={openResult}
-    listError={sessionsError}
-    onRetryList={refreshLists}
+    listError={lists.error}
+    onRetryList={() => lists.refresh()}
   />
 {/snippet}
 
@@ -848,7 +808,7 @@
         home={info.home ?? ''}
         sessions={chooser.sessions}
         openFiles={new Set(tabs.map((t) => t.state?.sessionFile).filter((f): f is string => !!f))}
-        {multiProfile}
+        multiProfile={lists.multiProfile}
         canGoBack={!!active}
         onNew={newConversation}
         onOpen={(s) => openTab(s.cwd, s.file, s.profile)}
@@ -866,7 +826,7 @@
     {:else if active}
       <header class="head" bind:this={headEl} use:shed={{ max: () => headOrder.length, set: (n) => (headOutN = n), excess: headExcess }}>
         {#if !sidebarShown}{@render sidebarButton(false)}{/if}
-        {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
+        {#if lists.multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
         <div class="titles" bind:this={titlesEl}>
           <div class="title-row">
             <span class="title ellipsis" title={active.title} style:--title-min="{Math.min(active.title.length, 8)}ch">{active.title}</span>
@@ -1027,7 +987,7 @@
       </div>
     {:else}
       <Welcome
-        {recent}
+        recent={lists.recent}
         home={info.home ?? ''}
         error={globalError}
         omp={info.ompError ? { path: info.ompPath ?? '', from: info.ompFrom ?? '', error: info.ompError } : null}
@@ -1043,7 +1003,7 @@
       <ProfilePicker
         folder={picking.folder}
         home={info.home ?? ''}
-        {profiles}
+        profiles={lists.profiles}
         initial={picking.initial}
         onPick={(name) => {
           const dir = picking!.folder
