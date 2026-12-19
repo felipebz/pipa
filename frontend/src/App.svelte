@@ -15,14 +15,13 @@
     onSessionsChanged,
     errorText,
     type AppInfo,
-    type DroppedTab,
     type SearchHit,
     type SessionSummary,
-    type TabInfo,
   } from './lib/bridge'
-  import { TabState, reloadFreeTabs } from './lib/tab.svelte'
+  import { TabState } from './lib/tab.svelte'
+  import { Workspace } from './lib/workspace.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
-  import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
+  import { closedTab, reopenedTab, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { transferFiles } from './lib/files'
   import { Lists } from './lib/lists.svelte'
@@ -52,8 +51,10 @@
   import ConversationHeader from './components/ConversationHeader.svelte'
   import { layer, openModal } from './lib/layers'
 
-  let tabs = $state<TabState[]>([])
-  let activeId = $state<string | null>(null)
+  const workspace = new Workspace({
+    onAttention: (tab, e) => void attend(tab, e),
+    openFolder: async (dir) => openTab(dir, '', await svc.FolderProfile(dir)),
+  })
   const lists = new Lists()
   /** a folder waiting for its profile to be picked */
   let picking = $state<{ folder: string; initial: string } | null>(null)
@@ -87,7 +88,7 @@
   /** the window has the focus: events of the tab on show need no mark */
   let focused = $state(true)
 
-  const active = $derived(tabs.find((t) => t.id === activeId))
+  const active = $derived(workspace.active)
   /** the tab whose toasts show: none while a folder's conversations or a reopened tab starting show instead */
   const toastTab = $derived(!chooser && active && !active.dormant ? active : null)
 
@@ -100,60 +101,24 @@
   // something, as closing its tab would.
   function closeRequested() {
     void svc.CloseSeen()
-    const atRisk = tabs.filter((t) => t.closeRisks.length)
+    const atRisk = workspace.tabs.filter((t) => t.closeRisks.length)
     if (atRisk.length) closing = atRisk
     else void quit()
   }
 
   async function quit() {
-    await saveTabs()
+    await workspace.save()
     void svc.Quit()
   }
 
-  // The open tabs are saved after each change, for the next start to reopen
-  // them: not only at exit, which a crash or a shutdown skips.
-  /** the saved tabs are back in the window: saving before would forget them */
-  let restored = $state(false)
-  let savedTabs = ''
-  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  // What went wrong bringing back the last run's tabs shows once a tab does.
   $effect(() => {
-    const data = JSON.stringify(snapshot(tabs, activeId))
-    if (!restored || data === savedTabs) return
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => void saveTabs(), 500)
-    return () => clearTimeout(saveTimer)
+    if (!workspace.restoreNotice || !workspace.restored) return
+    if (active && !active.dormant) active.toast('warning', workspace.restoreNotice)
+    else if (workspace.tabs.length) return
+    else globalError = workspace.restoreNotice
+    workspace.restoreNotice = ''
   })
-
-  async function saveTabs() {
-    clearTimeout(saveTimer)
-    const data = snapshot(tabs, activeId)
-    const text = JSON.stringify(data)
-    if (!restored || text === savedTabs) return
-    savedTabs = text
-    try {
-      await svc.SaveTabs(data)
-    } catch {
-      savedTabs = ''
-    }
-  }
-
-  /** what went wrong bringing back the last run's tabs, said once a tab shows */
-  let restoreNotice = $state('')
-  $effect(() => {
-    if (!restoreNotice || !restored) return
-    if (active && !active.dormant) active.toast('warning', restoreNotice)
-    else if (tabs.length) return
-    else globalError = restoreNotice
-    restoreNotice = ''
-  })
-
-  function droppedText(d: DroppedTab): string {
-    const name = d.title || basename(d.cwd)
-    return `${name} (${t(`restore.reason.${d.reason === 'profile' || d.reason === 'session' ? d.reason : 'folder'}`, { profile: d.profile })})`
-  }
-
-  // Frames for tabs that are still opening are held until the tab exists.
-  const pending = new Map<string, any[]>()
 
   /** omp answered or not: the welcome says what was tried; the update check needs one that answers. */
   function ompChecked(i: AppInfo) {
@@ -193,20 +158,13 @@
       useSystemLocale(i.locale)
       ompChecked(i)
     })
-    void reopenTabs()
+    void workspace.restore()
     void loadPrefs()
     void refreshFocus()
-    const offFrames = onFrames((id, frames) => {
-      const tab = tabs.find((t) => t.id === id)
-      if (!tab) {
-        pending.set(id, [...(pending.get(id) ?? []), ...frames])
-        return
-      }
-      for (const f of frames) tab.handle(f)
-    })
-    const offClosed = onClosed((id, reason) => tabs.find((t) => t.id === id)?.onClosed(reason))
-    const offRestarting = onRestarting((id, attempt, max, reason) => tabs.find((t) => t.id === id)?.onRestarting(attempt, max, reason))
-    const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
+    const offFrames = onFrames((id, frames) => workspace.route(id, frames))
+    const offClosed = onClosed((id, reason) => workspace.find(id)?.onClosed(reason))
+    const offRestarting = onRestarting((id, attempt, max, reason) => workspace.find(id)?.onRestarting(attempt, max, reason))
+    const offRestarted = onRestarted((id, state, newSession) => void workspace.find(id)?.onRestarted(state, newSession))
     const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
@@ -217,11 +175,11 @@
     const offSessions = onSessionsChanged(() => void lists.refresh())
     // A login or logout reaches a running omp only when it starts again: see the effect below.
     const offAccounts = accounts.onCredentialsChanged((profile) => {
-      for (const t of tabs) if (t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
+      for (const t of workspace.tabs) if (t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
     })
     // So does a new omp; the version About shows changes too.
     const offUpdated = ompUpdates.onUpdated((version) => {
-      reloadAfterUpdate(tabs, version)
+      reloadAfterUpdate(workspace.tabs, version)
       void svc.Info().then((i) => (info = i))
     })
     return () => {
@@ -242,45 +200,6 @@
     }
   })
 
-  // Each tab whose profile's credentials changed, or whose omp was updated,
-  // starts omp again on its session once nothing runs in it: a reply in
-  // progress would be lost.
-  $effect(() => reloadFreeTabs(tabs))
-
-  /**
-   * Puts back the tabs open at the last exit, each in its place but none
-   * started: the one on show starts now, the others when they first show.
-   * Folders on the command line open after them.
-   */
-  async function reopenTabs() {
-    let failure = ''
-    const r = await svc.RestoreTabs().catch((e) => ((failure = errorText(e)), null))
-    const saved = r ? dormantTabs(r) : []
-    tabs.push(...saved)
-    const folders = (await svc.StartupFolders()) ?? []
-    if (!folders.length && r && r.active >= 0) activeId = saved[r.active]?.id ?? null
-    if (failure) restoreNotice = t('restore.unreadable', { error: failure })
-    else if (r?.dropped?.length) restoreNotice = t('restore.dropped', { tabs: r.dropped.map(droppedText).join('; ') })
-    // Saved tabs that could not be read are written over only once something changes after
-    // the start (an open, a close, a tab switch): not with an empty list, nor with what the start opened.
-    if (!failure) restored = true
-    for (const dir of folders) await openTab(dir, '', await svc.FolderProfile(dir))
-    if (failure) {
-      savedTabs = JSON.stringify(snapshot(tabs, activeId))
-      restored = true
-    }
-  }
-
-  /** A tab for a started omp, given the frames that came before it. */
-  function adopt(r: TabInfo): TabState {
-    const tab = new TabState(r.id, r.cwd, r.state, r.profile)
-    tab.onAttention = (e) => void attend(tab, e)
-    for (const f of pending.get(r.id) ?? []) tab.handle(f)
-    pending.delete(r.id)
-    void tab.approval.load()
-    return tab
-  }
-
   /** why a reopened tab failed to start, by tab id: it waits for a retry */
   let wakeFailed = $state<Record<string, string>>({})
 
@@ -296,17 +215,17 @@
     startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title })
     try {
       const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
-      const woken = adopt(r)
+      const woken = workspace.adopt(r)
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
-      const i = tabs.findIndex((x) => x.id === tab.id)
+      const i = workspace.tabs.findIndex((x) => x.id === tab.id)
       if (i < 0) {
         // Closed while it started.
         void svc.CloseTab(r.id)
         return
       }
-      tabs[i] = woken
-      if (activeId === tab.id) activeId = woken.id
+      workspace.tabs[i] = woken
+      if (workspace.activeId === tab.id) workspace.activeId = woken.id
       if (s.session) await woken.loadHistory()
       else void woken.refresh()
     } catch (e) {
@@ -327,9 +246,9 @@
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
     while (opening) await openEnded
     chooser = null
-    const existing = sessionFile && tabs.find((t) => t.state?.sessionFile === sessionFile)
+    const existing = sessionFile && workspace.tabs.find((t) => t.state?.sessionFile === sessionFile)
     if (existing) {
-      activeId = existing.id
+      workspace.activeId = existing.id
       return
     }
     // A past conversation opened over a new one nobody used yet takes its place. Decided
@@ -341,9 +260,9 @@
     globalError = ''
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile, approval)
-      const tab = adopt(r)
-      tabs.push(tab)
-      activeId = tab.id
+      const tab = workspace.adopt(r)
+      workspace.tabs.push(tab)
+      workspace.activeId = tab.id
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
       if (replace && samePath(prev!.cwd, tab.cwd)) void closeTab(prev!.id, false)
@@ -360,9 +279,9 @@
   let findSeq = 0
   async function openResult(s: SessionSummary, hit: SearchHit, query: string) {
     await openTab(s.cwd, s.file, s.profile)
-    const tab = tabs.find((t) => samePath(t.state?.sessionFile ?? '', s.file))
+    const tab = workspace.tabs.find((t) => samePath(t.state?.sessionFile ?? '', s.file))
     if (!tab) return
-    activeId = tab.id
+    workspace.activeId = tab.id
     tab.find = { query, role: hit.role, timestamp: hit.timestamp, seq: ++findSeq }
   }
 
@@ -409,7 +328,7 @@
 
   /** Closes a tab, after asking when it holds something closing would lose. */
   function requestClose(id: string) {
-    const tab = tabs.find((t) => t.id === id)
+    const tab = workspace.tabs.find((t) => t.id === id)
     if (!tab) return
     if (tab.closeRisks.length) closingTab = tab
     else void closeTab(id)
@@ -427,14 +346,14 @@
   }
 
   async function closeTab(id: string, remember = true) {
-    const i = tabs.findIndex((t) => t.id === id)
+    const i = workspace.tabs.findIndex((t) => t.id === id)
     if (i < 0) return
     if (remember) {
-      closedTabs.push(closedTab(tabs[i]))
+      closedTabs.push(closedTab(workspace.tabs[i]))
       if (closedTabs.length > 20) closedTabs.shift()
     }
-    tabs.splice(i, 1)
-    if (activeId === id) activeId = tabs[Math.min(i, tabs.length - 1)]?.id ?? null
+    workspace.tabs.splice(i, 1)
+    if (workspace.activeId === id) workspace.activeId = workspace.tabs[Math.min(i, workspace.tabs.length - 1)]?.id ?? null
     void svc.Withdraw(id)
     await svc.CloseTab(id)
     void lists.refresh()
@@ -445,8 +364,8 @@
     const c = closedTabs.pop()
     if (!c) return
     const tab = reopenedTab(c, `closed-${++reopened}`)
-    tabs.push(tab)
-    activeId = tab.id
+    workspace.tabs.push(tab)
+    workspace.activeId = tab.id
   }
 
   // A tab needs you: attention.ts decides where that shows, given the focus;
@@ -460,13 +379,13 @@
 
   // The tab on show reads its changes when it shows.
   $effect(() => {
-    activeId
+    workspace.activeId
     untrack(() => active?.changes.refresh(0))
   })
 
   async function attend(tab: TabState, e: AttentionEvent) {
     await refreshFocus()
-    const r = route(e, focused, tab.id === activeId && !chooser, prefs.notify)
+    const r = route(e, focused, tab.id === workspace.activeId && !chooser, prefs.notify)
     if (!r.mark) return
     tab.attention = e.kind
     if (r.system) void svc.Notify(tab.id, tab.title, attentionText(e)).catch(() => {})
@@ -486,9 +405,9 @@
 
   /** A notification was clicked: show its tab. */
   function showTab(id: string) {
-    if (!tabs.some((t) => t.id === id)) return
+    if (!workspace.tabs.some((t) => t.id === id)) return
     chooser = null
-    activeId = id
+    workspace.activeId = id
     void refreshFocus()
   }
 
@@ -503,7 +422,7 @@
   // The title, "(2) pipa", and the taskbar count: how many tabs need you.
   let pendingShown = 0
   $effect(() => {
-    const n = tabs.filter((t) => t.attention).length
+    const n = workspace.tabs.filter((t) => t.attention).length
     if (n !== pendingShown) {
       pendingShown = n
       void svc.SetPending(n)
@@ -527,7 +446,7 @@
   const room = new Room({
     side: () => (active && !active.dormant && !chooser ? active.side : null),
     active: () => active,
-    screen: () => [activeId, chooser],
+    screen: () => [workspace.activeId, chooser],
   })
 
   function keydown(e: KeyboardEvent) {
@@ -551,14 +470,14 @@
       newConversation()
     } else if (k === 'o') {
       void openFolder()
-    } else if (k === 'w' && activeId) {
-      requestClose(activeId)
+    } else if (k === 'w' && workspace.activeId) {
+      requestClose(workspace.activeId)
     } else if (k === 'b') {
       room.toggleSidebar()
     } else if (k === 'j' && active) {
       room.togglePanel('subagents')
-    } else if (/^[1-9]$/.test(k) && tabs[Number(k) - 1]) {
-      activeId = tabs[Number(k) - 1].id
+    } else if (/^[1-9]$/.test(k) && workspace.tabs[Number(k) - 1]) {
+      workspace.activeId = workspace.tabs[Number(k) - 1].id
     } else {
       return
     }
@@ -620,8 +539,8 @@
 
 {#snippet sidebar()}
   <Sidebar
-    {tabs}
-    active={activeId}
+    tabs={workspace.tabs}
+    active={workspace.activeId}
     opening={opening?.file ?? null}
     sessions={lists.sessions}
     folder={active?.cwd ?? ''}
@@ -631,7 +550,7 @@
     version={info.ompVersion ?? ''}
     onSettings={() => openSettings()}
     onSelect={(id) => {
-      activeId = id
+      workspace.activeId = id
       chooser = null
       room.sidebarOverlay = false
     }}
@@ -671,7 +590,7 @@
         dir={chooser.dir}
         home={info.home ?? ''}
         sessions={chooser.sessions}
-        openFiles={new Set(tabs.map((t) => t.state?.sessionFile).filter((f): f is string => !!f))}
+        openFiles={new Set(workspace.tabs.map((t) => t.state?.sessionFile).filter((f): f is string => !!f))}
         multiProfile={lists.multiProfile}
         canGoBack={!!active}
         onNew={newConversation}
@@ -695,7 +614,7 @@
         multiProfile={lists.multiProfile}
         {sidebarButton}
         onOpenTree={() => (treeOpen = true)}
-        onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.approval.load())}
+        onProfileChanged={() => workspace.tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.approval.load())}
       />
       <div class="body">
         <div class="center">
