@@ -68,10 +68,10 @@
     <span class="ttl">{t('usage.title')}</span>
     {#if report?.kind === 'providers' && report.age}<span class="faint small">{t('usage.fetched', { age: report.age })}</span>{/if}
     <span class="spacer"></span>
-    <button class="btn ghost" disabled={tab.usageLoading || tab.blocked} onclick={() => void tab.loadUsage()} title={t('usage.refresh')}>
+    <button class="btn ghost" disabled={tab.usageLoading || tab.blocked} onclick={() => void tab.loadUsage()} title={t('usage.refresh')} aria-label={t('usage.refresh')}>
       {tab.usageLoading ? '…' : '↻'}
     </button>
-    <button class="btn ghost" onclick={onClose} title={t('usage.close')}>✕</button>
+    <button class="btn ghost" onclick={onClose} title={t('usage.close')} aria-label={t('usage.close')}>✕</button>
   </header>
 
   <div class="body" bind:this={body}>
@@ -81,7 +81,7 @@
     {#if tab.usageNotice}
       <div class="notice selectable">
         <span>{tab.usageNotice}</span>
-        <button class="x" onclick={() => (tab.usageNotice = '')} aria-label={t('usage.dismiss')}>✕</button>
+        <button class="x" onclick={() => (tab.usageNotice = '')} title={t('usage.dismiss')} aria-label={t('usage.dismiss')}>✕</button>
       </div>
     {/if}
 
@@ -296,7 +296,7 @@
     border-left: 2px solid var(--border);
   }
   .account.in-use {
-    border-left-color: var(--accent);
+    border-left-color: var(--sel-mark);
   }
   .account-head {
     display: flex;

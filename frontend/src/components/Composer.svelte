@@ -30,6 +30,7 @@
   import { layer } from '../lib/layers'
 
   import { flushSync, tick, untrack } from 'svelte'
+  import { prefs } from '../lib/prefs.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -285,10 +286,16 @@
 
   function resize() {
     if (!ta) return
+    const max = (260 * prefs.uiScale) / 100
     ta.style.height = 'auto'
-    ta.style.height = Math.min(ta.scrollHeight, 260) + 'px'
+    ta.style.height = Math.min(ta.scrollHeight, max) + 'px'
     if (mirror) mirror.scrollTop = ta.scrollTop
   }
+  // A new interface size changes the lines' height: the box fits them again.
+  $effect(() => {
+    void prefs.uiScale
+    untrack(() => void tick().then(resize))
+  })
 
   // The chips are drawn under the text, so the mirror has the textarea's text.
   const chipParts = $derived.by(() => {
@@ -556,11 +563,11 @@
     <div class="queue">
       {#each tab.queue.steering as q, i (i + q)}
         <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {q}
-          <button onclick={() => tab.removeQueued(q, 'steering')}>✕</button></span>
+          <button onclick={() => tab.removeQueued(q, 'steering')} title={t('composer.removeQueued')} aria-label={t('composer.removeQueued')}>✕</button></span>
       {/each}
       {#each tab.queue.followUp as q, i (i + q)}
         <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {q}
-          <button onclick={() => tab.removeQueued(q, 'followUp')}>✕</button></span>
+          <button onclick={() => tab.removeQueued(q, 'followUp')} title={t('composer.removeQueued')} aria-label={t('composer.removeQueued')}>✕</button></span>
       {/each}
     </div>
   {/if}
@@ -728,7 +735,7 @@
       {#if tab.busy}
         <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
       {:else}
-        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length)} title={t('composer.sendHint')}>↑</button>
+        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
       {/if}
     </div>
   </div>
@@ -780,15 +787,15 @@
   .box {
     position: relative;
     background: var(--bg-elev);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     transition: border-color 0.15s;
   }
   .box:focus-within {
-    border-color: var(--text-faint);
+    border-color: var(--focus-ring);
   }
   .box.busy {
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+    border-color: var(--running);
   }
   .keys {
     padding: 0 14px 2px;
@@ -805,9 +812,9 @@
     position: absolute;
     left: 13px;
     top: 12px;
-    font: 600 15px var(--mono);
+    font: 600 calc(15px * var(--ui-scale)) var(--mono);
     line-height: calc(var(--fs-prose) * 1.55);
-    color: var(--accent);
+    color: var(--text-faint);
     pointer-events: none;
   }
   textarea {
@@ -820,7 +827,7 @@
     padding: 12px 14px 4px 30px;
     font-size: var(--fs-prose);
     line-height: 1.55;
-    max-height: 260px;
+    max-height: calc(260px * var(--ui-scale));
     user-select: text;
   }
   /* Draws the chips under the textarea's text: the same text, wrapped the same way, only the chips seen. */
@@ -843,8 +850,8 @@
   }
   .mirror mark {
     color: transparent;
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+    background: var(--match-bg);
+    box-shadow: 0 0 0 2px var(--match-bg);
     border-radius: 3px;
   }
   textarea {
@@ -888,7 +895,7 @@
     padding: 0 7px;
   }
   .attach:disabled {
-    opacity: 0.4;
+    color: var(--disabled-fg);
     cursor: default;
   }
   .thumbs {
@@ -922,7 +929,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 10px;
+    font-size: calc(10px * var(--ui-scale));
     color: var(--text);
     background: var(--bg-active);
     border: 1px solid var(--border);
@@ -944,7 +951,7 @@
     padding: 0;
     justify-content: center;
     border-radius: var(--radius);
-    font-size: 15px;
+    font-size: calc(15px * var(--ui-scale));
   }
   .stop {
     height: 30px;
@@ -965,7 +972,7 @@
   }
   .meter:hover,
   .meter.on {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .track {
     width: 54px;
@@ -977,7 +984,7 @@
   .fill {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--text-dim);
   }
   .fill.hi {
     background: var(--warn);
@@ -1011,7 +1018,7 @@
     border-radius: var(--radius);
   }
   .srow.sel {
-    background: var(--bg-active);
+    background: var(--sel-bg);
   }
   .srow.cmd {
     flex-direction: column;
@@ -1067,12 +1074,12 @@
   }
   .item:hover,
   .item.sel {
-    background: var(--bg-active);
+    background: var(--sel-bg);
   }
   .menu:focus {
     outline: none;
   }
   .item.cur {
-    color: var(--accent);
+    color: var(--sel-mark);
   }
 </style>

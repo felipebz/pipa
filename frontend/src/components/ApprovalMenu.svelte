@@ -134,7 +134,7 @@
     font-size: var(--fs-xs);
     padding: 0 5px;
     border-radius: var(--radius);
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     color: var(--text);
   }
   .menu:focus {
@@ -168,11 +168,11 @@
     border-left: 2px solid transparent;
   }
   .mode:hover {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .mode.picked {
-    border-left-color: var(--accent);
-    background: var(--bg-hover);
+    border-left-color: var(--sel-mark);
+    background: var(--hover-bg);
   }
   .mode.yolo .name {
     color: var(--warn);

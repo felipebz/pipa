@@ -9,6 +9,7 @@
   import { injectParts, latestTurn, turnsOf, type BtwTurn } from '../lib/btw'
   import Markdown from './Markdown.svelte'
   import Tail from './Tail.svelte'
+  import StatusDot, { runState } from './StatusDot.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -69,13 +70,13 @@
 <aside class="panel">
   <header>
     {#if topic}
-      <button class="btn ghost back" onclick={() => (selected = null)} title={t('btw.topics')}>‹</button>
+      <button class="btn ghost back" onclick={() => (selected = null)} title={t('btw.topics')} aria-label={t('btw.topics')}>‹</button>
       <span class="ttl ellipsis" title={topic.question}>{topic.question}</span>
     {:else}
       <span class="ttl">{t('btw.title')}</span>
     {/if}
     <span class="spacer"></span>
-    <button class="btn ghost" onclick={onClose} title={t('btw.close')}>✕</button>
+    <button class="btn ghost" onclick={onClose} title={t('btw.close')} aria-label={t('btw.close')}>✕</button>
   </header>
 
   {#if topic}
@@ -119,7 +120,7 @@
         {@const last = latestTurn(r)}
         <button class="item" onclick={() => (selected = r.id)}>
           <div class="row1">
-            <span class="dot" class:busy={last.status === 'running'} class:ok={last.status === 'complete'} class:err={last.status === 'error'} class:warn={last.status === 'cancelled' || last.status === 'interrupted'}></span>
+            <StatusDot state={runState(last.status)} />
             <span class="name ellipsis">{r.question}</span>
             <span class="spacer"></span>
             <span class="faint small">{relTime(new Date(last.updatedAt))}</span>
@@ -172,7 +173,7 @@
   }
   .back {
     padding: 0 8px;
-    font-size: 18px;
+    font-size: calc(18px * var(--ui-scale));
   }
   .ttl {
     font-weight: 600;
@@ -206,7 +207,7 @@
     border-radius: var(--radius);
   }
   .item:hover {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .row1 {
     display: flex;
@@ -251,7 +252,7 @@
     margin: 8px 0;
     padding: 8px 10px;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--accent);
+    border-left: 2px solid var(--text-faint);
     border-radius: var(--radius);
     background: var(--bg);
   }
@@ -282,16 +283,16 @@
     font-size: var(--fs-sm);
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     resize: vertical;
   }
   textarea:focus {
     outline: none;
-    border-color: var(--accent);
+    border-color: var(--focus-ring);
   }
   textarea:disabled {
-    opacity: 0.6;
+    color: var(--disabled-fg);
   }
   .arow {
     display: flex;
@@ -311,7 +312,7 @@
     padding: 0 10px;
   }
   .btn:disabled {
-    opacity: 0.45;
+    color: var(--disabled-fg);
     cursor: default;
   }
 </style>

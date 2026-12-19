@@ -5,6 +5,7 @@
   import { t } from '../lib/i18n.svelte'
   import { duration } from '../lib/format'
   import { goalTokens } from '../lib/context'
+  import StatusDot, { type DotState } from './StatusDot.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -12,6 +13,8 @@
   const status = $derived(goal?.status)
   /** the agent works on it, or is about to; not while it waits for you */
   const live = $derived(status === 'active' && tab.phase === 'running')
+  /** paused or out of budget, it waits on you to go on */
+  const mark = $derived<DotState>(live ? 'running' : status === 'active' ? 'queued' : status === 'complete' ? 'done' : 'needsYou')
   const off = $derived(tab.blocked || tab.goalBusy)
 
   let confirmDrop = $state(false)
@@ -25,7 +28,7 @@
 {#if goal && status}
   <div class="goal {status}" role="status">
     <div class="row">
-      <span class="dot" class:live></span>
+      <StatusDot state={mark} named />
       <span class="label">{t('goal.title')}</span>
       <span class="objective ellipsis" title={goal.objective}>{goal.objective}</span>
       <span class="pill">{t(`goal.status.${status}`)}</span>
@@ -59,14 +62,14 @@
     margin-bottom: 8px;
     padding: 6px 8px 6px 10px;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--accent);
+    border-left: 2px solid var(--running);
     border-radius: var(--radius);
     background: var(--bg-elev);
     font-size: var(--fs-sm);
   }
   .goal.paused,
   .goal.budget-limited {
-    border-left-color: var(--warn);
+    border-left-color: var(--needs-you);
   }
   .goal.complete {
     border-left-color: var(--ok);
@@ -76,24 +79,6 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-  }
-  .dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 1px;
-    background: var(--accent);
-    transform: rotate(45deg);
-  }
-  .paused .dot,
-  .budget-limited .dot {
-    background: var(--warn);
-  }
-  .complete .dot {
-    background: var(--ok);
-  }
-  .dot.live {
-    animation: pulse 1.2s ease-in-out infinite;
   }
   .label {
     flex: none;
@@ -112,13 +97,13 @@
     padding: 0 6px;
     border-radius: 9px;
     font-size: var(--fs-xs);
-    color: var(--accent);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--running);
+    background: color-mix(in srgb, var(--running) 14%, transparent);
   }
   .paused .pill,
   .budget-limited .pill {
-    color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
+    color: var(--needs-you);
+    background: color-mix(in srgb, var(--needs-you) 14%, transparent);
   }
   .complete .pill {
     color: var(--ok);
@@ -139,7 +124,7 @@
     font-size: var(--fs-sm);
   }
   .btn:disabled {
-    opacity: 0.45;
+    color: var(--disabled-fg);
     cursor: default;
   }
   .btn.danger:not(:disabled) {

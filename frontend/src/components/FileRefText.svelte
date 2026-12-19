@@ -42,7 +42,7 @@
     cursor: pointer;
   }
   .ref:hover {
-    color: var(--accent);
+    color: var(--hover-fg);
     text-decoration-style: solid;
   }
 </style>

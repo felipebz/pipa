@@ -14,6 +14,7 @@
   import { approvalWaits, taskItems, type ApprovalWaits } from '../lib/permission'
   import { subagentRun } from '../lib/subagents'
   import Markdown from './Markdown.svelte'
+  import StatusDot, { runState } from './StatusDot.svelte'
 
   let {
     tab,
@@ -121,8 +122,8 @@
 <aside class="panel" bind:this={panel}>
   <header>
     {#if current}
-      <button class="btn ghost back" onclick={() => (selected = null)}>‹</button>
-      <span class="dot" class:busy={running(current)} class:ok={current.status === 'completed'} class:err={current.status === 'failed'} class:warn={current.status === 'aborted'}></span>
+      <button class="btn ghost back" onclick={() => (selected = null)} title={t('subagents.all')} aria-label={t('subagents.all')}>‹</button>
+      <StatusDot state={runState(current.status)} />
       <span class="ttl ellipsis">{current.id}</span>
       <span class="faint small">{statusLabel(current)}</span>
     {:else}
@@ -130,7 +131,7 @@
       {#if tab.runningSubagents}<span class="badge">{t('subagents.runningCount', { n: tab.runningSubagents })}</span>{/if}
     {/if}
     <span class="spacer"></span>
-    <button class="btn ghost" onclick={onClose} title={t('subagents.closePanel')}>✕</button>
+    <button class="btn ghost" onclick={onClose} title={t('subagents.closePanel')} aria-label={t('subagents.closePanel')}>✕</button>
   </header>
 
   {#if current}
@@ -192,7 +193,7 @@
       {#each list as s (s.id)}
         <button class="item" onclick={() => (selected = s.id)}>
           <div class="row1">
-            <span class="dot" class:busy={running(s)} class:ok={s.status === 'completed'} class:err={s.status === 'failed'} class:warn={s.status === 'aborted'}></span>
+            <StatusDot state={runState(s.status)} />
             <span class="name ellipsis">{s.id}</span>
             <span class="faint small">{s.agent}</span>
             <span class="spacer"></span>
@@ -226,15 +227,15 @@
   }
   .back {
     padding: 0 8px;
-    font-size: 18px;
+    font-size: calc(18px * var(--ui-scale));
   }
   .ttl {
     font-weight: 600;
   }
   .badge {
     font-size: var(--fs-xs);
-    color: var(--accent);
-    background: var(--accent-soft);
+    color: var(--running);
+    background: color-mix(in srgb, var(--running) 14%, transparent);
     border-radius: var(--radius);
     padding: 0 7px;
   }
@@ -260,7 +261,7 @@
     border-radius: var(--radius);
   }
   .item:hover {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .row1 {
     display: flex;
@@ -352,7 +353,7 @@
     flex: 1;
     min-width: 0;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     padding: 0 8px;
     outline: none;

@@ -85,13 +85,13 @@
     color: var(--text-dim);
   }
   .section:hover {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     color: var(--text);
   }
   .section.on {
-    background: var(--bg-hover);
-    color: var(--text);
-    box-shadow: inset 2px 0 0 var(--accent);
+    background: var(--sel-bg);
+    color: var(--sel-fg);
+    box-shadow: inset 2px 0 0 var(--sel-mark);
   }
   .x {
     position: absolute;
@@ -103,7 +103,7 @@
   }
   .x:hover {
     color: var(--text);
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .content {
     flex: 1;

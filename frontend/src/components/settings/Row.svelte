@@ -48,7 +48,7 @@
     align-items: center;
   }
   .control :global(input[type='checkbox']) {
-    accent-color: var(--accent);
+    accent-color: var(--sel-mark);
     width: 15px;
     height: 15px;
     margin: 0;

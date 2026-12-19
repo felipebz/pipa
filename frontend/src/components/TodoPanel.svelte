@@ -5,6 +5,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { closed, current, progress, taskCount, withContent, withStatus, type TodoStatus } from '../lib/todos'
+  import { motion } from '../lib/motion.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -78,7 +79,7 @@
       <span class="label">{t('todo.title')}</span>
       <span class="count mono">{counts.done}/{counts.total}</span>
       {#if now}
-        <span class="mark in_progress" class:live={tab.phase === 'running'}></span>
+        <span class="mark in_progress" class:loop={tab.phase === 'running' && !motion.reduced} role="img" aria-label={t('todo.status.in_progress')} title={t('todo.status.in_progress')}></span>
         <span class="now ellipsis">{now.task.content}</span>
       {:else if done}
         <span class="now faint">{t('todo.allDone')}</span>
@@ -91,7 +92,7 @@
             {#if tab.todos.length > 1 || phase.name}<div class="phase">{phase.name}</div>{/if}
             {#each phase.tasks as task, ti (ti)}
               <div class="task {task.status}">
-                <span class="mark {task.status}" class:live={tab.phase === 'running'} title={t(`todo.status.${task.status}`)}></span>
+                <span class="mark {task.status}" class:loop={task.status === 'in_progress' && tab.phase === 'running' && !motion.reduced} role="img" aria-label={t(`todo.status.${task.status}`)} title={t(`todo.status.${task.status}`)}></span>
                 {#if editing === `${pi}/${ti}`}
                   <input class="edit" bind:value={draft} use:focus onkeydown={(e) => keys(e, pi, ti)} onblur={() => saveEdit(pi, ti)} />
                 {:else}
@@ -101,12 +102,12 @@
                 {#if editable && editing !== `${pi}/${ti}`}
                   <span class="acts">
                     {#if task.status === 'completed' || task.status === 'abandoned'}
-                      <button onclick={() => setStatus(pi, ti, 'pending')} title={t('todo.reopen')}>↺</button>
+                      <button onclick={() => setStatus(pi, ti, 'pending')} title={t('todo.reopen')} aria-label={t('todo.reopen')}>↺</button>
                     {:else}
-                      <button onclick={() => setStatus(pi, ti, 'completed')} title={t('todo.markDone')}>✓</button>
-                      <button onclick={() => setStatus(pi, ti, 'abandoned')} title={t('todo.abandon')}>✕</button>
+                      <button onclick={() => setStatus(pi, ti, 'completed')} title={t('todo.markDone')} aria-label={t('todo.markDone')}>✓</button>
+                      <button onclick={() => setStatus(pi, ti, 'abandoned')} title={t('todo.abandon')} aria-label={t('todo.abandon')}>✕</button>
                     {/if}
-                    <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')}>✎</button>
+                    <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')} aria-label={t('todo.edit')}>✎</button>
                   </span>
                 {/if}
               </div>
@@ -206,7 +207,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale));
     line-height: 1;
   }
   .mark.pending::before {
@@ -221,10 +222,10 @@
     width: 7px;
     height: 7px;
     border-radius: 1px;
-    background: var(--accent);
+    background: var(--running);
     transform: rotate(45deg);
   }
-  .mark.in_progress.live::before {
+  .mark.in_progress.loop::before {
     animation: pulse 1.2s ease-in-out infinite;
   }
   .mark.completed::before {
@@ -249,7 +250,7 @@
   }
   .acts button:hover {
     color: var(--text);
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .edit {
     flex: 1;

@@ -34,7 +34,7 @@
   <div class="panel" tabindex="-1" data-autofocus>
     <div class="head">
       <h2 id="tree-title">{t('tree.title')}</h2>
-      <button class="x" onclick={onClose} disabled={!!tab.moving} aria-label={t('tree.cancel')}>✕</button>
+      <button class="x" onclick={onClose} disabled={!!tab.moving} title={t('tree.cancel')} aria-label={t('tree.cancel')}>✕</button>
     </div>
     <p class="faint hint">{t('tree.hint')}</p>
     <div class="rows" use:scrollToLeaf>
@@ -42,6 +42,7 @@
         <button
           class="row"
           class:active={r.active}
+          class:user={r.kind === 'user'}
           class:leaf={r.leaf}
           class:start={r.start}
           style:padding-left="{10 + r.depth * 18}px"
@@ -49,7 +50,7 @@
           title={block ?? r.text}
           onclick={() => jump(r.id)}
         >
-          <span class="mark">{r.active ? '•' : r.start ? '↳' : ''}</span>
+          <span class="mark">{r.start ? '↳' : ''}</span>
           {#if r.label}<span class="label">[{r.label}]</span>{/if}
           <span class="kind {r.kind}">{t(kinds[r.kind])}</span>
           <span class="text ellipsis">{r.text}</span>
@@ -120,11 +121,14 @@
     color: var(--text-dim);
   }
   .row:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     color: var(--text);
   }
-  .row.active {
+  /* Your turns stand out as bands, the chat's own bubble; omp's answers sit dimmer between them. */
+  .row.user {
+    background: var(--bg-elev2);
     color: var(--text);
+    font-weight: 600;
   }
   .row.start {
     margin-top: 6px;
@@ -132,13 +136,30 @@
   .row.start .mark {
     color: var(--text-faint);
   }
+  /* Where you are: the one row selected, as in the sidebar. */
   .row.leaf {
-    background: var(--accent-soft);
+    background: var(--sel-bg);
+    color: var(--sel-fg);
+    box-shadow: inset 2px 0 var(--sel-mark);
   }
   .mark {
+    position: relative;
+    align-self: stretch;
     width: 12px;
     flex: none;
-    color: var(--accent);
+  }
+  /* The current path: a grey line down its rows, no colour. */
+  .row.active .mark::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    left: 3px;
+    width: 2px;
+    background: var(--text-faint);
+  }
+  .row.active.start .mark::before {
+    content: none;
   }
   .label {
     flex: none;
@@ -153,7 +174,7 @@
     min-width: 44px;
   }
   .kind.user {
-    color: var(--accent);
+    color: var(--text);
   }
   .kind.summary,
   .kind.compaction {
@@ -166,7 +187,7 @@
   .cur {
     flex: none;
     font-size: var(--fs-xs);
-    color: var(--accent);
+    color: var(--sel-mark);
   }
   .none {
     padding: 8px 16px;

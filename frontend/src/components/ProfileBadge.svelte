@@ -26,7 +26,7 @@
   }
   .default {
     color: var(--text-dim);
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     border-color: var(--border);
   }
 </style>

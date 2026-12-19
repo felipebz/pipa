@@ -309,7 +309,7 @@
     flex: none;
     margin-left: auto;
     padding: 0;
-    color: var(--accent);
+    color: var(--needs-you);
     white-space: nowrap;
   }
   .jump:hover {
@@ -357,14 +357,14 @@
   .opt:hover,
   .opt:focus-visible,
   .opt.on {
-    background: var(--bg-active);
+    background: var(--sel-bg);
   }
   .opt:focus-visible {
     outline: none;
-    box-shadow: inset 2px 0 var(--accent);
+    box-shadow: inset 2px 0 var(--focus-ring);
   }
   .mark {
-    color: var(--accent);
+    color: var(--sel-mark);
   }
   .desc {
     font-size: var(--fs-sm);
@@ -375,7 +375,7 @@
   .field {
     width: 100%;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     padding: 7px 10px;
     outline: none;
@@ -418,7 +418,7 @@
   .form :global(textarea),
   .form :global(select) {
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     padding: 5px 8px;
     outline: none;
@@ -429,6 +429,6 @@
   }
   .form :global(input[type='radio']),
   .form :global(input[type='checkbox']) {
-    accent-color: var(--accent);
+    accent-color: var(--sel-mark);
   }
 </style>

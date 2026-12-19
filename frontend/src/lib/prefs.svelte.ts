@@ -14,16 +14,40 @@ export interface Preferences {
   reopenTabs: boolean
   notify: NotifySettings
   editor: EditorChoice
+  /** the interface's size, in percent */
+  uiScale: number
+  /** code's size on top of the interface's, in percent */
+  codeScale: number
 }
 
-export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' } })
+/** The sizes Settings offers, and the steps Ctrl+= and Ctrl+- go through. */
+export const SCALES = [90, 100, 110, 125]
+
+export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 })
 
 export async function loadPrefs() {
   Object.assign(prefs, await svc.Preferences())
+  applySizes()
 }
 
 /** Applies a change at once and saves it; the Go side's answer is the truth. */
 export async function setPrefs(change: Partial<Preferences>) {
   Object.assign(prefs, change)
+  applySizes()
   Object.assign(prefs, await svc.SetPreferences(change))
+  applySizes()
+}
+
+/** The sizes, as the CSS variables style.css scales its type with. */
+function applySizes() {
+  const root = document.documentElement.style
+  root.setProperty('--ui-scale', String(prefs.uiScale / 100))
+  root.setProperty('--code-scale', String(prefs.codeScale / 100))
+}
+
+/** One step bigger (+1) or smaller (-1) for the interface, or back to 100% (0). */
+export function stepUiScale(by: -1 | 0 | 1) {
+  const at = SCALES.indexOf(prefs.uiScale)
+  const next = by === 0 ? 100 : SCALES[Math.max(0, Math.min(SCALES.length - 1, (at < 0 ? SCALES.indexOf(100) : at) + by))]
+  if (next !== prefs.uiScale) void setPrefs({ uiScale: next })
 }

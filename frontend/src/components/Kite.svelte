@@ -1,12 +1,15 @@
 <script lang="ts">
-  // flying: the "working" indicator, swaying on its line.
+  import { motion } from '../lib/motion.svelte'
+
+  // flying: the "working" indicator, swaying on its line unless the system asks for
+  // reduced motion. Always the kite's own orange: the state shows in the marks beside it.
   // icon: the app icon's drawing (build/appicon.svg), folded ribbon for a tail; for the logo.
   let { size = 16, flying = false, icon = false }: { size?: number; flying?: boolean; icon?: boolean } = $props()
 </script>
 
 <!-- A tilted sail split in two tones, and its tail. No spars: at the sizes the app draws
      it, they blur the sail into a smudge. -->
-<svg class="kite" class:flying width={size} height={size * 1.5} viewBox="0 0 16 24" aria-hidden="true">
+<svg class="kite" class:flying class:loop={flying && !motion.reduced} width={size} height={size * 1.5} viewBox="0 0 16 24" aria-hidden="true">
   <g transform="rotate(-14 8 12)">
     {#if icon}
       <!-- Same paths as build/appicon.svg; drawn first, so the sail covers the knot. -->
@@ -45,11 +48,11 @@
   }
 
   /* Pivots on the bridle, where the line would hold it. Uneven steps read as gusts of wind. */
-  .flying {
+  .loop {
     transform-origin: 50% 30%;
     animation: sway 2.2s ease-in-out infinite;
   }
-  .flying .tail {
+  .loop .tail {
     transform-box: fill-box;
     transform-origin: 50% 0;
     animation: flutter 0.45s ease-in-out infinite alternate;
@@ -78,12 +81,6 @@
     }
     to {
       transform: skewX(28deg) scaleY(1.06);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .flying,
-    .flying .tail {
-      animation: none;
     }
   }
 </style>

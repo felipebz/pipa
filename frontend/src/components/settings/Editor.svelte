@@ -47,7 +47,7 @@
   .select,
   .command {
     background: var(--bg-elev);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     color: var(--text);
     font: inherit;
@@ -60,6 +60,6 @@
   }
   .select:focus-visible,
   .command:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 1px solid var(--focus-ring);
   }
 </style>

@@ -138,7 +138,7 @@
           {copied === 'list' ? t('changes.copied') : tn('changes.copyListed', rows.length)}
         </button>
       {/if}
-      <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')}>✕</button>
+      <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
     </header>
     {#if repo}
       <label class="filter small" title={t('changes.touchedOnlyHint')}>
@@ -211,7 +211,7 @@
             {t('changes.revert')}
           </button>
         {/if}
-        <button class="btn ghost" onclick={() => (selected = null)} title={t('changes.closeDiff')}>✕</button>
+        <button class="btn ghost" onclick={() => (selected = null)} title={t('changes.closeDiff')} aria-label={t('changes.closeDiff')}>✕</button>
       </header>
       {#if confirming === current.path}
         <div class="confirm" role="alertdialog">
@@ -319,7 +319,7 @@
     color: var(--text-dim);
   }
   .link {
-    color: var(--accent);
+    color: var(--text);
     text-decoration: underline;
     margin-left: 6px;
   }
@@ -363,7 +363,7 @@
     min-width: 0;
   }
   .file:hover {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .file.on {
     background: var(--accent-soft);
@@ -383,7 +383,7 @@
     color: var(--err);
   }
   .st.renamed {
-    color: var(--accent);
+    color: var(--text-dim);
   }
   .fname {
     font-size: var(--fs-sm);
@@ -394,8 +394,8 @@
     color: var(--text-dim);
   }
   .agent {
-    color: var(--accent);
-    font-size: 8px;
+    color: var(--text-dim);
+    font-size: calc(8px * var(--ui-scale));
   }
   .during {
     color: var(--warn);
@@ -414,7 +414,7 @@
   }
   .link:not(:disabled):hover {
     text-decoration: underline;
-    color: var(--accent);
+    color: var(--hover-fg);
   }
   .confirm {
     display: flex;
@@ -422,7 +422,7 @@
     gap: 8px;
     padding: 8px 14px;
     border-bottom: 1px solid var(--border-soft);
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     font-size: var(--fs-sm);
   }
   .body {
@@ -460,7 +460,7 @@
     cursor: pointer;
   }
   .ln.open:hover {
-    color: var(--accent);
+    color: var(--hover-fg);
     text-decoration: underline;
   }
   .sg {

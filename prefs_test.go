@@ -10,7 +10,7 @@ import (
 func TestPreferences(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pipa", "state.json")
 	s := &OmpService{state: &persisted{path: path}}
-	if got := s.Preferences(); got != (Preferences{ReopenTabs: true, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}}) {
+	if got := s.Preferences(); got != (Preferences{ReopenTabs: true, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}, UIScale: 100, CodeScale: 100}) {
 		t.Fatalf("defaults: %+v", got)
 	}
 
@@ -23,6 +23,11 @@ func TestPreferences(t *testing.T) {
 	got = s.SetPreferences(PreferencesChange{Notify: &quiet})
 	if got.ReopenTabs || got.Notify != quiet {
 		t.Fatalf("a change to notifications kept reopening off: %+v", got)
+	}
+	big := 125
+	got = s.SetPreferences(PreferencesChange{UIScale: &big})
+	if got.UIScale != 125 || got.CodeScale != 100 || got.Notify != quiet {
+		t.Fatalf("a bigger interface changed something else: %+v", got)
 	}
 
 	// Both land in state.json, in the fields the earlier versions wrote.
@@ -39,7 +44,7 @@ func TestPreferences(t *testing.T) {
 	}
 	s = &OmpService{state: &persisted{path: path}}
 	_ = json.Unmarshal(b, s.state)
-	if got := s.Preferences(); got != (Preferences{Notify: quiet, Editor: EditorChoice{Preset: "auto"}}) {
+	if got := s.Preferences(); got != (Preferences{Notify: quiet, Editor: EditorChoice{Preset: "auto"}, UIScale: 125, CodeScale: 100}) {
 		t.Fatalf("read back: %+v", got)
 	}
 }

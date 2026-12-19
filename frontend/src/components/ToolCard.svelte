@@ -18,6 +18,7 @@
   import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
+  import StatusDot, { runState } from './StatusDot.svelte'
   import { phasesFrom, progress } from '../lib/todos'
   import DiffView from './DiffView.svelte'
   import FileRefText from './FileRefText.svelte'
@@ -207,7 +208,7 @@
           {#each (args.tasks ?? []) as task, i (i)}
             {@const s = children.find((c) => c.id === task.name) ?? children[i]}
             <button class="task-row" onclick={() => s && onOpenSubagent?.(s.id)} disabled={!s}>
-              <span class="dot" class:busy={s && (s.status === 'started' || s.status === 'running')} class:ok={s?.status === 'completed'} class:err={s?.status === 'failed'} class:warn={s?.status === 'aborted'}></span>
+              <StatusDot state={runState(s?.status)} />
               <span class="tname">{task.name ?? s?.id ?? `#${i + 1}`}</span>
               <span class="dim ellipsis">{task.task ?? task.assignment ?? ''}</span>
             </button>
@@ -403,7 +404,7 @@
   }
   .file-link:hover,
   button.lines:hover {
-    color: var(--accent);
+    color: var(--hover-fg);
     text-decoration: underline;
   }
   button.lines {
@@ -592,7 +593,7 @@
   }
   .step.skipped .tx,
   .step.pending .tx {
-    opacity: 0.45;
+    color: var(--text-faint);
   }
   .joiner {
     color: var(--text-faint);
@@ -638,7 +639,7 @@
     text-align: left;
   }
   .task-row:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .tname {
     font-weight: 600;
@@ -784,7 +785,7 @@
     text-align: right;
   }
   .range.ctx .snippet {
-    opacity: 0.6;
+    color: var(--text-faint);
   }
   .find .out-head {
     padding: 8px 0 2px;

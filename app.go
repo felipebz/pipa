@@ -624,6 +624,9 @@ type persisted struct {
 	OmpUpdate *agent.UpdateCheck `json:"ompUpdate,omitempty"`
 	// OmpPath is the omp executable located in pipa, "" to look for one.
 	OmpPath string `json:"ompPath,omitempty"`
+	// UIScale and CodeScale are percents, 0 until first changed: 100.
+	UIScale   int `json:"uiScale,omitempty"`
+	CodeScale int `json:"codeScale,omitempty"`
 }
 
 func loadPersisted() *persisted {

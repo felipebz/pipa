@@ -168,7 +168,7 @@
     align-items: center;
     gap: 12px;
     margin: 0 0 4px;
-    font: 600 26px var(--mono);
+    font: 600 calc(26px * var(--ui-scale)) var(--mono);
     letter-spacing: -0.02em;
     min-width: 0;
   }
@@ -198,14 +198,14 @@
   .filter {
     margin-bottom: 6px;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     padding: 6px 10px;
     outline: none;
     user-select: text;
   }
   .filter:focus {
-    border-color: var(--accent);
+    border-color: var(--focus-ring);
   }
   .list {
     overflow-y: auto;
@@ -222,7 +222,7 @@
     border-radius: var(--radius);
   }
   .row.on {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .txt {
     display: flex;

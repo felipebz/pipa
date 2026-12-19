@@ -152,7 +152,7 @@
   }
   .hello {
     margin-top: 6px;
-    font: 500 17px var(--mono);
+    font: 500 calc(17px * var(--ui-scale)) var(--mono);
   }
   .working {
     display: flex;

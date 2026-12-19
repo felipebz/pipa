@@ -17,6 +17,9 @@ type Preferences struct {
 	ReopenTabs bool           `json:"reopenTabs"`
 	Notify     NotifySettings `json:"notify"`
 	Editor     EditorChoice   `json:"editor"`
+	// UIScale and CodeScale are percents: the interface's size, and code's on top of it.
+	UIScale   int `json:"uiScale"`
+	CodeScale int `json:"codeScale"`
 }
 
 // PreferencesChange sets the preferences it names and leaves the others.
@@ -24,6 +27,8 @@ type PreferencesChange struct {
 	ReopenTabs *bool           `json:"reopenTabs,omitempty"`
 	Notify     *NotifySettings `json:"notify,omitempty"`
 	Editor     *EditorChoice   `json:"editor,omitempty"`
+	UIScale    *int            `json:"uiScale,omitempty"`
+	CodeScale  *int            `json:"codeScale,omitempty"`
 }
 
 var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
@@ -47,18 +52,30 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 	if c.Editor != nil {
 		s.state.Editor = c.Editor
 	}
+	if c.UIScale != nil {
+		s.state.UIScale = *c.UIScale
+	}
+	if c.CodeScale != nil {
+		s.state.CodeScale = *c.CodeScale
+	}
 	s.state.save()
 	return s.state.preferences()
 }
 
 // preferences fills in the defaults of what was never changed; the caller holds mu.
 func (p *persisted) preferences() Preferences {
-	out := Preferences{ReopenTabs: p.ReopenTabs == nil || *p.ReopenTabs, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}}
+	out := Preferences{ReopenTabs: p.ReopenTabs == nil || *p.ReopenTabs, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}, UIScale: 100, CodeScale: 100}
 	if p.Notify != nil {
 		out.Notify = *p.Notify
 	}
 	if p.Editor != nil {
 		out.Editor = *p.Editor
+	}
+	if p.UIScale != 0 {
+		out.UIScale = p.UIScale
+	}
+	if p.CodeScale != 0 {
+		out.CodeScale = p.CodeScale
 	}
 	return out
 }

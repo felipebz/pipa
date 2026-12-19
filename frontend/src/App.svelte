@@ -21,14 +21,16 @@
     type SessionSummary,
     type TabInfo,
   } from './lib/bridge'
-  import { PHASE_DOT, TabState, reloadFreeTabs, type SidePanel } from './lib/tab.svelte'
+  import { TabState, reloadFreeTabs, type SidePanel } from './lib/tab.svelte'
+  import StatusDot from './components/StatusDot.svelte'
+  import { motion } from './lib/motion.svelte'
   import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
   import { dataUrl, imageFiles } from './lib/images'
   import { showProfiles, type Profile } from './lib/profiles'
   import { route, type AttentionEvent } from './lib/attention'
-  import { loadPrefs, prefs, setPrefs } from './lib/prefs.svelte'
+  import { loadPrefs, prefs, setPrefs, stepUiScale } from './lib/prefs.svelte'
   import { truncate } from './lib/format'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
@@ -652,6 +654,12 @@
     const mod = e.ctrlKey || e.metaKey
     if (!mod) return
     const k = e.key.toLowerCase()
+    // The interface's size, anywhere (Settings shows it change).
+    if (k === '=' || k === '+' || k === '-' || k === '0') {
+      stepUiScale(k === '0' ? 0 : k === '-' ? -1 : 1)
+      e.preventDefault()
+      return
+    }
     // A modal holds the shortcuts; Ctrl+, still closes the settings.
     if (openModal() && !(k === ',' && settingsDialog.section)) return
     if (k === ',') {
@@ -821,7 +829,7 @@
             <span class="title ellipsis">{active.title}</span>
             {#if active.phase !== 'idle'}
               <span class="phase" role="status"
-                ><span class="dot {PHASE_DOT[active.phase]}"></span>{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.runningSubagents}<span class="faint">
+                ><StatusDot state={active.phase} named />{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.runningSubagents}<span class="faint">
                     · {tn('phase.subagents', active.runningSubagents)}</span
                   >{/if}</span
               >
@@ -860,13 +868,13 @@
           {t('changes.title')}
           {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}
             {@const n = active.changes?.repo ? active.shownChanges.length : active.touched.size}
-            {#key n}<span class="faint pulse">{n}</span>{/key}
+            {#key n}<span class="faint" class:pulse={!motion.reduced}>{n}</span>{/key}
           {/if}
         </button>
         <button class="chip" class:on={panelShown && active.side === 'subagents'} onclick={() => togglePanel('subagents')} title={t('app.subagentsHint')}>
           {t('app.subagents')}
           {#key active.subagentList.length}
-            {#if active.runningSubagents}<span class="count pulse">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint pulse">{active.subagentList.length}</span>{/if}
+            {#if active.runningSubagents}<span class="count" class:pulse={!motion.reduced}>{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint" class:pulse={!motion.reduced}>{active.subagentList.length}</span>{/if}
           {/key}
         </button>
         {#key active.id}
@@ -955,7 +963,7 @@
             <span class="selectable">{updateText(n)}</span>
             {#if n.kind === 'available'}<button class="btn" onclick={() => void ompUpdates.install(true)}>{t('update.install')}</button>{/if}
             {#if n.kind === 'failed'}<button class="btn" onclick={showUpdateDetails}>{t('update.details')}</button>{/if}
-            {#if n.kind !== 'updating'}<button class="x" onclick={() => ompUpdates.dismiss()}>✕</button>{/if}
+            {#if n.kind !== 'updating'}<button class="x" onclick={() => ompUpdates.dismiss()} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>{/if}
           </div>
         {/if}
         {#each tabToasts ?? [] as toast (toast.id)}
@@ -972,7 +980,7 @@
                 }}>{a.label}</button
               >
             {/if}
-            <button class="x" onclick={() => active?.dismiss(toast.id)}>✕</button>
+            <button class="x" onclick={() => active?.dismiss(toast.id)} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>
           </div>
         {/each}
       </div>
@@ -1120,7 +1128,7 @@
     white-space: nowrap;
   }
   .hmenu .item:hover {
-    background: var(--bg-active);
+    background: var(--hover-bg);
   }
   .side-scrim {
     position: absolute;
@@ -1210,7 +1218,7 @@
     display: none;
     align-items: center;
     justify-content: center;
-    border: 2px dashed var(--accent);
+    border: 2px dashed var(--focus-ring);
     border-radius: var(--radius);
     background: color-mix(in srgb, var(--bg) 82%, transparent);
     color: var(--text);
@@ -1225,24 +1233,25 @@
     display: flex;
   }
   .chip.on {
-    color: var(--text);
-    background: var(--bg-hover);
+    color: var(--sel-fg);
+    background: var(--sel-bg);
   }
+  /* What runs behind a chip (subagents, a side question): teal, the colour of things that run. */
   .count {
     font-size: var(--fs-xs);
     color: var(--accent-ink);
-    background: var(--accent);
+    background: var(--running);
     border-radius: var(--radius);
     padding: 0 5px;
     font-weight: 700;
   }
-  /* A count that grows draws the eye once; the panel stays as the user left it. */
+  /* A count that grows draws the eye once (not with reduced motion); the panel stays as the user left it. */
   .pulse {
     animation: pulse 0.9s ease-out;
   }
   @keyframes pulse {
     0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--running) 70%, transparent);
     }
     100% {
       box-shadow: 0 0 0 6px transparent;
@@ -1319,7 +1328,7 @@
     gap: 10px;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
+    border-left: 3px solid var(--text-faint);
     border-radius: var(--radius);
     padding: 8px 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);

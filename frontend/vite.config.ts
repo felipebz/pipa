@@ -42,5 +42,6 @@ export default defineConfig({
   plugins: [csp(), svelte(), wails("./bindings")],
   // Tests mount components as the page does, with Svelte's browser build.
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
-  test: { setupFiles: ["./src/test-setup.ts"] },
+  // style.css as text: style.test.ts checks the contrast of its colours.
+  test: { setupFiles: ["./src/test-setup.ts"], css: { include: [/\/src\/style\.css/] } },
 });

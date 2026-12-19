@@ -56,7 +56,7 @@
     cursor: pointer;
   }
   .ln.open:hover {
-    color: var(--accent);
+    color: var(--hover-fg);
     text-decoration: underline;
   }
   .sg {

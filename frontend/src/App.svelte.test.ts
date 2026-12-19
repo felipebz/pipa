@@ -906,3 +906,69 @@ test('a version found earlier is offered; the notice installs it and, when that 
   expect(notice()).toBeNull()
   expect(document.querySelector('#settings-section')?.textContent).toBe('settings.about')
 })
+
+describe('everyone can use it', () => {
+  /** Buttons that show a glyph or an icon, no word: each needs a name a screen reader can say. */
+  function unnamedIconButtons() {
+    return [...document.querySelectorAll('button')]
+      .filter((b) => !/[\p{L}\p{N}]/u.test(b.textContent ?? '') && !b.getAttribute('aria-label') && !b.getAttribute('aria-labelledby'))
+      .map((b) => b.outerHTML.slice(0, 120))
+  }
+
+  test('no icon-only button lacks a name, in the main view, its panels and the settings', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    window.innerWidth = 1600
+    window.dispatchEvent(new Event('resize'))
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(document.querySelectorAll('button').length).toBeGreaterThan(10)
+    expect(unnamedIconButtons()).toEqual([])
+    // The run plays in: subagents, tool cards, the queue's marks.
+    go.emit.frames('tab-1', frames('subagents'))
+    await settle()
+    expect(unnamedIconButtons()).toEqual([])
+    for (const hint of ['changes.hint', 'app.subagentsHint', 'btw.hint']) {
+      chip(hint).click()
+      await settle()
+      expect(unnamedIconButtons()).toEqual([])
+    }
+    document.querySelector<HTMLButtonElement>('.side [aria-label="settings.open"]')!.click()
+    await settle()
+    expect(document.querySelector('#settings-section')).not.toBeNull()
+    expect(unnamedIconButtons()).toEqual([])
+    press('Escape')
+    await settle()
+    window.innerWidth = 1024
+    window.dispatchEvent(new Event('resize'))
+  })
+
+  test('Ctrl+= and Ctrl+- step the interface size, Ctrl+0 brings it back, and each is kept', async () => {
+    const changes: unknown[] = []
+    go.overrides.SetPreferences = async (c: object) => {
+      changes.push(c)
+      return {}
+    }
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    const scale = () => document.documentElement.style.getPropertyValue('--ui-scale')
+    expect(scale()).toBe('1')
+    press('=', { ctrlKey: true })
+    await settle()
+    expect(scale()).toBe('1.1')
+    press('=', { ctrlKey: true })
+    press('=', { ctrlKey: true })
+    await settle()
+    // 125% is the largest: a third step stays there.
+    expect(scale()).toBe('1.25')
+    press('-', { ctrlKey: true })
+    await settle()
+    expect(scale()).toBe('1.1')
+    press('0', { ctrlKey: true })
+    await settle()
+    expect(scale()).toBe('1')
+    expect(changes).toEqual([{ uiScale: 110 }, { uiScale: 125 }, { uiScale: 110 }, { uiScale: 100 }])
+  })
+})

@@ -170,13 +170,13 @@
     cursor: pointer;
   }
   .row.sel {
-    background: var(--bg-active);
+    background: var(--sel-bg);
   }
   .check {
     width: 10px;
     flex: none;
-    color: var(--accent);
-    font-size: 9px;
+    color: var(--sel-mark);
+    font-size: calc(9px * var(--ui-scale));
     line-height: 1.6;
   }
   .txt {
@@ -207,14 +207,14 @@
   }
   .more:hover {
     color: var(--text);
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .role {
     font-size: var(--fs-xs);
     padding: 1px 6px;
     border-radius: var(--radius);
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--hover-bg);
+    color: var(--text-dim);
   }
   .warn {
     font-size: var(--fs-xs);

@@ -9,17 +9,20 @@
 }
 
 :root {
+  /* Surfaces, darkest first. */
   --bg: #121212;
   --bg-elev: #181818;
   --bg-elev2: #1f1f1f;
   --bg-hover: #272727;
   --bg-active: #303030;
+  /* Dividers: decorative, kept subtle. A control's edge is --field-border. */
   --border: #2d2d2d;
   --border-soft: #232323;
+  /* Text: each at least 4.5:1 on every surface above (style.test.ts checks). */
   --text: #e8e8e8;
   --text-dim: #a8a8a8;
-  --text-faint: #8b8b8b;
-  /* the kite and its tail */
+  --text-faint: #9a9a9a;
+  /* The kite and its tail. Orange is for what is selected and the main action, nothing else. */
   --accent: #ff7a3d;
   --accent-deep: #e0612a;
   --accent-2: #3fb8a9;
@@ -27,17 +30,43 @@
   --accent-ink: #1c0d05;
   --ok: #7fd18b;
   --warn: #e8b84f;
-  --err: #ef6b5b;
+  --err: #f27a6b;
   --add: rgba(127, 209, 139, 0.11);
   --del: rgba(239, 107, 91, 0.12);
+
+  /* States, as pairs of what is drawn and what it is drawn on. */
+  --hover-bg: var(--bg-hover);
+  --hover-fg: var(--text);
+  --sel-bg: var(--bg-active);
+  --sel-fg: var(--text);
+  /* the bar or tick that marks the selected row, beside its background */
+  --sel-mark: var(--accent);
+  --focus-ring: var(--accent);
+  --disabled-bg: var(--bg-elev2);
+  --disabled-fg: #7a7a7a;
+  --field-bg: var(--bg-elev);
+  --field-fg: var(--text);
+  --field-border: #6b6b6b;
+  --primary-bg: var(--accent);
+  --primary-fg: var(--accent-ink);
+  /* Roles: teal moves (running), amber waits on you (a decision). */
+  --running: var(--accent-2);
+  --needs-you: var(--warn);
+  /* a match of a search, in a list or the composer */
+  --match-bg: rgba(255, 255, 255, 0.16);
+
   --radius: 3px;
   --font: 'Symbols Nerd Font', 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif, 'Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji';
   --mono: 'Symbols Nerd Font', 'JetBrains Mono Variable', 'Cascadia Code', 'DejaVu Sans Mono', ui-monospace, monospace, 'Noto Color Emoji';
+  /* Sizes chosen in Settings > General (prefs.svelte.ts sets them): the interface, and code on top of it. */
+  --ui-scale: 1;
+  --code-scale: 1;
   /* Type scale. 12px is the floor for anything meant to be read. */
-  --fs-xs: 12px; /* captions, metadata, section labels */
-  --fs-sm: 13px; /* secondary UI, code, notes */
-  --fs-md: 14px; /* UI text */
-  --fs-prose: 15px; /* the conversation */
+  --fs-xs: calc(12px * var(--ui-scale)); /* captions, metadata, section labels */
+  --fs-sm: calc(13px * var(--ui-scale)); /* secondary UI, notes */
+  --fs-md: calc(14px * var(--ui-scale)); /* UI text */
+  --fs-prose: calc(15px * var(--ui-scale)); /* the conversation */
+  --fs-code: calc(13px * var(--ui-scale) * var(--code-scale)); /* code, diffs, tool output */
   --lh-prose: 1.7;
   color-scheme: dark;
 }
@@ -56,7 +85,7 @@
 .search-box {
   position: absolute;
   border-radius: 2px;
-  background: rgba(232, 184, 79, 0.3);
+  background: var(--match-bg);
 }
 .search-box.current {
   background: rgba(255, 122, 61, 0.45);
@@ -128,7 +157,7 @@ select {
 }
 
 :focus-visible {
-  outline: 1.5px solid var(--accent);
+  outline: 1.5px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -145,7 +174,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: calc(28px * var(--ui-scale));
   padding: 0 10px;
   border-radius: var(--radius);
   background: var(--bg-elev2);
@@ -154,13 +183,14 @@ kbd {
   white-space: nowrap;
 }
 .btn:hover {
-  background: var(--bg-hover);
+  background: var(--hover-bg);
+  color: var(--hover-fg);
 }
 /* Cut corners, like the kite's frame. */
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--primary-bg);
+  border-color: var(--primary-bg);
+  color: var(--primary-fg);
   font-weight: 600;
   border-radius: 0;
   clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
@@ -177,19 +207,28 @@ kbd {
   color: var(--text-dim);
 }
 .btn.ghost:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+  background: var(--hover-bg);
+  color: var(--hover-fg);
 }
-.btn:disabled {
-  opacity: 0.45;
+.btn:disabled,
+.btn.primary:disabled,
+.btn:disabled:hover {
+  background: var(--disabled-bg);
+  border-color: var(--disabled-bg);
+  color: var(--disabled-fg);
+  filter: none;
   cursor: default;
+}
+.btn.ghost:disabled {
+  background: transparent;
+  border-color: transparent;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: calc(24px * var(--ui-scale));
   padding: 0 8px;
   border-radius: var(--radius);
   color: var(--text-dim);
@@ -197,34 +236,12 @@ kbd {
   white-space: nowrap;
 }
 .chip:hover {
-  background: var(--bg-hover);
-  color: var(--text);
+  background: var(--hover-bg);
+  color: var(--hover-fg);
 }
 
-/* Status marks are the kite's diamond. */
-.dot {
-  width: 6px;
-  height: 6px;
-  margin: 0 1px;
-  border-radius: 1px;
-  transform: rotate(45deg);
-  background: var(--text-faint);
-  flex: none;
-}
-.dot.busy {
-  background: var(--accent);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-.dot.ok {
-  background: var(--ok);
-}
-.dot.err {
-  background: var(--err);
-}
-.dot.warn {
-  background: var(--warn);
-}
-
+/* What only animates while something runs, and never with reduced motion: components
+   add it through motion.svelte.ts. Its keyframe, shared. */
 @keyframes pulse {
   50% {
     opacity: 0.35;
@@ -233,7 +250,7 @@ kbd {
 
 .mono {
   font-family: var(--mono);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-code);
 }
 .dim {
   color: var(--text-dim);
@@ -313,7 +330,7 @@ kbd {
 }
 /* No border: a boxed span crowds the lines above and below it. */
 .md code {
-  font: 0.86em var(--mono);
+  font: calc(0.86em * var(--code-scale)) var(--mono);
   background: rgba(255, 255, 255, 0.07);
   border-radius: var(--radius);
   padding: 0.12em 0.3em;
@@ -546,7 +563,7 @@ pre.out {
   margin: 0;
   padding: 10px 12px;
   overflow-x: auto;
-  font: var(--fs-sm)/1.6 var(--mono);
+  font: var(--fs-code)/1.6 var(--mono);
 }
 .code pre code,
 .code code.hljs,

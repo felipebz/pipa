@@ -130,7 +130,7 @@
   .select,
   .field {
     background: var(--bg-elev);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     color: var(--text);
     font: inherit;
@@ -139,7 +139,7 @@
   }
   .select:focus-visible,
   .field:focus-visible {
-    outline: 1px solid var(--accent);
+    outline: 1px solid var(--focus-ring);
   }
   p {
     margin: 6px 0;
@@ -148,7 +148,7 @@
     margin: 10px 0;
     padding: 10px 12px;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--accent);
+    border-left: 2px solid var(--needs-you);
     border-radius: var(--radius);
     background: var(--bg-elev);
   }

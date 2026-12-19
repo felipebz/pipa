@@ -126,9 +126,6 @@ export const TODO_HIDE_MS = 60_000
  */
 export type TabPhase = 'needsYou' | 'failed' | 'running' | 'queued' | 'done' | 'idle'
 
-/** The mark a phase shows with (a .dot class): only running moves. */
-export const PHASE_DOT: Record<TabPhase, string> = { needsYou: 'warn', failed: 'err', running: 'busy', queued: '', done: 'ok', idle: '' }
-
 export class TabState {
   id: string
   cwd: string

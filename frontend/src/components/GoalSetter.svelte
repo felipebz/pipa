@@ -68,17 +68,17 @@
     flex-shrink: 0;
   }
   .chip:disabled {
-    opacity: 0.4;
+    color: var(--disabled-fg);
     cursor: default;
   }
   .ico {
-    color: var(--accent);
+    color: var(--text-dim);
   }
   .chip:disabled .ico {
     color: inherit;
   }
   .chip.on {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .backdrop {
     position: fixed;
@@ -112,14 +112,14 @@
     font: inherit;
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     resize: vertical;
   }
   textarea:focus,
   input:focus {
     outline: none;
-    border-color: var(--accent);
+    border-color: var(--focus-ring);
   }
   input.bad {
     border-color: var(--err);
@@ -144,7 +144,7 @@
     padding: 0 12px;
   }
   .btn:disabled {
-    opacity: 0.45;
+    color: var(--disabled-fg);
     cursor: default;
   }
 </style>

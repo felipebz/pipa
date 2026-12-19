@@ -231,7 +231,7 @@
   }
   .mark.cont {
     margin: 8px 0;
-    opacity: 0.7;
+    color: var(--text-faint);
   }
   .uactions {
     display: flex;
@@ -265,11 +265,11 @@
     border-radius: var(--radius);
   }
   .sibs button:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     color: var(--text);
   }
   .sibs button:disabled {
-    opacity: 0.35;
+    color: var(--disabled-fg);
   }
   .mentioned {
     display: flex;
@@ -299,7 +299,7 @@
   .mdl {
     padding: 0 4px;
     border-radius: 3px;
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    background: var(--match-bg);
   }
   .prompt {
     max-width: 78%;
@@ -307,7 +307,7 @@
     line-height: 1.6;
     background: var(--bg-elev2);
     border: 1px solid var(--border-soft);
-    border-right: 2px solid var(--accent);
+    border-right: 2px solid var(--text-faint);
     border-radius: var(--radius);
     color: var(--text);
     white-space: pre-wrap;
@@ -342,7 +342,7 @@
     white-space: pre;
   }
   .prompt code.inline {
-    font: 0.86em var(--mono);
+    font: calc(0.86em * var(--code-scale)) var(--mono);
     background: rgba(255, 255, 255, 0.07);
     border-radius: var(--radius);
     padding: 0.12em 0.3em;

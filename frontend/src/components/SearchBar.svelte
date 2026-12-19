@@ -250,9 +250,9 @@
         {matches.length ? t('search.count', { i: current + 1, n: matches.length }) : t('search.none')}
       {/if}
     </span>
-    <button class="btn ghost" onclick={() => step(-1)} disabled={!matches.length} title={t('search.previous')}>↑</button>
-    <button class="btn ghost" onclick={() => step(1)} disabled={!matches.length} title={t('search.next')}>↓</button>
-    <button class="btn ghost" onclick={close} title={t('search.close')}>✕</button>
+    <button class="btn ghost" onclick={() => step(-1)} disabled={!matches.length} title={t('search.previous')} aria-label={t('search.previous')}>↑</button>
+    <button class="btn ghost" onclick={() => step(1)} disabled={!matches.length} title={t('search.next')} aria-label={t('search.next')}>↓</button>
+    <button class="btn ghost" onclick={close} title={t('search.close')} aria-label={t('search.close')}>✕</button>
   </div>
 {/if}
 
@@ -269,7 +269,7 @@
     gap: 4px;
     padding: 4px 4px 4px 10px;
     background: var(--bg-elev);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   }

@@ -3,7 +3,8 @@
 </script>
 
 <script lang="ts">
-  import { PHASE_DOT, type TabState } from '../lib/tab.svelte'
+  import { type TabState } from '../lib/tab.svelte'
+  import StatusDot from './StatusDot.svelte'
   import { t as tr } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
@@ -184,8 +185,8 @@
   <div class="top">
     <span class="brand"><Kite size={11} icon />pipa</span>
     <span class="spacer"></span>
-    <button class="btn ghost icon" onclick={onOpenFolder} title={tr('sidebar.openFolder')}><Icon name="folder" /></button>
-    <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')}><Icon name="edit" /></button>
+    <button class="btn ghost icon" onclick={onOpenFolder} title={tr('sidebar.openFolder')} aria-label={tr('sidebar.openFolder')}><Icon name="folder" /></button>
+    <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')} aria-label={tr('sidebar.newConversation')}><Icon name="edit" /></button>
   </div>
 
   {#if tabs.length}
@@ -193,7 +194,7 @@
     <div class="group">
       {#each tabs as t (t.id)}
         <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => e.key === 'Enter' && onSelect(t.id)}>
-          <span class="dot {PHASE_DOT[t.phase]}" title={tr(`phase.${t.phase}`)}></span>
+          <StatusDot state={t.phase} />
           <div class="txt">
             <div class="head-row">
               {#if editing === 'tab:' + t.id}
@@ -222,8 +223,8 @@
             <Kite size={10} flying />
           {:else if editing !== 'tab:' + t.id}
             <span class="actions">
-              <button class="x" onclick={(e) => { e.stopPropagation(); startRename('tab:' + t.id, t.title) }} title={tr('sidebar.rename')}><Icon name="edit" size={12} /></button>
-              <button class="x" onclick={(e) => { e.stopPropagation(); onClose(t.id) }} title={tr('sidebar.close')}>✕</button>
+              <button class="x" onclick={(e) => { e.stopPropagation(); startRename('tab:' + t.id, t.title) }} title={tr('sidebar.rename')} aria-label={tr('sidebar.rename')}><Icon name="edit" size={12} /></button>
+              <button class="x" onclick={(e) => { e.stopPropagation(); onClose(t.id) }} title={tr('sidebar.close')} aria-label={tr('sidebar.close')}>✕</button>
             </span>
           {/if}
         </div>
@@ -331,8 +332,8 @@
           <Kite size={10} flying />
         {:else if editing !== s.file && confirming !== s.file}
           <span class="actions">
-            <button class="x" onclick={(e) => { e.stopPropagation(); startRename(s.file, label) }} title={tr('sidebar.renameKey')}><Icon name="edit" size={12} /></button>
-            <button class="x" onclick={(e) => { e.stopPropagation(); askDelete(s.file) }} title={tr('sidebar.deleteKey')}><Icon name="trash" size={12} /></button>
+            <button class="x" onclick={(e) => { e.stopPropagation(); startRename(s.file, label) }} title={tr('sidebar.renameKey')} aria-label={tr('sidebar.renameKey')}><Icon name="edit" size={12} /></button>
+            <button class="x" onclick={(e) => { e.stopPropagation(); askDelete(s.file) }} title={tr('sidebar.deleteKey')} aria-label={tr('sidebar.deleteKey')}><Icon name="trash" size={12} /></button>
           </span>
         {/if}
       </div>
@@ -388,7 +389,7 @@
   <div class="foot faint">
     <span>{version ? `omp ${version}` : ''}</span>
     <span class="spacer"></span>
-    <button class="gear" aria-label={tr('settings.title')} title={tr('settings.open')} onclick={onSettings}>
+    <button class="gear" aria-label={tr('settings.open')} title={tr('settings.open')} onclick={onSettings}>
       <Icon name="settings" size={13} />
     </button>
   </div>
@@ -415,7 +416,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font: 600 14px var(--mono);
+    font: 600 calc(14px * var(--ui-scale)) var(--mono);
   }
   .spacer {
     flex: 1;
@@ -453,11 +454,11 @@
     color: var(--text-faint);
   }
   .seg button.on {
-    background: var(--bg-active);
+    background: var(--sel-bg);
     color: var(--text);
   }
   .seg button:disabled {
-    opacity: 0.5;
+    color: var(--disabled-fg);
     cursor: default;
   }
   .scope {
@@ -495,13 +496,13 @@
   .item:has(:focus-visible),
   .item.asking,
   .item.opening {
-    --row-bg: var(--bg-hover);
+    --row-bg: var(--hover-bg);
     background: var(--row-bg);
   }
   .item.active {
-    --row-bg: var(--bg-active);
+    --row-bg: var(--sel-bg);
     background: var(--row-bg);
-    box-shadow: inset 2px 0 var(--accent);
+    box-shadow: inset 2px 0 var(--sel-mark);
   }
   .item.opening {
     box-shadow: inset 2px 0 var(--accent-2);
@@ -579,7 +580,7 @@
     color: var(--text);
   }
   .pf.on {
-    border-color: var(--accent);
+    border-color: var(--sel-mark);
   }
   .pf option {
     background: var(--bg-elev);
@@ -605,7 +606,7 @@
     flex: 1;
     min-width: 0;
     background: var(--bg);
-    border: 1px solid var(--accent);
+    border: 1px solid var(--focus-ring);
     border-radius: var(--radius);
     padding: 1px 6px;
     font: inherit;
@@ -633,7 +634,7 @@
   .ask button:hover,
   .ask button:focus-visible {
     color: var(--text);
-    background: var(--bg-active);
+    background: var(--sel-bg);
   }
   .ask .danger {
     border-color: var(--err);
@@ -651,12 +652,12 @@
   .actions .x:hover,
   .actions .x:focus-visible {
     color: var(--text);
-    background: var(--bg-active);
+    background: var(--sel-bg);
   }
   .filter {
     margin: 2px 16px 6px;
     background: var(--bg);
-    border: 1px solid var(--border-soft);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     padding: 4px 8px;
     outline: none;
@@ -715,12 +716,12 @@
   }
   .hit:hover,
   .hit:focus-visible {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     color: var(--text);
-    border-left-color: var(--accent);
+    border-left-color: var(--focus-ring);
   }
   .hit mark {
-    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    background: var(--match-bg);
     color: var(--text);
     border-radius: 2px;
   }
@@ -736,7 +737,7 @@
   }
   .gear:hover,
   .gear:focus-visible {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
     color: var(--text);
   }
   .foot {

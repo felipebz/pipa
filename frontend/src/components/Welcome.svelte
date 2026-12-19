@@ -91,7 +91,7 @@
     align-items: center;
     gap: 14px;
     margin: 0 0 8px;
-    font: 600 34px var(--mono);
+    font: 600 calc(34px * var(--ui-scale)) var(--mono);
     letter-spacing: -0.02em;
   }
   .big {
@@ -120,7 +120,7 @@
     border-radius: var(--radius);
   }
   .proj:hover {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .nm {
     font-weight: 600;

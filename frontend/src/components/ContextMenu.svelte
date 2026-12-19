@@ -354,11 +354,11 @@
   .act:hover:not(:disabled),
   .more:hover,
   .mode:hover:not(:disabled) {
-    background: var(--bg-hover);
+    background: var(--hover-bg);
   }
   .act:disabled,
   .mode:disabled {
-    opacity: 0.45;
+    color: var(--disabled-fg);
     cursor: default;
   }
   .name {
@@ -403,7 +403,7 @@
     font-size: var(--fs-sm);
   }
   .btn:disabled {
-    opacity: 0.45;
+    color: var(--disabled-fg);
     cursor: default;
   }
   .btn.danger:not(:disabled) {
@@ -438,7 +438,7 @@
     height: 26px;
     padding: 0 8px;
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--field-border);
     border-radius: var(--radius);
     color: var(--text);
   }
