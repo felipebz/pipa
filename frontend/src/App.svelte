@@ -667,15 +667,6 @@
     active!.sideRequest = null
   })
 
-  // A tab whose first subagent appears opens the panel once.
-  let seenSubs = new Set<string>()
-  $effect(() => {
-    if (active && active.subagentList.length && !seenSubs.has(active.id)) {
-      seenSubs.add(active.id)
-      if (active.side !== 'changes' && active.side !== 'btw') active.side = 'subagents'
-    }
-  })
-
   // Images dropped on the conversation go to the active tab's draft. WebView2
   // gives the page the files: the handlers below take them and stop the
   // event before the Wails runtime's own listeners on <html>. WebKitGTK gives
@@ -835,13 +826,19 @@
           {t('btw.chip')}
           {#if active.btwRunning}<span class="count">…</span>{/if}
         </button>
+        <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
         <button class="chip" class:on={panelShown && active.side === 'changes'} onclick={() => togglePanel('changes')} title={t('changes.hint')}>
           {t('changes.title')}
-          {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}<span class="faint">{active.changes?.repo ? active.shownChanges.length : active.touched.size}</span>{/if}
+          {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}
+            {@const n = active.changes?.repo ? active.shownChanges.length : active.touched.size}
+            {#key n}<span class="faint pulse">{n}</span>{/key}
+          {/if}
         </button>
         <button class="chip" class:on={panelShown && active.side === 'subagents'} onclick={() => togglePanel('subagents')} title={t('app.subagentsHint')}>
           {t('app.subagents')}
-          {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
+          {#key active.subagentList.length}
+            {#if active.runningSubagents}<span class="count pulse">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint pulse">{active.subagentList.length}</span>{/if}
+          {/key}
         </button>
         {#key active.id}
           <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.loadApproval())} />
@@ -1173,6 +1170,18 @@
     border-radius: var(--radius);
     padding: 0 5px;
     font-weight: 700;
+  }
+  /* A count that grows draws the eye once; the panel stays as the user left it. */
+  .pulse {
+    animation: pulse 0.9s ease-out;
+  }
+  @keyframes pulse {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
+    }
+    100% {
+      box-shadow: 0 0 0 6px transparent;
+    }
   }
   .body {
     flex: 1;

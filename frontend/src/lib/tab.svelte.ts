@@ -233,7 +233,7 @@ export class TabState {
   /** the omp profile the tab runs, "" for the default */
   profile: string
   /** the side panel the tab shows, null for none */
-  side = $state<SidePanel | null>('subagents')
+  side = $state<SidePanel | null>(null)
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
   dormant = $state.raw<SavedTab | null>(null)
 

@@ -59,6 +59,7 @@ vi.mock('./lib/i18n.svelte', () => ({
 
 import App from './App.svelte'
 import { ompUpdates } from './lib/ompUpdate.svelte'
+import { frames } from './lib/__fixtures__/recordings'
 
 const IDLE_UPDATES = { disabled: false, running: '', target: '', last: null }
 
@@ -304,6 +305,80 @@ test('the settings keep Tab and Shift+Tab inside, hold the shortcuts, and the ×
   await settle()
   expect(document.querySelector('dialog[aria-labelledby="settings-title"]')).toBeNull()
   expect(document.activeElement).toBe(gear)
+})
+
+describe('side panels open only when asked', () => {
+  const panel = () => document.querySelector('.side-slot')
+  const chipOf = (label: string) => [...document.querySelectorAll<HTMLElement>('.head .chip')].find((b) => b.textContent?.includes(label))!
+  async function wide() {
+    window.innerWidth = 1600
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+  }
+  afterEach(() => {
+    window.innerWidth = 1024
+    window.dispatchEvent(new Event('resize'))
+  })
+  /** The recorded conversation where omp ran two subagents, played into tab-1. */
+  async function subagentsRun() {
+    go.emit.frames('tab-1', frames('subagents'))
+    await settle()
+  }
+
+  test('a new tab has no panel; its first subagent shows in the chip, not in a panel', async () => {
+    go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
+    go.overrides.StartupFolders = async () => ['/a']
+    go.overrides.FolderProfile = async () => ''
+    app = mount(App, { target: document.body })
+    await settle()
+    await wide()
+    expect(panel()).toBeNull()
+    await subagentsRun()
+    expect(panel()).toBeNull()
+    expect(chipOf('app.subagents').querySelector('.pulse')?.textContent).toBe('2')
+  })
+
+  test('with the side questions open, a new subagent leaves them there', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await wide()
+    chipOf('btw.chip').click()
+    await settle()
+    await subagentsRun()
+    expect(chipOf('btw.chip').classList.contains('on')).toBe(true)
+    expect(chipOf('app.subagents').classList.contains('on')).toBe(false)
+  })
+
+  test('a subagent clicked in the conversation opens the panel on it', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await wide()
+    await subagentsRun()
+    const row = document.querySelector<HTMLButtonElement>('.task-row:not([disabled])')!
+    const name = row.querySelector('.tname')!.textContent
+    row.click()
+    await settle()
+    expect(chipOf('app.subagents').classList.contains('on')).toBe(true)
+    expect(panel()?.textContent).toContain(name)
+  })
+
+  test('a reopened tab and one brought back with Ctrl+Shift+T keep their panel', async () => {
+    go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/a', profile: '', session: '/s/a.jsonl', title: 'Alpha', panel: 'btw' }], active: 0, dropped: [] })
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await wide()
+    expect(chipOf('btw.chip').classList.contains('on')).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, cancelable: true }))
+    await settle()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, cancelable: true }))
+    await settle()
+    expect(chipOf('btw.chip').classList.contains('on')).toBe(true)
+  })
 })
 
 describe('room for the conversation', () => {
