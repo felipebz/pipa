@@ -86,6 +86,8 @@ export interface Toast {
   level: string
   text: string
   url?: string
+  /** a button that recovers what the toast is about */
+  action?: { label: string; run: () => void }
 }
 
 let toastSeq = 0
@@ -739,8 +741,8 @@ export class TabState {
     }
   }
 
-  toast(level: string, text: string, url?: string) {
-    const t = { id: ++toastSeq, level, text, url }
+  toast(level: string, text: string, url?: string, action?: Toast['action']) {
+    const t = { id: ++toastSeq, level, text, url, action }
     this.toasts.push(t)
     setTimeout(() => this.dismiss(t.id), level === 'error' ? 9000 : 5000)
   }
@@ -1038,7 +1040,8 @@ export class TabState {
     }
   }
 
-  async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []) {
+  /** Sends a message; false when omp refused it (the error is noted in the conversation). */
+  async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []): Promise<boolean> {
     try {
       if (mode === 'prompt' && this.busy) mode = 'steer'
       if (mode === 'prompt') {
@@ -1049,9 +1052,11 @@ export class TabState {
       // A slash command omp ran itself (/shake, /compact) starts no turn, so no
       // frame says it is over.
       if (r?.agentInvoked === false) void this.refresh()
+      return true
     } catch (e) {
       addNote(this.transcript, 'error', errorText(e))
       void this.refresh()
+      return false
     }
   }
 

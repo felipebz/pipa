@@ -788,6 +788,16 @@
           <div class="toast {toast.level}">
             <span class="selectable">{toast.text}</span>
             {#if toast.url}<button class="btn" onclick={() => svc.OpenURL(toast.url!)}>{t('app.openLink')}</button>{/if}
+            {#if toast.action}
+              {@const a = toast.action}
+              <button
+                class="btn"
+                onclick={() => {
+                  a.run()
+                  active?.dismiss(toast.id)
+                }}>{a.label}</button
+              >
+            {/if}
             <button class="x" onclick={() => active?.dismiss(toast.id)}>✕</button>
           </div>
         {/each}

@@ -18,7 +18,7 @@
   } from '../lib/modelMentions'
   import { caretOffset } from '../lib/caret'
   import { bytes, money, tokens } from '../lib/format'
-  import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams } from '../lib/images'
+  import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams, type Attachment } from '../lib/images'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import ImageViewer from './ImageViewer.svelte'
@@ -29,7 +29,7 @@
   import ContextMenu from './ContextMenu.svelte'
   import { layer } from '../lib/layers'
 
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -45,6 +45,8 @@
   let levels = $state<string[]>([])
   let sel = $state(0)
   let histPos = -1
+  /** the draft ↑ left for the history, back when ↓ returns past the newest message */
+  let parked: { text: string; chips: ModelChip[]; start: number; end: number; dir: 'forward' | 'backward' | 'none' } | null = null
   let fileInput: HTMLInputElement
   let mirror = $state<HTMLDivElement>()
   let viewing = $state<string | null>(null)
@@ -318,6 +320,7 @@
     if (btw && !images.length) {
       history.unshift({ text, chips })
       histPos = -1
+      parked = null
       setDraft('')
       tab.sideRequest = 'btw'
       if (btw[1]?.trim()) void tab.askBtw(btw[1])
@@ -332,12 +335,37 @@
       tab.toast('error', t('composer.messageTooLarge', { size: bytes(size), limit: bytes(FRAME_LIMIT) }))
       return
     }
-    if (msg) history.unshift({ text, chips })
+    const sent = { text, chips }
+    if (msg) history.unshift(sent)
     histPos = -1
+    parked = null
     setDraft('')
     tab.attachments = []
     queueMicrotask(resize)
-    void tab.send(msg, mode, images)
+    void tab.send(msg, mode, images).then((ok) => ok || recover(sent, images))
+  }
+
+  /**
+   * A message omp refused comes back: into an empty composer as it was, not
+   * sent again; when something new was typed meanwhile, on request from a toast.
+   */
+  function recover(d: { text: string; chips: ModelChip[] }, images: Attachment[]) {
+    if (!text.trim() && !chips.length && !tab.attachments.length) {
+      setDraft(d.text, d.chips)
+      tab.attachments = images
+      queueMicrotask(resize)
+      return
+    }
+    tab.toast('error', t('composer.sendFailed'), undefined, { label: t('composer.restoreDraft'), run: () => restore(d, images) })
+  }
+
+  /** Puts a refused message back after what the composer holds. */
+  function restore(d: { text: string; chips: ModelChip[] }, images: Attachment[]) {
+    const prefix = text.trim() ? `${text.trimEnd()}\n\n` : ''
+    const moved = d.chips.map((c) => ({ ...c, start: c.start + prefix.length, end: c.end + prefix.length }))
+    setDraft(prefix + d.text, [...(prefix ? chips : []), ...moved])
+    tab.attachments.push(...images)
+    queueMicrotask(resize)
   }
 
   function paste(e: ClipboardEvent) {
@@ -357,10 +385,27 @@
     ta.focus()
   }
 
+  /**
+   * ↑ and ↓ walk the sent messages, newest first; -1 is the draft. Leaving the
+   * draft parks it, text, chips and selection, and ↓ past the newest message
+   * brings it back as it was. Edits to a message on the way are dropped, as in a shell.
+   */
   function recall(i: number) {
+    if (histPos < 0 && i >= 0) parked = { text, chips, start: ta.selectionStart, end: ta.selectionEnd, dir: ta.selectionDirection }
     histPos = i
-    const h = i >= 0 ? history[i] : { text: '', chips: [] }
-    setDraft(h.text, h.chips)
+    if (i >= 0) {
+      setDraft(history[i].text, history[i].chips)
+      return
+    }
+    const p = parked
+    parked = null
+    setDraft(p?.text ?? '', p?.chips ?? [])
+    if (p)
+      void tick().then(() => {
+        ta.setSelectionRange(p.start, p.end, p.dir)
+        syncCaret()
+        resize()
+      })
   }
 
   function key(e: KeyboardEvent) {
@@ -417,6 +462,7 @@
       ta.select()
       if (!document.execCommand('delete')) setDraft('')
       histPos = -1
+      parked = null
       return
     }
     if (e.key === 'Escape' && tab.busy) {
@@ -562,6 +608,7 @@
         disabled={tab.blocked}
       ></textarea>
     </div>
+    {#if tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onchange={picked} />
     <div class="bar">
       <button
@@ -691,6 +738,11 @@
   }
   .box.busy {
     border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .keys {
+    padding: 0 14px 2px;
+    font-size: var(--fs-xs);
+    text-align: right;
   }
   /* The prompt line of the log. */
   .input {

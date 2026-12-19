@@ -343,7 +343,7 @@ describe('subagents', () => {
   })
 
   test('a prompt sent after the abort is a new prompt, not a steer', async () => {
-    let sent: Promise<void> | undefined
+    let sent: Promise<boolean> | undefined
     await play('subagents-abort', (tab, l) => {
       if (l.pipa === 'response' && l.command === 'abort_and_restore_queue') sent = tab.send('what now?')
     })

@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { flushSync, mount, tick, unmount } from 'svelte'
+
+vi.mock('../lib/i18n.svelte', () => ({
+  t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
+  tn: (key: string) => key,
+  has: () => false,
+  i18n: { locale: 'en' },
+}))
+// omp: each command answers null, unless a test says otherwise.
+const omp = vi.hoisted(() => ({ prompt: null as null | (() => Promise<unknown>) }))
+vi.mock('../lib/bridge', () => ({
+  call: async (_tab: string, command: string) => (command === 'prompt' && omp.prompt ? omp.prompt() : null),
+  svc: new Proxy({}, { get: () => async () => null }),
+  errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}))
+
+import Composer from './Composer.svelte'
+import { TabState } from '../lib/tab.svelte'
+import type { Attachment } from '../lib/images'
+
+let app: Record<string, unknown> | null = null
+let tab: TabState
+
+beforeEach(() => {
+  omp.prompt = null
+  tab = new TabState('tab-1', '/work', {}, '')
+})
+afterEach(() => {
+  if (app) unmount(app)
+  app = null
+  document.body.innerHTML = ''
+})
+
+async function show() {
+  app = mount(Composer, { target: document.body, props: { tab } })
+  flushSync()
+  await settle()
+  return document.querySelector('textarea')!
+}
+
+async function settle() {
+  for (let i = 0; i < 4; i++) {
+    await tick()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  flushSync()
+}
+
+function key(ta: HTMLTextAreaElement, k: string, init: KeyboardEventInit = {}) {
+  ta.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
+  flushSync()
+}
+
+function type(ta: HTMLTextAreaElement, text: string) {
+  ta.value = text
+  ta.setSelectionRange(text.length, text.length)
+  ta.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
+  flushSync()
+}
+
+const CHIP = { start: 0, end: 10, selector: 'fake/model' }
+const DRAFT = '^fake/model check other paths'
+
+test('↑ then ↓ gives back the draft as it was: text, chips and cursor', async () => {
+  tab.sent = [{ text: 'an earlier prompt', chips: [] }]
+  tab.draft = { text: DRAFT, chips: [CHIP] }
+  const ta = await show()
+  ta.setSelectionRange(0, 0) // Home
+  key(ta, 'ArrowUp')
+  await settle()
+  expect(ta.value).toBe('an earlier prompt')
+  key(ta, 'ArrowDown')
+  await settle()
+  expect(ta.value).toBe(DRAFT)
+  expect(tab.draft.chips).toEqual([CHIP])
+  expect([ta.selectionStart, ta.selectionEnd]).toEqual([0, 0])
+})
+
+test('↑, editing the message, more ↑ and ↓: the draft comes back, the edit is dropped', async () => {
+  tab.sent = [
+    { text: 'second', chips: [] },
+    { text: 'first', chips: [] },
+  ]
+  tab.draft = { text: DRAFT, chips: [CHIP] }
+  const ta = await show()
+  ta.setSelectionRange(0, 0)
+  key(ta, 'ArrowUp')
+  await settle()
+  type(ta, 'second, edited')
+  ta.setSelectionRange(0, 0)
+  key(ta, 'ArrowUp')
+  await settle()
+  expect(ta.value).toBe('first')
+  key(ta, 'ArrowDown')
+  await settle()
+  expect(ta.value).toBe('second')
+  key(ta, 'ArrowDown')
+  await settle()
+  expect(ta.value).toBe(DRAFT)
+  expect(tab.draft.chips).toEqual([CHIP])
+})
+
+test('a send omp refuses comes back into the empty composer: text, chips and images, not sent again', async () => {
+  const image: Attachment = { name: 'a.png', mimeType: 'image/png', data: 'AAAA' } as Attachment
+  tab.draft = { text: DRAFT, chips: [CHIP] }
+  tab.attachments = [image]
+  let sends = 0
+  omp.prompt = async () => {
+    sends++
+    throw new Error('omp is gone')
+  }
+  const ta = await show()
+  key(ta, 'Enter')
+  await settle()
+  expect(sends).toBe(1)
+  expect(ta.value).toBe(DRAFT)
+  expect(tab.draft.chips).toEqual([CHIP])
+  expect(tab.attachments).toEqual([image])
+  expect(tab.toasts).toEqual([])
+})
+
+test('when something new was typed meanwhile, the refused message waits behind "Restore draft"', async () => {
+  let fail!: (e: Error) => void
+  omp.prompt = () => new Promise((_, reject) => (fail = reject))
+  tab.draft = { text: DRAFT, chips: [CHIP] }
+  const ta = await show()
+  key(ta, 'Enter')
+  await settle()
+  type(ta, 'something else')
+  fail(new Error('omp is gone'))
+  await settle()
+  expect(ta.value).toBe('something else')
+  const toast = tab.toasts.at(-1)!
+  expect(toast.text).toBe('composer.sendFailed')
+  toast.action!.run()
+  await settle()
+  expect(ta.value).toBe(`something else\n\n${DRAFT}`)
+  expect(tab.draft.chips).toEqual([{ ...CHIP, start: 16, end: 26 }])
+})
+
+test('the keys legend shows only while a reply runs and the composer holds text', async () => {
+  const ta = await show()
+  const legend = () => document.querySelector('.keys')?.textContent ?? null
+  type(ta, 'steer this')
+  expect(legend()).toBeNull()
+  tab.busy = true
+  flushSync()
+  expect(legend()).toBe('composer.busyKeys')
+  type(ta, '  ')
+  expect(legend()).toBeNull()
+})
