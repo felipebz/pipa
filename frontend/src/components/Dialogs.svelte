@@ -154,22 +154,29 @@
     onfocusin={() => (inside = true)}
     onfocusout={(e) => (inside = !!box?.contains(e.relatedTarget as Node | null))}
   >
-    {#if !inside}
-      <button class="jump faint small" onclick={focusRequest}>{t('dialog.waiting', { key: 'Alt+↑' })}</button>
+    <!-- The origin and, while the focus is elsewhere, the way to reach the request: one line. -->
+    {#if !inside || (req.method === 'select' && req.approval)}
+      <div class="top">
+        {#if req.method === 'select' && req.approval}
+          <span class="from faint small ellipsis">
+            {target?.subagent ? t('permission.fromSubagent', { tab: tab.title, agent: target.subagent.id }) : t('permission.fromTab', { tab: tab.title })}
+          </span>
+        {/if}
+        {#if !inside}
+          <button class="jump small" onclick={focusRequest}>{t('dialog.waiting', { key: 'Alt+↑' })}</button>
+        {/if}
+      </div>
     {/if}
     {#if req.method === 'select'}
-      {#if req.approval}
-        <div class="from faint small ellipsis">
-          {target?.subagent ? t('permission.fromSubagent', { tab: tab.title, agent: target.subagent.id }) : t('permission.fromTab', { tab: tab.title })}
-        </div>
-      {/if}
       <div class="title">{req.approval ? t('dialog.permission') : t('dialog.choose')}</div>
-      {#if target}
-        {#if !target.nested}<div class="text selectable">{requestHead(req.title ?? '')}</div>{/if}
-        <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} cwd={tab.cwd} onFail={(m) => tab.toast('error', m)} />
-      {:else}
-        <div class="text selectable">{req.title}</div>
-      {/if}
+      <div class="scroll">
+        {#if target}
+          {#if !target.nested}<div class="text selectable">{requestHead(req.title ?? '')}</div>{/if}
+          <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} cwd={tab.cwd} onFail={(m) => tab.toast('error', m)} />
+        {:else}
+          <div class="text selectable">{req.title}</div>
+        {/if}
+      </div>
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
           <button class="opt" onclick={() => answer({ value: opt })}>
@@ -181,55 +188,59 @@
       </div>
     {:else if req.method === 'confirm'}
       <div class="title">{req.title}</div>
-      {#if req.message}<div class="text selectable">{req.message}</div>{/if}
+      {#if req.message}<div class="scroll"><div class="text selectable">{req.message}</div></div>{/if}
       <div class="actions">
         <button class="btn" onclick={() => answer({ confirmed: false })}>{t('dialog.no')}</button>
         <button class="btn primary" onclick={() => answer({ confirmed: true })}>{t('dialog.yes')}</button>
       </div>
     {:else if req.method === 'input' || req.method === 'editor'}
       <div class="title">{req.title}</div>
-      {#if req.method === 'input'}
-        <input
-          class="field"
-          type={req.secret ? 'password' : 'text'}
-          bind:value
-          placeholder={req.placeholder ?? ''}
-          onkeydown={(e) => e.key === 'Enter' && !e.isComposing && !e.repeat && e.timeStamp >= shownAt && answer({ value })}
-        />
-      {:else}
-        <textarea class="field mono" rows="8" bind:value></textarea>
-      {/if}
+      <div class="scroll">
+        {#if req.method === 'input'}
+          <input
+            class="field"
+            type={req.secret ? 'password' : 'text'}
+            bind:value
+            placeholder={req.placeholder ?? ''}
+            onkeydown={(e) => e.key === 'Enter' && !e.isComposing && !e.repeat && e.timeStamp >= shownAt && answer({ value })}
+          />
+        {:else}
+          <textarea class="field mono" rows="8" bind:value></textarea>
+        {/if}
+      </div>
       <div class="actions">
         <button class="btn" onclick={cancel}>{t('dialog.cancel')}</button>
         <button class="btn primary" onclick={() => answer({ value })}>{t('dialog.send')}</button>
       </div>
     {:else if req.method === 'ask'}
       <div class="title">{t('dialog.question')}</div>
-      {#each req.questions ?? [] as q (q.id)}
-        <div class="q">
-          {#if q.header}<div class="faint small">{q.header}</div>{/if}
-          <div class="text selectable">{q.question}</div>
-          <div class="options">
-            {#each q.options ?? [] as o, i (i)}
-              <button class="opt" class:on={answers[q.id]?.selected.includes(o.label)} onclick={() => toggle(q, o.label)}>
-                <span class="mark">{q.multi ? (answers[q.id]?.selected.includes(o.label) ? '☑' : '☐') : answers[q.id]?.selected.includes(o.label) ? '◉' : '○'}</span>
-                <span>{o.label}</span>
-                {#if o.description}<span class="faint desc">{o.description}</span>{/if}
-              </button>
-            {/each}
-            {#if answers[q.id]}
-              <input class="field" placeholder={t('dialog.otherAnswer')} bind:value={answers[q.id].custom} />
-            {/if}
+      <div class="scroll">
+        {#each req.questions ?? [] as q (q.id)}
+          <div class="q">
+            {#if q.header}<div class="faint small">{q.header}</div>{/if}
+            <div class="text selectable">{q.question}</div>
+            <div class="options">
+              {#each q.options ?? [] as o, i (i)}
+                <button class="opt" class:on={answers[q.id]?.selected.includes(o.label)} onclick={() => toggle(q, o.label)}>
+                  <span class="mark">{q.multi ? (answers[q.id]?.selected.includes(o.label) ? '☑' : '☐') : answers[q.id]?.selected.includes(o.label) ? '◉' : '○'}</span>
+                  <span>{o.label}</span>
+                  {#if o.description}<span class="faint desc">{o.description}</span>{/if}
+                </button>
+              {/each}
+              {#if answers[q.id]}
+                <input class="field" placeholder={t('dialog.otherAnswer')} bind:value={answers[q.id].custom} />
+              {/if}
+            </div>
           </div>
-        </div>
-      {/each}
+        {/each}
+      </div>
       <div class="actions">
         <button class="btn" onclick={cancel}>{t('dialog.skip')}</button>
         <button class="btn primary" onclick={submitAsk}>{t('dialog.answer')}</button>
       </div>
     {:else if req.method === 'form'}
       <div class="title">{t('dialog.question')}</div>
-      <form class="form selectable" bind:this={formEl} onsubmit={submitForm}></form>
+      <div class="scroll"><form class="form selectable" bind:this={formEl} onsubmit={submitForm}></form></div>
       <div class="actions">
         <button class="btn" onclick={cancel}>{t('dialog.skip')}</button>
         <button class="btn primary" onclick={submitForm}>{t('dialog.answer')}</button>
@@ -244,6 +255,8 @@
 {/if}
 
 <style>
+  /* The origin, the question and every answer always show; only the middle
+     (the preview, the text, the questions) gives up its height and scrolls. */
   .dialog {
     max-width: 804px;
     margin: 0 auto 10px;
@@ -252,15 +265,48 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .dialog > * {
+    flex: none;
+  }
+  .dialog > .scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .scroll > * {
+    flex: none;
+  }
+  /* An approval's preview shrinks first and scrolls inside its frame. */
+  .scroll > :global(.preview) {
+    flex: 0 1 auto;
+    min-height: 3em;
   }
   .dialog:focus {
     outline: none;
   }
+  .top {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 4px;
+  }
+  .from {
+    flex: 1;
+    min-width: 0;
+  }
   .jump {
-    display: block;
-    margin: -4px 0 8px;
-    padding: 2px 0;
+    flex: none;
+    margin-left: auto;
+    padding: 0;
     color: var(--accent);
+    white-space: nowrap;
   }
   .jump:hover {
     text-decoration: underline;
@@ -268,8 +314,9 @@
   .dialog.wide {
     max-width: 960px;
   }
-  .from {
-    margin-bottom: 4px;
+  /* With a preview, only the preview scrolls: one scrollbar. */
+  .dialog > .scroll:has(> :global(.preview)) {
+    overflow: hidden;
   }
   .dialog.approval {
     border-color: color-mix(in srgb, var(--warn) 45%, transparent);
@@ -283,11 +330,9 @@
   }
   .text {
     white-space: pre-wrap;
-    word-break: break-word;
+    overflow-wrap: break-word;
     margin-bottom: 10px;
     color: var(--text-dim);
-    max-height: 220px;
-    overflow: auto;
   }
   .options {
     display: flex;

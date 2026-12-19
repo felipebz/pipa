@@ -512,8 +512,26 @@
   const ctx = $derived(tab.state?.contextUsage)
   const ctxPct = $derived(ctx?.percent ?? 0)
   const model = $derived(tab.state?.model)
-  const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
   const cost = $derived(tab.stats?.cost)
+  const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
+  const thinkingLabel = $derived(t('composer.thinking', { level: thinking ?? t('composer.thinkingDefault') }))
+
+  // The bar's chips keep their whole labels: measured with every chip, the bar
+  // goes compact when they do not fit, and again at each change of its width or labels.
+  let bar: HTMLDivElement
+  let barW = $state(0)
+  let compact = $state(false)
+  let showMore = $state(false)
+  let goalOpen = $state(false)
+  $effect(() => {
+    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost]
+    untrack(() => {
+      compact = false
+      void tick().then(() => {
+        if (bar) compact = bar.scrollWidth > bar.clientWidth + 1
+      })
+    })
+  })
 </script>
 
 <div class="wrap">
@@ -610,23 +628,39 @@
     </div>
     {#if tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onchange={picked} />
-    <div class="bar">
+    <div class="bar" class:compact bind:this={bar} bind:clientWidth={barW}>
       <button
         class="chip attach"
         onclick={() => fileInput.click()}
         disabled={tab.blocked || !tab.imagesAllowed}
         title={tab.imagesAllowed ? t('composer.attachHint') : t('composer.imagesUnsupported')}
         aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
-      <div class="pop">
+      <div class="pop model">
         <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
           <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span><span class="faint">▾</span>
         </button>
         {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
       </div>
+      <!-- Whole chips or none: short of room, reasoning and the objective go to "⋯"; their menus still open here. -->
+      {#if compact}
+        <div class="pop">
+          <button class="chip" class:on={showMore} onclick={() => (showMore = !showMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={showMore}>⋯</button>
+          {#if showMore}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div class="backdrop" onclick={() => (showMore = false)}></div>
+            <div class="menu" role="menu" tabindex="-1" use:layer={{ close: () => (showMore = false) }} use:focusOnMount>
+              <button class="item" role="menuitem" onclick={() => ((showMore = false), void openThinking())}>{thinkingLabel}</button>
+              <button class="item" role="menuitem" disabled={!!tab.goalBlock} title={tab.goalBlock ?? undefined} onclick={() => ((showMore = false), (goalOpen = true))}>◎ {t('goal.chip')}</button>
+            </div>
+          {/if}
+        </div>
+      {/if}
       <div class="pop">
-        <button class="chip" onclick={openThinking} title={t('composer.thinkingHint')}>
-          <span>{t('composer.thinking', { level: thinking ?? t('composer.thinkingDefault') })}</span><span class="faint">▾</span>
-        </button>
+        {#if !compact}
+          <button class="chip" onclick={openThinking} title={t('composer.thinkingHint')}>
+            <span>{thinkingLabel}</span><span class="faint">▾</span>
+          </button>
+        {/if}
         {#if showThinking}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="backdrop" onclick={() => (showThinking = false)}></div>
@@ -657,7 +691,7 @@
           </div>
         {/if}
       </div>
-      <GoalSetter {tab} />
+      <GoalSetter {tab} bind:open={goalOpen} hidden={compact} />
       <span class="spacer"></span>
       {#if ctx}
         <div class="pop ctxpop">
@@ -809,19 +843,20 @@
     padding: 4px 6px 6px 8px;
     container-type: inline-size;
   }
-  /* In a narrow composer the model and thinking chips give up their width,
-     cut with an ellipsis, so Stop and Send stay inside it. */
+  /* Every chip keeps its whole label. Compact (measured, see the script),
+     only the model's chip gives up width, down to a few letters, so Stop and
+     Send stay inside the box. */
   .bar > * {
     flex-shrink: 0;
   }
-  .bar > .pop {
+  .bar.compact > .model {
     flex-shrink: 1;
-    min-width: 0;
+    min-width: 6em;
   }
-  .pop > .chip {
+  .model > .chip {
     max-width: 100%;
   }
-  .pop > .chip > span:first-child {
+  .model > .chip > span:first-child {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

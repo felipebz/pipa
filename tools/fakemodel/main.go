@@ -14,7 +14,8 @@
 //     "subagents run <cmd>", one subagent that runs <cmd> (a subagent's task
 //     is read as a prompt, so the tools below work in subagents too)
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
-//   - "write <path>" (at the start): a `write` call creating <path>
+//   - "write <path>" (at the start): a `write` call creating <path>; "long"
+//     in the message makes the content 120 lines
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
 //   - "read <path>" (at the start): a `read` call, which for an image file returns the image
 //   - "grep <pattern>" / "glob <pattern>" (at the start): a search in the project
@@ -372,9 +373,17 @@ func script(req chatRequest) reply {
 	case runRe.MatchString(text) && offered["bash"]:
 		return reply{tool: "bash", args: map[string]any{"command": runRe.FindStringSubmatch(text)[1]}}
 	case writeRe.MatchString(text) && offered["write"]:
+		content := "package main\n\nfunc hello() string {\n\treturn \"hello\"\n}\n"
+		if strings.Contains(lower, "long") {
+			var b strings.Builder
+			for i := 1; i <= 120; i++ {
+				fmt.Fprintf(&b, "// line %d of a long file that needs a scroll to read in the approval preview\n", i)
+			}
+			content = b.String()
+		}
 		return reply{tool: "write", slow: strings.Contains(lower, "slowly"), args: map[string]any{
 			"path":    writeRe.FindStringSubmatch(text)[1],
-			"content": "package main\n\nfunc hello() string {\n\treturn \"hello\"\n}\n",
+			"content": content,
 		}}
 	case editRe.MatchString(text) && offered["edit"]:
 		path := editRe.FindStringSubmatch(text)[1]

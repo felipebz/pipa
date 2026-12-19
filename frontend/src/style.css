@@ -249,8 +249,7 @@ kbd {
 
 /* Markdown */
 .md {
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .md > :first-child {
   margin-top: 0;
@@ -318,6 +317,8 @@ kbd {
   background: rgba(255, 255, 255, 0.07);
   border-radius: var(--radius);
   padding: 0.12em 0.3em;
+  /* paths and code may break anywhere; prose words never do */
+  overflow-wrap: anywhere;
 }
 /* inline code naming a file of the conversation: it opens */
 .md code.file-ref {
@@ -334,7 +335,11 @@ kbd {
   padding-left: 0.9em;
   color: var(--text-dim);
 }
+/* A table wider than the column scrolls rather than crushing its words. */
 .md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   font-size: 0.93em;
   line-height: 1.5;

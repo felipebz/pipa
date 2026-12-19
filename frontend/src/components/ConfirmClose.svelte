@@ -66,7 +66,7 @@
     padding-left: 18px;
     max-height: 30vh;
     overflow-y: auto;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .note {
     margin: -6px 0 14px;

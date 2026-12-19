@@ -306,6 +306,85 @@ test('the settings keep Tab and Shift+Tab inside, hold the shortcuts, and the ×
   expect(document.activeElement).toBe(gear)
 })
 
+describe('room for the conversation', () => {
+  async function at(width: number) {
+    window.innerWidth = width
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+  }
+  const sidebar = () => document.querySelector('.sidebar-slot')
+  const panel = () => document.querySelector('.side-slot')
+  const chipOf = (label: string) => [...document.querySelectorAll<HTMLElement>('.head .chip')].find((b) => b.textContent?.includes(label))!
+
+  afterEach(() => at(1024))
+
+  test('short of room the panel gives way, then the sidebar; each comes back as the window grows', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await at(1400)
+    chipOf('app.subagents').click()
+    await settle()
+    expect(sidebar()?.classList.contains('over')).toBe(false)
+    expect(panel()?.classList.contains('over')).toBe(false)
+
+    await at(1000)
+    expect(panel()).toBeNull()
+    expect(sidebar()).not.toBeNull()
+    expect(document.querySelector('.sidebar-toggle')).toBeNull()
+
+    await at(720)
+    expect(panel()).toBeNull()
+    expect(sidebar()).toBeNull()
+    // Neither is gone for good: the sidebar's button and the panel's chip stay.
+    expect(document.querySelector('.head .sidebar-toggle')).not.toBeNull()
+    expect(chipOf('app.subagents').classList.contains('on')).toBe(false)
+
+    await at(1400)
+    expect(sidebar()).not.toBeNull()
+    expect(panel()).not.toBeNull()
+  })
+
+  test('asked for with no room, the panel and the sidebar show over the conversation, and Esc closes them', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await at(720)
+    chipOf('changes.title').click()
+    await settle()
+    expect(panel()?.classList.contains('over')).toBe(true)
+    press('Escape')
+    await settle()
+    expect(panel()).toBeNull()
+
+    ;(document.querySelector('.head .sidebar-toggle') as HTMLElement).click()
+    await settle()
+    expect(sidebar()?.classList.contains('over')).toBe(true)
+    press('Escape')
+    await settle()
+    expect(sidebar()).toBeNull()
+  })
+
+  test('at 1000 px a panel the user opens takes the sidebar\'s room', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await at(1000)
+    chipOf('app.subagents').click()
+    await settle()
+    expect(panel()?.classList.contains('over')).toBe(false)
+    expect(sidebar()).toBeNull()
+    // Closed again, the sidebar is back.
+    chipOf('app.subagents').click()
+    await settle()
+    expect(panel()).toBeNull()
+    expect(sidebar()).not.toBeNull()
+  })
+})
+
 describe('closing a tab', () => {
   const closed: string[] = []
   const confirmBox = () => document.querySelector('dialog[role="alertdialog"]')

@@ -5,6 +5,8 @@ const ptBR: Record<Key, string> = {
   'app.processExitedReason': 'O processo do omp terminou: {reason}',
   'app.exited': 'encerrado',
   'app.newSession': 'Nova sessão',
+  'app.showSidebar': 'Mostrar a barra lateral (Ctrl+B)',
+  'app.more': 'Mais',
   'app.newSessionHint': 'Começar do zero nesta aba',
   'app.subagents': 'Subagentes',
   'app.subagentsHint': 'Subagentes (Ctrl+J)',

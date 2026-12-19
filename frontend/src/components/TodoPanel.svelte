@@ -14,6 +14,18 @@
   const done = $derived(closed(tab.todos))
   /** Edits race the agent's own todo calls: only while it is stopped. */
   const editable = $derived(!tab.working && !tab.blocked)
+  // A pending request needs the room: the list folds to its line meanwhile, unless opened again.
+  let openDuringRequest = $state(false)
+  const pending = $derived(tab.ui.length > 0)
+  $effect(() => {
+    if (!pending) openDuringRequest = false
+  })
+  const folded = $derived(pending ? !openDuringRequest : tab.todoCollapsed)
+
+  function toggle() {
+    if (pending) openDuringRequest = !openDuringRequest
+    else tab.todoCollapsed = !tab.todoCollapsed
+  }
 
   /** the task being reworded: "phase/task" */
   let editing = $state<string | null>(null)
@@ -55,14 +67,14 @@
 </script>
 
 {#if shown}
-  <div class="todos" class:open={!tab.todoCollapsed}>
+  <div class="todos" class:open={!folded}>
     <button
       class="bar"
-      aria-expanded={!tab.todoCollapsed}
-      title={tab.todoCollapsed ? t('todo.expand') : t('todo.collapse')}
-      onclick={() => (tab.todoCollapsed = !tab.todoCollapsed)}
+      aria-expanded={!folded}
+      title={folded ? t('todo.expand') : t('todo.collapse')}
+      onclick={toggle}
     >
-      <span class="chev" class:open={!tab.todoCollapsed}>›</span>
+      <span class="chev" class:open={!folded}>›</span>
       <span class="label">{t('todo.title')}</span>
       <span class="count mono">{counts.done}/{counts.total}</span>
       {#if now}
@@ -72,7 +84,7 @@
         <span class="now faint">{t('todo.allDone')}</span>
       {/if}
     </button>
-    {#if !tab.todoCollapsed}
+    {#if !folded}
       <div class="list">
         {#each tab.todos as phase, pi (pi)}
           {#if phase.tasks.length}

@@ -69,7 +69,7 @@
   }
   .far {
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
     color: var(--text-dim);
     margin: 10px 0;
   }

@@ -5,9 +5,9 @@
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
 
-  let { tab }: { tab: TabState } = $props()
+  // hidden: the chip lives in the composer's "⋯" menu, which opens the setter through open.
+  let { tab, open = $bindable(false), hidden = false }: { tab: TabState; open?: boolean; hidden?: boolean } = $props()
 
-  let open = $state(false)
   let objective = $state('')
   let budget = $state<number | null>(null)
 
@@ -37,9 +37,11 @@
 </script>
 
 <div class="pop goalpop">
-  <button class="chip" class:on={open} disabled={!!block} title={block ?? t('goal.setHint')} aria-haspopup="dialog" aria-expanded={open} onclick={() => (open = !open)}>
-    <span class="ico">◎</span><span>{t('goal.chip')}</span>
-  </button>
+  {#if !hidden}
+    <button class="chip" class:on={open} disabled={!!block} title={block ?? t('goal.setHint')} aria-haspopup="dialog" aria-expanded={open} onclick={() => (open = !open)}>
+      <span class="ico">◎</span><span>{t('goal.chip')}</span>
+    </button>
+  {/if}
   {#if open && !block}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (open = false)}></div>
@@ -60,17 +62,10 @@
 </div>
 
 <style>
+  /* Its whole label or, in a narrow composer, the "⋯" menu: never cut. */
   .goalpop {
     position: relative;
-    min-width: 0;
-  }
-  .chip {
-    max-width: 100%;
-  }
-  .chip > span:last-child {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-shrink: 0;
   }
   .chip:disabled {
     opacity: 0.4;

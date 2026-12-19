@@ -21,7 +21,7 @@
     type SessionSummary,
     type TabInfo,
   } from './lib/bridge'
-  import { TabState, reloadFreeTabs } from './lib/tab.svelte'
+  import { TabState, reloadFreeTabs, type SidePanel } from './lib/tab.svelte'
   import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
@@ -51,7 +51,7 @@
   import { accounts } from './lib/accounts.svelte'
   import Icon from './components/Icon.svelte'
   import ApprovalMenu from './components/ApprovalMenu.svelte'
-  import { openModal } from './lib/layers'
+  import { layer, openModal } from './lib/layers'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -71,6 +71,8 @@
   let sidebarOpen = $state(true)
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)
+  /** the header's "⋯" menu, in a narrow header */
+  let headMore = $state(false)
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
   /** the tab asked about before it closes: it holds something closing would lose */
@@ -520,12 +522,112 @@
     if (!active) return
     closeSettings()
     active.usageFocus = provider
-    active.side = 'usage'
+    openPanel('usage')
   }
 
   function openSubagent(id: string) {
-    if (active) active.side = 'subagents'
+    openPanel('subagents')
     selectedSub = id
+  }
+
+  // Room: the conversation keeps MIN_CENTER px. Short of it, the side panel
+  // gives way first, then the sidebar; each comes back when the window grows,
+  // and its button shows it meanwhile over the conversation.
+  const MIN_CENTER = 520
+  const SIDEBAR = 256
+  /** the window's width; 0 until measured, when everything fits */
+  let appW = $state(0)
+  /** the panel on show's width, and each panel's last one */
+  let panelW = $state(0)
+  let panelWidths = $state<Partial<Record<SidePanel, number>>>({})
+  /** the sidebar stepped aside for a panel the user opened */
+  let sidebarYield = $state(false)
+  /** a panel, or the sidebar, shown over the conversation: asked for with no room */
+  let panelOverlay = $state(false)
+  let sidebarOverlay = $state(false)
+  // A tab or a conversation picked from the sidebar over the conversation closes it.
+  $effect(() => {
+    void activeId
+    void chooser
+    untrack(() => (sidebarOverlay = false))
+  })
+
+  const side = $derived(active && !active.dormant && !chooser ? active.side : null)
+  /** A panel's width before it shows: its CSS clamp() at this window width. */
+  function panelWidth(p: SidePanel): number {
+    const known = panelWidths[p]
+    if (known) return known
+    const vw = appW / 100
+    if (p === 'subagents') return Math.min(340, Math.max(280, 23 * vw))
+    if (p === 'changes') return Math.min(300, Math.max(220, 18 * vw))
+    return Math.min(420, Math.max(300, 27 * vw))
+  }
+  const fits = (used: number) => !appW || appW - used >= MIN_CENTER
+  const wantW = $derived(side ? panelWidth(side) : 0)
+  const sidebarWanted = $derived(sidebarOpen && (!sidebarYield || fits(SIDEBAR + wantW)))
+  const panelInline = $derived(!!side && fits((sidebarWanted ? SIDEBAR : 0) + wantW))
+  const panelShown = $derived(panelInline || (!!side && panelOverlay))
+  const sidebarInline = $derived(sidebarWanted && fits(SIDEBAR + (panelInline ? wantW : 0)))
+  const sidebarShown = $derived(sidebarInline || sidebarOverlay)
+
+  /** Shows a panel the user asked for: the sidebar steps aside if that makes room, else it shows over the conversation. */
+  function openPanel(p: SidePanel) {
+    if (!active) return
+    active.side = p
+    makeRoom(panelWidth(p))
+  }
+
+  function makeRoom(w: number) {
+    panelOverlay = false
+    if (fits((sidebarOpen ? SIDEBAR : 0) + w)) return
+    if (sidebarOpen && fits(w)) sidebarYield = true
+    else panelOverlay = true
+  }
+
+  function togglePanel(p: SidePanel) {
+    if (!active) return
+    if (active.side === p && panelShown) active.side = null
+    else openPanel(p)
+  }
+
+  // A closed panel gives the room back.
+  $effect(() => {
+    if (side) return
+    sidebarYield = false
+    panelOverlay = false
+  })
+  // Shown where it fits, a panel or the sidebar is no longer over the conversation.
+  $effect(() => {
+    if (panelInline) panelOverlay = false
+  })
+  $effect(() => {
+    if (sidebarInline) sidebarOverlay = false
+  })
+  // A panel that widens (a diff opens) makes room as one just opened.
+  $effect(() => {
+    const w = panelW
+    untrack(() => {
+      if (!side || !w) return
+      const before = panelWidths[side]
+      const wasInline = panelInline
+      const withSidebar = sidebarInline
+      panelWidths[side] = w
+      if (before && w > before && wasInline && !fits((withSidebar ? SIDEBAR : 0) + w)) makeRoom(w)
+    })
+  })
+
+  /** The sidebar's button: back where it fits, else over the conversation. */
+  function showSidebar() {
+    sidebarOpen = true
+    sidebarYield = false
+    if (!fits(SIDEBAR)) sidebarOverlay = true
+  }
+
+  function toggleSidebar() {
+    if (sidebarShown) {
+      sidebarOpen = false
+      sidebarOverlay = false
+    } else showSidebar()
   }
 
   function keydown(e: KeyboardEvent) {
@@ -546,9 +648,9 @@
     } else if (k === 'w' && activeId) {
       requestClose(activeId)
     } else if (k === 'b') {
-      sidebarOpen = !sidebarOpen
+      toggleSidebar()
     } else if (k === 'j' && active) {
-      active.side = active.side === 'subagents' ? null : 'subagents'
+      togglePanel('subagents')
     } else if (/^[1-9]$/.test(k) && tabs[Number(k) - 1]) {
       activeId = tabs[Number(k) - 1].id
     } else {
@@ -561,7 +663,7 @@
   $effect(() => {
     const want = active?.sideRequest
     if (!want) return
-    active!.side = want
+    openPanel(want)
     active!.sideRequest = null
   })
 
@@ -630,38 +732,55 @@
 </script>
 
 <!-- Nothing dropped may navigate the page away from the app. -->
-<svelte:window onkeydown={keydown} ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
+<svelte:window bind:innerWidth={appW} onkeydown={keydown} ondragover={(e) => e.preventDefault()} ondrop={(e) => e.preventDefault()} />
+
+{#snippet sidebar()}
+  <Sidebar
+    {tabs}
+    active={activeId}
+    opening={opening?.file ?? null}
+    {sessions}
+    folder={active?.cwd ?? ''}
+    bucket={dirname(active?.state?.sessionFile ?? '')}
+    home={info.home ?? ''}
+    {profiles}
+    version={info.ompVersion ?? ''}
+    onSettings={() => openSettings()}
+    onSelect={(id) => {
+      activeId = id
+      selectedSub = null
+      chooser = null
+      sidebarOverlay = false
+    }}
+    onClose={requestClose}
+    onNew={newConversation}
+    onOpenFolder={openFolder}
+    onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
+    onRenameTab={renameTab}
+    onRenameSession={renameSession}
+    onDeleteSession={deleteSession}
+    onOpenResult={openResult}
+  />
+{/snippet}
+
+{#snippet sidebarButton(floating: boolean)}
+  <button class="chip sidebar-toggle" class:floating onclick={showSidebar} title={t('app.showSidebar')} aria-label={t('app.showSidebar')}>
+    <Icon name="panel" />
+  </button>
+{/snippet}
 
 <div class="app">
-  {#if sidebarOpen}
-    <Sidebar
-      {tabs}
-      active={activeId}
-      opening={opening?.file ?? null}
-      {sessions}
-      folder={active?.cwd ?? ''}
-      bucket={dirname(active?.state?.sessionFile ?? '')}
-      home={info.home ?? ''}
-      {profiles}
-      version={info.ompVersion ?? ''}
-      onSettings={() => openSettings()}
-      onSelect={(id) => {
-        activeId = id
-        selectedSub = null
-        chooser = null
-      }}
-      onClose={requestClose}
-      onNew={newConversation}
-      onOpenFolder={openFolder}
-      onOpenSession={(s) => openTab(s.cwd, s.file, s.profile)}
-      onRenameTab={renameTab}
-      onRenameSession={renameSession}
-      onDeleteSession={deleteSession}
-      onOpenResult={openResult}
-    />
+  {#if sidebarShown}
+    {#if !sidebarInline}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="side-scrim" onclick={() => (sidebarOverlay = false)}></div>
+      <span hidden use:layer={{ close: () => (sidebarOverlay = false) }}></span>
+    {/if}
+    <div class="sidebar-slot" class:over={!sidebarInline}>{@render sidebar()}</div>
   {/if}
 
   <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
+    {#if !sidebarShown && !(active && !active.dormant && !chooser)}{@render sidebarButton(true)}{/if}
     {#if chooser}
       <FolderScreen
         dir={chooser.dir}
@@ -684,6 +803,7 @@
       {/if}
     {:else if active}
       <header class="head">
+        {#if !sidebarShown}{@render sidebarButton(false)}{/if}
         {#if multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
         <div class="titles">
           <div class="title ellipsis">{active.title}</div>
@@ -695,19 +815,31 @@
         {/each}
         {#if active.usageLimit}
           {@const limit = limitText(active.usageLimit)}
-          <button class="chip limit ellipsis" onclick={() => (active.side = 'usage')} title={limit}>{limit}</button>
+          <button class="chip limit ellipsis" onclick={() => openPanel('usage')} title={limit}>{limit}</button>
         {/if}
-        <button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
-        <button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
-        <button class="chip" class:on={active.side === 'btw'} onclick={() => (active.side = active.side === 'btw' ? null : 'btw')} title={t('btw.hint')}>
+        <!-- In a narrow header the tree and the new session go to "⋯". -->
+        <button class="chip wide-only" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>
+        <button class="chip wide-only" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>
+        <div class="pop narrow-only">
+          <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
+          {#if headMore}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+            <div class="backdrop" onclick={() => (headMore = false)}></div>
+            <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }}>
+              <button class="item" role="menuitem" onclick={() => ((headMore = false), (treeOpen = true))}>{t('tree.open')}</button>
+              <button class="item" role="menuitem" onclick={() => ((headMore = false), active.newSession())}>{t('app.newSession')}</button>
+            </div>
+          {/if}
+        </div>
+        <button class="chip" class:on={panelShown && active.side === 'btw'} onclick={() => togglePanel('btw')} title={t('btw.hint')}>
           {t('btw.chip')}
           {#if active.btwRunning}<span class="count">…</span>{/if}
         </button>
-        <button class="chip" class:on={active.side === 'changes'} onclick={() => (active.side = active.side === 'changes' ? null : 'changes')} title={t('changes.hint')}>
+        <button class="chip" class:on={panelShown && active.side === 'changes'} onclick={() => togglePanel('changes')} title={t('changes.hint')}>
           {t('changes.title')}
           {#if active.changes?.repo ? active.shownChanges.length : active.touched.size}<span class="faint">{active.changes?.repo ? active.shownChanges.length : active.touched.size}</span>{/if}
         </button>
-        <button class="chip" class:on={active.side === 'subagents'} onclick={() => (active.side = active.side === 'subagents' ? null : 'subagents')} title={t('app.subagentsHint')}>
+        <button class="chip" class:on={panelShown && active.side === 'subagents'} onclick={() => togglePanel('subagents')} title={t('app.subagentsHint')}>
           {t('app.subagents')}
           {#if active.runningSubagents}<span class="count">{active.runningSubagents}</span>{:else if active.subagentList.length}<span class="faint">{active.subagentList.length}</span>{/if}
         </button>
@@ -753,20 +885,26 @@
           {/if}
           {#key active.id}<Composer tab={active} />{/key}
         </div>
-        {#if active.side === 'subagents'}
-          <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (active.side = null)} />
-        {:else if active.side === 'changes'}
-          {#key active.id}
-            <ChangesPanel tab={active} onClose={() => (active.side = null)} />
-          {/key}
-        {:else if active.side === 'btw'}
-          {#key active.id}
-            <BtwPanel tab={active} onClose={() => (active.side = null)} />
-          {/key}
-        {:else if active.side === 'usage'}
-          {#key active.id}
-            <UsagePanel tab={active} onClose={() => (active.side = null)} />
-          {/key}
+        {#if panelShown}
+          <!-- One element either way: going over the conversation keeps the panel's state (an open diff). -->
+          <div class="side-slot" class:over={!panelInline} bind:clientWidth={panelW}>
+            {#if active.side === 'subagents'}
+              <SubagentPanel tab={active} bind:selected={selectedSub} onClose={() => (active.side = null)} />
+            {:else if active.side === 'changes'}
+              {#key active.id}
+                <ChangesPanel tab={active} onClose={() => (active.side = null)} />
+              {/key}
+            {:else if active.side === 'btw'}
+              {#key active.id}
+                <BtwPanel tab={active} onClose={() => (active.side = null)} />
+              {/key}
+            {:else if active.side === 'usage'}
+              {#key active.id}
+                <UsagePanel tab={active} onClose={() => (active.side = null)} />
+              {/key}
+            {/if}
+          </div>
+          {#if !panelInline}<span hidden use:layer={{ close: () => (active.side = null) }}></span>{/if}
         {/if}
       </div>
     {:else}
@@ -870,6 +1008,7 @@
   .app {
     display: flex;
     height: 100%;
+    position: relative;
   }
   main {
     flex: 1;
@@ -888,8 +1027,102 @@
     flex: none;
   }
   .titles {
-    min-width: 0;
+    min-width: 120px;
+    flex: 0 1 auto;
     line-height: 1.2;
+  }
+  .head {
+    container-type: inline-size;
+  }
+  .narrow-only {
+    display: none;
+  }
+  @container (max-width: 860px) {
+    .wide-only {
+      display: none;
+    }
+    .narrow-only {
+      display: block;
+    }
+  }
+  .pop {
+    position: relative;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+  }
+  .hmenu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 160px;
+    padding: 4px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+    z-index: 41;
+  }
+  .hmenu:focus {
+    outline: none;
+  }
+  .hmenu .item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 5px 10px;
+    border-radius: var(--radius);
+    white-space: nowrap;
+  }
+  .hmenu .item:hover {
+    background: var(--bg-active);
+  }
+  .side-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 79;
+    background: rgba(0, 0, 0, 0.35);
+  }
+  .sidebar-slot {
+    display: flex;
+    flex: none;
+    min-height: 0;
+  }
+  .sidebar-slot.over {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 80;
+    box-shadow: 12px 0 30px rgba(0, 0, 0, 0.45);
+  }
+  .side-slot {
+    display: flex;
+    flex: none;
+    min-height: 0;
+  }
+  /* A panel asked for with no room shows over the conversation. */
+  .side-slot.over {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    background: var(--bg);
+    box-shadow: -12px 0 30px rgba(0, 0, 0, 0.45);
+  }
+  /* ...but not over a pending request: its answers stay in view. */
+  .body:has(> .side-slot.over) :global(.dialog) {
+    position: relative;
+    z-index: 46;
+  }
+  .sidebar-toggle.floating {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 5;
   }
   .title {
     font-weight: 600;
@@ -945,6 +1178,7 @@
     flex: 1;
     display: flex;
     min-height: 0;
+    position: relative;
   }
   .center {
     flex: 1;

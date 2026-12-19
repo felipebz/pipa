@@ -9,6 +9,8 @@ const en = {
   'app.processExitedReason': 'The omp process exited: {reason}',
   'app.exited': 'exited',
   'app.newSession': 'New session',
+  'app.showSidebar': 'Show the sidebar (Ctrl+B)',
+  'app.more': 'More',
   'app.newSessionHint': 'Start over in this tab',
   'app.subagents': 'Subagents',
   'app.subagentsHint': 'Subagents (Ctrl+J)',

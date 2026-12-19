@@ -45,9 +45,10 @@
         {/if}
       {/if}
     </div>
-    {#if status === 'paused' && !confirmDrop}
+    <!-- One line while a request waits: the room is the request's. -->
+    {#if tab.ui.length === 0 && !confirmDrop && status === 'paused'}
       <div class="hint faint">{t('goal.pausedHint')}</div>
-    {:else if status === 'budget-limited' && !confirmDrop}
+    {:else if tab.ui.length === 0 && !confirmDrop && status === 'budget-limited'}
       <div class="hint faint">{t('goal.budgetHint')}</div>
     {/if}
   </div>
