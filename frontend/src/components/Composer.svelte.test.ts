@@ -152,13 +152,18 @@ test('the keys legend shows only while a reply runs and the composer holds text'
   expect(legend()).toBeNull()
 })
 
-test('a pending request: nothing looks busy, the plan folds to its current step and opens again once answered', async () => {
+test('a pending request: nothing looks busy, the plan folds, the composer keeps one line with its draft untouched; all comes back once answered', async () => {
   tab.todos = [{ name: 'Work', tasks: [{ content: 'Read the code', status: 'completed' }, { content: 'Write the fix', status: 'in_progress' }] }]
   tab.handle({ type: 'agent_start' })
   tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', status: 'running' } })
   await show()
   expect(document.querySelector('.todos.open')).not.toBeNull()
   expect(document.querySelector('.box.busy')).not.toBeNull()
+  const ta = document.querySelector('textarea')!
+  type(ta, 'one\ntwo\nthree\nfour\nfive')
+  ta.setSelectionRange(5, 5)
+  tab.attachments.push({ name: 'a.png', mimeType: 'image/png', data: 'AAAA' } as any)
+  flushSync()
 
   tab.handle({ type: 'extension_ui_request', id: 'ui-1', method: 'input', title: 'Which branch?' })
   flushSync()
@@ -166,13 +171,25 @@ test('a pending request: nothing looks busy, the plan folds to its current step 
   expect(document.querySelector('.todos .now')?.textContent).toBe('Write the fix')
   expect(document.querySelector('.box.busy')).toBeNull()
   expect(document.querySelector('.kite.flying')).toBeNull()
-  // The subagent still running shows as a count apart.
-  expect(document.querySelector('.subs')?.textContent).toContain('composer.subagentsRunning {"n":1}')
+  // One line: no bar, no images, no subagents line (the header counts them); the draft says what it holds.
+  expect(document.querySelector('.box.waiting')).not.toBeNull()
+  expect(document.querySelector('.box .bar')).toBeNull()
+  expect(document.querySelector('.thumbs')).toBeNull()
+  expect(document.querySelector('.subs')).toBeNull()
+  expect(document.querySelector('.draft')?.textContent).toBe('composer.draftKept · composer.draftLines · composer.draftImages')
+  // The same textarea, its text and caret as they were.
+  expect(document.querySelector('textarea')).toBe(ta)
+  expect(ta.value).toBe('one\ntwo\nthree\nfour\nfive')
+  expect(ta.selectionStart).toBe(5)
 
   tab.ui = []
   flushSync()
   expect(document.querySelector('.todos.open')).not.toBeNull()
   expect(document.querySelector('.box.busy')).not.toBeNull()
+  expect(document.querySelector('.box .bar')).not.toBeNull()
+  expect(document.querySelector('.thumbs')).not.toBeNull()
+  expect(document.querySelector('.subs')?.textContent).toContain('composer.subagentsRunning {"n":1}')
+  expect(ta.value).toBe('one\ntwo\nthree\nfour\nfive')
 })
 
 test('the / list keeps the command chosen with the arrows in view, its description on a line of its own', async () => {

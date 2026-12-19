@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import type { TabState, UiRequest } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
   import { requestHead } from '../lib/permission'
+  import { toolSummary } from '../lib/tools'
   import { layerOpen } from '../lib/layers'
   import ApprovalPreview from './ApprovalPreview.svelte'
 
@@ -26,9 +27,15 @@
     return el instanceof HTMLElement && el.isContentEditable
   }
 
-  /** Focus a request's field, or the request itself: never an option, so nothing is pre-selected for Enter. */
+  /** Focus a request's field, or the request itself: never an option, so nothing is pre-selected for Enter.
+      A request that doesn't fit opens first, over the conversation. */
   function focusRequest() {
     if (!box || !req) return
+    if (compact && !reviewing) {
+      reviewing = true
+      void tick().then(focusRequest)
+      return
+    }
     const field =
       req.method === 'input' || req.method === 'editor'
         ? box.querySelector<HTMLElement>('input, textarea')
@@ -123,7 +130,11 @@
     if (e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === 'Escape') {
       e.preventDefault()
-      cancel()
+      // Reviewed over the conversation, Esc goes back without deciding.
+      if (reviewing) {
+        reviewing = false
+        void tick().then(() => host?.querySelector<HTMLElement>('.review-btn')?.focus())
+      } else cancel()
     } else if (req.method === 'select' && /^[1-9]$/.test(e.key) && !e.shiftKey && !editable(e.target)) {
       const opt = req.options?.[Number(e.key) - 1]
       if (opt != null) {
@@ -140,15 +151,92 @@
     e.stopPropagation()
     focusRequest()
   }
+
+  /** What an approval acts on, always in view: the file it writes or edits, the command it runs. */
+  const targetLine = $derived.by(() => {
+    if (!req?.approval) return null
+    const run = target?.run
+    const a = run?.args && typeof run.args === 'object' ? run.args : {}
+    if (run?.name === 'bash' && typeof a.command === 'string') return '$ ' + a.command
+    const path = run?.name === 'edit' ? toolSummary('edit', a) : typeof a.path === 'string' ? a.path : ''
+    return path || requestHead(req.title ?? '')
+  })
+
+  // The title, the target and every answer always show; only the preview gives up its height.
+  // When even they don't fit, a button stands in for the request and opens it over the
+  // conversation: never an answer shown alone. The request stays mounted meanwhile (a form keeps
+  // what was typed).
+  let host = $state<HTMLDivElement>()
+  /** too short for the request: the button shows instead */
+  let compact = $state(false)
+  /** the request open over the conversation, from the button or Alt+↑ */
+  let reviewing = $state(false)
+  /** the height the request needed when it last didn't fit */
+  let need = 0
+  let width = 0
+
+  function fit() {
+    if (!host || !box || reviewing) return
+    const w = host.clientWidth
+    if (w !== width) {
+      // At another width the lines wrap anew: measure the whole request again.
+      width = w
+      if (compact) {
+        compact = false
+        return
+      }
+    }
+    if (!compact) {
+      const scroll = box.querySelector<HTMLElement>(':scope > .scroll')
+      if (box.scrollHeight > box.clientHeight + 1) {
+        need = box.scrollHeight - (scroll?.clientHeight ?? 0)
+        compact = true
+      }
+    } else {
+      // The room the request would have: the button's, and all the history gives up for it.
+      const history = host.parentElement?.querySelector<HTMLElement>('.scroller')
+      if (host.offsetHeight + (history?.clientHeight ?? 0) >= need + 4) compact = false
+    }
+  }
+
+  $effect(() => {
+    const el = host
+    const b = box
+    if (!el || !b || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => fit())
+    ro.observe(el)
+    ro.observe(b)
+    if (el.parentElement) ro.observe(el.parentElement)
+    return () => ro.disconnect()
+  })
+  $effect(() => {
+    void req?.id
+    untrack(() => {
+      compact = false
+      reviewing = false
+      width = 0
+    })
+  })
 </script>
 
 <svelte:window onkeydowncapture={jump} />
 
 {#if req}
+  <div class="slot" bind:this={host}>
+  {#if compact && !reviewing}
+    <button class="review-btn" onclick={focusRequest}>
+      <span class="needs">{t('dialog.review', { key: 'Alt+↑' })}</span>
+      {#if targetLine}<span class="faint mono ellipsis">{targetLine}</span>{/if}
+    </button>
+  {/if}
+  {#if reviewing}<div class="scrim" aria-hidden="true"></div>{/if}
   {#key req.id}
   <div
     class="dialog"
     class:approval={req.approval}
+    class:stowed={compact && !reviewing}
+    class:review={reviewing}
+    aria-modal={reviewing || undefined}
     class:wide={!!target}
     role="dialog"
     aria-label={req.title ?? t('dialog.question')}
@@ -173,6 +261,7 @@
     {/if}
     {#if req.method === 'select'}
       <div class="title">{req.approval ? t('dialog.permission') : t('dialog.choose')}</div>
+      {#if targetLine}<div class="target mono selectable" title={targetLine}>{targetLine}</div>{/if}
       <div class="scroll">
         {#if target}
           {#if !target.nested}<div class="text selectable">{requestHead(req.title ?? '')}</div>{/if}
@@ -256,10 +345,18 @@
     {#if tab.ui.length > 1}<div class="faint small more">{t('dialog.queued', { n: tab.ui.length - 1 })}</div>{/if}
   </div>
   {/key}
+  </div>
 {/if}
 
 <style>
-  /* The origin, the question and every answer always show; only the middle
+  /* The request's place above the composer: it takes the height the history gives up. */
+  .slot {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  /* The origin, the question, the target and every answer always show; only the middle
      (the preview, the text, the questions) gives up its height and scrolls. */
   .dialog {
     max-width: 804px;
@@ -276,6 +373,60 @@
   }
   .dialog > * {
     flex: none;
+  }
+  /* Too short for it: the request stays mounted, out of sight, behind its button. */
+  .dialog.stowed {
+    display: none;
+  }
+  /* Opened from the button: over the conversation, all of its height. */
+  .dialog.review {
+    position: absolute;
+    z-index: 6;
+    inset: 10px 0;
+    margin: 0 auto;
+    max-height: none;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+  }
+  .review-btn {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    max-width: 804px;
+    width: calc(100% - 56px);
+    margin: 0 auto 8px;
+    padding: 6px 12px;
+    min-width: 0;
+    text-align: left;
+    background: var(--bg-elev2);
+    border: 1px solid color-mix(in srgb, var(--needs-you) 45%, transparent);
+    border-radius: var(--radius);
+  }
+  .review-btn:hover {
+    background: var(--hover-bg);
+  }
+  .needs {
+    flex: none;
+    color: var(--needs-you);
+    font-weight: 600;
+  }
+  .target {
+    font-size: var(--fs-code);
+    color: var(--text);
+    margin-bottom: 6px;
+    /* A long command: two lines, all of it in the tooltip and the preview below. */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
   .dialog > .scroll {
     flex: 0 1 auto;

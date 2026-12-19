@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
-  import { t } from '../lib/i18n.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
   import { call, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
   import {
@@ -540,7 +540,7 @@
 
   // The bar's chips keep their whole labels: measured with every chip, the bar
   // goes compact when they do not fit, and again at each change of its width or labels.
-  let bar: HTMLDivElement
+  let bar = $state<HTMLDivElement>()
   let barW = $state(0)
   let compact = $state(false)
   let showMore = $state(false)
@@ -554,12 +554,19 @@
       })
     })
   })
+  // A pending request takes the height: the composer keeps one line, its draft (text,
+  // caret, images) untouched, and says what it holds; all of it comes back once answered.
+  const waiting = $derived(tab.ui.length > 0)
+  const draftLines = $derived(text ? text.split('\n').length : 0)
+  $effect(() => {
+    if (!waiting) untrack(() => void tick().then(resize))
+  })
 </script>
 
 <div class="wrap">
   <GoalBar {tab} />
   <TodoPanel {tab} />
-  {#if tab.queue.steering.length || tab.queue.followUp.length}
+  {#if !waiting && (tab.queue.steering.length || tab.queue.followUp.length)}
     <div class="queue">
       {#each tab.queue.steering as q, i (i + q)}
         <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {q}
@@ -572,7 +579,7 @@
     </div>
   {/if}
 
-  {#if tab.runningSubagents}
+  {#if !waiting && tab.runningSubagents}
     <div class="subs">
       <Kite size={10} flying={tab.phase === 'running'} />
       <span class="dim">{t('composer.subagentsRunning', { n: tab.runningSubagents })}</span>
@@ -582,7 +589,7 @@
     </div>
   {/if}
 
-  <div class="box" class:busy={tab.phase === 'running'}>
+  <div class="box" class:busy={tab.phase === 'running'} class:waiting>
     {#if slash.length}
       <div class="slash" bind:this={slashList}>
         {#each slash as c, i (c.name)}
@@ -616,7 +623,7 @@
         {/each}
       </div>
     {/if}
-    {#if tab.attachments.length}
+    {#if !waiting && tab.attachments.length}
       <div class="thumbs">
         {#each tab.attachments as a, i (i)}
           <div class="thumb">
@@ -648,8 +655,16 @@
         disabled={tab.blocked}
       ></textarea>
     </div>
-    {#if tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
+    {#if waiting && (text.trim() || tab.attachments.length)}
+      <span class="draft faint" title={t('composer.draftKeptHint')}
+        >{[t('composer.draftKept'), draftLines > 1 ? tn('composer.draftLines', draftLines) : '', tab.attachments.length ? tn('composer.draftImages', tab.attachments.length) : '']
+          .filter(Boolean)
+          .join(' · ')}</span
+      >
+    {/if}
+    {#if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onchange={picked} />
+    {#if !waiting}
     <div class="bar" class:compact bind:this={bar} bind:clientWidth={barW}>
       <button
         class="chip attach"
@@ -738,6 +753,7 @@
         <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
       {/if}
     </div>
+    {/if}
   </div>
 </div>
 
@@ -805,6 +821,29 @@
   /* The prompt line of the log. */
   .input {
     position: relative;
+  }
+  /* While a request waits: one line, the draft's note beside it. */
+  .box.waiting {
+    display: flex;
+    align-items: center;
+  }
+  .box.waiting .input {
+    flex: 1;
+    min-width: 0;
+  }
+  .box.waiting textarea {
+    height: calc(var(--fs-prose) * 1.55 + 16px) !important;
+    padding-bottom: 4px;
+    overflow: hidden;
+  }
+  .draft {
+    flex: none;
+    max-width: 45%;
+    padding: 0 12px;
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   /* The prompt marker sits on the first line: same top and line height as the text. */
   .input::before {

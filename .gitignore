@@ -3,6 +3,8 @@
 bin
 frontend/dist
 frontend/node_modules
+# screenshots the layout tests leave when they fail
+frontend/.vitest
 frontend/bindings
 .idea
 build/linux/appimage/*

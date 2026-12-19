@@ -82,6 +82,12 @@ const en = {
   'composer.attachHint': 'Attach images (you can also paste or drop them)',
   'composer.removeImage': 'Remove image',
   'composer.removeQueued': 'Remove from the queue',
+  'composer.draftKept': 'Draft kept',
+  'composer.draftKeptHint': 'Your draft is all here; the composer opens again once the request is answered',
+  'composer.draftLines.one': '{n} line',
+  'composer.draftLines.other': '{n} lines',
+  'composer.draftImages.one': '{n} image',
+  'composer.draftImages.other': '{n} images',
   'composer.imagesUnsupported': 'The current model does not accept images.',
   'composer.imageTooLarge': '{name}: too large to send, even after shrinking it.',
   'composer.imageUnreadable': '{name}: not an image pipa can read.',
@@ -115,6 +121,7 @@ const en = {
   'dialog.dismiss': 'Dismiss',
   'dialog.queued': '+{n} queued',
   'dialog.waiting': 'Waiting for your answer · {key} to answer',
+  'dialog.review': 'Review request ({key})',
   'form.other': 'Other…',
 
   // Messages

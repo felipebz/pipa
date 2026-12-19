@@ -88,6 +88,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   class="scroller"
+  class:yields={tab.ui.length > 0}
   role="log"
   bind:this={scroller}
   use:follow={pin}
@@ -122,12 +123,16 @@
 <style>
   .scroller {
     flex: 1;
-    /* A request and the panels above the composer give way before the conversation does. */
+    /* The panels above the composer give way before the conversation does; a pending request doesn't. */
     min-height: clamp(120px, 25vh, 220px);
     overflow-y: auto;
     position: relative;
     /* gutter on both sides keeps the log on the composer's axis */
     scrollbar-gutter: stable both-edges;
+  }
+  /* A pending request comes first: the history gives up its height to it. */
+  .scroller.yields {
+    min-height: 0;
   }
   /* Focused only to scroll with the keyboard; a ring around the whole pane says nothing. */
   .scroller:focus-visible {

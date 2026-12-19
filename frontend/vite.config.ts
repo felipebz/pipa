@@ -2,6 +2,14 @@
 import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import wails from "@wailsio/runtime/plugins/vite";
+import { playwright } from "@vitest/browser-playwright";
+
+/**
+ * The browser the layout tests (*.browser.test.ts) run in: they need real heights. The app
+ * runs in WebKitGTK on Linux and WebView2 (Chromium) on Windows; set "webkit" here to check
+ * WebKit's layout instead (CI then needs `playwright install --with-deps webkit`).
+ */
+const LAYOUT_BROWSER = "chromium";
 
 const port = Number(process.env.WAILS_VITE_PORT) || 9245;
 
@@ -39,9 +47,32 @@ export default defineConfig({
     port,
     strictPort: true,
   },
-  plugins: [csp(), svelte(), wails("./bindings")],
+  // The CSP stays out of the test runner's own page.
+  plugins: [...(process.env.VITEST ? [] : [csp()]), svelte(), wails("./bindings")],
   // Tests mount components as the page does, with Svelte's browser build.
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
-  // style.css as text: style.test.ts checks the contrast of its colours.
-  test: { setupFiles: ["./src/test-setup.ts"], css: { include: [/\/src\/style\.css/] } },
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
+          exclude: ["src/**/*.browser.test.ts"],
+          setupFiles: ["./src/test-setup.ts"],
+          // style.css as text: style.test.ts checks the contrast of its colours.
+          css: { include: [/\/src\/style\.css/] },
+        },
+      },
+      {
+        // Only what needs real heights; everything else stays in happy-dom.
+        extends: true,
+        test: {
+          name: "layout",
+          include: ["src/**/*.browser.test.ts"],
+          browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: LAYOUT_BROWSER }] },
+        },
+      },
+    ],
+  },
 });
