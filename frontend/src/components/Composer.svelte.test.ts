@@ -8,11 +8,19 @@ vi.mock('../lib/i18n.svelte', () => ({
   has: () => false,
   i18n: { locale: 'en' },
 }))
-// omp: each command answers null, unless a test says otherwise.
-const omp = vi.hoisted(() => ({ prompt: null as null | (() => Promise<unknown>) }))
+// omp: each command answers null, unless a test says otherwise; the Go service too.
+const omp = vi.hoisted(() => ({
+  prompt: null as null | (() => Promise<unknown>),
+  /** the messages of the prompts sent */
+  prompts: [] as string[],
+  svc: {} as Record<string, (...args: any[]) => Promise<unknown>>,
+}))
 vi.mock('../lib/bridge', () => ({
-  call: async (_tab: string, command: string) => (command === 'prompt' && omp.prompt ? omp.prompt() : null),
-  svc: new Proxy({}, { get: () => async () => null }),
+  call: async (_tab: string, command: string, params?: { message?: string }) => {
+    if (command === 'prompt') omp.prompts.push(params?.message ?? '')
+    return command === 'prompt' && omp.prompt ? omp.prompt() : null
+  },
+  svc: new Proxy({}, { get: (_, k: string) => async (...args: unknown[]) => (omp.svc[k] ? omp.svc[k](...args) : null) }),
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
 
@@ -25,6 +33,8 @@ let tab: TabState
 
 beforeEach(() => {
   omp.prompt = null
+  omp.prompts = []
+  omp.svc = {}
   tab = new TabState('tab-1', '/work', {}, '')
 })
 afterEach(() => {
@@ -243,4 +253,79 @@ test('the / list keeps the command chosen with the arrows in view, its descripti
   key(ta, 'ArrowDown')
   expect(seen.at(-1)).toBe(rows()[0])
   spy.mockRestore()
+})
+
+const TEXT = { name: 'notes.md', kind: 'text', path: '/home/me/docs/my notes.md', size: 2048, mimeType: '', data: '', error: '' }
+const chips = () => [...document.querySelectorAll('.file-chip')].map((c) => [c.querySelector('.fname')?.textContent, c.querySelector('.fsize')?.textContent])
+
+/** Pastes what a clipboard holds into the composer. */
+function paste(ta: HTMLTextAreaElement, files: File[], uris = '') {
+  const e = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(e, 'clipboardData', {
+    value: { items: files.map((f) => ({ kind: 'file', type: f.type, getAsFile: () => f })), files, getData: (type: string) => (type === 'text/uri-list' ? uris : '') },
+  })
+  ta.dispatchEvent(e)
+  return e
+}
+
+test('the attach button picks text files: each a chip with its name and size, removable; a binary or too large one is refused with why', async () => {
+  omp.svc.PickFiles = async () => [
+    TEXT,
+    { name: 'app', kind: '', path: '', size: 4096, mimeType: '', data: '', error: 'binary' },
+    { name: 'dump.log', kind: 'text', path: '', size: 6 << 20, mimeType: '', data: '', error: 'tooLarge' },
+  ]
+  await show()
+  document.querySelector<HTMLButtonElement>('.chip.attach')!.click()
+  await settle()
+  expect(chips()).toEqual([['notes.md', '2.0 KB']])
+  expect(document.querySelector('.file-chip')?.getAttribute('title')).toContain('/home/me/docs/my notes.md')
+  expect(tab.toasts.map((x) => x.text)).toEqual([
+    'composer.file.binary {"name":"app","size":"4.0 KB","limit":"5.0 MB"}',
+    'composer.file.tooLarge {"name":"dump.log","size":"6.0 MB","limit":"5.0 MB"}',
+  ])
+  document.querySelector<HTMLButtonElement>('.file-chip .frm')!.click()
+  flushSync()
+  expect(chips()).toEqual([])
+})
+
+test('pasting files: copied in a file manager they are read by path; held by the page, a text one goes in the message, a binary or large one is refused', async () => {
+  const read: string[][] = []
+  omp.svc.ReadFiles = async (uris: string[]) => (read.push(uris), [TEXT])
+  const ta = await show()
+  const e = paste(ta, [], 'file:///home/me/docs/my%20notes.md\r\n# a comment\r\n')
+  await settle()
+  expect(e.defaultPrevented).toBe(true)
+  expect(read).toEqual([['file:///home/me/docs/my%20notes.md']])
+  expect(chips()).toEqual([['notes.md', '2.0 KB']])
+
+  paste(ta, [
+    new File(['plain text\n'], 'todo.txt', { type: 'text/plain' }),
+    new File([new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 1])], 'tool', { type: '' }),
+    new File(['x'.repeat((256 << 10) + 1)], 'huge.txt', { type: 'text/plain' }),
+  ])
+  await settle()
+  expect(chips()).toEqual([
+    ['notes.md', '2.0 KB'],
+    ['todo.txt', '11 B'],
+  ])
+  expect(tab.toasts.map((x) => x.text)).toEqual([
+    'composer.file.binary {"name":"tool","size":"6 B","limit":"256 KB"}',
+    'composer.file.tooLargeInline {"name":"huge.txt","size":"256 KB","limit":"256 KB"}',
+  ])
+  // Plain text pastes as text.
+  expect(paste(ta, []).defaultPrevented).toBe(false)
+})
+
+test('sending: a file with a path goes as an @ mention omp reads, one without its text in a block under its name', async () => {
+  tab.files = [
+    { name: 'my notes.md', size: 2048, path: '/home/me/docs/my notes.md' },
+    { name: 'todo.txt', size: 11, text: 'run ```tests```\n' },
+  ]
+  const ta = await show()
+  type(ta, 'look at these')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['look at these\n\n@"/home/me/docs/my notes.md"\n\ntodo.txt:\n````\nrun ```tests```\n````'])
+  expect(tab.files).toEqual([])
+  expect(chips()).toEqual([])
 })

@@ -42,22 +42,26 @@ func (s *OmpService) OpenPath(base, target string) error {
 }
 
 // ReadImage reads an image a reply shows inline (<img src="...">): target
-// as in OpenPath. The result is a DroppedImage, with Error set when the file
+// as in OpenPath. The result is a DroppedFile, with Error set when the file
 // is missing, too large, not an image or on the network. SVG is taken by its extension, as
 // content sniffing reads it as XML.
-func (s *OmpService) ReadImage(base, target string) DroppedImage {
+func (s *OmpService) ReadImage(base, target string) DroppedFile {
 	path, err := resolveLink(base, target)
 	if err != nil {
-		return DroppedImage{Name: target, Error: "unreadable"}
+		return DroppedFile{Name: target, Error: "unreadable"}
 	}
 	// A reply shows its images with no click: a network path is never read.
 	if networkPath(target, path) {
-		return DroppedImage{Name: target, Error: "network"}
+		return DroppedFile{Name: target, Error: "network"}
 	}
-	img := readDropped([]string{path})[0]
-	if img.Error == "notImage" && strings.EqualFold(filepath.Ext(path), ".svg") {
+	img := readOne(path)
+	if img.Kind == "image" || (img.Error != "" && img.Error != "binary") {
+		return img
+	}
+	img = DroppedFile{Name: img.Name, Error: "notImage"}
+	if strings.EqualFold(filepath.Ext(path), ".svg") {
 		if b, err := os.ReadFile(path); err == nil {
-			img.Error, img.MimeType, img.Data = "", "image/svg+xml", base64.StdEncoding.EncodeToString(b)
+			img.Error, img.Kind, img.MimeType, img.Data = "", "image", "image/svg+xml", base64.StdEncoding.EncodeToString(b)
 		}
 	}
 	return img

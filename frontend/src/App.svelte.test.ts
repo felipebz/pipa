@@ -15,7 +15,7 @@ const go = vi.hoisted(() => {
   /** the commands sent to omp, and the replies to some */
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {} }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
   return { overrides, svc, states, sent, replies, emit, searchers }
@@ -47,7 +47,10 @@ vi.mock('./lib/bridge', () => {
       return () => go.searchers.delete(fn)
     },
     onFocusChanged: off,
-    onFilesDropped: off,
+    onFilesDropped: (fn: (files: unknown[]) => void) => {
+      go.emit.dropped = fn
+      return () => {}
+    },
     onOmpUpdate: (fn: (status: unknown) => void) => {
       go.emit.update = fn
       return () => {}
@@ -919,6 +922,32 @@ describe('closing a tab', () => {
     await settle()
     expect(document.querySelector('textarea')!.value).toBe('half a thought')
     expect(document.querySelector('.thumb img')?.getAttribute('alt')).toBe('shot.png')
+  })
+
+  test('a text file dropped on the window is a chip; closing names it, and Ctrl+Shift+T brings it back', async () => {
+    await open()
+    // On Linux the Go side reads the drop: a text file by its path, a binary refused with why.
+    go.emit.dropped([
+      { name: 'notes.md', kind: 'text', path: '/home/me/notes.md', size: 2048, mimeType: '', data: '', error: '' },
+      { name: 'app.bin', kind: '', path: '', size: 900, mimeType: '', data: '', error: 'binary' },
+    ])
+    await settle()
+    const chip = () => document.querySelector('.file-chip')
+    expect(chip()?.textContent).toContain('notes.md')
+    expect(chip()?.textContent).toContain('2.0 KB')
+    expect(document.body.textContent).toContain('composer.file.binary {"name":"app.bin","size":"900 B"')
+    ctrlW()
+    await settle()
+    const note = confirmBox()!.querySelector('.note')!.textContent!
+    expect(note).toContain('closeTab.what.files')
+    expect(note).toContain('notes.md')
+    ;[...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === 'close.quit')!.click()
+    await settle()
+    expect(chip()).toBeNull()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, cancelable: true }))
+    await settle()
+    expect(chip()?.textContent).toContain('notes.md')
+    expect(chip()?.getAttribute('title')).toContain('/home/me/notes.md')
   })
 
   test('only a queue: what is lost, and no word of bringing anything back', async () => {

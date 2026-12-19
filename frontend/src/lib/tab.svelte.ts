@@ -1,11 +1,12 @@
 import { untrack } from 'svelte'
-import { call, errorText, svc, type SavedTab } from './bridge'
+import { call, errorText, svc, type DroppedFile, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
 import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, isBtwInject, type ContextMark, type Transcript } from './transcript'
-import { contentText, truncate } from './format'
+import { bytes, contentText, truncate } from './format'
 import { mentionText, type ModelChip } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
-import { fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
+import { dataUrl, fromContent, prepareImage, promptParams, type Attachment, type ImageContent } from './images'
+import { MAX_INLINE_BYTES, MAX_MENTION_BYTES, readTextFile, type FileAttachment } from './files'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
@@ -18,6 +19,13 @@ import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './
 import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from './approval'
 import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
+
+/** What a refused file's reason says. */
+const REFUSALS: Record<string, 'composer.file.binary' | 'composer.file.network' | 'composer.file.tooLarge'> = {
+  binary: 'composer.file.binary',
+  network: 'composer.file.network',
+  tooLarge: 'composer.file.tooLarge',
+}
 
 /** abort_and_restore_queue's result: the queued input taken back. */
 interface RestoredQueue {
@@ -174,6 +182,8 @@ export class TabState {
   restoredText = $state<string | null>(null)
   /** images attached to the next message */
   attachments = $state<Attachment[]>([])
+  /** text files attached to the next message */
+  files = $state<FileAttachment[]>([])
   /** the composer's unsent text and its ^ model chips, kept while another tab shows */
   draft: { text: string; chips: ModelChip[] } = { text: '', chips: [] }
   /** messages sent from this tab's composer, newest first, for ↑ to bring back */
@@ -331,8 +341,35 @@ export class TabState {
     return !Array.isArray(input) || input.includes('image')
   }
 
-  /** Shrinks pasted, dropped or picked images and adds them to the draft. */
+  /**
+   * Adds files the page holds (pasted, or dropped where the webview hands
+   * the files over): images shrunk, other files read as text, inside the
+   * message, as their paths are unknown.
+   */
   async attach(files: Blob[]) {
+    const images = files.filter((f) => f.type.startsWith('image/'))
+    const others = files.filter((f) => !f.type.startsWith('image/'))
+    await this.attachImages(images)
+    for (const r of await Promise.all(others.map((f) => readTextFile(f as File)))) {
+      if (r.ok) this.files.push(r.file)
+      else this.refuse(r.name, r.reason, r.size, true)
+    }
+  }
+
+  /** Adds files the Go side read (dropped, picked, pasted from a file manager): images, and text files by path. */
+  async attachDropped(files: DroppedFile[]) {
+    const images: File[] = []
+    for (const f of files) {
+      if (f.error && f.kind === 'image') this.toast('error', t(f.error === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: f.name }))
+      else if (f.error) this.refuse(f.name, f.error, f.size, false)
+      else if (f.kind === 'image') images.push(new File([await (await fetch(dataUrl(f))).blob()], f.name, { type: f.mimeType }))
+      else this.files.push({ name: f.name, size: f.size, path: f.path })
+    }
+    await this.attachImages(images)
+  }
+
+  /** Shrinks images and adds them to the draft. */
+  private async attachImages(files: Blob[]) {
     if (!files.length) return
     if (!this.imagesAllowed) {
       this.toast('error', t('composer.imagesUnsupported'))
@@ -342,6 +379,12 @@ export class TabState {
       if (r.ok) this.attachments.push(r.attachment)
       else this.toast('error', t(r.reason === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: r.name || '—' }))
     }
+  }
+
+  /** Says why a file was not attached; inline: it was to go inside the message, which takes less. */
+  private refuse(name: string, reason: string, size: number, inline: boolean) {
+    const key = inline && reason === 'tooLarge' ? 'composer.file.tooLargeInline' : (REFUSALS[reason] ?? 'composer.file.unreadable')
+    this.toast('error', t(key, { name, size: bytes(size), limit: bytes(inline ? MAX_INLINE_BYTES : MAX_MENTION_BYTES) }))
   }
 
   get subagentList(): Subagent[] {
@@ -374,7 +417,7 @@ export class TabState {
     if (this.runningSubagents > 0) risks.push('subagents')
     if (this.ui.length) risks.push('request')
     if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
-    if (this.draft.text.trim() || this.draft.chips.length || this.attachments.length) risks.push('draft')
+    if (this.draft.text.trim() || this.draft.chips.length || this.attachments.length || this.files.length) risks.push('draft')
     return risks
   }
 

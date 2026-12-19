@@ -49,6 +49,30 @@ func TestPreferences(t *testing.T) {
 	}
 }
 
+func TestScalesOutsideTheOffersAre100(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	// A state.json edited by hand, or written by a build that offered other sizes.
+	if err := os.WriteFile(path, []byte(`{"uiScale": 300, "codeScale": 75}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	s := &OmpService{state: &persisted{path: path}}
+	_ = json.Unmarshal(b, s.state)
+	if got := s.Preferences(); got.UIScale != 100 || got.CodeScale != 100 {
+		t.Fatalf("loaded: ui %d, code %d", got.UIScale, got.CodeScale)
+	}
+	for _, v := range []int{90, 100, 110, 125} {
+		v := v
+		if got := s.SetPreferences(PreferencesChange{UIScale: &v, CodeScale: &v}); got.UIScale != v || got.CodeScale != v {
+			t.Fatalf("%d: ui %d, code %d", v, got.UIScale, got.CodeScale)
+		}
+	}
+	odd, neg := 111, -5
+	if got := s.SetPreferences(PreferencesChange{UIScale: &odd, CodeScale: &neg}); got.UIScale != 100 || got.CodeScale != 100 {
+		t.Fatalf("set out of range: ui %d, code %d", got.UIScale, got.CodeScale)
+	}
+}
+
 func TestConfigVersion(t *testing.T) {
 	cfg := "version: '3'\n\ninfo:\n  productName: \"pipa\" # name\n  version: \"1.2.3\" # The application version\n\nios:\n  version: \"9\"\n"
 	if got := configVersion([]byte(cfg)); got != "1.2.3" {

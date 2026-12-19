@@ -226,17 +226,3 @@ export async function prepareImage(file: Blob, name = (file as File).name ?? '')
     img.close()
   }
 }
-
-/**
- * The image files among dropped or pasted items. A pasted screenshot is an
- * item of kind "file" that some engines leave out of `files`.
- */
-export function imageFiles(data: DataTransfer | null): File[] {
-  if (!data) return []
-  const fromItems = Array.from(data.items ?? [])
-    .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
-    .map((i) => i.getAsFile())
-    .filter((f): f is File => !!f)
-  if (fromItems.length) return fromItems
-  return Array.from(data.files).filter((f) => f.type.startsWith('image/'))
-}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
-  import { call, svc } from '../lib/bridge'
+  import { call, errorText, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
   import {
     draftFrom,
@@ -18,7 +18,8 @@
   } from '../lib/modelMentions'
   import { caretOffset } from '../lib/caret'
   import { bytes, money, tokens } from '../lib/format'
-  import { FRAME_LIMIT, commandBytes, dataUrl, imageFiles, promptParams, type Attachment } from '../lib/images'
+  import { FRAME_LIMIT, commandBytes, dataUrl, promptParams, type Attachment } from '../lib/images'
+  import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import ImageViewer from './ImageViewer.svelte'
@@ -55,7 +56,6 @@
   let histPos = -1
   /** the draft ↑ left for the history, back when ↓ returns past the newest message */
   let parked: { text: string; chips: ModelChip[]; start: number; end: number; dir: 'forward' | 'backward' | 'none' } | null = null
-  let fileInput: HTMLInputElement
   let mirror = $state<HTMLDivElement>()
   let viewing = $state<string | null>(null)
 
@@ -338,11 +338,12 @@
   }
 
   function submit(mode: 'prompt' | 'steer' | 'followUp' = 'prompt') {
-    const msg = serialize(text, chips).trim()
+    const typed = serialize(text, chips).trim()
     const images = tab.attachments
-    if (!msg && !images.length) return
-    const btw = /^\/btw(?:\s+([\s\S]*))?$/.exec(msg)
-    if (btw && !images.length) {
+    const files = tab.files
+    if (!typed && !images.length && !files.length) return
+    const btw = /^\/btw(?:\s+([\s\S]*))?$/.exec(typed)
+    if (btw && !images.length && !files.length) {
       history.unshift({ text, chips })
       histPos = -1
       parked = null
@@ -355,54 +356,73 @@
       tab.toast('error', t('composer.imagesUnsupported'))
       return
     }
+    // Text files go after the text: their paths as @ mentions omp reads, or their text in a block.
+    const msg = withFiles(typed, files)
     const size = commandBytes('prompt', promptParams(msg, images, mode))
     if (size > FRAME_LIMIT) {
       tab.toast('error', t('composer.messageTooLarge', { size: bytes(size), limit: bytes(FRAME_LIMIT) }))
       return
     }
     const sent = { text, chips }
-    if (msg) history.unshift(sent)
+    if (typed) history.unshift(sent)
     histPos = -1
     parked = null
     setDraft('')
     tab.attachments = []
+    tab.files = []
     queueMicrotask(resize)
-    void tab.send(msg, mode, images).then((ok) => ok || recover(sent, images))
+    void tab.send(msg, mode, images).then((ok) => ok || recover(sent, images, files))
   }
 
   /**
    * A message omp refused comes back: into an empty composer as it was, not
    * sent again; when something new was typed meanwhile, on request from a toast.
    */
-  function recover(d: { text: string; chips: ModelChip[] }, images: Attachment[]) {
-    if (!text.trim() && !chips.length && !tab.attachments.length) {
+  function recover(d: { text: string; chips: ModelChip[] }, images: Attachment[], files: FileAttachment[]) {
+    if (!text.trim() && !chips.length && !tab.attachments.length && !tab.files.length) {
       setDraft(d.text, d.chips)
       tab.attachments = images
+      tab.files = files
       queueMicrotask(resize)
       return
     }
-    tab.toast('error', t('composer.sendFailed'), undefined, { label: t('composer.restoreDraft'), run: () => restore(d, images) })
+    tab.toast('error', t('composer.sendFailed'), undefined, { label: t('composer.restoreDraft'), run: () => restore(d, images, files) })
   }
 
   /** Puts a refused message back after what the composer holds. */
-  function restore(d: { text: string; chips: ModelChip[] }, images: Attachment[]) {
+  function restore(d: { text: string; chips: ModelChip[] }, images: Attachment[], files: FileAttachment[]) {
     const prefix = text.trim() ? `${text.trimEnd()}\n\n` : ''
     const moved = d.chips.map((c) => ({ ...c, start: c.start + prefix.length, end: c.end + prefix.length }))
     setDraft(prefix + d.text, [...(prefix ? chips : []), ...moved])
     tab.attachments.push(...images)
+    tab.files.push(...files)
     queueMicrotask(resize)
   }
 
+  /**
+   * Files pasted go to the draft: those the page holds (a screenshot, a file
+   * copied where the webview hands it over), or those a file manager put on
+   * the clipboard as file:// URIs, which the Go side reads. Text pastes as text.
+   */
   function paste(e: ClipboardEvent) {
-    const files = imageFiles(e.clipboardData)
-    if (!files.length) return
+    const files = transferFiles(e.clipboardData)
+    if (files.length) {
+      e.preventDefault()
+      void tab.attach(files)
+      return
+    }
+    const uris = copiedFileUris(e.clipboardData)
+    if (!uris.length) return
     e.preventDefault()
-    void tab.attach(files)
+    void svc.ReadFiles(uris).then((r) => tab.attachDropped(r ?? []))
   }
 
-  function picked(e: Event & { currentTarget: HTMLInputElement }) {
-    void tab.attach(Array.from(e.currentTarget.files ?? []))
-    e.currentTarget.value = ''
+  async function pick() {
+    try {
+      await tab.attachDropped((await svc.PickFiles()) ?? [])
+    } catch (e) {
+      tab.toast('error', errorText(e))
+    }
   }
 
   function complete(cmd: any) {
@@ -638,7 +658,7 @@
         {/each}
       </div>
     {/if}
-    {#if !waiting && tab.attachments.length}
+    {#if !waiting && (tab.attachments.length || tab.files.length)}
       <div class="thumbs">
         {#each tab.attachments as a, i (i)}
           <div class="thumb">
@@ -646,6 +666,14 @@
               <img src={dataUrl(a)} alt={a.name || t('message.attachment')} />
             </button>
             <button class="rm" onclick={() => tab.attachments.splice(i, 1)} title={t('composer.removeImage')} aria-label={t('composer.removeImage')}>✕</button>
+          </div>
+        {/each}
+        {#each tab.files as f, i (i)}
+          <div class="file-chip" title={f.path ? t('composer.fileHint', { path: f.path }) : t('composer.fileInlineHint')}>
+            <Icon name="file" size={13} />
+            <span class="fname ellipsis">{f.name}</span>
+            <span class="fsize faint">{bytes(f.size) || '0 B'}</span>
+            <button class="frm" onclick={() => tab.files.splice(i, 1)} title={t('composer.removeFile')} aria-label={`${t('composer.removeFile')} ${f.name}`}>✕</button>
           </div>
         {/each}
       </div>
@@ -670,22 +698,26 @@
         disabled={tab.blocked}
       ></textarea>
     </div>
-    {#if waiting && (text.trim() || tab.attachments.length)}
+    {#if waiting && (text.trim() || tab.attachments.length || tab.files.length)}
       <span class="draft faint" title={t('composer.draftKeptHint')}
-        >{[t('composer.draftKept'), draftLines > 1 ? tn('composer.draftLines', draftLines) : '', tab.attachments.length ? tn('composer.draftImages', tab.attachments.length) : '']
+        >{[
+          t('composer.draftKept'),
+          draftLines > 1 ? tn('composer.draftLines', draftLines) : '',
+          tab.attachments.length ? tn('composer.draftImages', tab.attachments.length) : '',
+          tab.files.length ? tn('composer.draftFiles', tab.files.length) : '',
+        ]
           .filter(Boolean)
           .join(' · ')}</span
       >
     {/if}
     {#if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
-    <input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onchange={picked} />
     {#if !waiting}
     <div class="bar" class:compact bind:this={bar} bind:clientWidth={barW}>
       <button
         class="chip attach"
-        onclick={() => fileInput.click()}
-        disabled={tab.blocked || !tab.imagesAllowed}
-        title={tab.imagesAllowed ? t('composer.attachHint') : t('composer.imagesUnsupported')}
+        onclick={() => void pick()}
+        disabled={tab.blocked}
+        title={t('composer.attachHint')}
         aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
       <div class="pop model">
         <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
@@ -765,7 +797,7 @@
       {#if tab.busy}
         <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
       {:else}
-        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
+        <button class="btn primary send" onclick={() => submit()} disabled={tab.blocked || (!text.trim() && !tab.attachments.length && !tab.files.length)} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
       {/if}
     </div>
     {/if}
@@ -990,6 +1022,41 @@
     border-radius: 50%;
   }
   .thumb .rm:hover {
+    background: var(--err);
+    color: var(--accent-ink);
+  }
+  /* a text file: its name and size, removable */
+  .file-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 280px;
+    height: 28px;
+    padding: 0 4px 0 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    align-self: flex-end;
+  }
+  .file-chip .fname {
+    min-width: 0;
+    color: var(--text);
+  }
+  .file-chip .fsize {
+    flex: none;
+    font-size: var(--fs-xs);
+  }
+  .file-chip .frm {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    font-size: calc(10px * var(--ui-scale));
+    color: var(--text-dim);
+  }
+  .file-chip .frm:hover {
     background: var(--err);
     color: var(--accent-ink);
   }

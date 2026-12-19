@@ -53,10 +53,10 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 		s.state.Editor = c.Editor
 	}
 	if c.UIScale != nil {
-		s.state.UIScale = *c.UIScale
+		s.state.UIScale = scale(*c.UIScale)
 	}
 	if c.CodeScale != nil {
-		s.state.CodeScale = *c.CodeScale
+		s.state.CodeScale = scale(*c.CodeScale)
 	}
 	s.state.save()
 	return s.state.preferences()
@@ -71,13 +71,20 @@ func (p *persisted) preferences() Preferences {
 	if p.Editor != nil {
 		out.Editor = *p.Editor
 	}
-	if p.UIScale != 0 {
-		out.UIScale = p.UIScale
-	}
-	if p.CodeScale != 0 {
-		out.CodeScale = p.CodeScale
-	}
+	out.UIScale = scale(p.UIScale)
+	out.CodeScale = scale(p.CodeScale)
 	return out
+}
+
+// scales are the sizes the settings offer, in percent; anything else, an
+// unset 0 or a hand-edited state.json, is 100.
+var scales = map[int]bool{90: true, 100: true, 110: true, 125: true}
+
+func scale(v int) int {
+	if scales[v] {
+		return v
+	}
+	return 100
 }
 
 //go:embed build/config.yml

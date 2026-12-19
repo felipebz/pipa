@@ -15,7 +15,6 @@
     onSessionsChanged,
     errorText,
     type AppInfo,
-    type DroppedImage,
     type DroppedTab,
     type SearchHit,
     type SessionSummary,
@@ -27,7 +26,7 @@
   import { ompUpdates, reloadAfterUpdate, type UpdateNotice } from './lib/ompUpdate.svelte'
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
-  import { dataUrl, imageFiles } from './lib/images'
+  import { transferFiles } from './lib/files'
   import { showProfiles, type Profile } from './lib/profiles'
   import { route, type AttentionEvent } from './lib/attention'
   import { loadPrefs, prefs, setPrefs, stepUiScale } from './lib/prefs.svelte'
@@ -256,7 +255,7 @@
     const offClosed = onClosed((id, reason) => tabs.find((t) => t.id === id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => tabs.find((t) => t.id === id)?.onRestarting(attempt, max, reason))
     const offRestarted = onRestarted((id, state, newSession) => void tabs.find((t) => t.id === id)?.onRestarted(state, newSession))
-    const offDropped = onFilesDropped((files) => void attachDropped(files))
+    const offDropped = onFilesDropped((files) => void active?.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
     const offFocus = onFocusChanged(refreshFocus)
@@ -341,6 +340,7 @@
       woken.side = tab.side
       woken.draft = tab.draft
       woken.attachments = tab.attachments
+      woken.files = tab.files
       const i = tabs.findIndex((x) => x.id === tab.id)
       if (i < 0) {
         // Closed while it started.
@@ -410,7 +410,7 @@
   /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */
   function untouched(tab: TabState): boolean {
     const draft = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.value ?? ''
-    return tab.transcript.messages.length === 0 && !tab.attachments.length && !tab.working && !tab.ui.length && !draft.trim()
+    return tab.transcript.messages.length === 0 && !tab.attachments.length && !tab.files.length && !tab.working && !tab.ui.length && !draft.trim()
   }
 
   async function openFolder() {
@@ -456,12 +456,14 @@
     else void closeTab(id)
   }
 
-  /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text and images; "" for nothing. */
+  /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text, images and files; "" for nothing. */
   function recoverable(tab: TabState): string {
     const parts: string[] = []
     if (tab.draft.text.trim() || tab.draft.chips.length) parts.push(t('closeTab.what.text'))
     const n = tab.attachments.length
     if (n) parts.push(tn('closeTab.what.images', n, { names: tab.attachments.map((a, i) => a.name || `#${i + 1}`).join(', ') }))
+    const f = tab.files.length
+    if (f) parts.push(tn('closeTab.what.files', f, { names: tab.files.map((x) => x.name).join(', ') }))
     return parts.length ? t('closeTab.recover', { what: parts.join(t('closeTab.what.and')) }) : ''
   }
 
@@ -741,12 +743,12 @@
     active!.sideRequest = null
   })
 
-  // Images dropped on the conversation go to the active tab's draft. WebView2
+  // Files dropped on the conversation go to the active tab's draft. WebView2
   // gives the page the files: the handlers below take them and stop the
   // event before the Wails runtime's own listeners on <html>. WebKitGTK gives
   // the page only file URIs, so there Wails takes the drop natively (the
-  // data-file-drop-target on <main>, EnableFileDrop) and the Go side sends
-  // the files' bytes (attachDropped).
+  // data-file-drop-target on <main>, EnableFileDrop) and the Go side reads
+  // the files (TabState.attachDropped).
   let dragDepth = 0
   let dragging = $state(false)
   const fileDrag = (e: DragEvent) => !!active && !active.dormant && !chooser && !!e.dataTransfer?.types.includes('Files')
@@ -778,21 +780,8 @@
     e.stopPropagation()
     dragDepth = 0
     dragging = false
-    const files = imageFiles(e.dataTransfer)
+    const files = transferFiles(e.dataTransfer)
     if (files.length) void active!.attach(files)
-    else active!.toast('warning', t('composer.dropImagesOnly'))
-  }
-
-  async function attachDropped(files: DroppedImage[]) {
-    const tab = active
-    if (!tab) return
-    const images: File[] = []
-    for (const f of files) {
-      if (f.error === 'notImage') tab.toast('warning', t('composer.dropImagesOnly'))
-      else if (f.error) tab.toast('error', t(f.error === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: f.name }))
-      else images.push(new File([await (await fetch(dataUrl(f))).blob()], f.name, { type: f.mimeType }))
-    }
-    await tab.attach(images)
   }
 </script>
 
