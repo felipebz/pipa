@@ -17,7 +17,7 @@ import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
-import { approvalFrom, effectiveMode, type Approval, type ApprovalMode } from './approval'
+import { ApprovalModeState } from './approvalMode.svelte'
 import { approvalTarget, type ApprovalTarget } from './permission'
 import type { Msg } from './transcript'
 
@@ -220,14 +220,12 @@ export class TabState {
   private btwSession = ''
   /** a side panel the tab asks to show, as /btw and the context menu do; App takes it */
   sideRequest = $state<SidePanel | null>(null)
-  /** the tool approval mode */
-  approval = $state.raw<Approval>({ profile: null, own: null })
+  /** the tool approval mode: the tab's own, or its profile's */
+  approval: ApprovalModeState
   /** omp has to start again once the tab is free, and why; null when it need not */
   reloadWanted = $state.raw<ReloadReason | null>(null)
   /** why omp is starting again at the tab's request: the restart note says so */
   private reloading: ReloadReason | null = null
-  /** the tab's own mode a restart is bringing in, '' going back to the profile's; null for no change */
-  private approvalChange: ApprovalMode | '' | null = null
   private cancelTodoHide = () => {}
   /** what changed in the tab's git repository; null until first read */
   changes = $state.raw<ChangeList | null>(null)
@@ -318,6 +316,13 @@ export class TabState {
       looping: () => this.looping,
       sessionFile: () => this.state?.sessionFile ?? '',
       transcriptOf: (file, sub) => svc.SubagentTranscript(file, sub),
+    })
+    this.approval = new ApprovalModeState({
+      id,
+      call,
+      toast: (level, text) => this.toast(level, text),
+      profile: () => this.profile,
+      locked: () => this.working || this.blocked,
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
@@ -772,63 +777,6 @@ export class TabState {
     }
   }
 
-  /** The mode the tab runs with; null when omp could not say. */
-  get approvalMode(): ApprovalMode | null {
-    return effectiveMode(this.approval)
-  }
-
-  /** Reads the approval mode from omp's config, the project's included. */
-  async loadApproval() {
-    try {
-      this.approval = approvalFrom(await svc.ApprovalMode(this.id))
-    } catch {
-      /* the tab is closing */
-    }
-  }
-
-  /**
-   * Starts omp again on the session with mode as the tab's own, or with the
-   * profile's for ''. Not while the agent works: the reply would be lost.
-   */
-  async setTabApproval(mode: ApprovalMode | '') {
-    if (this.working || this.blocked) return
-    this.approvalChange = mode
-    try {
-      await svc.SetTabApprovalMode(this.id, mode)
-      this.approval = { ...this.approval, own: mode || null }
-    } catch (e) {
-      this.approvalChange = null
-      this.toast('error', t('approval.failed', { error: errorText(e) }))
-    }
-  }
-
-  /**
-   * Saves mode as the default of the tab's profile and reads it back. A
-   * project config with its own mode keeps it: that is said.
-   */
-  async setProfileApproval(mode: ApprovalMode): Promise<boolean> {
-    try {
-      this.approval = approvalFrom(await svc.SetProfileApprovalMode(this.id, mode))
-    } catch (e) {
-      this.toast('error', t('approval.failed', { error: errorText(e) }))
-      return false
-    }
-    const read = this.approval.profile
-    if (read && read !== mode) this.toast('warning', t('approval.projectOverrides', { mode: t(`approval.mode.${read}`) }))
-    else if (this.profile) this.toast('info', t('approval.profileSaved', { mode: t(`approval.mode.${mode}`), profile: this.profile }))
-    else this.toast('info', t('approval.profileSavedNone', { mode: t(`approval.mode.${mode}`) }))
-    return true
-  }
-
-  /** Forgets the files and folders "Ask and remember" remembered. */
-  async forgetApprovals() {
-    try {
-      await call(this.id, 'prompt', { message: '/forget-approvals' })
-    } catch (e) {
-      this.toast('error', errorText(e))
-    }
-  }
-
   /** Replaces the todo list with the user's edit; not while the agent works, which would race it. */
   async editTodos(phases: TodoPhase[]) {
     if (this.working) {
@@ -1192,9 +1140,8 @@ export class TabState {
   /** A new omp serves the tab: reload what it knows, as when reopening a conversation. */
   async onRestarted(state: unknown, newSession: boolean) {
     const lost = this.lostReply
-    const change = this.approvalChange
+    const change = this.approval.takeChange()
     const reload = this.reloading
-    this.approvalChange = null
     this.reloading = null
     this.restarting = null
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
@@ -1202,7 +1149,7 @@ export class TabState {
     this.lostReply = false
     this.state = state ?? {}
     this.subagents.clear()
-    void this.loadApproval()
+    void this.approval.load()
     await this.loadHistory()
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null

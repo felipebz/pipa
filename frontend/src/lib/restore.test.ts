@@ -11,7 +11,7 @@ function opened(over: { messages?: string[]; loading?: boolean; own?: 'write' | 
   const tab = new TabState('tab-1', '/work', { sessionFile: '/s/1.jsonl', sessionName: 'Fix the parser' }, 'work')
   tab.transcript.messages = (over.messages ?? []).map((role, i) => ({ key: `m${i}`, role, content: 'x', streaming: false }))
   tab.loading = over.loading ?? false
-  tab.approval = { profile: 'yolo', own: over.own ?? null }
+  tab.approval.info = { profile: 'yolo', own: over.own ?? null }
   if (over.side !== undefined) tab.side = over.side
   return tab
 }
@@ -64,7 +64,7 @@ test('dormantTabs: placeholders with what the sidebar and the start need, none s
     active: 0,
     dropped: [],
   })
-  expect(tabs.map((t) => [t.title, t.cwd, t.profile, t.side, t.approval.own, t.state.sessionFile])).toEqual([
+  expect(tabs.map((t) => [t.title, t.cwd, t.profile, t.side, t.approval.info.own, t.state.sessionFile])).toEqual([
     ['A', '/a', 'work', 'changes', 'write', '/s/1.jsonl'],
     ['tab.newConversation', '/b', '', null, null, ''],
   ])

@@ -13,7 +13,7 @@
   let saving = $state(false)
   let root = $state<HTMLElement>()
 
-  const mode = $derived(tab.approvalMode)
+  const mode = $derived(tab.approval.mode)
   const choice = $derived(picked ?? mode)
   // A restart now would lose the reply in progress.
   const canRestart = $derived(!tab.working && !tab.blocked)
@@ -25,12 +25,12 @@
 
   async function thisTab(m: ApprovalMode | '') {
     open = false
-    await tab.setTabApproval(m)
+    await tab.approval.setTab(m)
   }
 
   async function profileDefault(m: ApprovalMode) {
     saving = true
-    const ok = await tab.setProfileApproval(m)
+    const ok = await tab.approval.setProfile(m)
     saving = false
     if (ok) {
       open = false
@@ -57,12 +57,12 @@
       class:yolo={mode === 'yolo'}
       aria-haspopup="true"
       aria-expanded={open}
-      title={mode === 'yolo' ? t('approval.yoloHint') : tab.approval.own ? t('approval.ownHint', { mode: t(`approval.mode.${mode}`) }) : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
+      title={mode === 'yolo' ? t('approval.yoloHint') : tab.approval.info.own ? t('approval.ownHint', { mode: t(`approval.mode.${mode}`) }) : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
       onclick={toggle}
     >
       <Icon name={mode === 'yolo' ? 'alert' : 'shield'} size={13} />
       {t(`approval.mode.${mode}`)}
-      {#if tab.approval.own}<span class="own">{t('approval.own')}</span>{/if}
+      {#if tab.approval.info.own}<span class="own">{t('approval.own')}</span>{/if}
     </button>
     {#if open}
       <div class="menu" role="dialog" aria-label={t('approval.title')} tabindex="-1" use:layer={{ close: () => (open = false) }} use:focusOnMount>
@@ -88,7 +88,7 @@
         <div class="actions">
           <button
             class="btn primary"
-            disabled={!choice || !canRestart || choice === tab.approval.own}
+            disabled={!choice || !canRestart || choice === tab.approval.info.own}
             title={canRestart ? t('approval.thisTabHint') : t('approval.busyHint')}
             onclick={() => choice && thisTab(choice)}>{t('approval.thisTab')}</button
           >
@@ -98,7 +98,7 @@
             {tab.profile ? t('approval.profile', { profile: tab.profile }) : t('approval.profileNone')}
           </button>
         </div>
-        {#if tab.approval.own}
+        {#if tab.approval.info.own}
           <div class="extra">
             <span class="faint small">{t('approval.ownNote')}</span>
             <button class="btn ghost" disabled={!canRestart} title={canRestart ? t('approval.resetHint') : t('approval.busyHint')} onclick={() => thisTab('')}>
@@ -108,7 +108,7 @@
         {/if}
         {#if mode === 'always-ask-cached'}
           <div class="extra">
-            <button class="btn ghost" title={t('approval.forgetHint')} onclick={() => ((open = false), tab.forgetApprovals())}>{t('approval.forget')}</button>
+            <button class="btn ghost" title={t('approval.forgetHint')} onclick={() => ((open = false), tab.approval.forget())}>{t('approval.forget')}</button>
           </div>
         {/if}
       </div>

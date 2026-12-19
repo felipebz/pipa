@@ -10,21 +10,29 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
 
 import ApprovalMenu from './ApprovalMenu.svelte'
 import type { TabState } from '../lib/tab.svelte'
+import type { ApprovalModeState } from '../lib/approvalMode.svelte'
 import { effectiveMode, type Approval, type ApprovalMode } from '../lib/approval'
 
+/** The tab as the menu reads it: a field it starts reading fails the check here. Its getters are plain fields the tests set. */
+type MenuTab = { -readonly [K in 'profile' | 'working' | 'blocked']: TabState[K] } & {
+  approval: Pick<ApprovalModeState, 'info' | 'mode' | 'setTab' | 'setProfile' | 'forget'>
+}
+
 /** The parts of a tab the menu reads and calls. */
-function fakeTab(approval: Approval, working = false, profile = '') {
-  const tab = $state({
-    approval,
+function fakeTab(info: Approval, working = false, profile = '') {
+  const tab = $state<MenuTab>({
     profile,
     working,
     blocked: false,
-    get approvalMode() {
-      return effectiveMode(this.approval)
+    approval: {
+      info,
+      get mode() {
+        return effectiveMode(this.info)
+      },
+      setTab: vi.fn(async (_m: ApprovalMode | '') => {}),
+      setProfile: vi.fn(async (_m: ApprovalMode) => true),
+      forget: vi.fn(async () => {}),
     },
-    setTabApproval: vi.fn(async (_m: ApprovalMode | '') => {}),
-    setProfileApproval: vi.fn(async (_m: ApprovalMode) => true),
-    forgetApprovals: vi.fn(async () => {}),
   })
   return tab
 }
@@ -57,7 +65,7 @@ describe('approval chip', () => {
     expect(ui.chip()!.classList.contains('yolo')).toBe(true)
     expect(ui.chip()!.title).toBe('approval.yoloHint')
 
-    tab.approval = { profile: 'write', own: null }
+    tab.approval.info = { profile: 'write', own: null }
     flushSync()
     expect(ui.chip()!.classList.contains('yolo')).toBe(false)
     expect(ui.chip()!.title).toBe('approval.hint {"mode":"approval.mode.write"}')
@@ -68,7 +76,7 @@ describe('approval chip', () => {
     const tab = fakeTab({ profile: null, own: null })
     const ui = show(tab)
     expect(ui.chip()).toBeNull()
-    tab.approval = { profile: null, own: 'always-ask' }
+    tab.approval.info = { profile: null, own: 'always-ask' }
     flushSync()
     expect(ui.chip()!.textContent).toContain('approval.mode.always-ask')
     expect(ui.chip()!.textContent).toContain('approval.own')
@@ -87,14 +95,14 @@ describe('approval menu', () => {
     // Only the current mode is picked: setting it for the tab alone is still a change.
     ui.click(document.querySelectorAll<HTMLButtonElement>('.menu .mode')[0])
     ui.click(ui.button('approval.thisTab'))
-    expect(tab.setTabApproval).toHaveBeenCalledWith('always-ask')
+    expect(tab.approval.setTab).toHaveBeenCalledWith('always-ask')
     expect(document.querySelector('.menu')).toBeNull()
 
     ui.click(ui.chip())
     ui.click(document.querySelectorAll<HTMLButtonElement>('.menu .mode')[2])
     ui.click(ui.button('approval.profile'))
     await vi.waitFor(() => expect(changed).toHaveBeenCalled())
-    expect(tab.setProfileApproval).toHaveBeenCalledWith('write')
+    expect(tab.approval.setProfile).toHaveBeenCalledWith('write')
   })
 
   test('restarts no tab that works; a tab with its own mode can go back', () => {
@@ -106,7 +114,7 @@ describe('approval menu', () => {
     tab.working = false
     flushSync()
     ui.click(ui.button('approval.reset'))
-    expect(tab.setTabApproval).toHaveBeenCalledWith('')
+    expect(tab.approval.setTab).toHaveBeenCalledWith('')
   })
 
   test('applies to the tab by default; the profile changes only through its own, named action', () => {
@@ -118,8 +126,8 @@ describe('approval menu', () => {
     const primary = document.querySelectorAll<HTMLButtonElement>('.menu .btn.primary')
     expect([...primary].map((b) => b.textContent!.trim())).toEqual(['approval.thisTab'])
     ui.click(primary[0])
-    expect(tab.setTabApproval).toHaveBeenCalledWith('write')
-    expect(tab.setProfileApproval).not.toHaveBeenCalled()
+    expect(tab.approval.setTab).toHaveBeenCalledWith('write')
+    expect(tab.approval.setProfile).not.toHaveBeenCalled()
 
     // The profile's default is a secondary action that names the profile.
     ui.click(ui.chip())
@@ -134,9 +142,9 @@ describe('approval menu', () => {
     ui.click(ui.chip())
     expect(ui.button('approval.forget')).toBeUndefined()
     expect(ui.button('approval.reset')).toBeUndefined()
-    tab.approval = { profile: 'always-ask-cached', own: null }
+    tab.approval.info = { profile: 'always-ask-cached', own: null }
     flushSync()
     ui.click(ui.button('approval.forget'))
-    expect(tab.forgetApprovals).toHaveBeenCalled()
+    expect(tab.approval.forget).toHaveBeenCalled()
   })
 })

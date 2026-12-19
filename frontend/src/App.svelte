@@ -336,7 +336,7 @@
     tab.onAttention = (e) => void attend(tab, e)
     for (const f of pending.get(r.id) ?? []) tab.handle(f)
     pending.delete(r.id)
-    void tab.loadApproval()
+    void tab.approval.load()
     return tab
   }
 
@@ -973,7 +973,7 @@
           </button>
         {/if}
         {#key active.id}
-          <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.loadApproval())} />
+          <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.approval.load())} />
         {/key}
         {#if !headOut.has('bell')}
           <button
@@ -991,7 +991,7 @@
         <div class="center">
           {#key active.id}
             <!-- A fork keeps the mode chosen in the tab it came from. -->
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => openTab(active.cwd, file, active.profile, active.approval.own ?? '')} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => openTab(active.cwd, file, active.profile, active.approval.info.own ?? '')} />
           {/key}
           <Dialogs tab={active} />
           {#if active.restarting}

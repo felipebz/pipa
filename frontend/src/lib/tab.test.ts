@@ -1170,13 +1170,13 @@ describe('tool approval', () => {
   test("a tab's own mode restarts omp on the session and says so; going back to the profile's too", async () => {
     const tab = new TabState('tab-1', '/work/proj', {})
     replayer.next = (command) => (command === 'get_messages' ? [] : undefined)
-    await tab.loadApproval()
-    expect(tab.approvalMode).toBe('yolo')
+    await tab.approval.load()
+    expect(tab.approval.mode).toBe('yolo')
 
-    await tab.setTabApproval('always-ask')
+    await tab.approval.setTab('always-ask')
     expect(vi.mocked(svc.SetTabApprovalMode)).toHaveBeenCalledWith('tab-1', 'always-ask')
-    expect(tab.approval).toEqual({ profile: 'yolo', own: 'always-ask' })
-    expect(tab.approvalMode).toBe('always-ask')
+    expect(tab.approval.info).toEqual({ profile: 'yolo', own: 'always-ask' })
+    expect(tab.approval.mode).toBe('always-ask')
     tab.onRestarting(1, 3, '')
     // A tab without a message yet starts a new session, and has nothing to lose.
     await tab.onRestarted({}, true)
@@ -1186,8 +1186,8 @@ describe('tool approval', () => {
     await tab.onRestarted({}, false)
     expect(tab.transcript.messages.map((m) => m.content)).toEqual(['tab.restarted'])
 
-    await tab.setTabApproval('')
-    expect(tab.approval.own).toBeNull()
+    await tab.approval.setTab('')
+    expect(tab.approval.info.own).toBeNull()
     tab.onRestarting(1, 3, '')
     await tab.onRestarted({}, false)
     expect(tab.transcript.messages.at(-1)?.content).toBe('approval.backToProfile')
@@ -1196,26 +1196,26 @@ describe('tool approval', () => {
   test('no restart while the agent works', async () => {
     const tab = new TabState('tab-1', '/work/proj', {})
     tab.handle({ type: 'agent_start' })
-    await tab.setTabApproval('write')
+    await tab.approval.setTab('write')
     expect(vi.mocked(svc.SetTabApprovalMode)).not.toHaveBeenCalled()
   })
 
   test("the profile's default says when the project's config keeps another mode", async () => {
     const tab = new TabState('tab-1', '/work/proj', {})
-    expect(await tab.setProfileApproval('write')).toBe(true)
-    expect(tab.approval.profile).toBe('write')
+    expect(await tab.approval.setProfile('write')).toBe(true)
+    expect(tab.approval.info.profile).toBe('write')
     expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['info', 'approval.profileSavedNone']])
     vi.mocked(svc.SetProfileApprovalMode).mockResolvedValueOnce({ profile: 'always-ask', own: '' })
-    await tab.setProfileApproval('write')
-    expect(tab.approval.profile).toBe('always-ask')
+    await tab.approval.setProfile('write')
+    expect(tab.approval.info.profile).toBe('always-ask')
     expect(tab.toasts.at(-1)).toMatchObject({ level: 'warning', text: 'approval.projectOverrides' })
   })
 
   test('an omp that cannot say hides the mode', async () => {
     const tab = new TabState('tab-1', '/work/proj', {})
     vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: '', own: '' })
-    await tab.loadApproval()
-    expect(tab.approvalMode).toBeNull()
+    await tab.approval.load()
+    expect(tab.approval.mode).toBeNull()
   })
 })
 
