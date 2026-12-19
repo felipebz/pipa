@@ -102,6 +102,37 @@ test('↑, editing the message, more ↑ and ↓: the draft comes back, the edit
   expect(tab.draft.chips).toEqual([CHIP])
 })
 
+test.each(['ArrowDown', 'Escape'])('a recalled message of several lines does not trap the draft: Home and ↑ recall it, Ctrl+End and %s bring the draft back', async (back) => {
+  const ta = await show()
+  type(ta, 'a\nb')
+  key(ta, 'Enter')
+  await settle()
+  expect(ta.value).toBe('')
+  type(ta, 'nao perder')
+  ta.setSelectionRange(0, 0) // Home
+  key(ta, 'ArrowUp')
+  await settle()
+  expect(ta.value).toBe('a\nb')
+  ta.setSelectionRange(ta.value.length, ta.value.length) // Ctrl+End
+  key(ta, back)
+  await settle()
+  expect(ta.value).toBe('nao perder')
+  // Back on the draft, ↓ is the caret's again.
+  key(ta, 'ArrowDown')
+  await settle()
+  expect(ta.value).toBe('nao perder')
+})
+
+test('a draft of several lines keeps ↑ and ↓ for the caret', async () => {
+  tab.sent = [{ text: 'an earlier prompt', chips: [] }]
+  const ta = await show()
+  type(ta, 'one\ntwo')
+  ta.setSelectionRange(0, 0)
+  key(ta, 'ArrowUp')
+  await settle()
+  expect(ta.value).toBe('one\ntwo')
+})
+
 test('a send omp refuses comes back into the empty composer: text, chips and images, not sent again', async () => {
   const image: Attachment = { name: 'a.png', mimeType: 'image/png', data: 'AAAA' } as Attachment
   tab.draft = { text: DRAFT, chips: [CHIP] }

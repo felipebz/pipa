@@ -480,6 +480,12 @@
       submit(e.altKey ? 'followUp' : e.ctrlKey ? 'steer' : 'prompt')
       return
     }
+    // Walking the history, Esc first brings the parked draft back, never drops it.
+    if (e.key === 'Escape' && histPos >= 0) {
+      e.preventDefault()
+      recall(-1)
+      return
+    }
     if (e.key === 'Escape' && text) {
       // Clears the draft first; a second Escape then stops a reply. Deleting
       // through the editor keeps Ctrl+Z able to bring the text back.
@@ -495,10 +501,16 @@
       void tab.abort()
       return
     }
-    if (e.key === 'ArrowUp' && !text.includes('\n') && ta.selectionStart === 0 && history.length) {
+    // A draft of one line walks the history from its start. A recalled message of several lines
+    // goes on walking from its first line (↑) and its last (↓): it never traps the parked draft.
+    const lines = text.includes('\n')
+    const walking = histPos >= 0
+    const onFirst = !text.slice(0, ta.selectionStart).includes('\n')
+    const onLast = !text.slice(ta.selectionEnd).includes('\n')
+    if (e.key === 'ArrowUp' && history.length && (walking && lines ? onFirst : !lines && ta.selectionStart === 0)) {
       recall(Math.min(histPos + 1, history.length - 1))
       e.preventDefault()
-    } else if (e.key === 'ArrowDown' && histPos >= 0 && !text.includes('\n')) {
+    } else if (e.key === 'ArrowDown' && walking && onLast) {
       recall(histPos - 1)
       e.preventDefault()
     }

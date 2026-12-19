@@ -45,8 +45,8 @@ export interface TabView {
   top: { key: string; offset: number } | null
   /** the view followed the end of the conversation */
   following: boolean
-  /** the open Ctrl+F bar: its query and the match on show */
-  search: { query: string; key?: string; index?: number } | null
+  /** the open Ctrl+F bar: its query, the match on show, and whether its field had the focus */
+  search: { query: string; key?: string; index?: number; focused?: boolean } | null
   /** the last search request (tab.find) the bar opened for */
   findSeq: number
   changesFile: string | null

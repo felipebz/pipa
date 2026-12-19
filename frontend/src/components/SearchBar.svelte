@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import type { TabView } from '../lib/tab.svelte'
   import type { Msg } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
@@ -41,8 +41,32 @@
   /** the query the matches are for; while it differs from the one typed, no count shows */
   let searched = $state('')
 
+  /** the field has the focus: kept with the tab, for Enter to go on with the matches when it shows again */
+  let focused = $state(!!saved?.focused)
+
   $effect(() => {
-    if (memory) memory.search = open ? { query, key: matches[current]?.key, index: matches[current]?.index } : null
+    if (memory) memory.search = open ? { query, key: matches[current]?.key, index: matches[current]?.index, focused } : null
+  })
+  // Where the focus goes in the conversation and its panels; a tab hidden takes its elements away
+  // without moving the focus, and a click on the sidebar leaves this tab's own focus as it was.
+  function focusMoved(e: FocusEvent) {
+    const el = e.target as Element
+    if (!el.closest?.('.center, .side-slot')) return
+    focused = !!input && el === input
+    // Kept at once: a tab switched right after takes the bar away before its effects run.
+    if (memory?.search) memory.search.focused = focused
+  }
+  // Back on the tab with the focus in the bar's field, it gets it again: unless a modal, a request
+  // or its review holds the focus.
+  onMount(() => {
+    if (!saved?.focused) return
+    void tick().then(() =>
+      queueMicrotask(() => {
+        const at = document.activeElement
+        if (!input || openModal() || at?.closest('.dialog')) return
+        input.focus()
+      }),
+    )
   })
 
   function keydown(e: KeyboardEvent) {
@@ -240,7 +264,7 @@
   })
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={keydown} onfocusin={focusMoved} />
 
 {#if open}
   <div class="search" role="search">

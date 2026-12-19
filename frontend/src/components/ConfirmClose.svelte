@@ -33,23 +33,26 @@
     <div class="title" id="close-title">{title}</div>
     <div id="close-text">
       {#if text}<p class="text">{text}</p>{/if}
-      <ul class="list">
-        {#each items as item, i (i)}
-          <li>{item}</li>
-        {/each}
-        {#each groups as group, i (i)}
-          <li>
-            <span class="name">{group.name}</span>
-            <ul class="risks">
-              {#each group.items as item, j (j)}
-                <li>{item}</li>
-              {/each}
-            </ul>
-          </li>
-        {/each}
-      </ul>
+      {#if items.length || groups.length}
+        <ul class="list">
+          {#each items as item, i (i)}
+            <li>{item}</li>
+          {/each}
+          {#each groups as group, i (i)}
+            <li>
+              <span class="name">{group.name}</span>
+              <ul class="risks">
+                {#each group.items as item, j (j)}
+                  <li>{item}</li>
+                {/each}
+              </ul>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <!-- What comes back afterwards, on a line of its own: never mixed with what is lost. -->
+      {#if note}<p class="note">{note}</p>{/if}
     </div>
-    {#if note}<p class="note faint">{note}</p>{/if}
     <div class="buttons">
       <button class="btn danger" onclick={onConfirm}>{confirm}</button>
       <button class="btn" data-autofocus onclick={onCancel}>{stay}</button>
@@ -90,8 +93,7 @@
     color: var(--text-dim);
   }
   .note {
-    margin: -6px 0 14px;
-    font-size: var(--fs-xs);
+    margin: 0 0 14px;
   }
   .buttons {
     display: flex;

@@ -456,6 +456,15 @@
     else void closeTab(id)
   }
 
+  /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text and images; "" for nothing. */
+  function recoverable(tab: TabState): string {
+    const parts: string[] = []
+    if (tab.draft.text.trim() || tab.draft.chips.length) parts.push(t('closeTab.what.text'))
+    const n = tab.attachments.length
+    if (n) parts.push(tn('closeTab.what.images', n, { names: tab.attachments.map((a, i) => a.name || `#${i + 1}`).join(', ') }))
+    return parts.length ? t('closeTab.recover', { what: parts.join(t('closeTab.what.and')) }) : ''
+  }
+
   async function closeTab(id: string, remember = true) {
     const i = tabs.findIndex((t) => t.id === id)
     if (i < 0) return
@@ -1097,8 +1106,9 @@
       {@const tab = closingTab}
       <ConfirmClose
         title={t('closeTab.title', { tab: tab.title })}
-        items={tab.closeRisks.map((r) => t(`closeTab.${r}`))}
-        note={t('closeTab.reopen')}
+        text={tab.closeRisks.some((r) => r !== 'draft') ? t('closeTab.losing') : ''}
+        items={tab.closeRisks.filter((r) => r !== 'draft').map((r) => t(`closeTab.${r}`))}
+        note={recoverable(tab)}
         confirm={t('close.quit')}
         stay={t('closeTab.stay')}
         onConfirm={() => {

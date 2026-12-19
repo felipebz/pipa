@@ -57,12 +57,17 @@ vi.mock('./lib/bridge', () => {
 })
 vi.mock('./lib/i18n.svelte', () => ({
   t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
-  tn: (key: string) => key,
+  tn: (key: string, _n: number, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
   has: () => false,
   i18n: { locale: 'en' },
   LOCALES: [{ id: 'en', name: 'English' }],
   setLocale: () => {},
   useSystemLocale: () => {},
+}))
+// Images decode without a canvas: what is pasted is attached as it is.
+vi.mock('./lib/images', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  prepareImage: async (f: File) => ({ ok: true, attachment: { mimeType: 'image/png', data: 'AAAA', name: f.name } }),
 }))
 
 import App from './App.svelte'
@@ -358,6 +363,68 @@ describe('a tab keeps where you were', () => {
     await settle()
     expect(input()?.value).toBe('summary')
     expect(count()).toBe('search.count {"i":2,"n":2}')
+  })
+
+  /** Opens the Ctrl+F bar on query, and steps to match i. */
+  async function searchAt(query: string, i: number) {
+    ;(document.querySelector('.scroller') as HTMLElement).focus()
+    ctrl('f')
+    await settle()
+    const input = document.querySelector<HTMLInputElement>('.search input')!
+    input.value = query
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await wait(350)
+    await settle()
+    for (let n = 0; n < 8 && !count()?.includes(`"i":${i},`); n++) {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await settle()
+    }
+    expect(count()).toBe(`search.count {"i":${i},"n":4}`)
+    return input
+  }
+  const count = () => document.querySelector('.search .count')?.textContent?.trim()
+  const FOUR = async () => [1, 2, 3, 4].map((n) => ({ role: 'user', content: `summary ${n}`, timestamp: n }))
+  /** Enter where the focus is, as the keyboard sends it. */
+  const enter = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+
+  test('the bar had the focus: back on the tab it has it again, and Enter goes on to the next match', async () => {
+    go.overrides.Messages = FOUR
+    go.overrides.RestoreTabs = async () => TWO
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    const input = await searchAt('summary', 2)
+    input.focus()
+    ctrl('2')
+    await settle()
+    ctrl('1')
+    await settle()
+    await wait(350)
+    await settle()
+    expect(document.activeElement).toBe(document.querySelector('.search input'))
+    enter()
+    await settle()
+    expect(count()).toBe('search.count {"i":3,"n":4}')
+  })
+
+  test('the composer had the focus: back on the tab it keeps it, and Enter leaves the bar alone', async () => {
+    go.overrides.Messages = FOUR
+    go.overrides.RestoreTabs = async () => TWO
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    await searchAt('summary', 2)
+    document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!.focus()
+    ctrl('2')
+    await settle()
+    ctrl('1')
+    await settle()
+    await wait(350)
+    await settle()
+    expect(document.activeElement).toBe(document.querySelector('textarea[data-composer]'))
+    enter()
+    await settle()
+    expect(count()).toBe('search.count {"i":2,"n":4}')
   })
 
   test('the sidebar keeps its filter when hidden and shown again', async () => {
@@ -805,7 +872,8 @@ describe('closing a tab', () => {
     type(ta, 'half a thought')
     ctrlW()
     await settle()
-    expect(confirmBox()?.textContent).toContain('closeTab.draft')
+    expect(confirmBox()?.textContent).toContain('closeTab.recover')
+    expect(confirmBox()?.textContent).not.toContain('closeTab.losing')
     ;[...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === 'close.quit')!.click()
     await settle()
     expect(closed).toEqual(['tab-1'])
@@ -817,6 +885,51 @@ describe('closing a tab', () => {
     // Its omp starts again on the same conversation, and the draft is back in the composer.
     expect(started.at(-1)).toEqual(['/a', '/s/a.jsonl', '', ''])
     expect(document.querySelector('textarea')!.value).toBe('half a thought')
+  })
+
+  /** Pastes an image into the composer. */
+  function pasteImage(ta: HTMLTextAreaElement, name: string) {
+    const file = new File(['png'], name, { type: 'image/png' })
+    const e = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'clipboardData', { value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] } })
+    ta.dispatchEvent(e)
+  }
+
+  test('a queue, a text and an image: what is lost and what Ctrl+Shift+T brings back on lines of their own; both come back', async () => {
+    const ta = await open()
+    go.emit.frames('tab-1', [{ type: 'queue_update', steering: [], followUp: ['later'] }])
+    type(ta, 'half a thought')
+    pasteImage(ta, 'shot.png')
+    await settle()
+    ctrlW()
+    await settle()
+    const box = confirmBox()!
+    // What is lost: the queue; the draft is not among it.
+    expect(box.querySelector('.text')?.textContent).toBe('closeTab.losing')
+    expect([...box.querySelectorAll('.list li')].map((l) => l.textContent)).toEqual(['closeTab.queue'])
+    // What comes back, apart: the text and the image, by name.
+    const note = box.querySelector('.note')!.textContent!
+    expect(note).toContain('closeTab.recover')
+    expect(note).toContain('closeTab.what.text')
+    expect(note).toContain('closeTab.what.images')
+    expect(note).toContain('shot.png')
+    ;[...box.querySelectorAll('button')].find((b) => b.textContent === 'close.quit')!.click()
+    await settle()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, cancelable: true }))
+    await settle()
+    expect(document.querySelector('textarea')!.value).toBe('half a thought')
+    expect(document.querySelector('.thumb img')?.getAttribute('alt')).toBe('shot.png')
+  })
+
+  test('only a queue: what is lost, and no word of bringing anything back', async () => {
+    await open()
+    go.emit.frames('tab-1', [{ type: 'queue_update', steering: ['now'], followUp: [] }])
+    await settle()
+    ctrlW()
+    await settle()
+    expect(confirmBox()?.textContent).toContain('closeTab.queue')
+    expect(confirmBox()?.querySelector('.note')).toBeNull()
+    expect(confirmBox()?.textContent).not.toContain('closeTab.recover')
   })
 
   test('the × of a tab with nothing at stake closes it at once', async () => {
