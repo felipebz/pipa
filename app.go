@@ -64,8 +64,10 @@ type OmpService struct {
 	indexes map[string]*fileindex.Index
 	// entryLogs holds what each tab has read of its session file (entries.go).
 	entryLogs map[string]*entryLog
-	nextID    atomic.Uint64
-	state     *persisted
+	// nested holds the repositories found under each tab's folder (changes.go).
+	nested nestedRepos
+	nextID atomic.Uint64
+	state  *persisted
 	// tabsFile keeps the open tabs for the next start (tabs.go).
 	tabsFile tabsFile
 	closing  closeGate
@@ -224,6 +226,7 @@ func (s *OmpService) CloseTab(id string) {
 	delete(s.indexes, id)
 	delete(s.entryLogs, id)
 	s.mu.Unlock()
+	s.nested.forget(id)
 	if tab != nil {
 		tab.Close()
 	}

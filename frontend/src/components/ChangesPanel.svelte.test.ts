@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 // FileDiff answers when the test says: each call waits for its file's diff.
@@ -8,9 +8,11 @@ const go = vi.hoisted(() => {
   /** each patch copied, as the files it holds */
   const copies: string[][] = []
   const svc = {
-    FileDiff: (_tab: string, path: string) => new Promise((resolve) => pending.set(path, resolve)),
+    FileDiff: vi.fn((_tab: string, _repo: string, path: string) => new Promise((resolve) => pending.set(path, resolve))),
     ExistingFiles: async () => [],
-    CopyPatch: async (_tab: string, paths: string[]) => void copies.push(paths),
+    CopyPatch: vi.fn(async (_tab: string, files: { repo: string; paths: string[] }[]) => void copies.push(files.flatMap((f) => f.paths))),
+    Changes: vi.fn(),
+    RevertFile: vi.fn(async () => {}),
   }
   return { pending, copies, svc }
 })
@@ -25,7 +27,9 @@ vi.mock('../lib/i18n.svelte', () => ({
 import ChangesPanel from './ChangesPanel.svelte'
 import type { TabState } from '../lib/tab.svelte'
 import { changesTab, type ChangesPanelTab } from '../lib/__fixtures__/changesTab'
-import type { ChangedFile } from '../lib/changes'
+import { nestedList, type ChangedFile, type ChangeList } from '../lib/changes'
+import { ChangeTracker } from '../lib/changes.svelte'
+import { newTranscript } from '../lib/transcript'
 
 const mountPanel = (tab: ChangesPanelTab) => mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
 
@@ -230,4 +234,131 @@ test('the count beside the title is what the patch copies; the legend says what 
   click(row('notes.md'))
   expect(origin()).toBeUndefined()
   expect(revertNote()).toBeUndefined()
+})
+
+describe('a folder of several repositories', () => {
+  const nested = (): ChangeList =>
+    nestedList(
+      {
+        repo: false,
+        root: '',
+        prefix: '',
+        files: [],
+        repos: [
+          { dir: 'tools/cli', root: '/w/tools/cli', branch: 'feature/x', files: [file('src/Main.kt')] },
+          { dir: 'site', root: '/w/site', branch: 'main', files: [] },
+          { dir: 'zpa', root: '/w/zpa', branch: 'main', files: [file('src/A.kt'), file('build.gradle.kts')] },
+        ],
+      },
+      '/w',
+    )
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.list .file')]
+  const row = (name: string) => rows().find((b) => b.querySelector('.fname')?.textContent === name)!
+  const sections = () =>
+    [...document.querySelectorAll<HTMLButtonElement>('.list .section')].map((s) => [s.querySelector('.sname')?.textContent, s.querySelector('.branch')?.textContent ?? '', s.querySelector('.count')?.textContent])
+  const headerCount = () => document.querySelector('.side header .small')?.textContent
+
+  test('lists a group per repository with changes, with its folder, branch and count, then the agent\'s edits outside them; a clean one is left out', async () => {
+    const status = nested()
+    const tab = $state(changesTab({ changes: { status, shown: status.files, agentFiles: new Map([['/w/notes.md', [{ kind: '+', num: '1', text: 'x' }]]]) } }))
+    app = mountPanel(tab)
+    flushSync()
+
+    expect(sections()).toEqual([
+      ['tools/cli', 'feature/x', '1'],
+      ['zpa', 'main', '2'],
+      ['changes.outside', '', '1'],
+    ])
+    // Folders read from the repository's top.
+    expect([...document.querySelectorAll('.list .dir')].map((d) => d.textContent)).toEqual(['src/', 'src/'])
+    expect(headerCount()).toBe('4')
+    expect(rows()).toHaveLength(4)
+
+    // Folded, a group keeps its header and hides its files.
+    const zpa = document.querySelectorAll<HTMLButtonElement>('.list .section')[1]
+    zpa.click()
+    flushSync()
+    expect(zpa.getAttribute('aria-expanded')).toBe('false')
+    expect(rows().map((r) => r.querySelector('.fname')?.textContent)).toEqual(['Main.kt', 'notes.md'])
+    zpa.click()
+    flushSync()
+
+    // A repository's file is read and copied through its own git.
+    row('A.kt').click()
+    await settle()
+    expect(go.svc.FileDiff).toHaveBeenLastCalledWith('tab-1', 'zpa', 'src/A.kt')
+    document.querySelector<HTMLButtonElement>('button[title="changes.copyAllHint"]')!.click()
+    await settle()
+    expect(go.svc.CopyPatch).toHaveBeenLastCalledWith('tab-1', [
+      { repo: 'tools/cli', paths: ['src/Main.kt'] },
+      { repo: 'zpa', paths: ['build.gradle.kts', 'src/A.kt'] },
+    ])
+
+    // The agent's edit outside them shows its own diff, with nothing to copy or revert.
+    row('notes.md').click()
+    await settle()
+    expect(document.querySelector('.view .diff')?.textContent).toContain('x')
+    expect(document.querySelector('.view button[aria-label="changes.revert"]')).toBeNull()
+    expect(document.querySelector('.view button[aria-label="changes.copyFilePatch"]')).toBeNull()
+  })
+
+  test('a repository of its own inside one is one entry, the folder, with nothing to diff, copy or revert', async () => {
+    const status = nestedList(
+      { repo: false, root: '', prefix: '', files: [], repos: [{ dir: 'atlas', root: '/w/atlas', branch: 'main', files: [file('AGENTS.md'), { ...file('readers/inner'), status: 'untracked', nested: true, added: 0, deleted: 0 }] }] },
+      '/w',
+    )
+    const tab = $state(changesTab({ changes: { status, shown: status.files } }))
+    app = mountPanel(tab)
+    flushSync()
+    const inner = row('inner/')
+    expect(inner.textContent).toContain('changes.innerRepo')
+    go.svc.FileDiff.mockClear()
+    inner.click()
+    await settle()
+    expect(go.svc.FileDiff).not.toHaveBeenCalled()
+    expect(document.querySelector('.view .body')?.textContent).toContain('changes.innerRepoNote')
+    expect(document.querySelector('.view button[aria-label="changes.revert"]')).toBeNull()
+    expect(document.querySelector('.view button[aria-label="changes.copyFilePatch"]')).toBeNull()
+    document.querySelector<HTMLButtonElement>('button[title="changes.copyAllHint"]')!.click()
+    await settle()
+    expect(go.svc.CopyPatch).toHaveBeenLastCalledWith('tab-1', [{ repo: 'atlas', paths: ['AGENTS.md'] }])
+  })
+
+  test('the header counts what the panel lists: git\'s files in the repositories, and the agent\'s edits outside them only', async () => {
+    const tr = newTranscript()
+    const edit = (id: string, path: string) => (tr.tools[id] = { id, name: 'write', args: { path, content: 'x\n' }, status: 'done', result: { details: { resolvedPath: path } } })
+    // Committed already: git shows nothing for it, nor does the panel.
+    edit('a', '/w/zpa/src/Old.kt')
+    edit('b', '/w/notes.md')
+    // omp's own places are not files.
+    edit('c', 'proc://bg_1/kill')
+    go.svc.Changes.mockResolvedValue({
+      repo: false,
+      root: '',
+      prefix: '',
+      files: [],
+      repos: [
+        { dir: 'zpa', root: '/w/zpa', branch: 'main', files: [file('src/A.kt')] },
+        { dir: 'site', root: '/w/site', branch: 'main', files: [] },
+      ],
+    })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [tr] })
+    await changes.read()
+    const tab = { ...changesTab(), changes } as unknown as ChangesPanelTab
+    app = mountPanel(tab)
+    flushSync()
+
+    expect(rows().map((r) => r.querySelector('.fname')?.textContent)).toEqual(['A.kt', 'notes.md'])
+    expect(changes.count).toBe(2)
+    expect(headerCount()).toBe('2')
+
+    // Reverting goes to the file's repository.
+    row('A.kt').click()
+    await settle()
+    document.querySelector<HTMLButtonElement>('.view button[aria-label="changes.revert"]')!.click()
+    flushSync()
+    ;[...document.querySelectorAll<HTMLButtonElement>('.confirm .btn')].find((b) => b.textContent === 'changes.revert')!.click()
+    await settle()
+    expect(go.svc.RevertFile).toHaveBeenCalledWith('tab-1', 'zpa', 'src/A.kt')
+  })
 })

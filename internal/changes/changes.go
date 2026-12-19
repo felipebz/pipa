@@ -48,6 +48,9 @@ type File struct {
 	// it is missing: a change of stamp between two reads means the file was
 	// written in between.
 	Stamp string `json:"stamp"`
+	// Nested: an untracked folder that is a git repository of its own, which
+	// git lists as one entry, not by its files; it has no diff here.
+	Nested bool `json:"nested,omitempty"`
 }
 
 // Diff is one file's diff against HEAD, in unified format.
@@ -96,14 +99,21 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 // Files lists the files that differ from the base, staged or not, untracked
 // ones included, sorted by path.
 func (r *Repo) Files(ctx context.Context) ([]File, error) {
-	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--untracked-files=all")
+	_, files, err := r.Status(ctx)
+	return files, err
+}
+
+// Status is the branch checked out (a short commit hash when detached) and
+// the files Files lists.
+func (r *Repo) Status(ctx context.Context) (string, []File, error) {
+	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all")
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	files := parseStatus(out)
+	branch, files := parseStatus(out)
 	counts, err := r.numstat(ctx)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	for i := range files {
 		f := &files[i]
@@ -112,7 +122,7 @@ func (r *Repo) Files(ctx context.Context) ([]File, error) {
 				f.Stamp = strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 			}
 		}
-		if f.Status == "untracked" {
+		if f.Status == "untracked" && !f.Nested {
 			f.Added, f.Binary = r.untrackedLines(f.Path)
 			continue
 		}
@@ -121,12 +131,13 @@ func (r *Repo) Files(ctx context.Context) ([]File, error) {
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	return files, nil
+	return branch, files, nil
 }
 
-// parseStatus reads `git status --porcelain=v2 -z`.
-func parseStatus(out []byte) []File {
+// parseStatus reads `git status --porcelain=v2 -z --branch`: the branch and the files.
+func parseStatus(out []byte) (string, []File) {
 	var files []File
+	var head, oid string
 	fields := bytes.Split(out, []byte{0})
 	for i := 0; i < len(fields); i++ {
 		rec := string(fields[i])
@@ -134,8 +145,19 @@ func parseStatus(out []byte) []File {
 			continue
 		}
 		switch rec[0] {
+		case '#':
+			if v, ok := strings.CutPrefix(rec, "# branch.head "); ok {
+				head = v
+			} else if v, ok := strings.CutPrefix(rec, "# branch.oid "); ok {
+				oid = v
+			}
 		case '?':
-			files = append(files, File{Path: rec[2:], Status: "untracked", Unstaged: true})
+			if p, ok := strings.CutSuffix(rec[2:], "/"); ok {
+				// With every untracked file listed, a folder is listed only when it is a repository.
+				files = append(files, File{Path: p, Status: "untracked", Unstaged: true, Nested: true})
+			} else {
+				files = append(files, File{Path: rec[2:], Status: "untracked", Unstaged: true})
+			}
 		case '1', 'u':
 			// 1 XY sub mH mI mW hH hI path; u XY sub m1 m2 m3 mW h1 h2 h3 path
 			n := 9
@@ -159,7 +181,13 @@ func parseStatus(out []byte) []File {
 			files = append(files, File{Path: parts[9], OldPath: string(fields[i]), Status: "renamed", Staged: xy[0] != '.', Unstaged: xy[1] != '.'})
 		}
 	}
-	return files
+	if head == "(detached)" {
+		head = ""
+		if oid != "(initial)" && len(oid) >= 7 {
+			head = oid[:7]
+		}
+	}
+	return head, files
 }
 
 // statusOf sums up a file's index and working-tree states (XY) against HEAD.
@@ -252,6 +280,9 @@ func (r *Repo) Diff(ctx context.Context, path string) (Diff, error) {
 	if file == nil {
 		return d, fmt.Errorf("%s has no changes", path)
 	}
+	if file.Nested {
+		return d, nestedErr(path)
+	}
 	if file.Status == "untracked" {
 		return untrackedDiff(d, abs)
 	}
@@ -323,8 +354,10 @@ func untrackedDiff(d Diff, abs string) (Diff, error) {
 // Patch is a patch of the given files' changes against the base, binary
 // ones included, that `git apply` takes: git's diff for tracked files (a
 // rename with its old path), a new-file diff for untracked ones. Every path
-// must be one Files lists.
-func (r *Repo) Patch(ctx context.Context, paths []string) (string, error) {
+// must be one Files lists. under, "" or a folder ending in "/", goes before
+// every path in the patch: it applies from the folder that holds the
+// repository as that folder.
+func (r *Repo) Patch(ctx context.Context, paths []string, under string) (string, error) {
 	files, err := r.Files(ctx)
 	if err != nil {
 		return "", err
@@ -343,6 +376,8 @@ func (r *Repo) Patch(ctx context.Context, paths []string) (string, error) {
 		switch {
 		case !ok:
 			return "", fmt.Errorf("%s has no changes", p)
+		case f.Nested:
+			return "", nestedErr(p)
 		case f.Status == "untracked":
 			untracked = append(untracked, p)
 		default:
@@ -353,8 +388,10 @@ func (r *Repo) Patch(ctx context.Context, paths []string) (string, error) {
 		}
 	}
 	var b strings.Builder
+	prefixes := []string{"--src-prefix=a/" + under, "--dst-prefix=b/" + under}
 	if len(tracked) > 0 {
-		args := append([]string{"diff", r.base, "--binary", "-M", "--no-ext-diff", "--no-color", "--"}, tracked...)
+		args := append(append([]string{"diff", r.base, "--binary", "-M", "--no-ext-diff", "--no-color"}, prefixes...), "--")
+		args = append(args, tracked...)
 		out, err := r.git(ctx, args...)
 		if err != nil {
 			return "", err
@@ -364,7 +401,7 @@ func (r *Repo) Patch(ctx context.Context, paths []string) (string, error) {
 	for _, p := range untracked {
 		// --no-index exits 1 when the files differ, which they always do here;
 		// git reads /dev/null as no file on every system.
-		out, err := r.git(ctx, "diff", "--no-index", "--binary", "--no-ext-diff", "--no-color", "--", "/dev/null", p)
+		out, err := r.git(ctx, append(append([]string{"diff", "--no-index", "--binary", "--no-ext-diff", "--no-color"}, prefixes...), "--", "/dev/null", p)...)
 		var exit *exec.ExitError
 		if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 			return "", err
@@ -390,6 +427,9 @@ func (r *Repo) Revert(ctx context.Context, path string, trash func(string) error
 		if f.Path != path {
 			continue
 		}
+		if f.Nested {
+			return nestedErr(path)
+		}
 		switch f.Status {
 		case "untracked":
 			return trash(abs)
@@ -408,6 +448,12 @@ func (r *Repo) Revert(ctx context.Context, path string, trash func(string) error
 		}
 	}
 	return fmt.Errorf("%s has no changes", path)
+}
+
+// nestedErr refuses a repository of its own inside this one: what changed in
+// it is not this repository's to show, copy or undo.
+func nestedErr(path string) error {
+	return fmt.Errorf("%s is a git repository of its own", path)
 }
 
 // Resolve turns a path relative to the root into an absolute one, refusing

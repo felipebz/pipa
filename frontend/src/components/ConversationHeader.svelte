@@ -44,7 +44,7 @@
    * approval mode) never leaves; the panels with something in them go last.
    */
   type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
-  const changesCount = $derived(tab.changes.status?.repo ? tab.changes.shown.length : tab.changes.touched.size)
+  const changesCount = $derived(tab.changes.count)
   const headOrder = $derived.by<HeadItem[]>(() => {
     const subs = tab.subagents.list.length
     const statuses = !!tab.usage.limit || Object.keys(tab.statuses).length > 0

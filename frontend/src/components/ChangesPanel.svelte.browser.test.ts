@@ -12,7 +12,7 @@ import '../style.css'
 
 vi.mock('../lib/bridge', () => ({
   svc: {
-    FileDiff: async (_tab: string, path: string) => ({ text: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n-old\n+new\n`, binary: false, tooLarge: false }),
+    FileDiff: async (_tab: string, _repo: string, path: string) => ({ text: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,1 +1,1 @@\n-old\n+new\n`, binary: false, tooLarge: false }),
     ExistingFiles: async () => [],
     CopyPatch: async () => {},
   },

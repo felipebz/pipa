@@ -1,8 +1,8 @@
 import { errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
 import { truncate } from './format'
-import { toolSummary } from './tools'
-import { READ_ONLY_TOOLS, changedSince, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { toolSummary, type DiffLine } from './tools'
+import { READ_ONLY_TOOLS, agentDiffs, changedSince, inRepo, nestedList, outsideRepos, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import type { Transcript } from './transcript'
 
 /** What the change tracker reads from its tab. */
@@ -15,6 +15,11 @@ export type ChangeDeps = {
   dormant: () => boolean
   /** the main agent's transcript and its subagents': where the edits and writes are */
   transcripts: () => Transcript[]
+}
+
+/** What the changes panel lists and the header's count says: the files git reports and the patch copies, and the agent's own edits outside git. */
+export function changeCount(c: Pick<ChangeTracker, 'shown' | 'during' | 'showDuring' | 'copyDuring' | 'agentFiles'>): number {
+  return c.shown.length + (c.showDuring && c.copyDuring ? c.during.length : 0) + (c.agentFiles?.size ?? 0)
 }
 
 /** What changed in the tab's git repository, and what of it is the agent's. */
@@ -58,6 +63,23 @@ export class ChangeTracker {
     return this.status?.repo ? repoPaths(abs, this.status, this.d.cwd) : abs
   })
 
+  /**
+   * The agent's own diffs (by absolute path) of what git does not tell: all
+   * of them outside a repository, those in no repository under a folder of
+   * several. null while git tells everything, or before the first read.
+   */
+  agentFiles = $derived.by<Map<string, DiffLine[]> | null>(() => {
+    const s = this.status
+    if (!s || (s.repo && !s.nested)) return null
+    const diffs = agentDiffs(this.d.transcripts(), this.d.cwd)
+    return s.nested ? outsideRepos(diffs, s.repos ?? [], this.d.cwd) : diffs
+  })
+
+  /** How many files the panel lists, as the header counts them. */
+  get count(): number {
+    return changeCount(this)
+  }
+
   /** The changed files the panel lists: with the filter on, those a tool call names or that changed while a tool ran. */
   get shown(): ChangedFile[] {
     const files = this.status?.files ?? []
@@ -98,6 +120,8 @@ export class ChangeTracker {
       // git missing or failing: the panel says so and works from the agent's edits.
       next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
     }
+    // Repositories under a folder that is not in one are listed as one.
+    if (!next?.repo && next?.repos?.length) next = nestedList(next, this.d.cwd)
     if (seq !== this.seq) return
     const before = this.status
     if (before?.repo && next.repo) {
@@ -151,8 +175,9 @@ export class ChangeTracker {
    */
   async revert(path: string): Promise<string | null> {
     if (this.d.working()) return t('changes.busy')
+    const f = inRepo(this.status?.files.find((x) => x.path === path) ?? { path })
     try {
-      await svc.RevertFile(this.d.id, path)
+      await svc.RevertFile(this.d.id, f.repo, f.path)
       return null
     } catch (e) {
       return t('changes.revertFailed', { path, error: errorText(e) })

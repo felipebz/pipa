@@ -244,7 +244,7 @@ func TestPatchApplies(t *testing.T) {
 	for _, f := range before {
 		paths = append(paths, f.Path)
 	}
-	patch, err := r.Patch(ctx, paths)
+	patch, err := r.Patch(ctx, paths, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,11 +275,49 @@ func TestPatchApplies(t *testing.T) {
 		t.Errorf("crlf.txt = %q", b)
 	}
 
-	if _, err := r.Patch(ctx, []string{"../x"}); err == nil {
+	if _, err := r.Patch(ctx, []string{"../x"}, ""); err == nil {
 		t.Error("a path outside the repository was accepted")
 	}
-	if _, err := r.Patch(ctx, []string{"unchanged.txt"}); err == nil {
+	if _, err := r.Patch(ctx, []string{"unchanged.txt"}, ""); err == nil {
 		t.Error("a file without changes was accepted")
+	}
+}
+
+// A patch made under a folder applies from the folder that holds the
+// repository, which need not be one: a workspace of several.
+func TestPatchUnderAFolderAppliesFromItsParent(t *testing.T) {
+	_, r := repo(t)
+	ctx := context.Background()
+	patch, err := r.Patch(ctx, []string{"keep.txt", "notes/não rastreado.md"}, "sub/repo/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(patch, "+++ b/sub/repo/keep.txt") || !strings.Contains(patch, "+++ b/sub/repo/notes/não rastreado.md") {
+		t.Fatalf("patch paths:\n%s", patch)
+	}
+	ws := t.TempDir()
+	write(t, ws, "sub/repo/keep.txt", "one\ntwo\nthree\n")
+	write(t, ws, "all.patch", patch)
+	gitT(t, ws, "apply", "all.patch")
+	if b, _ := os.ReadFile(filepath.Join(ws, "sub/repo/keep.txt")); string(b) != "one\n2\nthree\nfour\n" {
+		t.Errorf("keep.txt = %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "sub/repo/notes/não rastreado.md")); string(b) != "x\ny\nz" {
+		t.Errorf("new file = %q", b)
+	}
+}
+
+func TestStatusTellsTheBranch(t *testing.T) {
+	dir, r := repo(t)
+	ctx := context.Background()
+	gitT(t, dir, "switch", "-q", "-c", "feature/x")
+	branch, files, err := r.Status(ctx)
+	if err != nil || branch != "feature/x" || len(files) == 0 {
+		t.Fatalf("branch %q, %d files, %v", branch, len(files), err)
+	}
+	gitT(t, dir, "switch", "-q", "--detach")
+	if branch, _, _ := r.Status(ctx); len(branch) != 7 {
+		t.Errorf("detached: %q, want a short hash", branch)
 	}
 }
 
@@ -288,5 +326,44 @@ func TestGitUnavailableIsNotNoRepository(t *testing.T) {
 	_, err := Open(context.Background(), t.TempDir())
 	if err == nil || errors.Is(err, ErrNotRepo) {
 		t.Fatalf("got %v, want git's own error", err)
+	}
+}
+
+// An untracked folder that is a repository of its own: git lists the folder,
+// which is shown as one entry, refused for a diff, a patch or a revert.
+func TestARepositoryInsideIsOneEntry(t *testing.T) {
+	dir, r := repo(t)
+	ctx := context.Background()
+	inner := filepath.Join(dir, "readers", "inner")
+	if err := os.MkdirAll(inner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, inner, "init", "-q")
+	write(t, inner, "x.kt", "x\n")
+	files, err := r.Files(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *File
+	for i := range files {
+		if strings.HasPrefix(files[i].Path, "readers/") {
+			if got != nil {
+				t.Fatalf("listed twice: %+v", files)
+			}
+			got = &files[i]
+		}
+	}
+	if got == nil || got.Path != "readers/inner" || !got.Nested || got.Status != "untracked" || got.Added != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	if _, err := r.Diff(ctx, got.Path); err == nil {
+		t.Error("diff of a repository inside")
+	}
+	if _, err := r.Patch(ctx, []string{got.Path}, ""); err == nil {
+		t.Error("patch of a repository inside")
+	}
+	trashed := false
+	if err := r.Revert(ctx, got.Path, func(string) error { trashed = true; return nil }); err == nil || trashed {
+		t.Errorf("revert of a repository inside: %v, trashed %v", err, trashed)
 	}
 }

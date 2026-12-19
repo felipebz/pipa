@@ -3,7 +3,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { svc, errorText } from '../lib/bridge'
-  import { agentDiffs, counts, groupByFolder, parseUnified, type ChangedFile } from '../lib/changes'
+  import { counts, groupByFolder, inRepo, parseUnified, type ChangedFile, type FileGroup } from '../lib/changes'
   import { firstChange, highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
   import { openFile } from '../lib/open'
   import { langForPath } from '../lib/markdown'
@@ -13,49 +13,76 @@
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
   /**
-   * A row of the list: a file git reports, or, without git, one the agent
-   * changed. touched: a tool call of the agent names it; tool: what ran while
-   * it changed, "" for none; during: it changed during a reply while none of
-   * the agent's tools ran, which may have been someone else.
+   * A row of the list: a file git reports, or, outside git, one the agent
+   * changed (agent). touched: a tool call of the agent names it; tool: what
+   * ran while it changed, "" for none; during: it changed during a reply while
+   * none of the agent's tools ran, which may have been someone else.
    */
   interface Row extends ChangedFile {
     touched: boolean
     tool: string
     during: boolean
+    agent: boolean
   }
 
   const repo = $derived(!!tab.changes.status?.repo)
+  const nested = $derived(!!tab.changes.status?.nested)
   const cwd = $derived(tab.cwd.replace(/\\/g, '/').replace(/\/+$/, ''))
-  // Without git the cards are all there is: each file the agent changed, with their diffs added up.
-  const cardDiffs = $derived(repo || !tab.changes.status ? null : agentDiffs([tab.transcript, ...Object.values(tab.subagents.byId).map((s) => s.transcript)], tab.cwd))
-  const rows = $derived.by<Row[]>(() => {
-    if (cardDiffs) {
-      return [...cardDiffs].map(([abs, lines]) => ({
-        path: abs.startsWith(cwd + '/') ? abs.slice(cwd.length + 1) : abs,
-        status: 'modified',
-        staged: false,
-        unstaged: true,
-        binary: false,
-        stamp: '',
-        touched: true,
-        tool: '',
-        during: false,
-        ...counts(lines),
-      }))
-    }
-    return tab.changes.shown.map(row)
-  })
+  // Outside git the cards are all there is: each file the agent changed, with their diffs added up.
+  const cardDiffs = $derived(tab.changes.agentFiles)
+  const agentRows = $derived<Row[]>(
+    [...(cardDiffs ?? [])].map(([abs, lines]) => ({
+      path: abs.startsWith(cwd + '/') ? abs.slice(cwd.length + 1) : abs,
+      status: 'modified',
+      staged: false,
+      unstaged: true,
+      binary: false,
+      stamp: '',
+      touched: true,
+      tool: '',
+      during: false,
+      agent: true,
+      ...counts(lines),
+    })),
+  )
+  const gitRows = $derived(repo ? tab.changes.shown.map(row) : [])
+  const rows = $derived([...gitRows, ...agentRows])
   function row(f: ChangedFile): Row {
     const touched = tab.changes.touched.has(f.path)
     const tool = touched ? '' : (tab.changes.toolWritten.get(f.path) ?? '')
-    return { ...f, touched, tool, during: !touched && !tool && tab.changes.replyWritten.has(f.path) }
+    return { ...f, touched, tool, during: !touched && !tool && tab.changes.replyWritten.has(f.path), agent: false }
   }
-  const groups = $derived(groupByFolder(rows) as { dir: string; files: Row[] }[])
+  /**
+   * The list's sections: one per repository with files listed under a folder
+   * of several (its folder, branch and count, folders relative to it), then
+   * the agent's edits outside them; else one, unnamed.
+   */
+  interface Section {
+    key: string
+    repo?: { dir: string; branch: string; error?: string }
+    outside?: boolean
+    count: number
+    groups: FileGroup<Row>[]
+  }
+  const sections = $derived.by<Section[]>(() => {
+    if (!nested) return [{ key: '', count: rows.length, groups: groupByFolder(rows) }]
+    const out: Section[] = []
+    for (const r of tab.changes.status?.repos ?? []) {
+      const files = gitRows.filter((f) => f.repo === r.dir)
+      if (!files.length && !r.error) continue
+      const groups = groupByFolder(files).map((g) => ({ ...g, dir: g.dir === r.dir ? '' : g.dir.slice(r.dir.length + 1) }))
+      out.push({ key: `repo:${r.dir}`, repo: { dir: r.dir, branch: r.branch, error: r.error }, count: files.length, groups })
+    }
+    if (agentRows.length) out.push({ key: 'outside', outside: true, count: agentRows.length, groups: groupByFolder(agentRows) })
+    return out
+  })
+  /** the sections folded away, by key; all start open */
+  let folded = $state<Record<string, boolean>>({})
   /** with the filter on: the files that changed during a reply outside any tool, apart */
   const others = $derived(repo ? tab.changes.during.map(row) : [])
-  const otherGroups = $derived(groupByFolder(others) as { dir: string; files: Row[] }[])
-  /** what the list's patch copies: the files listed, and the others only when chosen */
-  const toCopy = $derived([...rows, ...(tab.changes.showDuring && tab.changes.copyDuring ? others : [])].map((r) => r.path))
+  const otherGroups = $derived(groupByFolder(others))
+  /** what the list's patch copies: the git files listed, and the others only when chosen; a repository inside one has no patch */
+  const toCopy = $derived([...gitRows, ...(tab.changes.showDuring && tab.changes.copyDuring ? others : [])].filter((r) => !r.nested))
 
   /** the file whose diff is open; the tab keeps it */
   let selected = $state<string | null>(untrack(() => tab.view.changesFile))
@@ -65,13 +92,13 @@
   const current = $derived(rows.find((r) => r.path === selected) ?? others.find((r) => r.path === selected))
   // The diff read last, with the file it is of: until the selected file's
   // arrives, the previous one is not shown under its name.
-  let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string } | null>(null)
+  let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string; nested?: boolean } | null>(null)
   const diff = $derived(loaded && loaded.path === selected ? loaded : null)
   const html = $derived(diff ? highlightDiff(diff.lines, langForPath(diff.path)) : [])
   let confirming = $state<string | null>(null)
   let reverting = $state(false)
   // Any file can be reverted: the confirmation sits over its diff, which is what decides, not who wrote it.
-  const canRevert = $derived(repo && !tab.working && !tab.blocked)
+  const canRevert = $derived(repo && !current?.agent && !current?.nested && !tab.working && !tab.blocked)
 
   // The diff follows the file and each new read of the repository; a file
   // that has no changes any more closes.
@@ -83,14 +110,19 @@
       selected = null
       return
     }
-    if (cardDiffs) {
+    if (current.nested) {
+      loaded = { path, lines: [], nested: true }
+      return
+    }
+    if (current.agent) {
       const abs = path.startsWith('/') || /^[A-Za-z]:\//.test(path) ? path : `${cwd}/${path}`
-      loaded = { path, lines: cardDiffs.get(abs) ?? [] }
+      loaded = { path, lines: cardDiffs?.get(abs) ?? [] }
       return
     }
     let stale = false
+    const f = inRepo(current)
     svc
-      .FileDiff(tab.id, path)
+      .FileDiff(tab.id, f.repo, f.path)
       .then((d) => {
         if (stale) return
         loaded = { path, lines: d.text ? parseUnified(d.text) : [], binary: d.binary, tooLarge: d.tooLarge, crlf: d.text.includes('\r\n') }
@@ -105,7 +137,7 @@
   }
 
   function openInEditor(path: string, line: number | undefined, e: MouseEvent) {
-    openFile(repo ? tab.changes.status!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
+    openFile(repo && !current?.agent ? tab.changes.status!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
   }
 
   /** what failed last, shown in the panel by what it was about; cleared by the next try */
@@ -114,14 +146,23 @@
   let copied = $state<string | null>(null)
 
   /** Copies a patch of these files, for `git apply`; the list's are what it shows. Says so once it is on the clipboard. */
-  async function copyPatch(paths: string[], key: string) {
+  async function copyPatch(files: ChangedFile[], key: string) {
     failed = null
+    const byRepo = new Map<string, string[]>()
+    for (const f of files.map(inRepo)) {
+      const paths = byRepo.get(f.repo)
+      if (paths) paths.push(f.path)
+      else byRepo.set(f.repo, [f.path])
+    }
     try {
-      await svc.CopyPatch(tab.id, paths)
+      await svc.CopyPatch(
+        tab.id,
+        [...byRepo].map(([repo, paths]) => ({ repo, paths })),
+      )
       copied = key
       setTimeout(() => copied === key && (copied = null), 1500)
     } catch (e) {
-      failed = { path: key === 'file' ? paths[0] : null, text: t('changes.patchFailed', { error: errorText(e) }) }
+      failed = { path: key === 'file' ? files[0].path : null, text: t('changes.patchFailed', { error: errorText(e) }) }
     }
   }
 
@@ -175,7 +216,7 @@
   <div class="side">
     <header use:fit={(v) => (sideTight = v)}>
       <span class="ttl">{t('changes.title')}</span>
-      {#if toCopy.length}<span class="faint small">{toCopy.length}</span>{/if}
+      {#if tab.changes.count}<span class="faint small">{tab.changes.count}</span>{/if}
       <span class="spacer"></span>
       {#if repo && toCopy.length}
         <button class="btn ghost small" class:icon={sideTight} onclick={() => copyPatch(toCopy, 'list')} title={hint(sideTight, listLabel, t('changes.copyAllHint'))} aria-label={listLabel}>
@@ -212,7 +253,7 @@
     <div class="list">
       {#if !tab.changes.status}
         <p class="empty faint">{t('changes.loading')}</p>
-      {:else if !rows.length}
+      {:else if !sections.some((s) => s.count || s.repo?.error)}
         <p class="empty faint">
           {repo && tab.changes.touchedOnly && tab.changes.status.files.length ? tn('changes.noneTouched', tab.changes.status.files.length) : t('changes.none')}
         </p>
@@ -220,12 +261,14 @@
       {#snippet fileRow(f: Row)}
         <button class="file" class:on={f.path === selected} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
           <span class="st {f.status}" title={t(`changes.status.${f.status}`)}>{STATUS[f.status]}</span>
-          <span class="fname mono ellipsis" class:gone={f.status === 'deleted'}>{name(f.path)}</span>
+          <span class="fname mono ellipsis" class:gone={f.status === 'deleted'}>{name(f.path)}{f.nested ? '/' : ''}</span>
           {#if f.during}<span class="during" title={t('changes.during')}>◌</span>
           {:else if f.tool}<span class="by-tool" title={t('changes.byTool', { tool: f.tool })}>◐</span>
-          {:else if f.touched && repo}<span class="agent" title={t('changes.touched')}>●</span>{/if}
+          {:else if f.touched && repo && !f.agent}<span class="agent" title={t('changes.touched')}>●</span>{/if}
           <span class="spacer"></span>
-          {#if f.binary}
+          {#if f.nested}
+            <span class="faint small" title={t('changes.innerRepoNote')}>{t('changes.innerRepo')}</span>
+          {:else if f.binary}
             <span class="faint small">{t('changes.binary')}</span>
           {:else}
             {#if f.added}<span class="plus mono small">+{f.added}</span>{/if}
@@ -233,9 +276,38 @@
           {/if}
         </button>
       {/snippet}
-      {#each groups as g (g.dir)}
-        {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
-        {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
+      {#each sections as s (s.key)}
+        {#if s.repo || s.outside}
+          <div class="group" class:outside={s.outside}>
+            <button
+              class="section"
+              aria-expanded={!folded[s.key]}
+              onclick={() => (folded[s.key] = !folded[s.key])}
+              title={s.repo ? (s.repo.branch ? `${s.repo.dir} · ${s.repo.branch}` : s.repo.dir) : t('changes.outsideHint')}
+            >
+              <span class="chev">{folded[s.key] ? '▸' : '▾'}</span>
+              <span class="kind"><Icon name={s.repo ? 'branch' : 'file'} size={13} /></span>
+              <span class="sname ellipsis" class:mono={!!s.repo}>{s.repo ? s.repo.dir : t('changes.outside')}</span>
+              {#if s.repo?.branch}<span class="branch mono small ellipsis">{s.repo.branch}</span>{/if}
+              <span class="spacer"></span>
+              {#if s.count}<span class="count small">{s.count}</span>{/if}
+            </button>
+            {#if !folded[s.key]}
+              <div class="group-body">
+                {#if s.repo?.error}<p class="note err small" role="alert">{t('changes.repoError', { error: s.repo.error })}</p>{/if}
+                {#each s.groups as g (g.dir)}
+                  {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
+                  {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {:else}
+          {#each s.groups as g (g.dir)}
+            {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
+            {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
+          {/each}
+        {/if}
       {/each}
       {#if others.length}
         <button class="link others small" aria-expanded={tab.changes.showDuring} onclick={() => (tab.changes.showDuring = !tab.changes.showDuring)} title={t('changes.during')}>
@@ -271,7 +343,7 @@
               onclick={(e) => openInEditor(current.path, diff ? firstChange(diff.lines) : undefined, e)}
               title={`${current.path}\n${t('changes.openHint')}`}
               aria-label={current.path}
-              disabled={current.status === 'deleted'}
+              disabled={current.status === 'deleted' || current.nested}
             >
               {#if folder(current.path)}<span class="folder" bind:this={dirEl}>{folder(current.path)}/</span>{/if}<span class="base" bind:this={baseEl}>{name(current.path)}</span>
             </button>
@@ -280,8 +352,8 @@
               {#if origin}<span class="origin faint small" title={originHint}>{origin}</span>{/if}
             {/if}
             <span class="spacer"></span>
-            {#if repo}
-              <button class="btn ghost small" class:icon={viewTight} onclick={() => copyPatch([current.path], 'file')} title={hint(viewTight, fileLabel, t('changes.copyHint'))} aria-label={fileLabel}>
+            {#if repo && !current.agent && !current.nested}
+              <button class="btn ghost small" class:icon={viewTight} onclick={() => copyPatch([current], 'file')} title={hint(viewTight, fileLabel, t('changes.copyHint'))} aria-label={fileLabel}>
                 {#if viewTight}<Icon name={copied === 'file' ? 'check' : 'copy'} size={14} />{:else}{fileLabel}{/if}
               </button>
               <button
@@ -323,6 +395,8 @@
           <p class="empty faint loading">{t('changes.loading')}</p>
         {:else if diff.error}
           <p class="empty err">{diff.error}</p>
+        {:else if diff.nested}
+          <p class="empty faint">{t('changes.innerRepoNote')}</p>
         {:else if diff.binary}
           <p class="empty faint">{t('changes.binaryNote')}</p>
         {:else if diff.tooLarge}
@@ -527,6 +601,61 @@
   .dir {
     font-size: var(--fs-xs);
     padding: 8px 8px 2px;
+  }
+  .group {
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+  .section {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+    padding: 6px 8px;
+    background: var(--bg-elev2);
+    font-weight: 600;
+  }
+  .section[aria-expanded='true'] {
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .section:hover {
+    background: var(--bg-hover);
+  }
+  .chev {
+    width: 10px;
+    flex: none;
+    font-size: var(--fs-xs);
+    color: var(--text-dim);
+  }
+  .kind {
+    display: inline-flex;
+    flex: none;
+    color: var(--accent-2);
+  }
+  .outside .kind {
+    color: var(--text-dim);
+  }
+  .sname {
+    font-size: var(--fs-sm);
+    min-width: 0;
+  }
+  .branch {
+    font-weight: 400;
+    min-width: 0;
+    flex: 0 1 auto;
+    color: var(--text-dim);
+  }
+  .count {
+    flex: none;
+    font-weight: 400;
+    color: var(--text-dim);
+  }
+  .group-body {
+    padding: 2px 0 4px;
   }
   .file {
     display: flex;

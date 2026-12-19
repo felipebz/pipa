@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { agentDiffs, groupByFolder, parseUnified, repoPaths, touchedPaths, type ChangedFile } from './changes'
+import { agentDiffs, groupByFolder, inRepo, nestedList, outsideRepos, parseUnified, repoPaths, touchedPaths, type ChangedFile } from './changes'
 import { applyEvent, fromHistory, newTranscript, type Transcript } from './transcript'
 import { history, recording, sessionMessages } from './__fixtures__/recordings'
 
@@ -150,5 +150,52 @@ describe('changes', () => {
       '/work/proj/frontend/src/components/ApprovalMenu.svelte',
     ])
     for (const lines of diffs.values()) expect(lines.filter((l) => l.kind !== '@').map((l) => l.kind + l.text)).toEqual(['-  old', '+  // changed'])
+  })
+})
+
+describe('a folder of several repositories', () => {
+  it('lists their files as one, by path from the folder, each with its repository', () => {
+    const list = nestedList(
+      {
+        repo: false,
+        root: '',
+        prefix: '',
+        files: [],
+        repos: [
+          { dir: 'zpa', root: '/w/zpa', branch: 'main', files: [file('b.kt'), file('new.kt', { status: 'renamed', oldPath: 'old.kt' })] },
+          { dir: 'a/cli', root: '/w/a/cli', branch: 'dev', files: [file('x.kt')] },
+        ],
+      },
+      '/w',
+    )
+    expect(list).toMatchObject({ repo: true, nested: true, root: '/w', prefix: '' })
+    expect(list.files.map((f) => [f.path, f.repo, f.oldPath])).toEqual([
+      ['a/cli/x.kt', 'a/cli', undefined],
+      ['zpa/b.kt', 'zpa', undefined],
+      ['zpa/new.kt', 'zpa', 'zpa/old.kt'],
+    ])
+    expect(inRepo(list.files[2])).toEqual({ repo: 'zpa', path: 'new.kt' })
+    expect(inRepo(file('top.go'))).toEqual({ repo: '', path: 'top.go' })
+  })
+
+  it('leave to git the agent\'s edits inside them, through the folder or their real root, Windows paths without case', () => {
+    const diffs = new Map([
+      ['C:/W/Zpa/a.kt', []],
+      ['C:/real/cli/b.kt', []],
+      ['C:/w/zpa-notes.md', []],
+      ['C:/w/notes.md', []],
+    ])
+    const repos = [
+      { dir: 'zpa', root: 'C:\\w\\zpa', branch: 'main', files: [] },
+      { dir: 'cli', root: 'C:\\real\\cli', branch: 'main', files: [] },
+    ]
+    expect([...outsideRepos(diffs, repos, 'C:\\w').keys()]).toEqual(['C:/w/zpa-notes.md', 'C:/w/notes.md'])
+  })
+
+  it('do not take omp\'s own places for files', () => {
+    const tr = run('write', { path: 'local://plan.md', content: 'x' })
+    tr.tools.y = { id: 'y', name: 'write', args: { path: 'proc://bg_1/kill' }, status: 'done', result: { details: { proc: true } } }
+    expect(touchedPaths([tr], '/w').size).toBe(0)
+    expect(agentDiffs([tr], '/w').size).toBe(0)
   })
 })
