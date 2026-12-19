@@ -46,6 +46,7 @@ const ptBR: Record<Key, string> = {
   'tree.summarizing': 'Resumindo o caminho deixado…',
   'tree.cancel': 'Cancelar',
   'tree.empty': 'Nada aqui ainda.',
+  'tree.failed': 'Não foi possível ler a árvore: {error}',
   'tree.user': 'Você',
   'tree.assistant': 'omp',
   'tree.summary': 'Resumo',

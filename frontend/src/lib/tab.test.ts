@@ -439,6 +439,20 @@ describe('subagents', () => {
   })
 })
 
+describe('session entries', () => {
+  test('entries that cannot be read say why, until a read succeeds', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    vi.mocked(svc.Entries).mockRejectedValueOnce(new Error('RPC response exceeded the transport limit'))
+    await tab.loadEntries(true)
+    expect(tab.entries).toEqual([])
+    expect(tab.entriesError).toBe('RPC response exceeded the transport limit')
+    vi.mocked(svc.Entries).mockResolvedValueOnce({ entries: [{ id: 'u1', type: 'message', time: '', role: 'user', text: 'hi' }], leafId: 'u1' } as never)
+    await tab.loadEntries(true)
+    expect(tab.entries.map((e) => e.id)).toEqual(['u1'])
+    expect(tab.entriesError).toBe('')
+  })
+})
+
 describe('queue and abort', () => {
   test('a follow-up queued mid-reply goes back to the editor on abort', async () => {
     let queued: unknown

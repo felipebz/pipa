@@ -62,8 +62,10 @@ type OmpService struct {
 	tabs map[string]*agent.Tab
 	// indexes holds each tab's folder listing for @ mentions.
 	indexes map[string]*fileindex.Index
-	nextID  atomic.Uint64
-	state   *persisted
+	// entryLogs holds what each tab has read of its session file (entries.go).
+	entryLogs map[string]*entryLog
+	nextID    atomic.Uint64
+	state     *persisted
 	// tabsFile keeps the open tabs for the next start (tabs.go).
 	tabsFile tabsFile
 	closing  closeGate
@@ -85,11 +87,12 @@ type OmpService struct {
 
 func NewOmpService() *OmpService {
 	s := &OmpService{
-		tabs:     map[string]*agent.Tab{},
-		indexes:  map[string]*fileindex.Index{},
-		state:    loadPersisted(),
-		sessions: agent.NewSessionIndex(),
-		overlay:  writeOverlay(),
+		tabs:      map[string]*agent.Tab{},
+		indexes:   map[string]*fileindex.Index{},
+		entryLogs: map[string]*entryLog{},
+		state:     loadPersisted(),
+		sessions:  agent.NewSessionIndex(),
+		overlay:   writeOverlay(),
 	}
 	if s.state.path != "" {
 		s.tabsFile.path = filepath.Join(filepath.Dir(s.state.path), "tabs.json")
@@ -219,6 +222,7 @@ func (s *OmpService) CloseTab(id string) {
 	tab := s.tabs[id]
 	delete(s.tabs, id)
 	delete(s.indexes, id)
+	delete(s.entryLogs, id)
 	s.mu.Unlock()
 	if tab != nil {
 		tab.Close()

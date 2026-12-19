@@ -1,9 +1,17 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -69,113 +77,288 @@ type SessionEntries struct {
 }
 
 // Entries returns a tab's session entries, all of them or those after since.
+//
+// get_entries sends every entry whole, each message's content included, in one
+// response, and a long session passes omp's transport limit (64 MiB): the call
+// fails. So the entries come from the session file, read whole once and then
+// from where the last read stopped; get_entries only adds those omp has not
+// written yet, and the leaf, which the file does not say.
 func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
 	tab, err := s.tab(id)
 	if err != nil {
 		return SessionEntries{}, err
 	}
-	var params any
-	if since != "" {
-		params = map[string]any{"since": since}
+	ctx := context.Background()
+	// The session the tab holds now: a new, switched or forked one changes it.
+	if _, err := tab.Call(ctx, "get_state", nil); err != nil {
+		return SessionEntries{}, err
 	}
-	raw, err := tab.Call(context.Background(), "get_entries", params)
+	s.mu.Lock()
+	l := s.entryLogs[id]
+	if l == nil {
+		l = &entryLog{}
+		s.entryLogs[id] = l
+	}
+	s.mu.Unlock()
+	all, err := l.read(tab.SessionFile(), func(after string) (json.RawMessage, error) {
+		var params any
+		if after != "" {
+			params = map[string]any{"since": after}
+		}
+		return tab.Call(ctx, "get_entries", params)
+	})
+	if err != nil || since == "" {
+		return all, err
+	}
+	for i := len(all.Entries) - 1; i >= 0; i-- {
+		if all.Entries[i].ID == since {
+			return SessionEntries{Entries: all.Entries[i+1:], LeafID: all.LeafID}, nil
+		}
+	}
+	return SessionEntries{}, fmt.Errorf("unknown entries cursor: %s (unknown_since)", since)
+}
+
+// entryLog is what a tab has read of its session file. omp only appends to
+// it, or rewrites it whole into a new file it renames over the old one.
+type entryLog struct {
+	mu      sync.Mutex
+	file    string
+	info    os.FileInfo
+	offset  int64
+	end     []byte // the last bytes read: a file rewritten since no longer has them there
+	entries []EntrySummary
+}
+
+const (
+	entryLogEnd  = 256
+	entryTextMax = 160
+)
+
+// read returns the session's entries: the file's, then those get_entries
+// gives after the file's last one, with the leaf.
+func (l *entryLog) read(file string, getEntries func(after string) (json.RawMessage, error)) (SessionEntries, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if file != l.file {
+		l.file = file
+		l.forget()
+	}
+	if file != "" {
+		if err := l.readFile(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return SessionEntries{}, err
+		}
+	}
+	last := ""
+	if n := len(l.entries); n > 0 {
+		last = l.entries[n-1].ID
+	}
+	raw, err := getEntries(last)
+	if err != nil && last != "" && strings.Contains(err.Error(), "(unknown_since)") {
+		// omp does not hold the file's last entry (it dropped it loading the
+		// session and has not written that yet): its own entries, then.
+		if raw, err = getEntries(""); err == nil {
+			return trimEntries(raw)
+		}
+	}
 	if err != nil {
 		return SessionEntries{}, err
 	}
-	return trimEntries(raw)
+	tail, err := trimEntries(raw)
+	if err != nil {
+		return SessionEntries{}, err
+	}
+	entries := l.entries
+	if len(tail.Entries) > 0 {
+		entries = append(l.entries[:len(l.entries):len(l.entries)], tail.Entries...)
+	}
+	return SessionEntries{Entries: entries, LeafID: tail.LeafID}, nil
 }
 
-const entryTextMax = 160
+// readFile reads the entries added to the file since the last read, or the
+// whole file when it is not the one read last. A last line omp is still
+// writing waits for the next read.
+func (l *entryLog) readFile() error {
+	f, err := os.Open(l.file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if l.info == nil || !os.SameFile(l.info, info) || info.Size() < l.offset || !l.stillEnds(f) {
+		l.forget()
+	}
+	l.info = info
+	if info.Size() == l.offset {
+		return nil
+	}
+	if _, err := f.Seek(l.offset, io.SeekStart); err != nil {
+		return err
+	}
+	r := bufio.NewReaderSize(f, 256<<10)
+	var long []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = append(long, chunk...)
+			continue
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		line := chunk
+		if len(long) > 0 {
+			long = append(long, chunk...)
+			line = long
+		}
+		l.offset += int64(len(line))
+		l.end = append(l.end[:0], line[max(0, len(line)-entryLogEnd):]...)
+		// A header, the title slot or a broken line is no entry of the tree.
+		if s, ok := summarize(line); ok && s.ID != "" && s.Type != "session" {
+			l.entries = append(l.entries, s)
+		}
+		long = long[:0]
+	}
+}
+
+// stillEnds reports whether the file still holds, where the last read
+// stopped, the bytes that read ended with.
+func (l *entryLog) stillEnds(f *os.File) bool {
+	if len(l.end) == 0 {
+		return l.offset == 0
+	}
+	got := make([]byte, len(l.end))
+	_, err := f.ReadAt(got, l.offset-int64(len(l.end)))
+	return err == nil && bytes.Equal(got, l.end)
+}
+
+// forget drops what was read, for the file to be read whole again.
+func (l *entryLog) forget() {
+	l.info, l.offset, l.end, l.entries = nil, 0, nil, nil
+}
+
+// rawEntry is a session entry as omp writes it and get_entries sends it, but
+// the message's content, the bulk of a session.
+type rawEntry struct {
+	ID        string  `json:"id"`
+	ParentID  *string `json:"parentId"`
+	Type      string  `json:"type"`
+	Timestamp string  `json:"timestamp"`
+	Message   struct {
+		Role        string          `json:"role"`
+		Timestamp   int64           `json:"timestamp"`
+		Attribution string          `json:"attribution"`
+		RichText    json.RawMessage `json:"richText"`
+	} `json:"message"`
+	Summary     string          `json:"summary"`
+	Content     json.RawMessage `json:"content"`
+	TargetID    string          `json:"targetId"`
+	Label       *string         `json:"label"`
+	CustomType  string          `json:"customType"`
+	Attribution string          `json:"attribution"`
+	Data        json.RawMessage `json:"data"`
+	Mode        string          `json:"mode"`
+}
 
 func trimEntries(raw json.RawMessage) (SessionEntries, error) {
 	var in struct {
-		Entries []struct {
-			ID          string          `json:"id"`
-			ParentID    *string         `json:"parentId"`
-			Type        string          `json:"type"`
-			Timestamp   string          `json:"timestamp"`
-			Message     json.RawMessage `json:"message"`
-			Summary     string          `json:"summary"`
-			Content     json.RawMessage `json:"content"`
-			TargetID    string          `json:"targetId"`
-			Label       *string         `json:"label"`
-			CustomType  string          `json:"customType"`
-			Attribution string          `json:"attribution"`
-			Data        json.RawMessage `json:"data"`
-			Mode        string          `json:"mode"`
-		} `json:"entries"`
-		LeafID string `json:"leafId"`
+		Entries []json.RawMessage `json:"entries"`
+		LeafID  string            `json:"leafId"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return SessionEntries{}, err
 	}
 	out := SessionEntries{Entries: make([]EntrySummary, 0, len(in.Entries)), LeafID: in.LeafID}
 	for _, e := range in.Entries {
-		s := EntrySummary{ID: e.ID, Type: e.Type, Time: e.Timestamp}
-		if e.ParentID != nil {
-			s.ParentID = *e.ParentID
+		if s, ok := summarize(e); ok {
+			out.Entries = append(out.Entries, s)
 		}
-		switch e.Type {
-		case "message":
-			var m struct {
-				Role        string          `json:"role"`
-				Timestamp   int64           `json:"timestamp"`
-				Attribution string          `json:"attribution"`
-				Content     json.RawMessage `json:"content"`
-				RichText    json.RawMessage `json:"richText"`
-			}
-			if json.Unmarshal(e.Message, &m) == nil {
-				s.Role, s.MsgTime, s.Attribution = m.Role, m.Timestamp, m.Attribution
-				var text string
-				text, s.Images = contentText(m.Content)
-				if m.Role == "user" {
-					text = agent.MentionNames(text, m.RichText)
-				}
-				s.Text = clip(text)
-			}
-		case "branch_summary", "compaction":
-			s.Text = clip(e.Summary)
-		case "custom_message":
-			var text string
-			text, s.Images = contentText(e.Content)
-			s.Text = clip(text)
-			s.Role, s.CustomType, s.Attribution = "custom", e.CustomType, e.Attribution
-			if t, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
-				s.MsgTime = t.UnixMilli()
-			}
-		case "label":
-			s.TargetID, s.Label = e.TargetID, e.Label
-		case "mode_change":
-			s.Mode = e.Mode
-			var d struct {
-				Goal *GoalRecord `json:"goal"`
-			}
-			if json.Unmarshal(e.Data, &d) == nil && d.Goal != nil && d.Goal.Objective != "" {
-				s.Goal = d.Goal
-			}
-		case "custom":
-			switch e.CustomType {
-			case "shake-delta-v1":
-				var d struct {
-					Marker *ShakeMark `json:"marker"`
-					Anchor struct {
-						EntryID string `json:"entryId"`
-					} `json:"anchor"`
-				}
-				if json.Unmarshal(e.Data, &d) == nil && d.Marker != nil {
-					s.Mark, s.Anchor = d.Marker, d.Anchor.EntryID
-				}
-			case "goal-completed":
-				var g GoalRecord
-				if json.Unmarshal(e.Data, &g) == nil && g.Objective != "" {
-					g.Status = "complete"
-					s.Goal = &g
-				}
-			}
-		}
-		out.Entries = append(out.Entries, s)
 	}
 	return out, nil
+}
+
+// summarize cuts an entry to its EntrySummary; false for what is no JSON object.
+func summarize(raw []byte) (EntrySummary, bool) {
+	var e rawEntry
+	if err := json.Unmarshal(raw, &e); err != nil {
+		// A field of another type than expected leaves the others read.
+		var mismatch *json.UnmarshalTypeError
+		if !errors.As(err, &mismatch) {
+			return EntrySummary{}, false
+		}
+	}
+	s := EntrySummary{ID: e.ID, Type: e.Type, Time: e.Timestamp}
+	if e.ParentID != nil {
+		s.ParentID = *e.ParentID
+	}
+	switch e.Type {
+	case "message":
+		m := e.Message
+		s.Role, s.MsgTime, s.Attribution = m.Role, m.Timestamp, m.Attribution
+		// A tool's result is no point of the tree, and most of a session's bytes.
+		if m.Role == "toolResult" {
+			break
+		}
+		var c struct {
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(raw, &c) != nil {
+			break
+		}
+		var text string
+		text, s.Images = contentText(c.Message.Content)
+		if m.Role == "user" {
+			text = agent.MentionNames(text, m.RichText)
+		}
+		s.Text = clip(text)
+	case "branch_summary", "compaction":
+		s.Text = clip(e.Summary)
+	case "custom_message":
+		var text string
+		text, s.Images = contentText(e.Content)
+		s.Text = clip(text)
+		s.Role, s.CustomType, s.Attribution = "custom", e.CustomType, e.Attribution
+		if t, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
+			s.MsgTime = t.UnixMilli()
+		}
+	case "label":
+		s.TargetID, s.Label = e.TargetID, e.Label
+	case "mode_change":
+		s.Mode = e.Mode
+		var d struct {
+			Goal *GoalRecord `json:"goal"`
+		}
+		if json.Unmarshal(e.Data, &d) == nil && d.Goal != nil && d.Goal.Objective != "" {
+			s.Goal = d.Goal
+		}
+	case "custom":
+		switch e.CustomType {
+		case "shake-delta-v1":
+			var d struct {
+				Marker *ShakeMark `json:"marker"`
+				Anchor struct {
+					EntryID string `json:"entryId"`
+				} `json:"anchor"`
+			}
+			if json.Unmarshal(e.Data, &d) == nil && d.Marker != nil {
+				s.Mark, s.Anchor = d.Marker, d.Anchor.EntryID
+			}
+		case "goal-completed":
+			var g GoalRecord
+			if json.Unmarshal(e.Data, &g) == nil && g.Objective != "" {
+				g.Status = "complete"
+				s.Goal = &g
+			}
+		}
+	}
+	return s, true
 }
 
 // contentText returns a content's text and how many images it has.

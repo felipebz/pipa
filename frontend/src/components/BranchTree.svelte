@@ -57,7 +57,7 @@
           {#if r.leaf}<span class="cur">{t('tree.current')}</span>{/if}
         </button>
       {/each}
-      {#if rows.length === 0}<div class="faint none">{t('tree.empty')}</div>{/if}
+      {#if rows.length === 0}<div class="faint none">{tab.entriesError ? t('tree.failed', { error: tab.entriesError }) : t('tree.empty')}</div>{/if}
     </div>
     <div class="foot">
       {#if tab.moving === 'summarizing'}

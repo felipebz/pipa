@@ -171,6 +171,8 @@ export class TabState {
   /** the session's entries (every branch) and its leaf, for edits, retries and branch switches */
   entries = $state.raw<Entry[]>([])
   leafId = $state('')
+  /** why the entries could not be read, until they are */
+  entriesError = $state('')
   tree = $derived(new SessionTree(this.entries, this.leafId))
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
@@ -399,10 +401,14 @@ export class TabState {
           const r = await svc.Entries(this.id, since)
           this.entries = since ? [...this.entries, ...(r?.entries ?? [])] : (r?.entries ?? [])
           this.leafId = r?.leafId ?? ''
+          this.entriesError = ''
           return
         } catch (e) {
+          if (!since || failureCode(e) !== 'unknown_since') {
+            this.entriesError = errorText(e)
+            return
+          }
           // Another session took the tab's place (new or switched session): read it whole.
-          if (!since || failureCode(e) !== 'unknown_since') return
           since = ''
         }
       }

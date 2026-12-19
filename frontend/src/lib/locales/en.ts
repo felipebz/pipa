@@ -52,6 +52,7 @@ const en = {
   'tree.summarizing': 'Summarizing the path left behind…',
   'tree.cancel': 'Cancel',
   'tree.empty': 'Nothing here yet.',
+  'tree.failed': 'Could not read the tree: {error}',
   'tree.user': 'You',
   'tree.assistant': 'omp',
   'tree.summary': 'Summary',

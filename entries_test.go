@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -86,5 +89,123 @@ func TestTrimEntriesBtwInject(t *testing.T) {
 	want := EntrySummary{ID: "c1", ParentID: "a1", Type: "custom_message", Time: "2026-01-01T00:00:12.345Z", Role: "custom", MsgTime: 1767225612345, Attribution: "user", CustomType: "btw-inject", Text: "Pause and check the tests", Images: 1}
 	if len(got.Entries) != 1 || !reflect.DeepEqual(got.Entries[0], want) {
 		t.Errorf("got %+v", got.Entries)
+	}
+}
+
+// fakeEntries stands for get_entries: omp's entries, which may run past the
+// file's, and the leaf. It records each since it is asked.
+type fakeEntries struct {
+	entries []string // the raw entries, in order
+	leaf    string
+	asked   []string
+}
+
+func (f *fakeEntries) get(after string) (json.RawMessage, error) {
+	f.asked = append(f.asked, after)
+	from := 0
+	if after != "" {
+		from = -1
+		for i, e := range f.entries {
+			if strings.Contains(e, `"id":"`+after+`"`) {
+				from = i + 1
+			}
+		}
+		if from < 0 {
+			return nil, errors.New("Unknown entries cursor: " + after + " (unknown_since)")
+		}
+	}
+	return json.RawMessage(`{"leafId":"` + f.leaf + `","entries":[` + strings.Join(f.entries[from:], ",") + `]}`), nil
+}
+
+func ids(es SessionEntries) string {
+	var out []string
+	for _, e := range es.Entries {
+		out = append(out, e.ID)
+	}
+	return strings.Join(out, " ")
+}
+
+func entryLine(id, parent, role, text string) string {
+	return `{"type":"message","id":"` + id + `","parentId":"` + parent + `","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"` + role + `","content":[{"type":"text","text":"` + text + `"}],"timestamp":1}}`
+}
+
+func TestEntryLogReadsTheFileAndOnlyTheRestFromOmp(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	title := `{"type":"title","v":1,"title":"T","pad":"    "}`
+	header := `{"type":"session","id":"sess","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w"}`
+	u1, a1, r1 := entryLine("u1", "", "user", "hello"), entryLine("a1", "u1", "assistant", "hi"), entryLine("r1", "a1", "toolResult", strings.Repeat("big ", 100))
+	u2 := entryLine("u2", "r1", "user", "again")
+	if err := os.WriteFile(file, []byte(title+"\n"+header+"\n"+u1+"\n"+a1+"\n"+r1+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	omp := &fakeEntries{entries: []string{u1, a1, r1, u2}, leaf: "u2"}
+	l := &entryLog{}
+	got, err := l.read(file, omp.get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The title slot and the header are no entries; u2, not written yet, comes from omp.
+	if ids(got) != "u1 a1 r1 u2" || got.LeafID != "u2" || omp.asked[0] != "r1" {
+		t.Fatalf("got %q leaf %q, asked %q", ids(got), got.LeafID, omp.asked)
+	}
+	if got.Entries[0].Text != "hello" || got.Entries[2].Role != "toolResult" || got.Entries[2].Text != "" {
+		t.Errorf("summaries: %+v", got.Entries)
+	}
+
+	// omp writes u2 and starts a line it has not finished: only u2 is read, and from where the last read stopped.
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2 := entryLine("a2", "u2", "assistant", "done")
+	f.WriteString(u2 + "\n" + a2[:20])
+	before := l.offset
+	omp.entries = append(omp.entries, a2)
+	omp.leaf = "a2"
+	got, err = l.read(file, omp.get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids(got) != "u1 a1 r1 u2 a2" || got.LeafID != "a2" || omp.asked[1] != "u2" || l.offset != before+int64(len(u2))+1 {
+		t.Fatalf("got %q leaf %q, asked %q, offset %d after %d", ids(got), got.LeafID, omp.asked, l.offset, before)
+	}
+	f.WriteString(a2[20:] + "\n")
+	f.Close()
+	if got, _ = l.read(file, omp.get); ids(got) != "u1 a1 r1 u2 a2" || omp.asked[2] != "a2" {
+		t.Fatalf("after the line ends: %q, asked %q", ids(got), omp.asked)
+	}
+
+	// A rewrite (a new file renamed over it) is read whole again.
+	tmp := file + ".tmp"
+	b1 := entryLine("b1", "", "user", "rewritten")
+	os.WriteFile(tmp, []byte(header+"\n"+b1+"\n"), 0o600)
+	if err := os.Rename(tmp, file); err != nil {
+		t.Fatal(err)
+	}
+	omp.entries, omp.leaf = []string{b1}, "b1"
+	if got, _ = l.read(file, omp.get); ids(got) != "b1" || got.Entries[0].Text != "rewritten" {
+		t.Fatalf("after a rewrite: %q", ids(got))
+	}
+}
+
+func TestEntryLogAsksOmpForAllWhenItLacksTheFilesLast(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	u1, x1 := entryLine("u1", "", "user", "hello"), entryLine("x1", "u1", "assistant", "dropped")
+	os.WriteFile(file, []byte(u1+"\n"+x1+"\n"), 0o600)
+	omp := &fakeEntries{entries: []string{u1}, leaf: "u1"}
+	got, err := (&entryLog{}).read(file, omp.get)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids(got) != "u1" || got.LeafID != "u1" || strings.Join(omp.asked, ",") != "x1," {
+		t.Fatalf("got %q, asked %q", ids(got), omp.asked)
+	}
+}
+
+func TestEntryLogWithoutAFileYet(t *testing.T) {
+	omp := &fakeEntries{entries: []string{entryLine("u1", "", "user", "hello")}, leaf: "u1"}
+	got, err := (&entryLog{}).read(filepath.Join(t.TempDir(), "none.jsonl"), omp.get)
+	if err != nil || ids(got) != "u1" || omp.asked[0] != "" {
+		t.Fatalf("got %q %v, asked %q", ids(got), err, omp.asked)
 	}
 }
