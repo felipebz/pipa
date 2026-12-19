@@ -57,7 +57,7 @@
       class:yolo={mode === 'yolo'}
       aria-haspopup="true"
       aria-expanded={open}
-      title={mode === 'yolo' ? t('approval.yoloHint') : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
+      title={mode === 'yolo' ? t('approval.yoloHint') : tab.approval.own ? t('approval.ownHint', { mode: t(`approval.mode.${mode}`) }) : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
       onclick={toggle}
     >
       <Icon name={mode === 'yolo' ? 'alert' : 'shield'} size={13} />

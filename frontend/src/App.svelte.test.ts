@@ -1018,3 +1018,69 @@ describe('everyone can use it', () => {
     expect(changes).toEqual([{ uiScale: 110 }, { uiScale: 125 }, { uiScale: 110 }, { uiScale: 100 }])
   })
 })
+
+describe("a conversation's own approval mode", () => {
+  const own = (mode: string) => (go.overrides.ApprovalMode = async () => ({ profile: 'always-ask', own: mode }))
+
+  test('a tab reopened at a start, and with Ctrl+Shift+T, starts with its own mode', async () => {
+    go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/a', profile: '', session: '/s/a.jsonl', title: 'Alpha', approval: 'write' }], active: 0, dropped: [] })
+    go.overrides.StartupFolders = async () => []
+    own('write')
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(started.at(-1)).toEqual(['/a', '/s/a.jsonl', '', 'write'])
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, cancelable: true }))
+    await settle()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, cancelable: true }))
+    await settle()
+    expect(started.at(-1)).toEqual(['/a', '/s/a.jsonl', '', 'write'])
+  })
+
+  test("a fork starts with the mode chosen in the tab it came from; a new conversation with its profile's", async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    go.overrides.Entries = async () => ({ entries: [{ id: 'u1', type: 'message', role: 'user', msgTime: 1, time: '' }], leafId: 'u1' })
+    own('write')
+    // omp forks into a new file, which get_state reports next.
+    Object.defineProperty(go.replies, 'fork', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        go.states['tab-1'] = { sessionFile: '/s/fork.jsonl' }
+        return {}
+      },
+    })
+    // ...and the tab goes back to its own session.
+    Object.defineProperty(go.replies, 'switch_session', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        go.states['tab-1'] = { sessionFile: '/s/a.jsonl' }
+        return {}
+      },
+    })
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(started.at(-1)).toEqual(['/a', '/s/a.jsonl', '', ''])
+    const fork = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'branch.fork')!
+    fork.click()
+    await settle()
+    expect(started.at(-1)).toEqual(['/a', '/s/fork.jsonl', '', 'write'])
+
+    // A new conversation follows the profile: no mode of its own.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
+    await settle()
+    expect(started.at(-1)).toEqual(['/a', '', '', ''])
+  })
+
+  test("the chip says the mode is the tab's own, not the profile's", async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    own('write')
+    app = mount(App, { target: document.body })
+    await settle()
+    const chip = document.querySelector<HTMLElement>('.head .wrap > .chip')!
+    expect(chip.textContent).toContain('approval.own')
+    expect(chip.title).toContain('approval.ownHint')
+  })
+})

@@ -364,7 +364,8 @@
     wakeFailed = rest
   }
 
-  async function openTab(cwd: string, sessionFile = '', profile = '') {
+  /** approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's) */
+  async function openTab(cwd: string, sessionFile = '', profile = '', approval = '') {
     if (opening) return
     chooser = null
     const existing = sessionFile && tabs.find((t) => t.state?.sessionFile === sessionFile)
@@ -380,7 +381,7 @@
     opening = { cwd, file: sessionFile, title: known?.title || known?.preview || basename(cwd) }
     globalError = ''
     try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile, '')
+      const r = await svc.OpenTab(cwd, sessionFile, profile, approval)
       const tab = adopt(r)
       tabs.push(tab)
       activeId = tab.id
@@ -971,7 +972,8 @@
       <div class="body">
         <div class="center">
           {#key active.id}
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => openTab(active.cwd, file, active.profile)} />
+            <!-- A fork keeps the mode chosen in the tab it came from. -->
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => openTab(active.cwd, file, active.profile, active.approval.own ?? '')} />
           {/key}
           <Dialogs tab={active} />
           {#if active.restarting}

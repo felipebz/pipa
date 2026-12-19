@@ -247,6 +247,10 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 	if approval != "" && !agent.ValidApprovalMode(approval) {
 		return TabInfo{}, fmt.Errorf("unknown approval mode %q", approval)
 	}
+	// A conversation reopened without a mode of its own gets the one chosen for it before.
+	if approval == "" {
+		approval = s.state.sessionApproval(sessionFile)
+	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx := context.Background()
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
@@ -260,6 +264,10 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 	if err != nil {
 		tab.Close()
 		return TabInfo{}, err
+	}
+	// A chosen mode stays with the conversation (a fork's too, from the tab it came from).
+	if approval != "" {
+		s.state.setSessionApproval(tab.SessionFile(), approval)
 	}
 	s.mu.Lock()
 	s.tabs[id] = tab
@@ -341,7 +349,12 @@ func (s *OmpService) SetTabApprovalMode(id, mode string) error {
 	if err != nil {
 		return err
 	}
-	return tab.SetApprovalMode(mode)
+	file := tab.SessionFile()
+	if err := tab.SetApprovalMode(mode); err != nil {
+		return err
+	}
+	s.state.setSessionApproval(file, mode)
+	return nil
 }
 
 // SetProfileApprovalMode writes mode to the config of the tab's profile and
@@ -443,7 +456,11 @@ func (s *OmpService) DeleteSessions(files []string) error {
 	}
 	var errs []error
 	for _, f := range files {
-		errs = append(errs, agent.DeleteSession(f))
+		err := agent.DeleteSession(f)
+		if err == nil {
+			s.state.setSessionApproval(f, "")
+		}
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
@@ -627,6 +644,9 @@ type persisted struct {
 	// UIScale and CodeScale are percents, 0 until first changed: 100.
 	UIScale   int `json:"uiScale,omitempty"`
 	CodeScale int `json:"codeScale,omitempty"`
+	// SessionApprovals maps a session file to the approval mode chosen in its
+	// tab (approvals.go); a session that follows its profile's has none.
+	SessionApprovals map[string]string `json:"sessionApprovals,omitempty"`
 }
 
 func loadPersisted() *persisted {
@@ -643,6 +663,9 @@ func loadPersisted() *persisted {
 	}
 	if err == nil {
 		_ = json.Unmarshal(b, p)
+	}
+	if p.pruneSessionApprovals() {
+		p.save()
 	}
 	return p
 }

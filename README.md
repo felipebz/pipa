@@ -20,7 +20,7 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 - Tool cards: shell output, edit diffs, written files, searches, and more.
 - Subagent panel: live list of agents spawned by the `task` tool, with the model and reasoning level each runs on and its task, their transcripts in real time, steering and cancellation.
 - Tool approvals show what they approve (an edit's diff, the file a write makes, the whole shell command, the code a nested call runs in, the subagents a task starts, which then run without asking) and mark the waiting tool card; `ask` forms and extension dialogs too.
-- The tab's tool approval mode in the header, with Yolo flagged; change it for that tab only or as the profile's default, and forget what "Ask and remember" remembered.
+- The tab's tool approval mode in the header, with Yolo flagged; change it for that tab only or as the profile's default, and forget what "Ask and remember" remembered. A mode chosen for a tab stays with its conversation: reopening it (from the list, at a start, with Ctrl+Shift+T) or forking it keeps the mode.
 - Model picker with roles, reasoning level, context usage, and cost.
 - Log in and out of the providers' accounts (OAuth) from the settings, per omp profile.
 - Context menu on the usage meter: compact (with omp's modes), shake, hand off or clear the context, with a divider in the conversation showing the tokens before and after.
