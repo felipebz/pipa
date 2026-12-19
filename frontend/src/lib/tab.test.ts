@@ -101,7 +101,7 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
             // again itself after each action, which it has done by now.
             reports++
             const sentByTab = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && (c[2] as { message?: string })?.message === '/context').length
-            if (sentByTab < reports) await tab.loadContextReport()
+            if (sentByTab < reports) await tab.context.load()
             break
           }
           const start = contextAction(lines, pos)
@@ -111,7 +111,7 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
             const modes = modesOf(tab.commands, name) ?? []
             const mode = modes.some((m) => m.name === word) ? word : undefined
             from = start
-            await tab.contextCommand(name === 'compact' ? markKind(mode) : (name as ContextMark['kind']), message, mode)
+            await tab.context.command(name === 'compact' ? markKind(mode) : (name as ContextMark['kind']), message, mode)
             from = null
             break
           }
@@ -121,7 +121,7 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
         }
         case 'clear_context':
           from = contextAction(lines, pos)
-          await tab.clearContext()
+          await tab.context.clear()
           from = null
           break
         case 'abort_and_restore_queue':
@@ -948,15 +948,15 @@ describe('context actions', () => {
     // The shake and the compaction's own outputs give way to their dividers;
     // the typed /shake that found nothing shows what omp said.
     expect(commandNotes(tab)).toEqual(['Nothing to shake.'])
-    expect(tab.contextRunning).toBe(false)
-    expect(tab.contextBlock).toBeNull()
+    expect(tab.context.running).toBe(false)
+    expect(tab.context.block).toBeNull()
   })
 
   test("/context's breakdown goes to the menu, never to the chat, is read during a reply, and again after each action", async () => {
     const reads: { working: boolean; percent?: number }[] = []
     const tab = await play('context', (t, l) => {
       if (l.type === 'command_output' && l.text?.toString().startsWith('Context window:')) {
-        const r = t.contextReport
+        const r = t.context.report
         reads.push({ working: t.working, percent: r && 'percent' in r ? r.percent : undefined })
       }
     })
@@ -969,7 +969,7 @@ describe('context actions', () => {
     expect(sent.filter((m) => m === '/context')).toHaveLength(7)
     expect(sent.indexOf('/context', sent.indexOf('/shake elide'))).toBe(sent.indexOf('/shake elide') + 1)
     expect(sent.indexOf('/context', sent.indexOf('/compact'))).toBe(sent.indexOf('/compact') + 1)
-    expect(tab.contextReport).toEqual({
+    expect(tab.context.report).toEqual({
       window: 200000,
       percent: 6,
       parts: [
@@ -1007,15 +1007,15 @@ describe('context actions', () => {
       { kind: 'clear', before: 11273, after: 11135 },
     ])
     expect(vi.mocked(call).mock.calls.some((c) => c[1] === 'clear_context')).toBe(true)
-    expect(tab.contextRunning).toBe(false)
+    expect(tab.context.running).toBe(false)
   })
 
   test('waits while the agent works instead of queueing the command', async () => {
     const tab = new TabState('tab-1', '/work/proj', { contextUsage: { tokens: 1000, contextWindow: 200000, percent: 0.5 } })
     tab.busy = true
-    expect(tab.contextBlock).toBe('context.busy')
-    await tab.contextCommand('compact', '/compact')
-    await tab.clearContext()
+    expect(tab.context.block).toBe('context.busy')
+    await tab.context.command('compact', '/compact')
+    await tab.context.clear()
     expect(vi.mocked(call)).not.toHaveBeenCalled()
     expect(marks(tab)).toEqual([])
   })

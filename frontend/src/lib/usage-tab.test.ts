@@ -75,7 +75,7 @@ test('an omp without /usage is never sent one: the model would get it as a promp
 test('each output goes to the command that asked for it, in the order sent; the rest goes to the chat', async () => {
   const tab = tabWith([USAGE])
   const load = tab.loadUsage()
-  await tab.loadContextReport()
+  await tab.context.load()
   await flush()
   expect(sent()).toEqual(['/usage', '/context'])
   tab.handle({ type: 'command_output', text: fixture('usage-local.txt') })
@@ -83,7 +83,7 @@ test('each output goes to the command that asked for it, in the order sent; the 
   tab.handle({ type: 'command_output', text: 'Reloaded.' })
   await load
   expect(tab.usage?.report).toEqual({ kind: 'local' })
-  expect(tab.contextReport).toMatchObject({ window: 200000, percent: 5 })
+  expect(tab.context.report).toMatchObject({ window: 200000, percent: 5 })
   expect(notes(tab)).toEqual(['Reloaded.'])
 })
 
@@ -92,7 +92,7 @@ test('a command omp gave to the model, or that failed to send, leaves the next o
   vi.mocked(call).mockResolvedValueOnce({ agentInvoked: true })
   await tab.loadUsage()
   vi.mocked(call).mockRejectedValueOnce(new Error('closed'))
-  await tab.loadContextReport()
+  await tab.context.load()
   tab.handle({ type: 'command_output', text: 'Reloaded.' })
   expect(notes(tab)).toEqual(['Reloaded.'])
   expect(tab.usage).toBeNull()

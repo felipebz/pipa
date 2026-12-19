@@ -10,7 +10,7 @@
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
   const ctx = $derived(tab.state?.contextUsage)
-  const report = $derived(tab.contextReport)
+  const report = $derived(tab.context.report)
   const parts = $derived(report && 'parts' in report ? report : null)
   // One color per category, in omp's order; the buffer is hatched and free room left empty.
   const COLORS = ['var(--accent)', 'var(--accent-2)', '#8fa8ff', 'var(--warn)', '#c792ea', 'var(--ok)', 'var(--err)']
@@ -20,12 +20,12 @@
   })
 
   // omp gives the breakdown only as /context's text, read each time the menu opens.
-  onMount(() => void tab.loadContextReport())
+  onMount(() => void tab.context.load())
   // The modes come from omp (get_available_commands), not from a list here.
   const compactModes = $derived(modesOf(tab.commands, 'compact'))
   const shakeModes = $derived(modesOf(tab.commands, 'shake'))
   const handoff = $derived(modesOf(tab.commands, 'handoff') !== null)
-  const block = $derived(tab.contextBlock)
+  const block = $derived(tab.context.block)
 
   /** the action whose modes show, after its ▾ */
   let showModes = $state<'compact' | 'shake' | null>(null)
@@ -36,7 +36,7 @@
 
   function run(command: 'compact' | 'shake' | 'handoff', mode?: string, f?: string) {
     const kind = command === 'compact' ? markKind(mode) : command
-    void tab.contextCommand(kind, commandLine(command, mode, f), mode)
+    void tab.context.command(kind, commandLine(command, mode, f), mode)
     onClose()
   }
 
@@ -50,7 +50,7 @@
   }
 
   function clear() {
-    void tab.clearContext()
+    void tab.context.clear()
     onClose()
   }
 

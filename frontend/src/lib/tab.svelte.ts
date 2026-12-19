@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type DroppedFile, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
-import { addMark, addNote, applyEvent, fromHistory, insertMarks, markKind, MARKER, newTranscript, settle, isBtwInject, type ContextMark, type Transcript } from './transcript'
+import { addMark, addNote, applyEvent, fromHistory, insertMarks, MARKER, newTranscript, settle, isBtwInject, type Transcript } from './transcript'
 import { bytes, contentText, truncate } from './format'
 import { mentionText, type ModelChip } from './modelMentions'
 import { subagentsFromHistory } from './subagents'
@@ -12,7 +12,9 @@ import { AttentionTracker, type AttentionEvent, type AttentionKind } from './att
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { READ_ONLY_TOOLS, changedSince, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import { toolSummary } from './tools'
-import { modesOf, parseContextReport, type ContextReport } from './context'
+import { modesOf } from './context'
+import { ContextState } from './context.svelte'
+import { CommandOutputs } from './commandOutput'
 import { parseResetList, parseUsageReport, usageLimitOf, type ResetAccount, type UsageLimitState, type UsageReport } from './usage'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
@@ -198,16 +200,10 @@ export class TabState {
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
   private entryLoad: Promise<void> = Promise.resolve()
-  /** a context action (compact, shake, handoff, clear) runs: the context menu waits for it */
-  contextRunning = $state(false)
-  /** /context's breakdown of the window, last read; the context menu shows it */
-  contextReport = $state.raw<ContextReport | null>(null)
-  /**
-   * Commands sent for their output (/context, /usage), oldest first: omp
-   * runs typed input in order, so each command_output goes to the oldest,
-   * not to the chat.
-   */
-  private outputs: ((text: string) => void)[] = []
+  /** commands sent for their output (/context, /usage), not for the chat */
+  private outputs: CommandOutputs
+  /** the context window: /context's breakdown and the actions that shrink it */
+  context: ContextState
   /** /usage, last read; the usage panel shows it */
   usage = $state.raw<UsageView | null>(null)
   /** /usage is being read */
@@ -216,12 +212,6 @@ export class TabState {
   usageNotice = $state('')
   /** the login provider the usage panel scrolls to, from Settings > Accounts */
   usageFocus = $state<{ id: string; name: string } | null>(null)
-  /**
-   * The context action in progress, from the menu or a typed command, until
-   * its command_output: its kind, mode and context tokens before, and whether
-   * it changed the context (a compaction result or a shake's marker came).
-   */
-  private ctxOp: { kind: ContextMark['kind']; mode?: string; before?: number; ok: boolean } | null = null
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
@@ -319,6 +309,19 @@ export class TabState {
     this.cwd = cwd
     this.state = state ?? {}
     this.profile = profile
+    this.outputs = new CommandOutputs(id, call)
+    this.context = new ContextState({
+      id,
+      call,
+      toast: (level, text) => this.toast(level, text),
+      outputs: this.outputs,
+      transcript: () => this.transcript,
+      tokens: () => this.contextTokens,
+      closed: () => this.blocked,
+      busy: () => this.working || this.loading || !!this.moving,
+      working: () => this.working,
+      refresh: () => this.refresh(),
+    })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
   }
@@ -456,7 +459,7 @@ export class TabState {
 
   /** Nothing runs or waits for an answer: omp can start again without losing anything. */
   get free(): boolean {
-    return !this.dormant && !this.blocked && !this.working && !this.loading && !this.moving && !this.contextRunning && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+    return !this.dormant && !this.blocked && !this.working && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
   }
 
   /** Starts omp again on the session, for what reloadWanted says. */
@@ -1040,13 +1043,10 @@ export class TabState {
     if (todos === 'reload') void this.refresh()
     else if (todos === 'clear') void this.refresh().then(() => this.hideClosedTodos())
     else if (todos) this.setTodos(todos, true)
-    // A shake's marker message only tells the shake worked: its divider comes
-    // with the command's output, with the context tokens after. A shake typed
-    // in the composer takes its before from the marker: by now get_state may
-    // already count the context shaken.
+    // A shake's marker message only tells the shake worked; the context state
+    // takes it (ContextState.shaken).
     if (frame.type?.startsWith('message_') && frame.message?.role === 'custom' && frame.message.customType === MARKER && frame.message.details?.trigger === 'shake') {
-      this.ctxOp ??= { kind: 'shake', before: frame.message.details.tokensBefore ?? this.contextTokens, ok: false }
-      this.ctxOp.ok = true
+      this.context.shaken(frame.message.details.tokensBefore)
       return
     }
     if (applyEvent(this.transcript, frame)) {
@@ -1107,9 +1107,7 @@ export class TabState {
       case 'command_output':
         // /context and /usage run at once, even during a reply, so their
         // output comes before that of an action sent after them.
-        if (this.outputs.length) this.outputs.shift()!(frame.text ?? '')
-        else if (this.ctxOp) void this.finishContextOp(frame.text ?? '')
-        else addNote(this.transcript, 'command', frame.text ?? '')
+        if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) addNote(this.transcript, 'command', frame.text ?? '')
         break
       case 'notice':
         this.toast(frame.level ?? 'info', frame.message ?? '')
@@ -1125,7 +1123,7 @@ export class TabState {
         break
       case 'manual_compaction_start':
         this.activity = t('tab.compacting')
-        this.ctxOp ??= { kind: markKind(frame.mode), mode: frame.mode, before: this.contextTokens, ok: false }
+        this.context.compactionStart(frame.mode)
         break
       case 'auto_compaction_end':
         this.activity = ''
@@ -1133,12 +1131,7 @@ export class TabState {
         break
       case 'manual_compaction_end':
         this.activity = ''
-        if (this.ctxOp && frame.result) this.ctxOp.ok = true
-        // An abort may come without output: the action is over all the same.
-        if (frame.aborted) {
-          this.ctxOp = null
-          this.contextRunning = false
-        }
+        this.context.compactionEnd(!!frame.result, !!frame.aborted)
         void this.refresh()
         break
       case 'auto_retry_start':
@@ -1238,110 +1231,6 @@ export class TabState {
     return this.state?.contextUsage?.tokens
   }
 
-  /** Why the context actions cannot run now, or null. */
-  get contextBlock(): string | null {
-    if (this.blocked) return t('context.closed')
-    if (this.contextRunning) return t('context.running')
-    if (this.working || this.loading || this.moving) return t('context.busy')
-    return null
-  }
-
-  /**
-   * Runs a context command omp runs itself (/compact, /shake, /handoff). Its
-   * divider comes with its output (finishContextOp), the tokens before read now.
-   */
-  async contextCommand(kind: ContextMark['kind'], command: string, mode?: string) {
-    if (this.contextBlock) return
-    this.contextRunning = true
-    await this.refresh()
-    if (this.working) {
-      this.contextRunning = false
-      this.toast('warning', t('context.busy'))
-      return
-    }
-    this.ctxOp = { kind, mode, before: this.contextTokens, ok: false }
-    try {
-      await call(this.id, 'prompt', promptParams(command, [], 'prompt'))
-    } catch (e) {
-      this.ctxOp = null
-      this.contextRunning = false
-      this.toast('error', errorText(e))
-    }
-  }
-
-  /** Clears the model's context; the session and its transcript stay. */
-  async clearContext() {
-    if (this.contextBlock) return
-    this.contextRunning = true
-    try {
-      await this.refresh()
-      const before = this.contextTokens
-      await call(this.id, 'clear_context')
-      await this.refresh()
-      addMark(this.transcript, { kind: 'clear', before, after: this.contextTokens })
-    } catch (e) {
-      this.toast('error', errorText(e))
-    } finally {
-      this.contextRunning = false
-    }
-    void this.loadContextReport()
-  }
-
-  /**
-   * Ends the context action in progress at its command_output: a divider when
-   * it changed the context, with the tokens after; else its output, which
-   * says why (nothing to compact, no thinking blocks, an error).
-   */
-  private async finishContextOp(text: string) {
-    const op = this.ctxOp!
-    this.ctxOp = null
-    if (op.ok) {
-      await this.refresh()
-      addMark(this.transcript, { kind: op.kind, mode: op.mode, before: op.before, after: this.contextTokens })
-    } else {
-      addNote(this.transcript, 'command', text)
-    }
-    this.contextRunning = false
-    void this.loadContextReport()
-  }
-
-  /**
-   * Reads /context's breakdown again. omp gives it only as the command's
-   * text; it runs during a reply too. Not while an action runs: the action
-   * reads it when it ends.
-   */
-  async loadContextReport() {
-    if (this.blocked || this.contextRunning) return
-    await this.promptFor('/context', (text) => (this.contextReport = parseContextReport(text)))
-  }
-
-  /**
-   * Sends a command whose output goes to `take`, not to the chat. A command
-   * that failed to send, or that omp handed to the model, gives none.
-   */
-  private async promptFor(message: string, take: (text: string) => void): Promise<boolean> {
-    this.outputs.push(take)
-    const drop = () => {
-      const i = this.outputs.indexOf(take)
-      if (i >= 0) this.outputs.splice(i, 1)
-    }
-    try {
-      const r = (await call(this.id, 'prompt', { message })) as { agentInvoked?: boolean } | null
-      if (r?.agentInvoked) drop()
-      return !r?.agentInvoked
-    } catch {
-      drop()
-      return false
-    }
-  }
-
-  /** A command's output, once it comes; null when it gives none. */
-  private commandText(message: string): Promise<string | null> {
-    return new Promise((resolve) => {
-      void this.promptFor(message, resolve).then((sent) => sent || resolve(null))
-    })
-  }
-
   /** omp offers /usage, and /usage reset when `reset`. */
   hasUsage(reset = false): boolean {
     const modes = modesOf(this.commands, 'usage')
@@ -1357,12 +1246,12 @@ export class TabState {
     if (this.blocked || this.usageLoading || !this.hasUsage()) return
     this.usageLoading = true
     try {
-      const text = await this.commandText('/usage')
+      const text = await this.outputs.text('/usage')
       if (text == null) return
       const at = Date.now()
       const report = parseUsageReport(text)
       const banked = report.kind === 'providers' && report.providers.some((p) => p.resets.length)
-      const list = banked && this.hasUsage(true) ? await this.commandText('/usage reset') : null
+      const list = banked && this.hasUsage(true) ? await this.outputs.text('/usage reset') : null
       this.usage = { report, resets: list == null ? null : parseResetList(list), at }
     } finally {
       this.usageLoading = false
@@ -1372,7 +1261,7 @@ export class TabState {
   /** Spends a saved reset of the account `target` names (`<provider>/<credential id>`), then reads /usage again. */
   async spendReset(target: string) {
     if (this.blocked || !this.hasUsage(true)) return
-    const text = await this.commandText(`/usage reset ${target}`)
+    const text = await this.outputs.text(`/usage reset ${target}`)
     this.usageNotice = text ?? ''
     await this.loadUsage()
   }

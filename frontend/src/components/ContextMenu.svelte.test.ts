@@ -12,6 +12,12 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
 
 import ContextMenu from './ContextMenu.svelte'
 import type { TabState } from '../lib/tab.svelte'
+import type { ContextState } from '../lib/context.svelte'
+
+/** The tab as the context menu reads it: a field it starts reading fails the check here. */
+type MenuTab = Pick<TabState, 'state' | 'commands' | 'hasUsage' | 'sideRequest'> & {
+  context: Pick<ContextState, 'report' | 'block' | 'load' | 'command' | 'clear'>
+}
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -27,18 +33,14 @@ const COMMANDS = [
 ]
 
 function show(hasUsage: boolean) {
-  const tab = {
+  const tab: MenuTab = {
     state: { contextUsage: { tokens: 3000, contextWindow: 100000, percent: 3 } },
-    contextReport: null,
     commands: COMMANDS,
-    contextBlock: null,
-    loadContextReport: vi.fn(),
     hasUsage: () => hasUsage,
-    contextCommand: vi.fn(),
-    clearContext: vi.fn(),
     sideRequest: null,
-  } as unknown as TabState
-  app = mount(ContextMenu, { target: document.body, props: { tab, onClose: () => {} } })
+    context: { report: null, block: null, load: vi.fn(), command: vi.fn(), clear: vi.fn() },
+  }
+  app = mount(ContextMenu, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
   flushSync()
   return tab
 }
@@ -68,7 +70,7 @@ test("the shake modes show only after its ▾, one per line; a click on the line
   flushSync()
   expect([...document.querySelectorAll('.modes .mode')].map((b) => b.textContent)).toEqual(['context.mode.shake.elide', 'context.mode.shake.images', 'context.mode.shake.thinking'])
   shake.querySelector<HTMLButtonElement>('.act')!.click()
-  expect(tab.contextCommand).toHaveBeenCalledWith('shake', '/shake', undefined)
+  expect(tab.context.command).toHaveBeenCalledWith('shake', '/shake', undefined)
 })
 
 test("a compact mode reads by its name, omp's description beside it on one line and whole in the tooltip", () => {

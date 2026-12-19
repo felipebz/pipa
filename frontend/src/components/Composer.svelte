@@ -789,7 +789,7 @@
             aria-expanded={showContext}
           >
             <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
-            <span class="faint ctxlabel">{tab.contextRunning ? `${t('context.title')} …` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
+            <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
           </button>
           {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
         </div>
