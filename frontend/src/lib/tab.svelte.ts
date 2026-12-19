@@ -649,7 +649,7 @@ export class TabState {
       return null
     }
     try {
-      const r = (await call(this.id, 'btw', { question: question.trim(), ...(topic ? { recordId: topic } : {}), ...(inject ? { inject: true } : {}) })) as { record?: unknown } | null
+      const r = (await call(this.id, 'btw', { question: question.trim(), ...(topic ? { recordId: topic } : {}), inject })) as { record?: unknown } | null
       const rec = topicsFrom([r?.record])[0]
       if (!rec) return null
       // Its frames may have come first and brought the answer further: keep that copy.

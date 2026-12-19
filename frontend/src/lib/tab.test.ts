@@ -1130,17 +1130,25 @@ describe('side questions', () => {
     expect(tab.transcript.messages.some((m) => contentText(m.content).includes('On the side'))).toBe(false)
     const btwCalls = vi.mocked(call).mock.calls.filter((c) => c[1].startsWith('btw')).map((c) => c[1] + ' ' + JSON.stringify(c[2]))
     expect(btwCalls).toEqual([
-      'btw {"question":"what is the plan?"}',
+      'btw {"question":"what is the plan?","inject":false}',
       `btw {"question":"and a steering prompt?","recordId":"${tab.btw[2].id}","inject":true}`,
-      'btw {"question":"answer slowly please"}',
+      'btw {"question":"answer slowly please","inject":false}',
       `btw_cancel {"recordId":"${tab.btw[1].id}"}`,
-      'btw {"question":"quick one while you work"}',
+      'btw {"question":"quick one while you work","inject":false}',
     ])
     // The instruction the follow-up drafted went to the conversation as a prompt.
     const drafted = injectOf(latestTurn(tab.btw[2]))!
     expect(drafted).toMatch(/^Pause what you are doing/)
     expect(vi.mocked(call).mock.calls.some((c) => c[1] === 'prompt' && (c[2] as { message?: string }).message === drafted)).toBe(true)
     expect(tab.btwRunning).toBeUndefined()
+  })
+
+  // Since omp 19.8.3 a btw without inject follows omp's btw.inject setting: a plain side question says false.
+  test('a plain side question says it is not to be injected, whatever omp is set to', async () => {
+    vi.mocked(call).mockResolvedValueOnce(null)
+    const tab = new TabState('tab-1', '/work/proj', {})
+    await tab.askBtw('just curious')
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'btw').map((c) => c[2])).toEqual([{ question: 'just curious', inject: false }])
   })
 
   test('a reopened conversation lists its topics', async () => {
