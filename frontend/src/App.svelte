@@ -21,8 +21,6 @@
     type TabInfo,
   } from './lib/bridge'
   import { TabState, reloadFreeTabs } from './lib/tab.svelte'
-  import StatusDot from './components/StatusDot.svelte'
-  import { motion } from './lib/motion.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
   import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './lib/restore'
   import { basename, dirname, samePath, shortPath } from './lib/paths'
@@ -30,7 +28,7 @@
   import { Lists } from './lib/lists.svelte'
   import { Room } from './lib/room.svelte'
   import { route, type AttentionEvent } from './lib/attention'
-  import { loadPrefs, prefs, setPrefs, stepUiScale } from './lib/prefs.svelte'
+  import { loadPrefs, prefs, stepUiScale } from './lib/prefs.svelte'
   import { truncate } from './lib/format'
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
@@ -40,12 +38,10 @@
   import ChangesPanel from './components/ChangesPanel.svelte'
   import BtwPanel from './components/BtwPanel.svelte'
   import UsagePanel from './components/UsagePanel.svelte'
-  import { limitText } from './lib/usage'
   import Welcome from './components/Welcome.svelte'
   import Toasts from './components/Toasts.svelte'
   import FolderScreen from './components/FolderScreen.svelte'
   import BranchTree from './components/BranchTree.svelte'
-  import ProfileBadge from './components/ProfileBadge.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import Kite from './components/Kite.svelte'
@@ -53,9 +49,8 @@
   import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
   import { accounts } from './lib/accounts.svelte'
   import Icon from './components/Icon.svelte'
-  import ApprovalMenu from './components/ApprovalMenu.svelte'
+  import ConversationHeader from './components/ConversationHeader.svelte'
   import { layer, openModal } from './lib/layers'
-  import { shed } from './lib/fit'
 
   let tabs = $state<TabState[]>([])
   let activeId = $state<string | null>(null)
@@ -82,8 +77,6 @@
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)
-  /** the header's "⋯" menu, in a narrow header */
-  let headMore = $state(false)
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
   /** the tab asked about before it closes: it holds something closing would lose */
@@ -537,42 +530,6 @@
     screen: () => [activeId, chooser],
   })
 
-  /**
-   * What leaves the conversation's header for "⋯" when it has no room, first
-   * to last. What says which work this is (its name, folder, state and
-   * approval mode) never leaves; the panels with something in them go last.
-   */
-  type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
-  const changesCount = $derived(active ? (active.changes.status?.repo ? active.changes.shown.length : active.changes.touched.size) : 0)
-  const headOrder = $derived.by<HeadItem[]>(() => {
-    const subs = active?.subagents.list.length ?? 0
-    const statuses = !!active && (!!active.usage.limit || Object.keys(active.statuses).length > 0)
-    return [
-      'newSession',
-      'tree',
-      'btw',
-      ...(changesCount ? [] : (['changes'] as const)),
-      ...(subs ? [] : (['subagents'] as const)),
-      'bell',
-      ...(statuses ? (['statuses'] as const) : []),
-      ...(changesCount ? (['changes'] as const) : []),
-      ...(subs ? (['subagents'] as const) : []),
-    ]
-  })
-  let headOutN = $state(0)
-  const headOut = $derived(new Set(headOrder.slice(0, headOutN)))
-  let headEl = $state<HTMLElement>()
-  let titlesEl = $state<HTMLElement>()
-  /** How much the header lacks: what goes past its edge, and what its name, state and folder are cut below their least. */
-  const headExcess = () =>
-    Math.max(0, (headEl?.scrollWidth ?? 0) - (headEl?.clientWidth ?? 0)) + Math.max(0, (titlesEl?.scrollWidth ?? 0) - (titlesEl?.clientWidth ?? 0))
-  /** the folder's path, cut in its middle: the folder's own name always shows */
-  const headPath = $derived.by(() => {
-    const p = active ? shortPath(active.cwd, info.home ?? '') : ''
-    const cut = p.replace(/[\\/]+$/, '').search(/[^\\/]+$/)
-    return cut > 0 ? { dir: p.slice(0, cut), name: p.slice(cut) } : { dir: '', name: p }
-  })
-
   function keydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey
     if (!mod) return
@@ -731,115 +688,15 @@
         </div>
       {/if}
     {:else if active}
-      <header class="head" bind:this={headEl} use:shed={{ max: () => headOrder.length, set: (n) => (headOutN = n), excess: headExcess }}>
-        {#if !room.sidebarShown}{@render sidebarButton(false)}{/if}
-        {#if lists.multiProfile || active.profile}<ProfileBadge name={active.profile} />{/if}
-        <div class="titles" bind:this={titlesEl}>
-          <div class="title-row">
-            <span class="title ellipsis" title={active.title} style:--title-min="{Math.min(active.title.length, 8)}ch">{active.title}</span>
-            {#if active.phase !== 'idle'}
-              <span class="phase" role="status"
-                ><StatusDot state={active.phase} named />{t(`phase.${active.phase}`)}{#if active.phase === 'needsYou' && active.subagents.running}<span class="faint">
-                    · {tn('phase.subagents', active.subagents.running)}</span
-                  >{/if}</span
-              >
-            {/if}
-          </div>
-          <div class="path faint mono" title={active.cwd}>
-            {#if headPath.dir}<span class="dir ellipsis">{headPath.dir}</span>{/if}<span class="name">{headPath.name}</span>
-          </div>
-        </div>
-        <span class="spacer"></span>
-        {#if !headOut.has('statuses')}
-          {#each Object.entries(active.statuses) as [k, v] (k)}
-            <span class="status faint ellipsis" title={k}>{v}</span>
-          {/each}
-          {#if active.usage.limit}
-            {@const limit = limitText(active.usage.limit)}
-            <button class="chip limit ellipsis" onclick={() => room.openPanel('usage')} title={limit}>{limit}</button>
-          {/if}
-        {/if}
-        {#if !headOut.has('tree')}<button class="chip" onclick={() => (treeOpen = true)} title={t('tree.openHint')}>{t('tree.open')}</button>{/if}
-        {#if !headOut.has('newSession')}<button class="chip" onclick={() => active.newSession()} title={t('app.newSessionHint')}>{t('app.newSession')}</button>{/if}
-        {#if headOut.size}
-          <div class="pop">
-            <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
-            {#if headMore}
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="backdrop" onclick={() => (headMore = false)}></div>
-              <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }}>
-                {#each headOrder.filter((x) => headOut.has(x)) as item (item)}
-                  {#if item === 'newSession'}
-                    <button class="item" role="menuitem" title={t('app.newSessionHint')} onclick={() => ((headMore = false), active.newSession())}>{t('app.newSession')}</button>
-                  {:else if item === 'tree'}
-                    <button class="item" role="menuitem" title={t('tree.openHint')} onclick={() => ((headMore = false), (treeOpen = true))}>{t('tree.open')}</button>
-                  {:else if item === 'btw'}
-                    <button class="item" role="menuitem" title={t('btw.hint')} onclick={() => ((headMore = false), room.togglePanel('btw'))}>
-                      <span>{t('btw.chip')}</span>{#if active.btwRunning}<span class="count">…</span>{/if}<kbd>/btw</kbd>
-                    </button>
-                  {:else if item === 'changes'}
-                    <button class="item" role="menuitem" title={t('changes.hint')} onclick={() => ((headMore = false), room.togglePanel('changes'))}>
-                      <span>{t('changes.title')}</span>{#if changesCount}<span class="faint">{changesCount}</span>{/if}
-                    </button>
-                  {:else if item === 'subagents'}
-                    <button class="item" role="menuitem" title={t('app.subagentsHint')} onclick={() => ((headMore = false), room.togglePanel('subagents'))}>
-                      <span>{t('app.subagents')}</span>{#if active.subagents.running}<span class="count">{active.subagents.running}</span>{:else if active.subagents.list.length}<span class="faint">{active.subagents.list.length}</span>{/if}<kbd>Ctrl+J</kbd>
-                    </button>
-                  {:else if item === 'bell'}
-                    <button class="item" role="menuitemcheckbox" aria-checked={prefs.notify.enabled} onclick={() => ((headMore = false), void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } }))}>
-                      <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} size={13} /><span>{t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}</span>
-                    </button>
-                  {:else if item === 'statuses'}
-                    {#each Object.entries(active.statuses) as [k, v] (k)}
-                      <div class="item faint" title={k}>{v}</div>
-                    {/each}
-                    {#if active.usage.limit}
-                      <button class="item limit" role="menuitem" onclick={() => ((headMore = false), room.openPanel('usage'))}>{limitText(active.usage.limit)}</button>
-                    {/if}
-                  {/if}
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/if}
-        {#if !headOut.has('btw')}
-          <button class="chip" class:on={room.panelShown && active.side === 'btw'} onclick={() => room.togglePanel('btw')} title={t('btw.hint')}>
-            {t('btw.chip')}
-            {#if active.btwRunning}<span class="count">…</span>{/if}
-          </button>
-        {/if}
-        <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
-        {#if !headOut.has('changes')}
-          <button class="chip" class:on={room.panelShown && active.side === 'changes'} onclick={() => room.togglePanel('changes')} title={t('changes.hint')}>
-            {t('changes.title')}
-            {#if changesCount}
-              {#key changesCount}<span class="faint" class:pulse={!motion.reduced}>{changesCount}</span>{/key}
-            {/if}
-          </button>
-        {/if}
-        {#if !headOut.has('subagents')}
-          <button class="chip" class:on={room.panelShown && active.side === 'subagents'} onclick={() => room.togglePanel('subagents')} title={t('app.subagentsHint')}>
-            {t('app.subagents')}
-            {#key active.subagents.list.length}
-              {#if active.subagents.running}<span class="count" class:pulse={!motion.reduced}>{active.subagents.running}</span>{:else if active.subagents.list.length}<span class="faint" class:pulse={!motion.reduced}>{active.subagents.list.length}</span>{/if}
-            {/key}
-          </button>
-        {/if}
-        {#key active.id}
-          <ApprovalMenu tab={active} onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.approval.load())} />
-        {/key}
-        {#if !headOut.has('bell')}
-          <button
-            class="chip"
-            aria-pressed={prefs.notify.enabled}
-            aria-label={t('notify.toggle')}
-            title={t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}
-            onclick={() => void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } })}
-          >
-            <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
-          </button>
-        {/if}
-      </header>
+      <ConversationHeader
+        tab={active}
+        {room}
+        home={info.home ?? ''}
+        multiProfile={lists.multiProfile}
+        {sidebarButton}
+        onOpenTree={() => (treeOpen = true)}
+        onProfileChanged={() => tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.approval.load())}
+      />
       <div class="body">
         <div class="center">
           {#key active.id}
@@ -990,71 +847,6 @@
     flex-direction: column;
     position: relative;
   }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 44px;
-    padding: 0 10px 0 20px;
-    border-bottom: 1px solid var(--border-soft);
-    flex: none;
-  }
-  .titles {
-    /* it gives way; below its content's least (a few letters of the name, the state, the folder's own name) things go to "⋯" instead */
-    min-width: 0;
-    flex: 0 1 auto;
-    overflow: hidden;
-    line-height: 1.2;
-  }
-  /* What stays in the header keeps its size; the name and the path give way, and the rest goes to "⋯". */
-  .head > :global(*:not(.titles):not(.spacer):not(.status):not(.limit)) {
-    flex: none;
-  }
-  .pop {
-    position: relative;
-  }
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-  }
-  .hmenu {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    min-width: 200px;
-    padding: 4px;
-    background: var(--bg-elev2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-    z-index: 41;
-  }
-  .hmenu:focus {
-    outline: none;
-  }
-  .hmenu .item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    text-align: left;
-    padding: 5px 10px;
-    border-radius: var(--radius);
-    white-space: nowrap;
-  }
-  .hmenu .item kbd {
-    margin-left: auto;
-    padding-left: 16px;
-    font-size: var(--fs-xs);
-    color: var(--text-faint);
-  }
-  .hmenu .item.limit {
-    color: var(--warn);
-  }
-  .hmenu .item:hover {
-    background: var(--hover-bg);
-  }
   .side-scrim {
     position: absolute;
     inset: 0;
@@ -1103,53 +895,6 @@
   .title {
     font-weight: 600;
   }
-  .title-row {
-    display: flex;
-    align-items: baseline;
-    min-width: 0;
-  }
-  /* the name gives way down to a few letters (all of a short one) */
-  .title-row .title {
-    min-width: min(6em, var(--title-min));
-    flex: 0 1 auto;
-  }
-  .phase {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    margin-left: 10px;
-    font-weight: 400;
-    font-size: var(--fs-xs);
-    color: var(--text-dim);
-  }
-  .path {
-    display: flex;
-    min-width: 0;
-    font-size: var(--fs-xs);
-    white-space: nowrap;
-  }
-  /* the middle of the path gives way; its end, the folder's own name, does not */
-  .path .dir {
-    min-width: 1.5em;
-    flex: 0 1 auto;
-  }
-  .path .name {
-    flex: none;
-  }
-  .spacer {
-    flex: 1;
-  }
-  .status {
-    font-size: var(--fs-xs);
-    max-width: 220px;
-    min-width: 3em;
-  }
-  .chip.limit {
-    max-width: 280px;
-    font-size: var(--fs-xs);
-    color: var(--warn);
-  }
   .dropzone {
     position: absolute;
     inset: 8px;
@@ -1169,31 +914,6 @@
   .dropzone.show,
   main:global(.file-drop-target-active) > .dropzone {
     display: flex;
-  }
-  .chip.on {
-    color: var(--sel-fg);
-    background: var(--sel-bg);
-  }
-  /* What runs behind a chip (subagents, a side question): teal, the colour of things that run. */
-  .count {
-    font-size: var(--fs-xs);
-    color: var(--accent-ink);
-    background: var(--running);
-    border-radius: var(--radius);
-    padding: 0 5px;
-    font-weight: 700;
-  }
-  /* A count that grows draws the eye once (not with reduced motion); the panel stays as the user left it. */
-  .pulse {
-    animation: pulse 0.9s ease-out;
-  }
-  @keyframes pulse {
-    0% {
-      box-shadow: 0 0 0 0 color-mix(in srgb, var(--running) 70%, transparent);
-    }
-    100% {
-      box-shadow: 0 0 0 6px transparent;
-    }
   }
   .body {
     flex: 1;
