@@ -29,7 +29,15 @@ Then download pipa from the [releases page](https://github.com/felipebz/pipa/rel
 | Windows 10 / 11 | `pipa-<version>-windows-amd64-setup.exe` | Installs for your user, no admin rights needed |
 | Windows, portable | `pipa-<version>-windows-amd64-portable.zip` | `pipa.exe`, to run from any folder |
 
-The deb, rpm and Arch package use the system's GTK 4 and WebKitGTK 6. `SHA256SUMS` on the release lists each file's checksum.
+The deb, rpm and Arch package use the system's GTK 4 and WebKitGTK 6.
+
+To check that a download was built by this repository's release workflow, from this source, use the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify pipa-<version>-x86_64.AppImage --repo felipebz/pipa
+```
+
+Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 
 > [!WARNING]
 > The Windows files are not signed, so SmartScreen warns that it "protected your PC" the first time. Click **More info**, then **Run anyway**.
