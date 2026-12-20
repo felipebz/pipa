@@ -34,7 +34,7 @@
 
 <div class="welcome">
   <div class="card">
-    <h1><Kite size={26} icon />pipa</h1>
+    <h1><Kite size={26} />pipa</h1>
     <p class="dim">{t('welcome.lead')}</p>
     {#if omp}
       <section class="omp" role="alert">

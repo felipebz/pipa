@@ -97,7 +97,7 @@
 
 <div class="folder">
   <div class="card">
-    <h1><Kite size={22} icon /><span class="ellipsis">{basename(dir)}</span></h1>
+    <h1><Kite size={22} /><span class="ellipsis">{basename(dir)}</span></h1>
     <div class="path faint mono ellipsis" title={dir}>{shortPath(dir, home)}</div>
     <div class="actions">
       <button class="btn primary" onclick={onNew}>{t('folder.new')} <kbd>Ctrl T</kbd></button>

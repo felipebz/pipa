@@ -103,7 +103,7 @@
       <div class="empty"><Kite size={16} flying /></div>
     {:else if visible.length === 0}
       <div class="empty">
-        <Kite size={22} icon />
+        <Kite size={22} />
         <div class="hello">{t('chat.hello')}</div>
         <div class="faint">{t('chat.hintBefore')} <kbd>/</kbd> {t('chat.hintAfter')}</div>
       </div>
