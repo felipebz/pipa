@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/felipebz/pipa/internal/private"
 )
 
 // SessionIndex keeps the summaries of the saved sessions of every profile in
@@ -221,14 +223,7 @@ func (x *SessionIndex) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := private.WriteFile(path, b); err != nil {
 		return err
 	}
 	x.mu.Lock()

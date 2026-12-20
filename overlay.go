@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/felipebz/pipa/internal/private"
 )
 
 // ompOverlay is the omp config overlay pipa passes to every tab with
@@ -25,10 +27,7 @@ func writeOverlay() string {
 	if b, err := os.ReadFile(p); err == nil && string(b) == ompOverlay {
 		return p
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return ""
-	}
-	if err := os.WriteFile(p, []byte(ompOverlay), 0o644); err != nil {
+	if err := private.WriteFile(p, []byte(ompOverlay)); err != nil {
 		return ""
 	}
 	return p

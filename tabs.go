@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 
 	"github.com/felipebz/pipa/internal/agent"
+	"github.com/felipebz/pipa/internal/private"
 )
 
 // savedTabsVersion is the format of tabs.json; another one reads as no tabs.
@@ -126,8 +126,8 @@ func (f *tabsFile) load() SavedTabs {
 	return t
 }
 
-// save writes the tabs through a temporary file renamed over the old one:
-// a crash in the middle leaves the previous list whole.
+// save writes the tabs, through a temporary file (private.WriteFile): a crash
+// in the middle leaves the previous list whole.
 func (f *tabsFile) save(t SavedTabs) error {
 	if f.path == "" {
 		return errors.New("no folder for pipa's settings")
@@ -138,12 +138,5 @@ func (f *tabsFile) save(t SavedTabs) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
-		return err
-	}
-	tmp := f.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, f.path)
+	return private.WriteFile(f.path, b)
 }

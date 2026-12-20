@@ -21,11 +21,12 @@ func newRecorder(dir, tabID string) (*recorder, error) {
 	if dir == "" {
 		return nil, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// A recording holds whole conversations: the user's to read only.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	name := fmt.Sprintf("%s-%s.ndjson", tabID, time.Now().UTC().Format("20060102T150405.000Z"))
-	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
 		return nil, err
 	}

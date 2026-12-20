@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/felipebz/pipa/internal/agent"
+	"github.com/felipebz/pipa/internal/private"
 )
 
 // persisted is the small amount of state kept between runs.
@@ -89,8 +90,7 @@ func (p *persisted) save() {
 		return
 	}
 	if b, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = os.MkdirAll(filepath.Dir(p.path), 0o755)
-		_ = os.WriteFile(p.path, b, 0o644)
+		_ = private.WriteFile(p.path, b)
 	}
 }
 
