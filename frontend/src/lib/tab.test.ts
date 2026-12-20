@@ -501,6 +501,17 @@ describe('queue and abort', () => {
     await tab.removeQueued('gone', 'steering')
     expect(tab.draft.restored).toBeNull()
   })
+
+  test('promoting a follow-up sends its text; promoted: false is no error', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = (command) => (command === 'promote_queued_message' ? { promoted: true } : undefined)
+    await tab.promoteQueued('do it now')
+    expect(call).toHaveBeenCalledWith('tab-1', 'promote_queued_message', { message: 'do it now' })
+
+    replayer.next = (command) => (command === 'promote_queued_message' ? { promoted: false } : undefined)
+    await tab.promoteQueued('already delivered')
+    expect(tab.toasts).toEqual([])
+  })
 })
 
 describe('sending images', () => {

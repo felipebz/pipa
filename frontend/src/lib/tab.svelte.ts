@@ -1069,6 +1069,16 @@ export class TabState {
     void this.refresh()
   }
 
+  /**
+   * Moves a follow-up message to the steering queue, so the agent reads it at
+   * the next pause between tools. omp answers promoted: false when the message
+   * was already delivered or is gone: nothing to report, the queue_update that
+   * follows says where it stands.
+   */
+  async promoteQueued(message: string) {
+    await this.command('promote_queued_message', { message })
+  }
+
   /** Takes a message back from the queue into the draft, with its images. */
   async removeQueued(message: string, queue: 'steering' | 'followUp') {
     const r = (await this.command('remove_queued_message', { message, queue })) as RemovedQueued | undefined

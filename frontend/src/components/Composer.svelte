@@ -574,6 +574,9 @@
       {/each}
       {#each tab.queue.followUp as q, i (i + q)}
         <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {q}
+          {#if tab.busy}
+            <button class="now" onclick={() => tab.promoteQueued(q)} title={t('composer.sendNow')} aria-label={t('composer.sendNow')}>↑</button>
+          {/if}
           <button onclick={() => tab.removeQueued(q, 'followUp')} title={t('composer.removeQueued')} aria-label={t('composer.removeQueued')}>✕</button></span>
       {/each}
     </div>

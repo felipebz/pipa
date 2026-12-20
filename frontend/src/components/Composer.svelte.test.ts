@@ -435,3 +435,16 @@ test('sending: a text file with a path goes as an @ mention omp reads, a path-on
   expect(tab.draft.files).toEqual([])
   expect(chips()).toEqual([])
 })
+
+test('a follow-up message gets a send-now button only while the agent runs; steering has none', async () => {
+  tab.queue = { steering: ['now one'], followUp: ['later one'] }
+  tab.busy = false
+  await show()
+  expect(document.querySelector('.qchip .now')).toBeNull()
+  tab.busy = true
+  flushSync()
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.qchip .now')
+  expect(buttons).toHaveLength(1)
+  expect(buttons[0].closest('.qchip')!.textContent).toContain('later one')
+  expect(buttons[0].title).toBe('composer.sendNow')
+})

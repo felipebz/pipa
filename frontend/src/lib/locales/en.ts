@@ -96,6 +96,7 @@ const en = {
   'composer.fileInlineHint': 'Its text goes inside the message',
   'composer.filePathOnly': 'path',
   'composer.filePathHint': '{path}\nThe agent gets only where the file is, and can open it with its tools',
+  'composer.sendNow': 'Send now: the agent reads it at the next pause instead of waiting to finish',
   'composer.removeQueued': 'Remove from the queue',
   'composer.draftKept': 'Draft kept',
   'composer.draftKeptHint': 'Your draft is all here; the composer opens again once the request is answered',

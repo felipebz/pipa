@@ -89,6 +89,7 @@ const ptBR: Record<Key, string> = {
   'composer.fileInlineHint': 'O texto vai dentro da mensagem',
   'composer.filePathOnly': 'caminho',
   'composer.filePathHint': '{path}\nO agente recebe só o local do arquivo e pode abri-lo com as ferramentas dele',
+  'composer.sendNow': 'Enviar agora: o agente lê na próxima pausa em vez de esperar terminar',
   'composer.removeQueued': 'Tirar da fila',
   'composer.draftKept': 'Rascunho guardado',
   'composer.draftKeptHint': 'Seu rascunho está todo aqui; o composer volta a abrir quando o pedido for respondido',
