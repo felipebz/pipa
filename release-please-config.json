@@ -8,7 +8,6 @@
   "packages": {
     ".": {
       "package-name": "pipa",
-      "release-as": "0.1.0",
       "extra-files": [
         { "type": "generic", "path": "build/config.yml" },
         { "type": "generic", "path": "build/linux/nfpm/nfpm.yaml" },
