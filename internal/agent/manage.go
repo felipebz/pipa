@@ -132,9 +132,17 @@ func SameFile(a, b string) bool {
 
 // checkTopLevelSession fails unless file is a conversation omp lists:
 // <agent dir>/sessions/<folder>/<name>.jsonl of one of the profiles. Subagent
-// transcripts, one level deeper, and anything else are refused.
+// transcripts, one level deeper, and anything else are refused, and so is a
+// name whose artifacts folder, the path without .jsonl, would not be a folder
+// of its own beside it: "", "." and ".." are the project's folder and the
+// sessions folder, and Windows drops a trailing dot or space, landing on
+// another session's.
 func checkTopLevelSession(file string) error {
 	if !filepath.IsAbs(file) || !strings.HasSuffix(file, ".jsonl") {
+		return fmt.Errorf("not a session file: %s", file)
+	}
+	stem := strings.TrimSuffix(filepath.Base(file), ".jsonl")
+	if stem == "" || strings.HasSuffix(stem, ".") || strings.HasSuffix(stem, " ") {
 		return fmt.Errorf("not a session file: %s", file)
 	}
 	prof, ok := ProfileOf(file)

@@ -69,6 +69,33 @@ func TestDeleteSessionRefusesOtherFiles(t *testing.T) {
 	}
 }
 
+// A name whose part before .jsonl is empty or a dot would make the artifacts
+// folder the project's folder or the sessions folder itself, and on Windows
+// one ending in a dot or a space would be s1's: refused, whether the file
+// exists (a crafted session omp's index lists) or not.
+func TestDeleteSessionRefusesNamesThatCollapseToAFolder(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	agentDir := filepath.Join(home, ".omp", "profiles", "work", "agent")
+	other := writeSession(t, agentDir, "-other", "o.jsonl", "o", filepath.Join(home, "other"), "hi", time.Now())
+	for _, name := range []string{".jsonl", "..jsonl", "...jsonl", "s1..jsonl", "s1 .jsonl"} {
+		for _, exists := range []bool{false, true} {
+			crafted := filepath.Join(filepath.Dir(file), name)
+			if exists {
+				writeSession(t, agentDir, "-proj", name, "x", filepath.Join(home, "proj"), "x", time.Now())
+			}
+			if err := DeleteSession(crafted); err == nil {
+				t.Errorf("deleted %s (existing: %v)", name, exists)
+			}
+			for _, f := range []string{file, other, filepath.Join(filepath.Dir(file), "s1", "Sub.jsonl")} {
+				if _, err := os.Stat(f); err != nil {
+					t.Fatalf("%s (existing: %v) took %s with it", name, exists, f)
+				}
+			}
+		}
+	}
+}
+
 func fakeOptions(t *testing.T, env ...string) (Options, string) {
 	t.Helper()
 	exe, err := os.Executable()
