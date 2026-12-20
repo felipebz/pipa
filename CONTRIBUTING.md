@@ -4,6 +4,20 @@ pipa is an experimental personal project. Contributions are welcome, but reviews
 
 Install the requirements listed in the [README](README.md). `wails3 dev` runs pipa with hot reload; `wails3 task check` runs everything CI checks, regenerating `frontend/bindings` (generated from the Go services, not in git) first.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  ui["frontend<br>(Svelte 5, webview)"]
+  go["Go (Wails v3)"]
+  omp["omp --mode rpc-ui<br>(one per tab)"]
+  ui -->|RPC commands| go
+  go -->|batched events| ui
+  go <-->|NDJSON over stdio| omp
+```
+
+The Go side runs one `omp --mode rpc-ui` process per tab and forwards the UI's commands to it over omp's RPC protocol ([oh-my-pi docs/rpc.md](https://github.com/can1357/oh-my-pi/blob/main/docs/rpc.md)); the Svelte frontend rebuilds the conversation from the event stream.
+
 ## Testing without a real model
 
 `tools/fakemodel` replies with scripted responses, so no API key is needed; `go doc ./tools/fakemodel` lists the messages it understands.
