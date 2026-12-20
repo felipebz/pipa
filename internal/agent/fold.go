@@ -49,7 +49,15 @@ func foldRune(r rune) rune {
 // not nil, it gets, for each byte appended, the offset in s of the character
 // it came from. It is fold in frontend/src/lib/search.ts.
 func foldText(dst []byte, pos []int32, s string) ([]byte, []int32) {
-	space := true // drops white space at the start
+	dst, pos, _ = foldMore(dst, pos, s, 0, true)
+	return dst, pos
+}
+
+// foldMore is foldText of s as the continuation of a text it folds piece by
+// piece: s starts at offset base of it, and space says whether what was
+// folded before ends in white space (true at the start). It returns that for
+// the next piece.
+func foldMore(dst []byte, pos []int32, s string, base int, space bool) ([]byte, []int32, bool) {
 	for i := 0; i < len(s); {
 		if c := s[i]; c < utf8.RuneSelf {
 			i++
@@ -68,7 +76,7 @@ func foldText(dst []byte, pos []int32, s string) ([]byte, []int32) {
 			}
 			dst = append(dst, c)
 			if pos != nil {
-				pos = append(pos, int32(i-1))
+				pos = append(pos, int32(base+i-1))
 			}
 			continue
 		}
@@ -81,7 +89,7 @@ func foldText(dst []byte, pos []int32, s string) ([]byte, []int32) {
 			space = true
 			dst = append(dst, ' ')
 			if pos != nil {
-				pos = append(pos, int32(i-n))
+				pos = append(pos, int32(base+i-n))
 			}
 			continue
 		}
@@ -90,11 +98,11 @@ func foldText(dst []byte, pos []int32, s string) ([]byte, []int32) {
 		dst = utf8.AppendRune(dst, foldRune(r))
 		if pos != nil {
 			for range len(dst) - at {
-				pos = append(pos, int32(i-n))
+				pos = append(pos, int32(base+i-n))
 			}
 		}
 	}
-	return dst, pos
+	return dst, pos, space
 }
 
 // FoldQuery is a query as search looks for it.

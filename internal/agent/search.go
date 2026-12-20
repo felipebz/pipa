@@ -476,10 +476,35 @@ func (s *searcher) lines(f io.Reader, fn func([]byte) bool) error {
 }
 
 // hitAt is the hit for the match of n folded bytes at folded offset at in m.
+// The offsets in the text of the match's ends come from folding it again in
+// pieces, each dropped once past: offsets take four bytes per byte folded,
+// too much to hold for a whole long message.
 func hitAt(m messageText, role string, at, n int) SearchHit {
-	_, pos := foldText(nil, make([]int32, 0, len(m.text)), m.text)
-	start := int(pos[at])
-	end := int(pos[at+n-1])
+	const piece = 64 << 10
+	var (
+		dst   []byte
+		pos   = make([]int32, 0, piece)
+		start = -1
+		end   = -1
+		done  int // folded bytes of the pieces before
+		space = true
+	)
+	for i := 0; i < len(m.text) && end < 0; {
+		j := min(i+piece, len(m.text))
+		// Cut at a character's start: half a character folds to another.
+		for j < len(m.text) && !utf8.RuneStart(m.text[j]) {
+			j++
+		}
+		dst, pos, space = foldMore(dst[:0], pos[:0], m.text[i:j], i, space)
+		if start < 0 && at < done+len(pos) {
+			start = int(pos[at-done])
+		}
+		if last := at + n - 1; last < done+len(pos) {
+			end = int(pos[last-done])
+		}
+		done += len(pos)
+		i = j
+	}
 	_, size := utf8.DecodeRuneInString(m.text[end:])
 	end += size
 	from := max(start-snippetBefore, 0)

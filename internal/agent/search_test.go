@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestFoldQuery(t *testing.T) {
@@ -246,6 +247,53 @@ func TestSearchSkipsALineTooLong(t *testing.T) {
 	if grew := after.TotalAlloc - before.TotalAlloc; grew > 4*searchLineMax {
 		t.Errorf("searching allocated %d MiB", grew>>20)
 	}
+}
+
+// hitAt folds the text again in pieces: its hit is the one the whole text's
+// offsets give, for a match anywhere, across accents, case, runs of white
+// space and characters whose fold has another length (Ⱥ folds to 3 bytes),
+// at the pieces' edges too.
+func TestHitAtFoldsInPieces(t *testing.T) {
+	unit := "  Olá   Mundo\tCONFIGURAÇÃO ẞtraße  \n Ⱥⱥ final ação "
+	texts := []string{
+		unit + "fim",
+		strings.Repeat(unit, 200<<10/len(unit)) + "fim",
+		strings.Repeat("Ⱥ", 100<<10) + " agulha",
+	}
+	for _, text := range texts {
+		m := messageText{text: text}
+		folded, pos := foldText(nil, []int32{}, text)
+		for at := range len(folded) {
+			// Every match of a short text; of a long one, some, and all near an edge.
+			if edge := int(pos[at]) % (64 << 10); len(text) > 4096 && at%997 != 0 && edge > 8 && edge < 64<<10-8 {
+				continue
+			}
+			for _, n := range []int{1, 3} {
+				if at+n > len(folded) {
+					continue
+				}
+				if got, want := hitAt(m, "user", at, n), hitFrom(m, pos, at, n); got != want {
+					t.Fatalf("at %d n %d: %+v, want %+v", at, n, got, want)
+				}
+			}
+		}
+	}
+}
+
+// hitFrom is hitAt from the offsets of the whole text.
+func hitFrom(m messageText, pos []int32, at, n int) SearchHit {
+	start, end := int(pos[at]), int(pos[at+n-1])
+	_, size := utf8.DecodeRuneInString(m.text[end:])
+	end += size
+	from := max(start-snippetBefore, 0)
+	for from > 0 && !utf8.RuneStart(m.text[from]) {
+		from--
+	}
+	to := min(end+snippetAfter, len(m.text))
+	for to < len(m.text) && !utf8.RuneStart(m.text[to]) {
+		to++
+	}
+	return SearchHit{Role: "user", Text: m.text[from:to], Before: from > 0, After: to < len(m.text)}
 }
 
 func TestAnchor(t *testing.T) {
