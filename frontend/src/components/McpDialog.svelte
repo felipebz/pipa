@@ -5,10 +5,11 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
-  import { addProblem, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
+  import { addProblem, parseMcpTools, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
   import Modal from './Modal.svelte'
   import McpPairs from './McpPairs.svelte'
   import McpOAuth from './McpOAuth.svelte'
+  import McpTools from './McpTools.svelte'
 
   let { tab, home }: { tab: TabState; home: string } = $props()
 
@@ -201,8 +202,6 @@
                 </div>
                 <div class="where faint mono ellipsis" title={s.where}>{s.where}</div>
                 {#if !named}<div class="faint small">{t('mcp.nameSpace')}</div>{/if}
-                {#if res}<pre class="out" class:err={!res.ok}>{res.text}</pre>{/if}
-                {#if res && reauthable(s) && needsLogin(res.text)}<div class="note" role="status">{t('mcp.needsLogin')}</div>{/if}
                 {#if oauthChanged === s.name && reauthable(s)}<div class="note" role="status">{t('mcp.oauthChanged')}</div>{/if}
 
               </div>
@@ -220,6 +219,13 @@
                   <button class="btn ghost danger" disabled={mcp.busy || !named} onclick={() => (confirming = s.name)}>{t('mcp.remove')}</button>
                 {/if}
               </div>
+              {#if res}
+                {@const found = parseMcpTools(res.text)}
+                <div class="result">
+                  {#if found && res.ok}<McpTools {found} />{:else}<pre class="out" class:err={!res.ok}>{res.text}</pre>{/if}
+                  {#if reauthable(s) && needsLogin(res.text)}<div class="note" role="status">{t('mcp.needsLogin')}</div>{/if}
+                </div>
+              {/if}
               {#if editing === s.name}
                 <div class="edit">
                   {#if editLoading}
@@ -375,7 +381,7 @@
     border-radius: var(--radius);
     font: var(--fs-xs) var(--mono);
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
     max-height: 180px;
     overflow-y: auto;
     user-select: text;
@@ -397,6 +403,14 @@
   .note {
     font-size: var(--fs-sm);
     color: var(--text-dim);
+  }
+  .result {
+    flex: 1 0 100%;
+    padding-left: 42px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .edit {
     flex: 1 0 100%;

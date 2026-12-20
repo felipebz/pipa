@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addProblem, emptyOAuth, isReference, needsLogin, newRow, oauthEmpty, oauthFormOf, oauthOf, oauthProblem, pairField, pairsOf, pairsProblem, mcpActionCommand, mcpAddCommand, mcpWorked, nameable, parseMcpList, quoteArg, splitCommand, type McpAdd } from './mcp'
+import { addProblem, emptyOAuth, isReference, needsLogin, newRow, oauthEmpty, oauthFormOf, oauthOf, oauthProblem, pairField, pairsOf, pairsProblem, mcpActionCommand, mcpAddCommand, mcpWorked, groupTools, nameable, parseMcpList, parseMcpTools, quoteArg, splitCommand, type McpAdd } from './mcp'
 
 const LIST = [
   'files | stdio | enabled | npx [user]',
@@ -200,4 +200,44 @@ test('a test that fails with 401 says the server wants a sign-in; other failures
   expect(needsLogin('Connection to "web" failed: HTTP 403: forbidden')).toBe(false)
   expect(needsLogin('Connection to "web" failed: HTTP 500: boom')).toBe(false)
   expect(needsLogin('Server "web" connected (2 tools).')).toBe(false)
+})
+
+test("the test's answer in omp's format gives its count (omp's own) and the tools in order; any other is not read", () => {
+  expect(parseMcpTools('Server "web" connected (2 tools).\n  - ping\n  - pong\n')).toEqual({ count: 2, tools: ['ping', 'pong'] })
+  expect(parseMcpTools('Server "web" connected (1 tools).\n  - only')).toEqual({ count: 1, tools: ['only'] })
+  expect(parseMcpTools('Server "web" connected (0 tools).')).toEqual({ count: 0, tools: [] })
+  // omp's count is kept even if it says another number than the lines.
+  expect(parseMcpTools('Server "web" connected (5 tools).\n  - a')).toEqual({ count: 5, tools: ['a'] })
+  // Anything else is text: an error, a 401, a line that is not a tool, another indent.
+  expect(parseMcpTools('Connection to "web" failed: HTTP 401: {}')).toBeNull()
+  expect(parseMcpTools('Server "web" connected (2 tools).\n  - a\nand something else')).toBeNull()
+  expect(parseMcpTools('Server "web" connected (2 tools).\n- a\n- b')).toBeNull()
+  expect(parseMcpTools('Server "web" connected (2 tools).\n  - a\n\n  - b')).toBeNull()
+  expect(parseMcpTools('Server "web" connected.')).toBeNull()
+})
+
+test('tools named <prefix>__<tool> group under the prefix, the rest naming them; the others come first, with no header; the filter keeps whole names that match', () => {
+  const tools = ['analisesolicitacao__consultar_analise', 'plain', 'analisesolicitacao__listar', 'outro__a__b', '__odd', 'trailing__']
+  expect(groupTools(tools)).toEqual([
+    {
+      prefix: '',
+      tools: [
+        { name: 'plain', label: 'plain' },
+        { name: '__odd', label: '__odd' },
+        { name: 'trailing__', label: 'trailing__' },
+      ],
+    },
+    {
+      prefix: 'analisesolicitacao',
+      tools: [
+        { name: 'analisesolicitacao__consultar_analise', label: 'consultar_analise' },
+        { name: 'analisesolicitacao__listar', label: 'listar' },
+      ],
+    },
+    { prefix: 'outro', tools: [{ name: 'outro__a__b', label: 'a__b' }] },
+  ])
+  // The filter looks at the whole name, prefix included, and groups with no match go.
+  expect(groupTools(tools, ' ANALISE ').map((g) => g.prefix)).toEqual(['analisesolicitacao'])
+  expect(groupTools(tools, 'listar')[0].tools.map((x) => x.label)).toEqual(['listar'])
+  expect(groupTools(tools, 'nope')).toEqual([])
 })

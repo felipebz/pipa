@@ -315,3 +315,50 @@ const REAUTH_END = [
 
 /** Whether a message is /mcp reauth's own, on the way or at its end: any other is another command's. */
 export const reauthOwn = (text: string): boolean => reauthProgress(text) || REAUTH_END.some((re) => re.test(text))
+
+/** What `/mcp test` says of a server that connected: omp's own count, and the tools in the order it listed them. */
+export interface McpTools {
+  count: number
+  tools: string[]
+}
+
+/**
+ * Reads the test's answer when it is exactly omp's format: `Server "<name>"
+ * connected (<n> tools).` and then only `  - <tool>` lines. Anything else (an
+ * error, a 401, a format that changed) is null, and shows as the text it is.
+ */
+export function parseMcpTools(text: string): McpTools | null {
+  const [head, ...rest] = text.trimEnd().split(/\r?\n/)
+  const m = /^Server ".*" connected \((\d+) tools?\)\.$/.exec(head)
+  if (!m) return null
+  const tools: string[] = []
+  for (const line of rest) {
+    const tool = /^ {2}- (\S.*)$/.exec(line)?.[1].trimEnd()
+    if (!tool) return null
+    tools.push(tool)
+  }
+  return { count: Number(m[1]), tools }
+}
+
+/** A run of tools under one prefix ("" for the ones without it). */
+export interface ToolGroup {
+  prefix: string
+  tools: { name: string; label: string }[]
+}
+
+/** Tools of a server are often named <prefix>__<tool>: the prefix heads a group, the rest names the tool. The groups keep the order the prefixes first appear in. */
+export function groupTools(tools: string[], query = ''): ToolGroup[] {
+  const q = query.trim().toLowerCase()
+  const groups = new Map<string, ToolGroup>()
+  for (const name of tools) {
+    if (q && !name.toLowerCase().includes(q)) continue
+    const at = name.indexOf('__')
+    const split = at > 0 && at + 2 < name.length
+    const prefix = split ? name.slice(0, at) : ''
+    const g = groups.get(prefix) ?? { prefix, tools: [] }
+    g.tools.push({ name, label: split ? name.slice(at + 2) : name })
+    groups.set(prefix, g)
+  }
+  // The ones without a prefix come first: after a header they would look like its own.
+  return [...groups.values()].sort((a, b) => Number(!!a.prefix) - Number(!!b.prefix))
+}

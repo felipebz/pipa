@@ -385,3 +385,58 @@ test('a test that fails for lack of a sign-in says to reauthorize; any other fai
   await answer(tab, 'Connection to "web" failed: HTTP 500: boom')
   expect(row.querySelector('.note')).toBeNull()
 })
+
+const testButton = (row: Element) => [...row.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'mcp.test')!
+
+test('a test in omp\'s format shows a status line and the tools folded; opened, they sit in columns under their prefix, with the whole name as the title', async () => {
+  const tab = await open()
+  const row = document.querySelector('.row')!
+  testButton(row).click()
+  await answer(tab, 'Server "files" connected (3 tools).\n  - analise__consultar_analise\n  - analise__listar\n  - ping')
+  // Across the row, under the name and the buttons, not in the narrow column on the left.
+  const result = row.querySelector(':scope > .result')!
+  expect(result.querySelector('.status')?.textContent).toContain('mcp.connected')
+  expect(result.querySelector('.status')?.textContent).toContain('mcp.toolCount')
+  expect(result.querySelector('.grid')).toBeNull()
+  expect(result.querySelector('pre')).toBeNull()
+  ;[...result.querySelectorAll('button')].find((b) => b.textContent === 'mcp.showTools')!.click()
+  await settle()
+  expect([...result.querySelectorAll('.prefix')].map((p) => p.textContent)).toEqual(['analise'])
+  expect([...result.querySelectorAll('.grid li')].map((l) => [l.textContent, l.getAttribute('title')])).toEqual([
+    ['ping', 'ping'],
+    ['consultar_analise', 'analise__consultar_analise'],
+    ['listar', 'analise__listar'],
+  ])
+  // Up to 20 tools there is no filter.
+  expect(result.querySelector('input')).toBeNull()
+})
+
+test('over 20 tools there is a filter; an answer that is not in the format stays text, a failure in red', async () => {
+  const tab = await open()
+  const row = document.querySelector('.row')!
+  testButton(row).click()
+  const names = Array.from({ length: 21 }, (_, i) => `tool_${i + 1}`)
+  await answer(tab, `Server "files" connected (21 tools).\n${names.map((n) => `  - ${n}`).join('\n')}`)
+  const result = row.querySelector(':scope > .result')!
+  ;[...result.querySelectorAll('button')].find((b) => b.textContent === 'mcp.showTools')!.click()
+  await settle()
+  expect(result.querySelectorAll('.grid li')).toHaveLength(21)
+  const filter = result.querySelector<HTMLInputElement>('input')!
+  filter.value = 'tool_2'
+  filter.dispatchEvent(new Event('input', { bubbles: true }))
+  await settle()
+  expect([...result.querySelectorAll('.grid li')].map((l) => l.textContent)).toEqual(['tool_2', 'tool_20', 'tool_21'])
+
+  // A test reads the list again afterwards; omp answers that one first.
+  await answer(tab, LIST)
+  testButton(row).click()
+  await answer(tab, 'Server "files" connected (1 tools).\n  - a\nsomething new omp prints')
+  expect(row.querySelector('.tools')).toBeNull()
+  expect(row.querySelector(':scope > .result pre.out')?.textContent).toContain('something new omp prints')
+  expect(row.querySelector('pre.out.err')).toBeNull()
+
+  await answer(tab, LIST)
+  testButton(row).click()
+  await answer(tab, 'Connection to "files" failed: boom')
+  expect(row.querySelector(':scope > .result pre.out.err')?.textContent).toBe('Connection to "files" failed: boom')
+})
