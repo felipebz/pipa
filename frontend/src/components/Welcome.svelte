@@ -99,6 +99,10 @@
     margin: 10px 0 18px;
   }
   .big kbd {
+    border-color: color-mix(in srgb, currentColor 30%, transparent);
+    color: color-mix(in srgb, currentColor 70%, transparent);
+  }
+  .big.primary kbd {
     border-color: color-mix(in srgb, var(--accent-ink) 30%, transparent);
     color: color-mix(in srgb, var(--accent-ink) 80%, transparent);
   }
