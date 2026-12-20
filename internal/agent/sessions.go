@@ -111,6 +111,15 @@ func label(s SessionSummary) string {
 	return s.Preview
 }
 
+// SessionTitle is what the conversation in the file is called in the list: the
+// title omp saved, or else its first message. "" when the file has neither yet.
+func SessionTitle(file string) string {
+	if s, ok := readSummary(file); ok {
+		return label(s)
+	}
+	return ""
+}
+
 // readSummary reads the header records and the first user message.
 func readSummary(path string) (SessionSummary, bool) {
 	f, err := os.Open(path)

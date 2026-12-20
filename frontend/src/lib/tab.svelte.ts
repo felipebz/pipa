@@ -204,6 +204,10 @@ export class TabState {
   private slashSent: { text: string; key: string | null }[] = []
   /** the conversation's entry for the shell command (a ! in the composer) running now */
   private shellKey = $state<string | null>(null)
+  /** what the conversation list calls this session (its saved title, or its first message), and the file it was read for */
+  private fileTitle = $state('')
+  private fileTitleOf = ''
+  private fileTitleLoading = false
   /** the context window: /context's breakdown and the actions that shrink it */
   context: ContextState
   /** the account's usage: /usage, its saved resets and its limit */
@@ -357,6 +361,8 @@ export class TabState {
   get title(): string {
     if (this.dormant) return this.dormant.title || t('tab.newConversation')
     if (this.state?.sessionName) return this.state.sessionName
+    // The list's own name, as long as the session is the same: after a compaction the conversation here no longer starts at its first message.
+    if (this.fileTitle && this.fileTitleOf === this.state?.sessionFile) return truncate(this.fileTitle, 48)
     const first = this.transcript.messages.find((m) => m.role === 'user' || isBtwInject(m))
     if (first) return truncate(mentionText(contentText(first.content), first.mentions).split('\n')[0], 48)
     // A conversation that is all goal turns: its objective.
@@ -640,6 +646,7 @@ export class TabState {
         this.btwSession = session
         void this.loadBtw()
       }
+      void this.loadFileTitle(this.state?.sessionFile)
     } catch {
       /* tab may be closing */
     }
@@ -647,6 +654,27 @@ export class TabState {
       this.stats = await call(this.id, 'get_session_stats')
     } catch {
       /* optional */
+    }
+  }
+
+  /**
+   * Reads what the conversation list calls the session, once per file and again
+   * while it has no name (a new session's file appears with its first message).
+   */
+  private async loadFileTitle(file?: string) {
+    if (!file) return
+    if (file !== this.fileTitleOf) {
+      this.fileTitleOf = file
+      this.fileTitle = ''
+    } else if (this.fileTitle || this.fileTitleLoading) return
+    this.fileTitleLoading = true
+    try {
+      const title = await svc.SessionTitle(file)
+      if (this.fileTitleOf === file) this.fileTitle = (title ?? '').split('\n')[0].trim()
+    } catch {
+      /* the list's name is only a better one than the first message here */
+    } finally {
+      this.fileTitleLoading = false
     }
   }
 

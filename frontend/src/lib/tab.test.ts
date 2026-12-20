@@ -21,6 +21,7 @@ vi.mock('./bridge', () => ({
   call: vi.fn(async (_tab: string, command: string, params?: Record<string, unknown>) => replayer.next(command, params)),
   svc: {
     Messages: vi.fn(async () => replayer.next('get_messages')),
+    SessionTitle: vi.fn(async () => ''),
     Entries: vi.fn(async () => trimEntries(replayer.next('get_entries'))),
     Respond: vi.fn(async () => {}),
     SubagentTranscript: vi.fn(async () => []),
@@ -1579,6 +1580,47 @@ describe('extensions\' widgets and title', () => {
     tab.onRestarting(1, 3, '')
     expect(tab.widgets).toEqual([])
     expect(tab.extensionTitle).toBe('')
+  })
+})
+
+describe('a conversation\'s name once compaction cut its start', () => {
+  const compacted = () => fromHistory([{ role: 'user', content: [{ type: 'text', text: 'a later question' }] }])
+
+  test('the tab shows the name the list gives it, not the first message left in its context', async () => {
+    vi.mocked(svc.SessionTitle).mockResolvedValueOnce('Act as a principal designer')
+    const tab = new TabState('t', '/w', {})
+    tab.transcript = compacted()
+    replayer.next = (command) => (command === 'get_state' ? { sessionFile: '/s/a.jsonl' } : undefined)
+    expect(tab.title).toBe('a later question')
+    await tab.refresh()
+    await vi.waitFor(() => expect(tab.title).toBe('Act as a principal designer'))
+    expect(svc.SessionTitle).toHaveBeenCalledWith('/s/a.jsonl')
+  })
+
+  test('a name omp saved comes first; another session starts over; a session without a name yet asks again', async () => {
+    vi.mocked(svc.SessionTitle).mockResolvedValue('')
+    const tab = new TabState('t', '/w', {})
+    tab.transcript = compacted()
+    replayer.next = (command) => (command === 'get_state' ? { sessionFile: '/s/a.jsonl' } : undefined)
+    await tab.refresh()
+    await tab.refresh()
+    expect(svc.SessionTitle).toHaveBeenCalledTimes(2)
+    expect(tab.title).toBe('a later question')
+
+    vi.mocked(svc.SessionTitle).mockResolvedValue('First prompt')
+    await tab.refresh()
+    await vi.waitFor(() => expect(tab.title).toBe('First prompt'))
+    await tab.refresh()
+    expect(svc.SessionTitle).toHaveBeenCalledTimes(3)
+
+    replayer.next = (command) => (command === 'get_state' ? { sessionFile: '/s/a.jsonl', sessionName: 'Renamed' } : undefined)
+    await tab.refresh()
+    expect(tab.title).toBe('Renamed')
+
+    replayer.next = (command) => (command === 'get_state' ? { sessionFile: '/s/b.jsonl' } : undefined)
+    vi.mocked(svc.SessionTitle).mockResolvedValue('')
+    await tab.refresh()
+    expect(tab.title).toBe('a later question')
   })
 })
 

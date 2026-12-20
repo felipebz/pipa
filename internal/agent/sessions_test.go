@@ -147,3 +147,32 @@ func TestListSessionsKeepsUnusualStarts(t *testing.T) {
 		t.Fatalf("unexpected sessions %+v", got)
 	}
 }
+
+func TestSessionTitle(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	head := `{"type":"title","v":1,"title":"%s"}` + "\n" + `{"type":"session","version":3,"id":"aaa","timestamp":"2026-12-15T00:49:18.020Z","cwd":"/tmp/proj"}` + "\n"
+	first := `{"type":"message","message":{"role":"user","content":[{"type":"text","text":"the first prompt\nsecond line"}]}}` + "\n"
+	later := `{"type":"message","message":{"role":"user","content":[{"type":"text","text":"a later one"}]}}` + "\n"
+
+	// Without a saved title the list names it by its first message, whatever came after.
+	if got := SessionTitle(write("a.jsonl", strings.Replace(head, "%s", "", 1)+first+later)); got != "the first prompt" {
+		t.Fatalf("unnamed session: %q", got)
+	}
+	if got := SessionTitle(write("b.jsonl", strings.Replace(head, "%s", "Saved name", 1)+first)); got != "Saved name" {
+		t.Fatalf("named session: %q", got)
+	}
+	// No file, or one nothing was said in: no name.
+	if got := SessionTitle(filepath.Join(dir, "missing.jsonl")); got != "" {
+		t.Fatalf("missing file: %q", got)
+	}
+	if got := SessionTitle(write("c.jsonl", strings.Replace(head, "%s", "", 1))); got != "" {
+		t.Fatalf("empty session: %q", got)
+	}
+}
