@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
-import { addCommand, addMark, addNote, appendOutput, applyEvent, fromHistory, insertMarks, MARKER, newTranscript, settle, isBtwInject, type Transcript } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, newTranscript, settle, settleShell, isBtwInject, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
 import { mentionText } from './modelMentions'
 import { Subagents } from './subagents.svelte'
@@ -202,6 +202,8 @@ export class TabState {
    * key: the note that shows it in the conversation, once there is one.
    */
   private slashSent: { text: string; key: string | null }[] = []
+  /** the conversation's entry for the shell command (a ! in the composer) running now */
+  private shellKey = $state<string | null>(null)
   /** the context window: /context's breakdown and the actions that shrink it */
   context: ContextState
   /** the account's usage: /usage, its saved resets and its limit */
@@ -1031,6 +1033,47 @@ export class TabState {
       return false
     } finally {
       if (slash) this.slashSent.splice(this.slashSent.indexOf(slash), 1)
+    }
+  }
+
+  /** A shell command of the user's is running. */
+  get shellRunning(): boolean {
+    return this.shellKey != null
+  }
+
+  /**
+   * Runs a shell command for the user (a ! in the composer; !! keeps its output
+   * from the model). It shows at once, running, and is swapped for omp's answer
+   * when the command ends. omp takes it while the agent answers and records it
+   * at the turn's end. False when it did not run: the text says why, and the
+   * draft goes back.
+   */
+  async runShell(command: string, excluded: boolean): Promise<boolean> {
+    if (this.shellKey) {
+      this.toast('warning', t('shell.running'))
+      return false
+    }
+    const key = addShell(this.transcript, command, excluded)
+    this.shellKey = key
+    try {
+      const result = await call(this.id, 'bash', { command, ...(excluded ? { excludeFromContext: true } : {}) })
+      settleShell(this.transcript, key, result)
+      return true
+    } catch (e) {
+      dropShell(this.transcript, key)
+      this.toast('error', errorText(e))
+      return false
+    } finally {
+      this.shellKey = null
+    }
+  }
+
+  /** Cancels the shell command running; its answer says it was cancelled. */
+  async abortShell() {
+    try {
+      await call(this.id, 'abort_bash')
+    } catch (e) {
+      this.toast('error', errorText(e))
     }
   }
 

@@ -23,6 +23,7 @@
   import { bytes } from '../lib/format'
   import { FRAME_LIMIT, commandBytes, promptParams, type Attachment } from '../lib/images'
   import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
+  import { shellInput, shellMode } from '../lib/shellInput'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
@@ -51,6 +52,9 @@
   /** the draft ↑ left for the history, back when ↓ returns past the newest message */
   let parked: { text: string; chips: ModelChip[]; start: number; end: number; dir: 'forward' | 'backward' | 'none' } | null = null
   let mirror = $state<HTMLDivElement>()
+  /** the text starts with something pasted: a ! there is not a shell command, as in omp */
+  let leadPasted = $state(false)
+  const shellLabel = $derived(shellMode(text, leadPasted))
 
   // ^ model mentions: chips over the model names in the text, sent as their tokens.
   let chips = $state<ModelChip[]>(saved.chips)
@@ -75,6 +79,7 @@
     chips = c
     chipsText = t
     remember(t, c)
+    if (!t.trim()) leadPasted = false
   }
 
   async function pickerRows(query: string): Promise<PickerRow[]> {
@@ -202,6 +207,7 @@
     chips = kept || rebase(chips, chipsText, next, ta.selectionEnd)
     chipsText = next
     remember(next, chips)
+    if (!next.trim()) leadPasted = false
     resize()
     syncCaret()
   }
@@ -370,6 +376,18 @@
       tab.mcp.show()
       return
     }
+    // A text that starts with ! runs as a shell command, which an attachment does not change: it goes to the agent then.
+    const shell = !images.length && !files.length ? shellInput(typed, leadPasted) : null
+    if (shell) {
+      const sent = { text, chips }
+      history.unshift(sent)
+      histPos = -1
+      parked = null
+      setDraft('')
+      queueMicrotask(resize)
+      void tab.runShell(shell.command, shell.excluded).then((ok) => ok || recover(sent, [], []))
+      return
+    }
     if (images.length && !tab.draft.imagesAllowed) {
       tab.toast('error', t('composer.imagesUnsupported'))
       return
@@ -427,7 +445,11 @@
       return
     }
     const uris = copiedFileUris(e.clipboardData)
-    if (!uris.length) return
+    // Text pasted where the draft is still blank starts it: omp does not read a ! there as a shell command.
+    if (!uris.length) {
+      if (!text.slice(0, ta.selectionStart).trim() && e.clipboardData?.getData('text/plain').trim()) leadPasted = true
+      return
+    }
     e.preventDefault()
     void svc.ReadFiles(uris).then((r) => tab.draft.attachDropped(r ?? []))
   }
@@ -676,7 +698,9 @@
         {#each magicFound as k (k.id)}<span><span class="magic kw-{k.id}">{k.word}</span> {t(k.hint)}</span>{/each}
       </div>
     {/if}
-    {#if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
+    {#if !waiting && shellLabel}
+      <div class="shell-mode faint"><span class="mono">!</span> {t(shellLabel === 'excluded' ? 'composer.shellModeExcluded' : 'composer.shellMode')}</div>
+    {:else if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     {#if !waiting}
     <ComposerBar {tab} onPick={() => void pick()} onSubmit={() => submit()} canSend={!!text.trim() || tab.draft.images.length > 0 || tab.draft.files.length > 0} />
     {/if}
@@ -756,6 +780,11 @@
     background: none;
     box-shadow: none;
     margin-right: 4px;
+  }
+  .shell-mode {
+    padding: 0 14px 2px;
+    font-size: var(--fs-xs);
+    text-align: right;
   }
   .keys {
     padding: 0 14px 2px;

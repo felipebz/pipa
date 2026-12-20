@@ -20,6 +20,7 @@
   import { highlight } from '../lib/markdown'
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
+  import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import { dataUrl } from '../lib/images'
@@ -278,8 +279,25 @@
   <div class="note error selectable">{msg.content}</div>
 {:else if msg.role === 'info'}
   <div class="note info">{msg.content}</div>
-{:else if msg.role === 'bashExecution'}
-  <pre class="note command mono selectable">$ {(msg as any).content}</pre>
+{:else if msg.role === 'bashExecution' && msg.shell}
+  {@const run = msg.shell}
+  {@const long = run.output.split('\n').length > FOLD_LINES}
+  {@const folded = long && !outputShown}
+  <!-- A shell command of the user's (! in the composer): the command as theirs, what it did under it. Cancelled is a state of its own, not an exit code. -->
+  <div class="user"><div class="prompt slash mono selectable">{msg.command}</div></div>
+  <div class="note command shell" class:folded>
+    {#if run.output}<pre class="shell-out mono selectable">{run.output}</pre>{/if}
+    {#if long}<button class="link more" aria-expanded={!folded} onclick={toggleOutput}>{folded ? t('message.showAll') : t('message.showLess')}</button>{/if}
+    <div class="shell-meta mono faint">
+      {#if run.running}
+        <Kite size={9} flying /><span>{t('shell.live')}</span>
+        {#if tab}<button class="link" onclick={() => tab.abortShell()}>{t('shell.cancel')}</button>{/if}
+      {/if}
+      {#if run.cancelled}<span class="warn">{t('shell.cancelled')}</span>{:else if run.exitCode}<span class="bad">{t('tool.exitCode', { code: run.exitCode })}</span>{/if}
+      {#if run.truncated}<span>{t('shell.truncated')}</span>{/if}
+      {#if run.excluded}<span>{t('shell.excluded')}</span>{/if}
+    </div>
+  </div>
 {:else if msg.role !== 'toolResult' && msg.display !== false && contentText(msg.content)}
   <!-- A skill the user invoked: what omp sent the model for it, folded under the skill's name. -->
   <details class="sys" class:skill={msg.skill != null}>
@@ -608,6 +626,34 @@
   /* A command's output, as Markdown; under the command it answers. */
   .note.command.out {
     white-space: normal;
+  }
+  /* A shell command of the user's: its output as it is, in mono; folded when long, with its state under it. */
+  .note.command.shell {
+    white-space: normal;
+    margin-top: 6px;
+  }
+  .shell-out {
+    margin: 0;
+    font: var(--fs-sm)/1.55 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .folded .shell-out {
+    max-height: calc(1.55em * 16);
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  }
+  .shell-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: var(--fs-xs);
+  }
+  .shell-meta:empty {
+    display: none;
+  }
+  .shell-meta .bad {
+    color: var(--err);
   }
   .note.command.out.linked {
     margin-top: 6px;

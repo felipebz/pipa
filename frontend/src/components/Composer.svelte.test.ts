@@ -11,13 +11,18 @@ vi.mock('../lib/i18n.svelte', () => ({
 // omp: each command answers null, unless a test says otherwise; the Go service too.
 const omp = vi.hoisted(() => ({
   prompt: null as null | (() => Promise<unknown>),
+  bash: null as null | (() => Promise<unknown>),
   /** the messages of the prompts sent */
   prompts: [] as string[],
+  /** every command sent, in order */
+  calls: [] as { command: string; params?: Record<string, unknown> }[],
   svc: {} as Record<string, (...args: any[]) => Promise<unknown>>,
 }))
 vi.mock('../lib/bridge', () => ({
   call: async (_tab: string, command: string, params?: { message?: string }) => {
+    omp.calls.push({ command, params })
     if (command === 'prompt') omp.prompts.push(params?.message ?? '')
+    if (command === 'bash' && omp.bash) return omp.bash()
     return command === 'prompt' && omp.prompt ? omp.prompt() : null
   },
   svc: new Proxy({}, { get: (_, k: string) => async (...args: unknown[]) => (omp.svc[k] ? omp.svc[k](...args) : null) }),
@@ -33,7 +38,9 @@ let tab: TabState
 
 beforeEach(() => {
   omp.prompt = null
+  omp.bash = null
   omp.prompts = []
+  omp.calls = []
   omp.svc = {}
   tab = new TabState('tab-1', '/work', {}, '')
 })
@@ -447,4 +454,67 @@ test('a follow-up message gets a send-now button only while the agent runs; stee
   expect(buttons).toHaveLength(1)
   expect(buttons[0].closest('.qchip')!.textContent).toContain('later one')
   expect(buttons[0].title).toBe('composer.sendNow')
+})
+
+// A text that starts with ! runs as a shell command, as in omp's TUI.
+const shells = () => omp.calls.filter((c) => c.command === 'bash').map((c) => c.params)
+
+test('!cmd runs a shell command, !!cmd keeps it out of the context, and neither sends a prompt', async () => {
+  const ta = await show()
+  type(ta, '!git status')
+  key(ta, 'Enter')
+  await settle()
+  type(ta, '!!ls -la')
+  key(ta, 'Enter')
+  await settle()
+  expect(shells()).toEqual([{ command: 'git status' }, { command: 'ls -la', excludeFromContext: true }])
+  expect(omp.prompts).toEqual([])
+  expect(ta.value).toBe('')
+})
+
+test('a lone ! or !! is a message, and text without the sigil is no command', async () => {
+  const ta = await show()
+  for (const text of ['!', '!!', 'run !ls']) {
+    type(ta, text)
+    key(ta, 'Enter')
+    await settle()
+  }
+  expect(omp.prompts).toEqual(['!', '!!', 'run !ls'])
+  expect(shells()).toEqual([])
+})
+
+test('a ! that starts with pasted text is part of a message, not a command', async () => {
+  const ta = await show()
+  const paste = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown }
+  paste.clipboardData = { files: [], items: [], types: ['text/plain'], getData: () => '!not a command' }
+  ta.dispatchEvent(paste)
+  type(ta, '!not a command')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['!not a command'])
+  expect(shells()).toEqual([])
+})
+
+test('the composer says it is a shell command while the text starts with !', async () => {
+  const ta = await show()
+  expect(document.querySelector('.shell-mode')).toBeNull()
+  type(ta, '!ls')
+  expect(document.querySelector('.shell-mode')?.textContent).toContain('composer.shellMode')
+  expect(document.querySelector('.shell-mode')?.textContent).not.toContain('Excluded')
+  type(ta, '!!ls')
+  expect(document.querySelector('.shell-mode')?.textContent).toContain('composer.shellModeExcluded')
+  type(ta, 'ls')
+  expect(document.querySelector('.shell-mode')).toBeNull()
+})
+
+test('a shell command omp refuses comes back to the composer with the text of omp', async () => {
+  omp.bash = async () => {
+    throw new Error('shell is not available')
+  }
+  const ta = await show()
+  type(ta, '!ls /tmp')
+  key(ta, 'Enter')
+  await settle()
+  expect(ta.value).toBe('!ls /tmp')
+  expect(tab.toasts.map((t) => t.text)).toEqual(['shell is not available'])
 })

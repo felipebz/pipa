@@ -11,7 +11,7 @@ vi.mock('../lib/i18n.svelte', () => ({
 vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
 
 import Message from './Message.svelte'
-import { newTranscript, type Msg } from '../lib/transcript'
+import { addShell, fromHistory, newTranscript, settleShell, type Msg } from '../lib/transcript'
 import { SessionTree } from '../lib/branches'
 import type { TabState } from '../lib/tab.svelte'
 
@@ -242,4 +242,54 @@ test('an advisor card with only nits has no blocker count', () => {
   app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
   flushSync()
   expect(document.querySelector('.adv-head .sev')).toBeNull()
+})
+
+// A shell command of the user's (! in the composer): the same card live and when the conversation reopens.
+function shellCard(msg: Msg, tab?: Partial<TabState>) {
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab: tab as TabState } })
+  flushSync()
+  return document.body.innerHTML
+}
+
+test('a shell command shows its command, output, exit code and the out-of-context mark', () => {
+  const t = newTranscript()
+  const key = addShell(t, 'make build', true)
+  settleShell(t, key, { output: 'boom\n', exitCode: 2, cancelled: false, truncated: true })
+  const html = shellCard(t.messages[0])
+  expect(html).toContain('make build')
+  expect(html).toContain('boom')
+  expect(html).toContain('tool.exitCode')
+  expect(html).toContain('shell.truncated')
+  expect(html).toContain('shell.excluded')
+  expect(html).not.toContain('shell.cancelled')
+})
+
+test('a shell command reopened from the session looks as it did live', () => {
+  const result = { output: 'a\nb\n', exitCode: 1, cancelled: false, truncated: false }
+  const live = newTranscript()
+  settleShell(live, addShell(live, 'false', false), result)
+  const saved = fromHistory([{ role: 'bashExecution', command: 'false', ...result, timestamp: 1 }])
+  const render = (m: Msg) => {
+    const out = shellCard({ ...m, key: 'x', timestamp: undefined })
+    unmount(app!)
+    app = null
+    return out
+  }
+  expect(render(saved.messages[0])).toBe(render(live.messages[0]))
+})
+
+test('a running shell command offers Cancel, which asks omp to abort it; a cancelled one says so', () => {
+  const abortShell = vi.fn()
+  const t = newTranscript()
+  const key = addShell(t, 'sleep 60', false)
+  shellCard(t.messages[0], { abortShell })
+  const cancel = [...document.querySelectorAll('button')].find((b) => b.textContent === 'shell.cancel')!
+  cancel.click()
+  expect(abortShell).toHaveBeenCalledOnce()
+  unmount(app!)
+  app = null
+  settleShell(t, key, { output: '', cancelled: true, truncated: false })
+  const html = shellCard(t.messages[0], { abortShell })
+  expect(html).toContain('shell.cancelled')
+  expect(html).not.toContain('shell.cancel<')
 })

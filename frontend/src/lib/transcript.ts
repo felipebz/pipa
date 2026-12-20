@@ -35,6 +35,21 @@ export interface Msg {
   keywords?: string[]
   /** an advisor's card: the notes it left, one line each */
   advisor?: AdvisorNote[]
+  /** a shell command of the user's (a ! in the composer): its command is `command`, what it did is here */
+  shell?: ShellRun
+}
+
+/** What a shell command of the user's did, as omp records it (bashExecution). */
+export interface ShellRun {
+  output: string
+  /** none while it runs or when it was cancelled */
+  exitCode?: number
+  cancelled: boolean
+  /** omp cut the output: what shows is its tail */
+  truncated: boolean
+  /** a !! command: kept from the model's context */
+  excluded: boolean
+  running: boolean
 }
 
 /** A divider's facts. */
@@ -147,6 +162,19 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     mark: messageMark(m),
     skill: m?.role === 'custom' && m.customType === 'skill-prompt' && typeof m.details?.name === 'string' ? m.details.name : undefined,
     advisor: advisorNotes(m),
+    ...(m?.role === 'bashExecution' ? { command: String(m.command ?? ''), shell: shellRun(m) } : {}),
+  }
+}
+
+/** A bashExecution message, or the result of the bash command, as a run. */
+export function shellRun(m: any, running = false): ShellRun {
+  return {
+    output: typeof m?.output === 'string' ? m.output : '',
+    exitCode: typeof m?.exitCode === 'number' ? m.exitCode : undefined,
+    cancelled: m?.cancelled === true,
+    truncated: m?.truncated === true,
+    excluded: m?.excludeFromContext === true,
+    running,
   }
 }
 
@@ -332,6 +360,31 @@ export function addCommand(t: Transcript, command: string, output = ''): string 
   t.index[key] = t.messages.length
   t.messages.push({ key, role: 'command', command, content: output, streaming: false, timestamp: Date.now() })
   return key
+}
+
+/** Appends the user's shell command, running: omp answers when it ends. Its key, to settle it. */
+export function addShell(t: Transcript, command: string, excluded: boolean): string {
+  const key = `n${++t.seq}`
+  t.index[key] = t.messages.length
+  t.messages.push({ key, role: 'bashExecution', command, content: '', shell: shellRun({ excludeFromContext: excluded }, true), streaming: false, timestamp: Date.now() })
+  return key
+}
+
+/** Swaps a running shell command for what omp answered. */
+export function settleShell(t: Transcript, key: string, result: any) {
+  const i = t.index[key]
+  const m = i == null ? undefined : t.messages[i]
+  if (!m?.shell) return
+  t.messages[i] = { ...m, shell: shellRun({ ...result, excludeFromContext: m.shell.excluded }) }
+}
+
+/** Takes a shell command off the conversation: omp refused it, so it never ran. */
+export function dropShell(t: Transcript, key: string) {
+  const i = t.index[key]
+  if (i == null) return
+  t.messages.splice(i, 1)
+  delete t.index[key]
+  for (const [k, at] of Object.entries(t.index)) if (at > i) t.index[k] = at - 1
 }
 
 /** Adds a later output of the same command under the ones before. */

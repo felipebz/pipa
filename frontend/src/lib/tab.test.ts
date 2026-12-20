@@ -514,6 +514,82 @@ describe('queue and abort', () => {
   })
 })
 
+describe('the user\'s shell commands', () => {
+  const run = (tab: TabState) => tab.transcript.messages.filter((m) => m.role === 'bashExecution')
+
+  test('the command shows running, then as what omp answered; !! asks to keep it out of the context', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    let finish: (r: unknown) => void = () => {}
+    replayer.next = (command) => (command === 'bash' ? new Promise((r) => (finish = r)) : undefined)
+    const pending = tab.runShell('git status', true)
+    expect(call).toHaveBeenCalledWith('tab-1', 'bash', { command: 'git status', excludeFromContext: true })
+    expect(tab.shellRunning).toBe(true)
+    expect(run(tab).map((m) => [m.command, m.shell?.running, m.shell?.excluded])).toEqual([['git status', true, true]])
+
+    finish({ output: 'clean\n', exitCode: 0, cancelled: false, truncated: false })
+    expect(await pending).toBe(true)
+    expect(tab.shellRunning).toBe(false)
+    expect(run(tab).map((m) => m.shell)).toEqual([{ output: 'clean\n', exitCode: 0, cancelled: false, truncated: false, excluded: true, running: false }])
+  })
+
+  test('a command without !! sends no excludeFromContext', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = (command) => (command === 'bash' ? { output: '', exitCode: 0, cancelled: false, truncated: false } : undefined)
+    await tab.runShell('ls', false)
+    expect(call).toHaveBeenCalledWith('tab-1', 'bash', { command: 'ls' })
+  })
+
+  test('cancelling asks omp to abort; its answer marks the command cancelled', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    let finish: (r: unknown) => void = () => {}
+    replayer.next = (command) => (command === 'bash' ? new Promise((r) => (finish = r)) : undefined)
+    const pending = tab.runShell('sleep 60', false)
+    await tab.abortShell()
+    expect(call).toHaveBeenCalledWith('tab-1', 'abort_bash')
+    finish({ output: 'partial', cancelled: true, truncated: false })
+    await pending
+    expect(run(tab)[0].shell).toMatchObject({ cancelled: true, running: false, output: 'partial' })
+  })
+
+  test('omp refusing the command takes it off the conversation, shows its text and answers false', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = (command) => {
+      if (command === 'bash') throw new Error('shell is not available')
+    }
+    expect(await tab.runShell('ls', false)).toBe(false)
+    expect(run(tab)).toEqual([])
+    expect(tab.shellRunning).toBe(false)
+    expect(tab.toasts.map((t) => [t.level, t.text])).toEqual([['error', 'shell is not available']])
+  })
+
+  test('a command runs while the agent answers, a cd too: omp records it at the turn\'s end', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = (command) => (command === 'bash' ? { output: '', exitCode: 0, cancelled: false, truncated: false } : undefined)
+    tab.busy = true
+    expect(await tab.runShell('ls', false)).toBe(true)
+    expect(await tab.runShell('cd /tmp', false)).toBe(true)
+    expect(call).toHaveBeenCalledWith('tab-1', 'bash', { command: 'cd /tmp' })
+    expect(tab.toasts).toEqual([])
+  })
+
+  test('a second command while one runs is refused, not queued', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    let finish: (r: unknown) => void = () => {}
+    replayer.next = (command) => (command === 'bash' ? new Promise((r) => (finish = r)) : undefined)
+    const first = tab.runShell('sleep 5', false)
+    expect(await tab.runShell('ls', false)).toBe(false)
+    expect(tab.toasts.map((t) => t.text)).toEqual(['shell.running'])
+    finish({ output: '', cancelled: false, truncated: false })
+    await first
+    expect(run(tab)).toHaveLength(1)
+  })
+
+  test('the saved command reads back as the live one', () => {
+    const saved = fromHistory([{ role: 'bashExecution', command: 'ls', output: 'a', exitCode: 0, cancelled: false, truncated: false, excludeFromContext: true, timestamp: 1 }])
+    expect(saved.messages[0]).toMatchObject({ role: 'bashExecution', command: 'ls', shell: { output: 'a', exitCode: 0, cancelled: false, truncated: false, excluded: true, running: false } })
+  })
+})
+
 describe('sending images', () => {
   const img = { mimeType: 'image/png', data: 'iVBORw0KGgo=', name: 'shot.png' }
   const images = [{ type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' }]
