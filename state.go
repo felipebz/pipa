@@ -37,6 +37,10 @@ type persisted struct {
 	// SessionApprovals maps a session file to the approval mode chosen in its
 	// tab (approvals.go); a session that follows its profile's has none.
 	SessionApprovals map[string]string `json:"sessionApprovals,omitempty"`
+	// TrustedRepos maps a repository's top folder to the commands of its own
+	// config the user let git run there (changes.Repo.Commands, one per line);
+	// a repository whose commands changed since is not trusted.
+	TrustedRepos map[string]string `json:"trustedRepos,omitempty"`
 }
 
 func loadPersisted() *persisted {

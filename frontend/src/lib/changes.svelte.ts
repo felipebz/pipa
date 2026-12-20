@@ -185,4 +185,20 @@ export class ChangeTracker {
       this.refresh(0)
     }
   }
+
+  /**
+   * Lets git run the commands a repository's own config names, the ones the
+   * panel listed: the tab's repository ("") or one under its folder. Says why
+   * it did not, null when it did.
+   */
+  async trust(repo: string, commands: string[]): Promise<string | null> {
+    try {
+      await svc.TrustRepo(this.d.id, repo, commands)
+      return null
+    } catch (e) {
+      return t('changes.trustFailed', { error: errorText(e) })
+    } finally {
+      this.refresh(0)
+    }
+  }
 }

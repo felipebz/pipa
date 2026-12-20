@@ -4,7 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/felipebz/pipa/internal/agent"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) {
@@ -55,5 +58,35 @@ func TestDiscoverReadsARepositoryInsideAnotherAsItsOwn(t *testing.T) {
 	}
 	if !s.nested.has("tab", "atlas/readers/xfmb") {
 		t.Error("the inner repository is not kept for the tab: its diff and revert would be refused")
+	}
+}
+
+// A repository whose config runs a command is listed as untrusted until the
+// user trusts what was listed; a change of those commands asks again.
+func TestTrustRepoTrustsWhatWasListed(t *testing.T) {
+	dir := t.TempDir()
+	writeIn(t, dir, "a.txt", "a\n")
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "base")
+	gitIn(t, dir, "config", "core.fsmonitor", "./hook")
+	s := &OmpService{state: &persisted{path: filepath.Join(t.TempDir(), "state.json")}, tabs: map[string]*agent.Tab{"tab": {Cwd: dir}}}
+
+	list, err := s.Changes("tab")
+	if err != nil || !slices.Equal(list.Untrusted, []string{"core.fsmonitor=./hook"}) {
+		t.Fatalf("untrusted %q, %v", list.Untrusted, err)
+	}
+	if err := s.TrustRepo("tab", "", []string{"core.fsmonitor=./other"}); err == nil {
+		t.Fatal("trusted commands the user was not shown")
+	}
+	if err := s.TrustRepo("tab", "", list.Untrusted); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.Changes("tab"); list.Untrusted != nil {
+		t.Fatalf("still untrusted once trusted: %q", list.Untrusted)
+	}
+	gitIn(t, dir, "config", "core.fsmonitor", "./other")
+	if list, _ := s.Changes("tab"); !slices.Equal(list.Untrusted, []string{"core.fsmonitor=./other"}) {
+		t.Fatalf("a changed command was trusted: %q", list.Untrusted)
 	}
 }

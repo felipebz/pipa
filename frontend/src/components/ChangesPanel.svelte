@@ -59,7 +59,7 @@
    */
   interface Section {
     key: string
-    repo?: { dir: string; branch: string; error?: string }
+    repo?: { dir: string; branch: string; error?: string; untrusted?: string[] | null }
     outside?: boolean
     count: number
     groups: FileGroup<Row>[]
@@ -69,9 +69,9 @@
     const out: Section[] = []
     for (const r of tab.changes.status?.repos ?? []) {
       const files = gitRows.filter((f) => f.repo === r.dir)
-      if (!files.length && !r.error) continue
+      if (!files.length && !r.error && !r.untrusted?.length) continue
       const groups = groupByFolder(files).map((g) => ({ ...g, dir: g.dir === r.dir ? '' : g.dir.slice(r.dir.length + 1) }))
-      out.push({ key: `repo:${r.dir}`, repo: { dir: r.dir, branch: r.branch, error: r.error }, count: files.length, groups })
+      out.push({ key: `repo:${r.dir}`, repo: { dir: r.dir, branch: r.branch, error: r.error, untrusted: r.untrusted }, count: files.length, groups })
     }
     if (agentRows.length) out.push({ key: 'outside', outside: true, count: agentRows.length, groups: groupByFolder(agentRows) })
     return out
@@ -176,6 +176,13 @@
     confirming = null
   }
 
+  /** Lets git run what the repository's config names, as listed; the tab's repository is "". */
+  async function trust(repoDir: string, commands: string[]) {
+    failed = null
+    const error = await tab.changes.trust(repoDir, commands)
+    if (error) failed = { path: null, text: error }
+  }
+
   const STATUS: Record<ChangedFile['status'], string> = { modified: 'M', added: 'A', deleted: 'D', renamed: 'R', untracked: 'U' }
   const name = (p: string) => p.slice(p.lastIndexOf('/') + 1)
   const folder = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf('/')))
@@ -225,6 +232,15 @@
       {/if}
       <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
     </header>
+    {#snippet untrustedNote(repoDir: string, commands: string[])}
+      <div class="note untrusted small" role="status">
+        <p>{t('changes.untrusted')}</p>
+        <ul class="mono">
+          {#each commands as c (c)}<li class="ellipsis" title={c}>{c}</li>{/each}
+        </ul>
+        <button class="btn small" onclick={() => void trust(repoDir, commands)} title={t('changes.trustHint')}>{t('changes.trust')}</button>
+      </div>
+    {/snippet}
     {#if repo}
       <label class="filter small" title={t('changes.touchedOnlyHint')}>
         <input type="checkbox" bind:checked={tab.changes.touchedOnly} />
@@ -237,6 +253,7 @@
           <span><span class="during">◌</span> {t('changes.legendDuring')}</span>
         </p>
       {/if}
+      {#if !nested && tab.changes.status?.untrusted?.length}{@render untrustedNote('', tab.changes.status.untrusted)}{/if}
     {:else if tab.changes.status?.gitError}
       <div class="note git-error small" role="alert">
         <span>{t('changes.noGit')}</span>
@@ -295,6 +312,7 @@
             {#if !folded[s.key]}
               <div class="group-body">
                 {#if s.repo?.error}<p class="note err small" role="alert">{t('changes.repoError', { error: s.repo.error })}</p>{/if}
+                {#if s.repo?.untrusted?.length}{@render untrustedNote(s.repo.dir, s.repo.untrusted)}{/if}
                 {#each s.groups as g (g.dir)}
                   {#if g.dir}<div class="dir faint mono ellipsis" title={g.dir}>{g.dir}/</div>{/if}
                   {#each g.files as f (f.path)}{@render fileRow(f)}{/each}
@@ -567,6 +585,22 @@
     white-space: pre-wrap;
     margin: 4px 0 0;
     color: var(--text-dim);
+  }
+  .untrusted {
+    margin: 8px 14px 4px;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+    border-radius: 6px;
+    color: var(--text-dim);
+  }
+  .untrusted p {
+    margin: 0 0 4px;
+  }
+  .untrusted ul {
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+    color: var(--warn);
   }
   .link {
     color: var(--text);

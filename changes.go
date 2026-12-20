@@ -25,6 +25,10 @@ type ChangeList struct {
 	Root   string         `json:"root"`
 	Prefix string         `json:"prefix"`
 	Files  []changes.File `json:"files"`
+	// Untrusted are the commands the repository's own config has git run
+	// while it reads it ("key=value"), which pipa keeps git from running
+	// until the user trusts the repository (TrustRepo).
+	Untrusted []string `json:"untrusted,omitempty"`
 	// Repos are the repositories under a folder that is not in one, clean
 	// ones included: what is inside them is theirs, not the agent's edits.
 	Repos []NestedRepo `json:"repos,omitempty"`
@@ -37,6 +41,8 @@ type NestedRepo struct {
 	Root   string         `json:"root"`
 	Branch string         `json:"branch"`
 	Files  []changes.File `json:"files"`
+	// Untrusted is as ChangeList's.
+	Untrusted []string `json:"untrusted,omitempty"`
 	// Error is git's when it could not read the repository.
 	Error string `json:"error,omitempty"`
 }
@@ -77,7 +83,7 @@ func (s *OmpService) Changes(id string) (ChangeList, error) {
 		return ChangeList{}, err
 	}
 	ctx := context.Background()
-	r, err := changes.Open(ctx, t.Cwd)
+	r, err := s.openRepo(ctx, t.Cwd)
 	if errors.Is(err, changes.ErrNotRepo) {
 		return ChangeList{Files: []changes.File{}, Repos: s.discover(id, t.Cwd)}, nil
 	}
@@ -91,7 +97,7 @@ func (s *OmpService) Changes(id string) (ChangeList, error) {
 	if files == nil {
 		files = []changes.File{}
 	}
-	list := ChangeList{Repo: true, Root: r.Root, Files: files}
+	list := ChangeList{Repo: true, Root: r.Root, Files: files, Untrusted: untrusted(r)}
 	if cwd, err := filepath.EvalSymlinks(t.Cwd); err == nil {
 		if rel, err := filepath.Rel(r.Root, cwd); err == nil && rel != "." {
 			list.Prefix = filepath.ToSlash(rel)
@@ -119,7 +125,7 @@ func (s *OmpService) discover(id, cwd string) []NestedRepo {
 	// Each level reads the repositories the one before found inside its own,
 	// as deep as discovery looks.
 	for depth := 0; depth < changes.MaxDepth && len(level) > 0; depth++ {
-		readRepos(level)
+		s.readRepos(level)
 		var next []NestedRepo
 		for i := range level {
 			n := &level[i]
@@ -146,7 +152,7 @@ func (s *OmpService) discover(id, cwd string) []NestedRepo {
 }
 
 // readRepos reads each repository's branch and changes, or git's error.
-func readRepos(repos []NestedRepo) {
+func (s *OmpService) readRepos(repos []NestedRepo) {
 	var wg sync.WaitGroup
 	// A few at a time: each read runs git twice.
 	sem := make(chan struct{}, 4)
@@ -158,8 +164,9 @@ func readRepos(repos []NestedRepo) {
 			defer func() { <-sem }()
 			n.Files = []changes.File{}
 			ctx := context.Background()
-			r, err := changes.Open(ctx, n.Root)
+			r, err := s.openRepo(ctx, n.Root)
 			if err == nil {
+				n.Untrusted = untrusted(r)
 				var files []changes.File
 				n.Branch, files, err = r.Status(ctx)
 				if files != nil {
@@ -238,10 +245,58 @@ func (s *OmpService) repo(id, dir string) (*changes.Repo, error) {
 		return nil, err
 	}
 	if dir == "" {
-		return changes.Open(context.Background(), t.Cwd)
+		return s.openRepo(context.Background(), t.Cwd)
 	}
 	if !s.nested.has(id, dir) {
 		return nil, fmt.Errorf("%s is not a repository under the tab's folder", dir)
 	}
-	return changes.Open(context.Background(), filepath.Join(t.Cwd, filepath.FromSlash(dir)))
+	return s.openRepo(context.Background(), filepath.Join(t.Cwd, filepath.FromSlash(dir)))
+}
+
+// openRepo opens the repository dir is in, letting git run the commands its
+// config names when the user trusted them there.
+func (s *OmpService) openRepo(ctx context.Context, dir string) (*changes.Repo, error) {
+	r, err := changes.Open(ctx, dir)
+	if err != nil || len(r.Commands) == 0 {
+		return r, err
+	}
+	s.state.mu.Lock()
+	trusted, ok := s.state.TrustedRepos[r.Root]
+	s.state.mu.Unlock()
+	if ok && trusted == strings.Join(r.Commands, "\n") {
+		r.Trust()
+	}
+	return r, nil
+}
+
+// untrusted is what the repository's config would have git run that it
+// does not, nil when trusted or there is nothing.
+func untrusted(r *changes.Repo) []string {
+	if r.Trusted() {
+		return nil
+	}
+	return r.Commands
+}
+
+// TrustRepo lets git run the commands the config of the tab's repository,
+// or of one under its folder (repo as FileDiff takes it), names: the ones
+// Changes listed as untrusted, compared again so that what the user saw is
+// what is trusted. Saved until those commands change.
+func (s *OmpService) TrustRepo(id, repo string, commands []string) error {
+	r, err := s.repo(id, repo)
+	if err != nil {
+		return err
+	}
+	want := strings.Join(r.Commands, "\n")
+	if len(r.Commands) == 0 || strings.Join(commands, "\n") != want {
+		return errors.New("the repository's config changed: look at it again")
+	}
+	s.state.mu.Lock()
+	defer s.state.mu.Unlock()
+	if s.state.TrustedRepos == nil {
+		s.state.TrustedRepos = map[string]string{}
+	}
+	s.state.TrustedRepos[r.Root] = want
+	s.state.save()
+	return nil
 }

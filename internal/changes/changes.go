@@ -66,10 +66,21 @@ type Diff struct {
 type Repo struct {
 	// Root is the working tree's top folder.
 	Root string
+	// Commands are what the repository's own config has git run while it is
+	// read, as "key=value" (localCommands); git runs none of them until Trust.
+	Commands []string
 	// base is what changes are compared with: HEAD, or the empty tree
 	// before the first commit.
 	base string
+	// guard is the config that keeps git from running Commands; empty once trusted.
+	guard []setting
+	// plainDiff: diffs skip textconv, which Commands name.
+	plainDiff bool
+	trusted   bool
 }
+
+// setting is one git config entry given on top of the repository's.
+type setting struct{ key, value string }
 
 // Open finds the working tree dir is in.
 func Open(ctx context.Context, dir string) (*Repo, error) {
@@ -84,6 +95,9 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 		return nil, err
 	}
 	r := &Repo{Root: filepath.Clean(filepath.FromSlash(strings.TrimSpace(string(out))))}
+	if r.Commands, r.guard, r.plainDiff, err = localCommands(ctx, r.Root); err != nil {
+		return nil, err
+	}
 	if _, err := r.git(ctx, "rev-parse", "--verify", "-q", "HEAD"); err == nil {
 		r.base = "HEAD"
 	} else {
@@ -496,20 +510,109 @@ func countLines(data []byte) int {
 }
 
 func (r *Repo) git(ctx context.Context, args ...string) ([]byte, error) {
-	return git(ctx, r.Root, args...)
+	return r.gitInput(ctx, nil, args...)
 }
 
 func (r *Repo) gitInput(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
-	return run(ctx, r.Root, stdin, args...)
+	if r.plainDiff && args[0] == "diff" {
+		args = append([]string{"diff", "--no-textconv"}, args[1:]...)
+	}
+	return run(ctx, r.Root, stdin, r.guard, args...)
 }
 
+// Trust lets git run the commands the repository's config names (Commands).
+func (r *Repo) Trust() {
+	r.guard = nil
+	r.plainDiff = false
+	r.trusted = true
+}
+
+// Trusted tells whether Trust let git run Commands.
+func (r *Repo) Trusted() bool { return r.trusted }
+
 func git(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return run(ctx, dir, nil, args...)
+	return run(ctx, dir, nil, nil, args...)
+}
+
+// localCommands finds what the repository's own config (.git/config, a
+// worktree's, and the files they include) has git run while pipa reads it:
+// an fsmonitor hook, the filters and textconv .gitattributes points at, and
+// the submodules, whose config git reads when it looks inside them. A folder
+// from elsewhere, an archive or a shared folder, brings that config with it;
+// a clone does not. It returns them as "key=value", sorted; the settings that
+// turn them off; and whether diffs must skip textconv. Reading config runs
+// none of them.
+func localCommands(ctx context.Context, root string) (found []string, guard []setting, plainDiff bool, err error) {
+	out, err := git(ctx, root, "config", "--list", "--show-scope", "-z")
+	if err != nil {
+		return nil, nil, false, err
+	}
+	filters := map[string]bool{}
+	submodules := false
+	// Entries are scope NUL key LF value NUL; a key without a value has no LF.
+	parts := strings.Split(string(out), "\x00")
+	for i := 0; i+1 < len(parts); i += 2 {
+		if scope := parts[i]; scope != "local" && scope != "worktree" {
+			continue
+		}
+		key, value, _ := strings.Cut(parts[i+1], "\n")
+		dot, last := strings.IndexByte(key, '.'), strings.LastIndexByte(key, '.')
+		if dot < 0 {
+			continue
+		}
+		section, sub, name := key[:dot], "", key[last+1:]
+		if last > dot {
+			sub = key[dot+1 : last]
+		}
+		switch {
+		case section == "core" && sub == "" && name == "fsmonitor":
+			// true is git's own daemon; any other value is a hook to run.
+			if !gitBool(value) {
+				guard = append(guard, setting{"core.fsmonitor", "false"})
+			} else {
+				continue
+			}
+		case section == "filter" && (name == "clean" || name == "smudge" || name == "process") && value != "":
+			if !filters[sub] {
+				filters[sub] = true
+				// An empty command is no filter; a required one would then fail every read.
+				for _, n := range []string{"clean", "smudge", "process"} {
+					guard = append(guard, setting{"filter." + sub + "." + n, ""})
+				}
+				guard = append(guard, setting{"filter." + sub + ".required", "false"})
+			}
+		case section == "diff" && name == "textconv" && sub != "" && value != "":
+			plainDiff = true
+		case section == "submodule" && name == "url" && sub != "":
+			if !submodules {
+				submodules = true
+				// Their changes are told by commit, without reading inside them.
+				guard = append(guard, setting{"diff.ignoreSubmodules", "dirty"})
+			}
+		default:
+			continue
+		}
+		found = append(found, key+"="+value)
+	}
+	sort.Strings(found)
+	return found, guard, plainDiff, nil
+}
+
+// gitBool tells a value git reads as a boolean; a key with no value is true.
+func gitBool(v string) bool {
+	switch strings.ToLower(v) {
+	case "", "true", "false", "yes", "no", "on", "off", "1", "0":
+		return true
+	}
+	return false
 }
 
 // run runs git in dir: paths come unquoted, no external diff or pager runs,
-// and reading takes no locks another git might be waiting on.
-func run(ctx context.Context, dir string, stdin io.Reader, args ...string) ([]byte, error) {
+// and reading takes no locks another git might be waiting on. guard goes in
+// the environment, over every config file: there a key is taken whole,
+// whatever the characters of a driver's name, and it reaches the git runs
+// git starts itself.
+func run(ctx context.Context, dir string, stdin io.Reader, guard []setting, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	full := append([]string{"-c", "core.quotepath=off", "-c", "color.ui=false"}, args...)
@@ -517,6 +620,7 @@ func run(ctx context.Context, dir string, stdin io.Reader, args ...string) ([]by
 	cmd.Dir = dir
 	cmd.Stdin = stdin
 	cmd.Env = append(sysenv.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = withConfig(cmd.Env, guard)
 	agent.HideConsole(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -528,4 +632,25 @@ func run(ctx context.Context, dir string, stdin io.Reader, args ...string) ([]by
 		return out, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return out, nil
+}
+
+// withConfig adds settings to env as GIT_CONFIG_KEY_n/VALUE_n, after any
+// the environment already gives.
+func withConfig(env []string, settings []setting) []string {
+	if len(settings) == 0 {
+		return env
+	}
+	n := 0
+	for i, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "GIT_CONFIG_COUNT="); ok {
+			n, _ = strconv.Atoi(v)
+			env = append(env[:i:i], env[i+1:]...)
+			break
+		}
+	}
+	for _, s := range settings {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, s.key), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, s.value))
+		n++
+	}
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(n))
 }

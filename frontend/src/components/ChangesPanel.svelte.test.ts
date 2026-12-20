@@ -120,6 +120,28 @@ test('git unavailable and no repository say different things; the first offers i
   expect(document.querySelector('.note')?.textContent).toBe('changes.noRepo')
 })
 
+test("a repository whose own config runs commands lists them and trusts what it listed; one under the folder, clean, is listed for it", async () => {
+  const commands = ['core.fsmonitor=./hook', 'filter.x.clean=./clean']
+  const tab = changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files: [], untrusted: commands } } })
+  app = mountPanel(tab)
+  flushSync()
+  const note = () => document.querySelector('.untrusted')
+  expect([...note()!.querySelectorAll('li')].map((l) => l.textContent)).toEqual(commands)
+  note()!.querySelector<HTMLButtonElement>('button')!.click()
+  await settle()
+  expect(tab.changes.trust).toHaveBeenCalledWith('', commands)
+  unmount(app)
+
+  const list = nestedList({ repo: false, root: '', prefix: '', files: [], repos: [{ dir: 'vendor/x', root: '/w/vendor/x', branch: 'main', files: [], untrusted: commands }] }, '/w')
+  const nestedTab = changesTab({ changes: { status: list, shown: list.files } })
+  app = mountPanel(nestedTab)
+  flushSync()
+  expect(document.querySelector('.list .section .sname')?.textContent).toBe('vendor/x')
+  note()!.querySelector<HTMLButtonElement>('button')!.click()
+  await settle()
+  expect(nestedTab.changes.trust).toHaveBeenCalledWith('vendor/x', commands)
+})
+
 test('with the filter on: a file named by a write and one changed during a bash run are listed, the bash one with its command; one changed outside any tool stays apart, and is copied only when chosen', async () => {
   go.copies.length = 0
   const files = [file('gen.go'), file('notes.md')]

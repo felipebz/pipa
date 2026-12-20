@@ -28,6 +28,8 @@ export interface NestedRepo {
   branch: string
   /** relative to its root */
   files: ChangedFile[]
+  /** what its own config has git run while reading it (`key=value`), held back until the user trusts it */
+  untrusted?: string[] | null
   /** git's, when it could not read the repository */
   error?: string
 }
@@ -40,6 +42,8 @@ export interface ChangeList {
   files: ChangedFile[]
   /** git could not run or read the folder (not the same as no repository): the error */
   gitError?: string
+  /** what the repository's own config has git run while reading it (`key=value`), held back until the user trusts it */
+  untrusted?: string[] | null
   /** the repositories under a folder that is not in one; `nested` lists them as one */
   repos?: NestedRepo[] | null
   /**
