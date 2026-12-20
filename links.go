@@ -81,11 +81,25 @@ func (s *OmpService) ReadImage(base, target string) DroppedFile {
 	if img.Kind == "image" || (img.Error != "" && img.Error != "binary") {
 		return img
 	}
-	img = DroppedFile{Name: img.Name, Error: "notImage"}
-	if strings.EqualFold(filepath.Ext(path), ".svg") {
-		if b, err := os.ReadFile(path); err == nil {
-			img.Error, img.Kind, img.MimeType, img.Data = "", "image", "image/svg+xml", base64.StdEncoding.EncodeToString(b)
-		}
+	img = DroppedFile{Name: img.Name, Size: img.Size, Error: "notImage"}
+	if !strings.EqualFold(filepath.Ext(path), ".svg") {
+		return img
+	}
+	// readOne took only regular files; an SVG is bounded as any image.
+	if img.Size > maxDroppedImage {
+		img.Error = "tooLarge"
+		return img
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return img
+	}
+	defer f.Close()
+	b, err := readAtMost(f, maxDroppedImage)
+	if errors.Is(err, errTooLarge) {
+		img.Error = "tooLarge"
+	} else if err == nil {
+		img.Error, img.Kind, img.MimeType, img.Data = "", "image", "image/svg+xml", base64.StdEncoding.EncodeToString(b)
 	}
 	return img
 }

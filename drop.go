@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -98,8 +99,10 @@ func readOne(p string) DroppedFile {
 		d.Error = "network"
 		return d
 	}
+	// Only a regular file: a device (/dev/zero behind a link) never ends, and
+	// opening a FIFO waits for a writer.
 	st, err := os.Stat(p)
-	if err != nil || st.IsDir() {
+	if err != nil || !st.Mode().IsRegular() {
 		d.Error = "unreadable"
 		return d
 	}
@@ -126,8 +129,11 @@ func readOne(p string) DroppedFile {
 			d.Error = "tooLarge"
 			return d
 		}
-		rest, err := io.ReadAll(f)
-		if err != nil {
+		rest, err := readAtMost(f, maxDroppedImage-int64(len(head)))
+		if errors.Is(err, errTooLarge) {
+			d.Error = "tooLarge"
+			return d
+		} else if err != nil {
 			d.Error = "unreadable"
 			return d
 		}
@@ -140,6 +146,18 @@ func readOne(p string) DroppedFile {
 		d.Path = absPath(p)
 	}
 	return d
+}
+
+// errTooLarge: a file grew past its limit while it was read.
+var errTooLarge = errors.New("tooLarge")
+
+// readAtMost reads r to its end, failing with errTooLarge past limit bytes.
+func readAtMost(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err == nil && int64(len(b)) > limit {
+		return nil, errTooLarge
+	}
+	return b, err
 }
 
 func absPath(p string) string {

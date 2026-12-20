@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -66,6 +67,32 @@ func TestReadImage(t *testing.T) {
 		if got.MimeType != c.mime || got.Error != c.err || (c.err == "" && got.Data == "") {
 			t.Errorf("ReadImage(%q) = %s %q %d bytes; want %s %q", c.target, got.MimeType, got.Error, len(got.Data), c.mime, c.err)
 		}
+	}
+}
+
+// A reply's image is read with no click: an SVG past the image limit, or a
+// link to a device that never ends, is refused, not read whole.
+func TestReadImageIsBounded(t *testing.T) {
+	old := maxDroppedImage
+	maxDroppedImage = 1 << 10
+	t.Cleanup(func() { maxDroppedImage = old })
+	dir := t.TempDir()
+	big := []byte(`<svg xmlns="http://www.w3.org/2000/svg">` + strings.Repeat("<g/>", 400) + `</svg>`)
+	if err := os.WriteFile(filepath.Join(dir, "big.svg"), big, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &OmpService{}
+	if got := s.ReadImage(dir, "big.svg"); got.Error != "tooLarge" || got.Data != "" {
+		t.Errorf("big.svg: %q, %d bytes", got.Error, len(got.Data))
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Symlink("/dev/zero", filepath.Join(dir, "zero.svg")); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ReadImage(dir, "zero.svg"); got.Error != "unreadable" || got.Data != "" {
+		t.Errorf("zero.svg: %q, %d bytes", got.Error, len(got.Data))
 	}
 }
 
