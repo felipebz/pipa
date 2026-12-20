@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/felipebz/pipa/internal/sysenv"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -27,6 +28,7 @@ func init() {
 }
 
 func main() {
+	sysenv.Start()
 	svc := NewOmpService()
 	app := application.New(application.Options{
 		Name:        "pipa",

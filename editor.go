@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/felipebz/pipa/internal/sysenv"
 )
 
 // EditorChoice is the editor files open in: "auto" (the first preset found
@@ -185,7 +187,7 @@ func (s *OmpService) OpenInEditor(base, target string, line, col int) error {
 	if err != nil {
 		return err
 	}
-	exe, args, err := editorCommand(s.Preferences().Editor, exec.LookPath, path, line, col)
+	exe, args, err := editorCommand(s.Preferences().Editor, sysenv.LookPath, path, line, col)
 	if errors.Is(err, errNoEditor) {
 		return s.OpenPath(base, path)
 	}
@@ -236,7 +238,7 @@ func firstLine(s string) string {
 
 // Editors lists the editor presets and whether each is in PATH.
 func (s *OmpService) Editors() []EditorOption {
-	return editors(exec.LookPath)
+	return editors(sysenv.LookPath)
 }
 
 // networkPath tells whether a link target leads to another machine: a UNC

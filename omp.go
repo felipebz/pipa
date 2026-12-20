@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 
 	"github.com/felipebz/pipa/internal/agent"
+	"github.com/felipebz/pipa/internal/sysenv"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -96,7 +96,7 @@ func (s *OmpService) ompExecutable() string {
 }
 
 func ompInPath() string {
-	if p, err := exec.LookPath("omp"); err == nil {
+	if p, err := sysenv.LookPath("omp"); err == nil {
 		return p
 	}
 	// GUI launchers often start with a minimal PATH.
