@@ -246,7 +246,6 @@
           <div class="steps mono">
             {#each steps as s, i (i)}
               <div class="step {s.state}">
-                <span class="sg">{i === 0 ? '$' : ''}</span>
                 <span class="tx hljs">{@html stepsHtml[i]}{#if s.joiner}<span class="joiner">{' ' + s.joiner}</span>{/if}</span>
                 <span class="when">
                   {#if s.state === 'fail' && s.code != null}<span class="bad">{t('tool.exitCode', { code: s.code })}</span>{/if}
@@ -256,7 +255,7 @@
             {/each}
           </div>
         {:else}
-          <pre class="out mono cmd"><code class="hljs">$ {@html highlight(args.command ?? '', 'bash')}</code></pre>
+          <pre class="out mono cmd"><code class="hljs">{@html highlight(args.command ?? '', 'bash')}</code></pre>
         {/if}
         {#if output || exitCode != null}
           <div class="out-head mono">
