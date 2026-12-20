@@ -96,3 +96,15 @@ func TestRestoreActive(t *testing.T) {
 		t.Errorf("no tabs: %+v", got)
 	}
 }
+
+// A tab opens only on a session omp lists: a value omp would read as one of
+// its own options (one writes a shell alias) is refused before omp runs.
+func TestOpenTabRefusesWhatIsNoSession(t *testing.T) {
+	s := &OmpService{}
+	cwd := t.TempDir()
+	for _, f := range []string{"--alias=evil", "-x", "relative.jsonl", filepath.Join(cwd, "notes.txt")} {
+		if _, err := s.OpenTab(cwd, f, "work", ""); err == nil {
+			t.Errorf("OpenTab with session %q: no error", f)
+		}
+	}
+}

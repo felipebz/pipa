@@ -178,6 +178,11 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 		return TabInfo{}, fmt.Errorf("not a folder: %s", cwd)
 	}
 	if sessionFile != "" {
+		// It goes to omp's command line: a session of a profile, as listed,
+		// never another of its options.
+		if err := agent.CheckTopLevelSession(sessionFile); err != nil {
+			return TabInfo{}, err
+		}
 		if p, ok := agent.ProfileOf(sessionFile); ok {
 			profile = p.Name
 		}

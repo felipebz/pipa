@@ -710,3 +710,17 @@ func TestTabPassesConfigOverlayAndResume(t *testing.T) {
 		t.Errorf("restart: %s, want %s", got, want)
 	}
 }
+
+// A session to resume that omp would read as one of its options (here one
+// that writes a shell alias) starts nothing.
+func TestTabRefusesAResumeThatIsAnOption(t *testing.T) {
+	opts, dir := fakeOptions(t)
+	opts.ID, opts.Cwd, opts.Resume = "tab-1", dir, "--alias=evil"
+	if tab, err := Start(context.Background(), opts, newTestSink()); err == nil {
+		tab.Close()
+		t.Fatal("started")
+	}
+	if n := launches(t, dir); n != 0 {
+		t.Fatalf("omp ran %d times", n)
+	}
+}

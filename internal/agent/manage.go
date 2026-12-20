@@ -21,7 +21,7 @@ var ErrSessionInUse = errors.New("the conversation is open in another omp proces
 // rows in history.db and stats.db, so its prompts stay in omp's prompt
 // history and its usage in the statistics.
 func DeleteSession(file string) error {
-	if err := checkTopLevelSession(file); err != nil {
+	if err := CheckTopLevelSession(file); err != nil {
 		return err
 	}
 	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -61,7 +61,7 @@ func RenameSession(ctx context.Context, opts Options, file, title string) (strin
 	if title == "" {
 		return "", errors.New("the title is empty")
 	}
-	if err := checkTopLevelSession(file); err != nil {
+	if err := CheckTopLevelSession(file); err != nil {
 		return "", err
 	}
 	if _, err := os.Stat(file); err != nil {
@@ -105,7 +105,7 @@ func RenameSession(ctx context.Context, opts Options, file, title string) (strin
 	}
 	if !SameFile(state.SessionFile, file) {
 		tab.Close()
-		if state.SessionFile != "" && checkTopLevelSession(state.SessionFile) == nil {
+		if state.SessionFile != "" && CheckTopLevelSession(state.SessionFile) == nil {
 			_ = DeleteSession(state.SessionFile)
 		}
 		return "", ErrSessionInUse
@@ -130,14 +130,14 @@ func SameFile(a, b string) bool {
 	return err == nil && os.SameFile(sa, sb)
 }
 
-// checkTopLevelSession fails unless file is a conversation omp lists:
+// CheckTopLevelSession fails unless file is a conversation omp lists:
 // <agent dir>/sessions/<folder>/<name>.jsonl of one of the profiles. Subagent
 // transcripts, one level deeper, and anything else are refused, and so is a
 // name whose artifacts folder, the path without .jsonl, would not be a folder
 // of its own beside it: "", "." and ".." are the project's folder and the
 // sessions folder, and Windows drops a trailing dot or space, landing on
 // another session's.
-func checkTopLevelSession(file string) error {
+func CheckTopLevelSession(file string) error {
 	if !filepath.IsAbs(file) || !strings.HasSuffix(file, ".jsonl") {
 		return fmt.Errorf("not a session file: %s", file)
 	}

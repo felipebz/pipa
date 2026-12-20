@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -195,6 +196,11 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 		args = append(args, "--config", overlay)
 	}
 	if resume != "" {
+		// omp reads a value starting with "-" as an option of its own: a
+		// session is an absolute path, never that.
+		if !filepath.IsAbs(resume) {
+			return nil, fmt.Errorf("not a session file: %s", resume)
+		}
 		args = append(args, "--resume", resume)
 	}
 	if mode != "" {
