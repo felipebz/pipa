@@ -30,7 +30,8 @@ afterEach(() => {
 })
 
 test('with many roles the model keeps its own line; two roles show and "+N roles" opens the rest', async () => {
-  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false } } as unknown as TabState
+  const advisor = { overview: { supported: false, enabled: false, advisors: [] }, loadCost: vi.fn() }
+  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false }, advisor } as unknown as TabState
   app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
   await tick()
   await new Promise((r) => setTimeout(r, 0))
@@ -87,4 +88,109 @@ test('the switch turns Fast on and off through omp', async () => {
   const off = await picker({ fastModeSupported: true, fastModeEnabled: true })
   fastSwitch()!.click()
   expect(off.setFast).toHaveBeenLastCalledWith(false)
+})
+
+// The advisor: a line under Fast, on or off by /advisor, with each advisor, its model and how it stands.
+const ADVISOR_COMMANDS = [{ name: 'advisor', subcommands: [{ name: 'on' }, { name: 'off' }, { name: 'status' }] }]
+async function withAdvisor(state: Record<string, unknown>, commands: unknown[] = ADVISOR_COMMANDS, cost: number | null = null) {
+  const tab = new TabState('tab-1', '/work', state)
+  tab.handle({ type: 'available_commands_update', commands })
+  const setEnabled = vi.spyOn(tab.advisor, 'setEnabled').mockResolvedValue(true)
+  const chooseModel = vi.spyOn(tab.advisor, 'chooseModel').mockResolvedValue(true)
+  vi.spyOn(tab.advisor, 'loadCost').mockImplementation(async () => {
+    tab.advisor.cost = cost
+  })
+  const onClose = vi.fn()
+  app = mount(ModelPicker, { target: document.body, props: { tab, onClose } })
+  await tick()
+  flushSync()
+  await tick()
+  return { tab, setEnabled, chooseModel, onClose }
+}
+const advisorRow = () => document.querySelector<HTMLElement>('.picker .advisor')
+const advisorSwitch = () => advisorRow()?.querySelector<HTMLInputElement>('input[role="switch"]')
+const lines = () => [...document.querySelectorAll('.picker .advisor .adv-line:not(.nomodel)')].map((l) => l.textContent?.replace(/\s+/g, ' ').trim())
+
+test('the advisor line shows on an omp that has one, off or on; not on one without', async () => {
+  await withAdvisor({ advisorEnabled: false, advisors: [] })
+  expect(advisorRow()?.textContent).toContain('advisor.title')
+  expect(advisorRow()?.textContent).toContain('advisor.hint')
+  expect(advisorSwitch()?.checked).toBe(false)
+  expect(lines()).toEqual([])
+  unmount(app!)
+  await withAdvisor({})
+  expect(advisorRow()).toBeNull()
+})
+
+test('on: each advisor with its model and status; the cost when /advisor status says it', async () => {
+  const state = {
+    advisorEnabled: true,
+    advisors: [
+      { name: 'default', status: 'running', model: { provider: 'fake', id: 'fake-model' } },
+      { name: 'security', status: 'quota_exhausted', model: { provider: 'a', id: 'b' } },
+      { name: 'perf', status: 'error', model: { provider: 'c', id: 'd' } },
+    ],
+  }
+  await withAdvisor(state, ADVISOR_COMMANDS, 0.0123)
+  expect(advisorSwitch()?.checked).toBe(true)
+  // The text is the status as omp says it here: the test's translations have none.
+  expect(lines()).toEqual(['● default fake/fake-model running', '● security a/b quota_exhausted', '● perf c/d error'])
+  expect(document.querySelector('.picker .advisor .dot.running')).not.toBeNull()
+  expect(document.querySelector('.picker .advisor .st.error')).not.toBeNull()
+  expect(advisorRow()?.textContent).toContain('advisor.cost')
+  expect(advisorRow()?.querySelector('.nomodel')).toBeNull()
+})
+
+test('the switch turns the advisor on and off, and waits while omp does it', async () => {
+  const on = await withAdvisor({ advisorEnabled: false, advisors: [] })
+  advisorSwitch()!.click()
+  expect(on.setEnabled).toHaveBeenLastCalledWith(true)
+  unmount(app!)
+  const off = await withAdvisor({ advisorEnabled: true, advisors: [{ name: 'default', status: 'running', model: { provider: 'a', id: 'b' } }] })
+  advisorSwitch()!.click()
+  expect(off.setEnabled).toHaveBeenLastCalledWith(false)
+  unmount(app!)
+  // omp offers no /advisor: the switch is there but cannot be used.
+  await withAdvisor({ advisorEnabled: false, advisors: [] }, [])
+  expect(advisorSwitch()?.disabled).toBe(true)
+})
+
+test('without a model it says so and offers to choose one from the same list; the pick sets the advisor role, not the conversation\'s', async () => {
+  const { tab, chooseModel, onClose } = await withAdvisor({ advisorEnabled: true, advisors: [{ name: 'default', status: 'no_model' }] })
+  const command = vi.spyOn(tab, 'command').mockResolvedValue(undefined)
+  expect(lines()).toEqual(['● default no_model'])
+  expect(advisorRow()?.querySelector('.nomodel')?.textContent).toContain('advisor.noModel')
+  advisorRow()!.querySelector<HTMLButtonElement>('.nomodel button')!.click()
+  flushSync()
+  await tick()
+  // The list is the same, now for the advisor: its own heading, no Fast or advisor line, and no "current" mark.
+  expect(document.querySelector('.pick-head')?.textContent).toContain('advisor.pickTitle')
+  expect(document.querySelector('input')?.getAttribute('placeholder')).toBe('advisor.pickSearch')
+  expect(advisorRow()).toBeNull()
+  expect(document.querySelector('.row .check')?.textContent).toBe('')
+  document.querySelector<HTMLElement>('.row')!.click()
+  await tick()
+  expect(chooseModel).toHaveBeenCalledWith('anthropic/claude-opus-4-1-20250805-with-a-long-id')
+  expect(command).not.toHaveBeenCalled()
+  expect(onClose).toHaveBeenCalled()
+})
+
+test('a roster that is empty while on is the same: no model, and the way to choose one', async () => {
+  await withAdvisor({ advisorEnabled: true, advisors: [] })
+  expect(advisorRow()?.querySelector('.nomodel')).not.toBeNull()
+})
+
+test('the pick for the advisor stays open when omp refuses, and "back" returns to the conversation\'s', async () => {
+  const { chooseModel, onClose } = await withAdvisor({ advisorEnabled: true, advisors: [{ name: 'default', status: 'no_model' }] })
+  chooseModel.mockResolvedValue(false)
+  advisorRow()!.querySelector<HTMLButtonElement>('.nomodel button')!.click()
+  flushSync()
+  await tick()
+  document.querySelector<HTMLElement>('.row')!.click()
+  await tick()
+  expect(onClose).not.toHaveBeenCalled()
+  document.querySelector<HTMLButtonElement>('.pick-head .link')!.click()
+  flushSync()
+  expect(document.querySelector('.pick-head')).toBeNull()
+  expect(advisorRow()).not.toBeNull()
 })

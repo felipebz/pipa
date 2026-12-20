@@ -3,6 +3,7 @@
 
 import { registeredMentions, type ModelMention } from './modelMentions'
 import { noticeKeyword } from './magicKeywords'
+import { advisorNotes, type AdvisorNote } from './advisor'
 import type { GoalMark } from './goal'
 import type { PlanMark } from './plan'
 
@@ -32,6 +33,8 @@ export interface Msg {
   skill?: string
   /** a prompt's magic keywords omp applied: the ids of the notices it sent ahead of it */
   keywords?: string[]
+  /** an advisor's card: the notes it left, one line each */
+  advisor?: AdvisorNote[]
 }
 
 /** A divider's facts. */
@@ -143,6 +146,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     mentions: registeredMentions(m?.richText),
     mark: messageMark(m),
     skill: m?.role === 'custom' && m.customType === 'skill-prompt' && typeof m.details?.name === 'string' ? m.details.name : undefined,
+    advisor: advisorNotes(m),
   }
 }
 

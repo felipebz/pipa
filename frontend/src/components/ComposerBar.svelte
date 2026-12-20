@@ -6,6 +6,8 @@
   import { call } from '../lib/bridge'
   import { money, tokens } from '../lib/format'
   import { layer } from '../lib/layers'
+  import { advisorProblem, advisorTrouble } from '../lib/advisor'
+  import { statusLabel } from '../lib/advisor.svelte'
   import Icon from './Icon.svelte'
   import ModeChip from './ModeChip.svelte'
   import ModelPicker from './ModelPicker.svelte'
@@ -31,6 +33,12 @@
   let thinkSel = $state(0)
   let showContext = $state(false)
   let levels = $state<string[]>([])
+  // The advisor, when on: a mark by the model's name, in the warning colour while it is not reviewing.
+  const advisor = $derived(tab.advisor.overview)
+  const advisorWhy = $derived.by(() => {
+    const bad = advisorProblem(advisor)
+    return bad ? `${bad.name}: ${statusLabel(bad.status)}` : statusLabel('no_model')
+  })
 
   async function openThinking() {
     try {
@@ -95,7 +103,7 @@
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
     <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
-      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}<span class="faint">▾</span>
+      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if advisor.enabled}{@const label = advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active')}<span class="advisor" class:trouble={advisorTrouble(advisor)} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
     </button>
     {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
   </div>
@@ -304,6 +312,16 @@
   /* Fast in effect: a mark by the model's name, nothing while off. */
   .fast {
     font-size: var(--fs-xs);
+    color: var(--warn);
+  }
+  /* The advisor on: a mark by the model's name, nothing while off. */
+  .advisor {
+    display: inline-flex;
+    margin-left: 6px;
+    vertical-align: -1px;
+    color: var(--text-dim);
+  }
+  .advisor.trouble {
     color: var(--warn);
   }
 </style>

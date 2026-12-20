@@ -146,3 +146,36 @@ describe('the model chip', () => {
     }
   })
 })
+
+describe('the advisor mark on the model chip', () => {
+  const mark = () => document.querySelector<HTMLElement>('.chip .advisor')
+  const RUNNING = { name: 'default', status: 'running', model: { provider: 'fake', id: 'fake-model' } }
+
+  test('none while it is off or on an omp without one', () => {
+    show({ advisorEnabled: false, advisors: [] })
+    expect(mark()).toBeNull()
+    unmount(app!)
+    show({})
+    expect(mark()).toBeNull()
+  })
+
+  test('on and reviewing: a quiet mark; when an advisor fails, runs out of quota or has no model, the warning colour and what is wrong', () => {
+    const { tab } = show({ advisorEnabled: true, advisors: [RUNNING] })
+    expect(mark()?.getAttribute('title')).toBe('advisor.active')
+    expect(mark()?.classList.contains('trouble')).toBe(false)
+    for (const status of ['error', 'quota_exhausted', 'no_model']) {
+      tab.state = { advisorEnabled: true, advisors: [RUNNING, { name: 'security', status }] }
+      flushSync()
+      expect(mark()?.classList.contains('trouble'), status).toBe(true)
+      // The test's translations have no text for a status: it reads as omp says it.
+      expect(mark()?.getAttribute('title')).toBe('advisor.trouble')
+    }
+    // On with nothing to review with: the same.
+    tab.state = { advisorEnabled: true, advisors: [] }
+    flushSync()
+    expect(mark()?.classList.contains('trouble')).toBe(true)
+    tab.state = { advisorEnabled: false, advisors: [] }
+    flushSync()
+    expect(mark()).toBeNull()
+  })
+})

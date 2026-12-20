@@ -11,7 +11,7 @@
 
 <script lang="ts">
   import type { Msg, Transcript } from '../lib/transcript'
-  import { i18n, t } from '../lib/i18n.svelte'
+  import { i18n, t, tn } from '../lib/i18n.svelte'
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, stamp, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
@@ -151,6 +151,28 @@
   <div class="mark" role="separator"><span>{markText(msg.mark)}</span></div>
 {:else if msg.role === 'custom' && msg.customType === CONTINUATION}
   <div class="mark cont" role="separator"><span>↻ {t('goal.continued')}</span></div>
+{:else if msg.advisor}
+  <!-- An advisor's notes for the agent: one block per note, the serious ones standing out. -->
+  {@const blockers = msg.advisor.filter((n) => n.severity === 'blocker').length}
+  <div class="advisor" role="group" aria-label={t('advisor.card')}>
+    <div class="adv-head">
+      <span class="adv-tag">{t('advisor.card')}</span>
+      <span class="faint">{tn('advisor.notes', msg.advisor.length)}</span>
+      {#if blockers}<span class="sev blocker">{tn('advisor.blockers', blockers)}</span>{/if}
+    </div>
+    {#each msg.advisor as n, i (i)}
+      <div class="adv-note {n.severity ?? 'none'}">
+        {#if n.severity || n.advisor || n.turnsAgo}
+          <div class="adv-meta">
+            {#if n.severity}<span class="sev {n.severity}">{t(`advisor.severity.${n.severity}`)}</span>{/if}
+            {#if n.advisor}<span class="adv-who">{n.advisor}</span>{/if}
+            {#if n.turnsAgo}<span class="faint">{tn('advisor.turnsAgo', n.turnsAgo)}</span>{/if}
+          </div>
+        {/if}
+        <div class="adv-text selectable"><Markdown text={n.note} /></div>
+      </div>
+    {/each}
+  </div>
 {:else if isBtwInject(msg)}
   <!-- A request passed from the /btw panel: it starts a turn as a prompt does. -->
   <div class="user">
@@ -304,6 +326,67 @@
   .mark.cont {
     margin: 8px 0;
     color: var(--text-faint);
+  }
+  /* An advisor's card: a header, then each note on a rail the colour of its severity. */
+  .advisor {
+    margin: 10px 0;
+    font-size: var(--fs-sm);
+  }
+  .adv-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 4px;
+    font: var(--fs-xs)/1.4 var(--mono);
+  }
+  .adv-tag {
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+  .adv-note {
+    margin: 3px 0;
+    padding: 2px 0 2px 10px;
+    border-left: 2px solid var(--border);
+  }
+  .adv-note.concern {
+    border-left-color: var(--warn);
+  }
+  .adv-note.blocker {
+    border-left-color: var(--err);
+    background: color-mix(in srgb, var(--err) 7%, transparent);
+  }
+  .adv-meta {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    font: var(--fs-xs)/1.5 var(--mono);
+  }
+  .sev {
+    color: var(--text-faint);
+  }
+  .sev.concern {
+    color: var(--warn);
+  }
+  .sev.blocker {
+    color: var(--err);
+    font-weight: 600;
+  }
+  .adv-who {
+    color: var(--text-dim);
+  }
+  .adv-text {
+    color: var(--text-dim);
+  }
+  .adv-note.blocker .adv-text,
+  .adv-note.concern .adv-text {
+    color: var(--text);
+  }
+  .adv-text :global(.md > :first-child) {
+    margin-top: 0;
+  }
+  .adv-text :global(.md > :last-child) {
+    margin-bottom: 0;
   }
   .uactions {
     display: flex;

@@ -38,6 +38,10 @@
 //     an inline data: image and a web image (shown as a link, never fetched)
 //   - "blocks": a Markdown answer with omp's rich blocks: a callout, an
 //     alert, tabs, columns and a timeline of steps ("slowly" streams it slowly)
+//   - "advise nit|concern|blocker <text>" anywhere in the conversation: not
+//     an answer, but what a model that omp runs as the advisor (offered the
+//     `advise` tool) says about it: an `advise` call with a note of that
+//     severity, for the last such phrase in what it was shown
 //   - anything else: a streamed Markdown answer, preceded by streamed
 //     reasoning when the message contains "think"
 //
@@ -411,6 +415,34 @@ const summaryAnswer = "## Goal\nTry pipa with the fake model.\n\n" +
 	"## Progress\n### Done\n- [x] Read the files and ran the commands asked for.\n\n" +
 	"## Next Steps\n1. Wait for the next request."
 
+var adviseRe = regexp.MustCompile(`(?i)\badvise (nit|concern|blocker)\b([^\n]*)`)
+
+// advisorReply is the advisor's side: a note, as an `advise` call, for the
+// last "advise <severity> <text>" in what it was shown (the conversation is
+// in its messages, the newest part last). ok is false for other requests, an
+// advisor's too when it has nothing to say.
+func advisorReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	last := req.Messages[len(req.Messages)-1]
+	if !offered["advise"] || last.Role != "user" {
+		return reply{}, false
+	}
+	var seen []string
+	for _, m := range req.Messages {
+		if m.Role == "user" {
+			seen = append(seen, contentText(m.Content))
+		}
+	}
+	all := adviseRe.FindAllStringSubmatch(strings.Join(seen, "\n"), -1)
+	if len(all) == 0 {
+		return reply{}, false
+	}
+	m := all[len(all)-1]
+	return reply{tool: "advise", args: map[string]any{
+		"severity": strings.ToLower(m[1]),
+		"note":     "Fake advisor, " + strings.ToLower(m[1]) + ": " + strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(m[2]), ":")),
+	}}, true
+}
+
 var btwRe = regexp.MustCompile(`(?s)<btw>.*\nQuestion:\n(.*?)\n</btw>`)
 
 // btwReply answers omp's /btw side questions: the question back, and an
@@ -451,6 +483,9 @@ func script(req chatRequest) reply {
 		return reply{text: summaryAnswer}
 	}
 	if rep, ok := btwReply(req); ok {
+		return rep
+	}
+	if rep, ok := advisorReply(req, offered); ok {
 		return rep
 	}
 	if rep, ok := jitterReply(req, offered); ok {

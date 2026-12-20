@@ -1,13 +1,23 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText } from '../lib/bridge'
   import { openSettings } from '../lib/settings.svelte'
   import { layer } from '../lib/layers'
+  import { lacksModel } from '../lib/advisor'
+  import { statusLabel } from '../lib/advisor.svelte'
+  import { money } from '../lib/format'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
   let query = $state('')
+  /** whose model a pick sets: the conversation's, or the advisor's (the role omp has no command for) */
+  let target = $state<'chat' | 'advisor'>('chat')
+  const advisor = $derived(tab.advisor.overview)
+
+  // What the advisors have cost, read once as the picker opens.
+  onMount(() => void tab.advisor.loadCost())
   let rows = $state<any[]>([])
   let recent = $state(0)
   let sel = $state(0)
@@ -49,6 +59,11 @@
   })
 
   async function pick(row: any) {
+    if (target === 'advisor') {
+      // Kept open on a refusal (omp's answer is a toast), to pick another.
+      if (await tab.advisor.chooseModel(`${row.provider}/${row.id}`)) onClose()
+      return
+    }
     const params: Record<string, any> = { provider: row.provider, modelId: row.id }
     if (row.role) params.role = row.role
     if (row.thinkingLevel) params.thinkingLevel = row.thinkingLevel
@@ -73,7 +88,13 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
 <div class="picker" use:layer={{ close: onClose }}>
-  <input bind:this={input} bind:value={query} onkeydown={key} placeholder={t('models.search')} />
+  {#if target === 'advisor'}
+    <div class="pick-head">
+      <button class="link" onclick={() => (target = 'chat')}>‹ {t('advisor.pickBack')}</button>
+      <span class="nm">{t('advisor.pickTitle')}</span>
+    </div>
+  {/if}
+  <input bind:this={input} bind:value={query} onkeydown={key} placeholder={target === 'advisor' ? t('advisor.pickSearch') : t('models.search')} />
   <div class="list">
     {#if error}
       <div class="msg err">{error}</div>
@@ -99,7 +120,7 @@
       {#if recent > 0 && i === recent}<div class="sep"></div>{/if}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => pick(row)}>
-        <span class="check">{row.current ? '●' : ''}</span>
+        <span class="check">{row.current && target === 'chat' ? '●' : ''}</span>
         <div class="txt">
           <!-- The model has its line: the roles never push it into the ellipsis. -->
           <div class="line">
@@ -125,15 +146,56 @@
       </div>
     {/each}
   </div>
-  {#if tab.fast.supported || tab.fast.enabled}
+  {#if target === 'chat' && (tab.fast.supported || tab.fast.enabled)}
     <!-- Fast is omp's: shown where the model allows it, or while on, so it can be turned off. -->
-    <label class="fast">
+    <label class="band fast">
       <span class="txt">
         <span class="nm">⚡ {t('models.fast')}</span>
         <span class="faint small">{t('models.fastHint')}</span>
       </span>
       <input type="checkbox" role="switch" checked={tab.fast.enabled} onchange={(e) => void tab.setFastMode((e.currentTarget as HTMLInputElement).checked)} />
     </label>
+  {/if}
+  {#if target === 'chat' && advisor.supported}
+    <!-- The advisor is omp's too: on or off by /advisor, then each advisor with its model and how it stands. -->
+    <div class="advisor">
+      <label class="band">
+        <span class="txt">
+          <span class="nm">{t('advisor.title')}</span>
+          <span class="faint small">{t('advisor.hint')}</span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={advisor.enabled}
+          disabled={!tab.advisor.available || tab.advisor.busy}
+          onchange={async (e) => {
+            const box = e.currentTarget as HTMLInputElement
+            await tab.advisor.setEnabled(box.checked)
+            box.checked = tab.advisor.overview.enabled
+          }}
+        />
+      </label>
+      {#if advisor.enabled}
+        <div class="roster">
+          {#each advisor.advisors as a (a.name)}
+            <div class="adv-line">
+              <span class="dot {a.status}" aria-hidden="true">●</span>
+              <span class="nm">{a.name}</span>
+              {#if a.model}<span class="faint mono small">{a.model}</span>{/if}
+              <span class="st {a.status}">{statusLabel(a.status)}</span>
+            </div>
+          {/each}
+          {#if lacksModel(advisor)}
+            <div class="adv-line nomodel">
+              <span class="warn">{t('advisor.noModel')}</span>
+              <button class="btn" disabled={tab.advisor.busy} onclick={() => ((target = 'advisor'), (query = ''))}>{t('advisor.chooseModel')}</button>
+            </div>
+          {/if}
+          {#if tab.advisor.cost != null}<div class="faint small">{t('advisor.cost', { cost: money(tab.advisor.cost) })}</div>{/if}
+        </div>
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -157,7 +219,7 @@
     overflow: hidden;
   }
   /* A setting, not a model: its own band under the list, a switch at its end. */
-  .fast {
+  .band {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -166,20 +228,20 @@
     background: var(--bg-elev);
     cursor: pointer;
   }
-  .fast:hover {
+  .band:hover {
     background: var(--bg-hover);
   }
-  .fast .txt {
+  .band .txt {
     display: flex;
     flex-direction: column;
     gap: 2px;
     flex: 1;
     min-width: 0;
   }
-  .fast .small {
+  .band .small {
     font-size: var(--fs-xs);
   }
-  .fast input {
+  .band input {
     appearance: none;
     flex: none;
     position: relative;
@@ -191,7 +253,7 @@
     cursor: pointer;
     transition: background 0.15s;
   }
-  .fast input::after {
+  .band input::after {
     content: '';
     position: absolute;
     top: 2px;
@@ -202,16 +264,71 @@
     background: var(--text-dim);
     transition: transform 0.15s;
   }
-  .fast input:checked {
+  .band input:checked {
     background: var(--accent);
   }
-  .fast input:checked::after {
+  .band input:checked::after {
     transform: translateX(13px);
     background: var(--accent-ink, #fff);
   }
-  .fast input:focus-visible {
+  .band input:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+  .band input:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  /* Each advisor under its switch: a dot the colour of how it stands, its model, and its status. */
+  .roster {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 14px 10px;
+    background: var(--bg-elev);
+    font-size: var(--fs-sm);
+  }
+  .adv-line {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .adv-line .dot {
+    font-size: calc(8px * var(--ui-scale));
+    color: var(--text-faint);
+  }
+  .adv-line .dot.running {
+    color: var(--ok, #4ade80);
+  }
+  .adv-line .dot.error,
+  .adv-line .dot.quota_exhausted,
+  .adv-line .dot.no_model {
+    color: var(--warn);
+  }
+  .adv-line .st {
+    margin-left: auto;
+    font-size: var(--fs-xs);
+    color: var(--text-dim);
+  }
+  .adv-line .st.error,
+  .adv-line .st.quota_exhausted,
+  .adv-line .st.no_model {
+    color: var(--warn);
+  }
+  .nomodel {
+    align-items: center;
+    justify-content: space-between;
+  }
+  .pick-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 12px 0;
+    font-size: var(--fs-sm);
+  }
+  .pick-head .link {
+    color: var(--text-dim);
   }
   input:not([type='checkbox']) {
     width: 100%;

@@ -204,3 +204,42 @@ test('a prompt marks the magic keywords omp applied to it, where they stand as p
   expect(shown(['ultrathink'])).toEqual(['ultrathink this; ultrathink is code and chillax was off', 'ultrathink magic.applied'])
   expect(shown()).toEqual(['ultrathink this; ultrathink is code and chillax was off'])
 })
+
+test('an advisor card: a line per note, the severity as a badge, the blocker standing out, the advisor named and the age of a late note', () => {
+  const msg: Msg = {
+    key: 'v1',
+    role: 'custom',
+    customType: 'advisor',
+    display: true,
+    streaming: false,
+    content: '<advisory severity="blocker">hidden from the card</advisory>',
+    advisor: [
+      { note: 'The retry loop has no cap: **bound it**.', severity: 'blocker', advisor: 'reliability' },
+      { note: 'Consider a table for the cases.', severity: 'concern', turnsAgo: 2 },
+      { note: 'Rename it.', severity: 'nit' },
+      { note: 'A note with no severity.' },
+    ],
+  }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
+  flushSync()
+  const notes = [...document.querySelectorAll('.advisor .adv-note')]
+  expect(notes.map((n) => [...n.classList].filter((c) => c !== 'adv-note' && !c.startsWith('svelte-'))[0])).toEqual(['blocker', 'concern', 'nit', 'none'])
+  expect(notes.map((n) => n.querySelector('.sev')?.textContent ?? null)).toEqual(['advisor.severity.blocker', 'advisor.severity.concern', 'advisor.severity.nit', null])
+  expect(notes[0].querySelector('.adv-who')?.textContent).toBe('reliability')
+  expect(notes[1].querySelector('.adv-meta')?.textContent).toContain('advisor.turnsAgo')
+  // The text is Markdown; what is for the model is not shown.
+  expect(notes[0].querySelector('.adv-text strong')?.textContent).toBe('bound it')
+  expect(document.querySelector('.advisor')?.textContent).not.toContain('hidden from the card')
+  // The header counts them, the blockers apart.
+  expect(document.querySelector('.adv-head')?.textContent).toContain('advisor.notes')
+  expect(document.querySelector('.adv-head .sev.blocker')?.textContent).toBe('advisor.blockers')
+  // It is not the generic fold of a system notice.
+  expect(document.querySelector('details.sys')).toBeNull()
+})
+
+test('an advisor card with only nits has no blocker count', () => {
+  const msg: Msg = { key: 'v2', role: 'custom', customType: 'advisor', display: true, streaming: false, content: '', advisor: [{ note: 'Rename it.', severity: 'nit' }] }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
+  flushSync()
+  expect(document.querySelector('.adv-head .sev')).toBeNull()
+})

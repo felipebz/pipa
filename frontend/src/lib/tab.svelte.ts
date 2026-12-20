@@ -15,6 +15,7 @@ import { ContextState } from './context.svelte'
 import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
 import { McpState } from './mcp.svelte'
+import { AdvisorState } from './advisor.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { ApprovalModeState } from './approvalMode.svelte'
@@ -207,6 +208,8 @@ export class TabState {
   usage: UsageState
   /** the MCP servers: /mcp list and the commands behind the screen that manages them */
   mcp: McpState
+  /** omp's advisor, a second model that reviews each turn: on or off, and what it shows */
+  advisor: AdvisorState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
@@ -286,6 +289,16 @@ export class TabState {
         read: (scope, name) => svc.McpOAuth(id, scope, name),
         write: (scope, name, oauth) => svc.SetMcpOAuth(id, scope, name, oauth),
       },
+    })
+    this.advisor = new AdvisorState({
+      outputs: this.outputs,
+      closed: () => this.blocked || !!this.dormant,
+      commands: () => this.commands,
+      state: () => this.state,
+      refresh: () => this.refresh(),
+      toast: (level, text, url, action) => this.toast(level, text, url, action),
+      openFile: (path) => svc.OpenInEditor(this.cwd, path, 0, 0),
+      setRoleModel: (model) => svc.SetAdvisorModel(id, model),
     })
     this.subagents = new Subagents({
       id,
@@ -922,6 +935,16 @@ export class TabState {
       case 'auto_retry_end':
         this.activity = ''
         break
+      case 'advisor_catchup_start':
+        this.activity = this.advisor.catchupStart(frame.advisors)
+        break
+      case 'advisor_catchup_end':
+        if (this.advisor.catchupEnd(this.activity)) this.activity = ''
+        break
+      case 'advisor_yielded':
+      case 'advisor_cost_changed':
+        this.advisor.changed()
+        break
       case 'extension_ui_request':
         this.handleUi(frame)
         break
@@ -1145,6 +1168,7 @@ export class TabState {
     this.busy = false
     this.looping = false
     this.activity = ''
+    this.advisor.reset()
     settle(this.transcript)
     this.subagents.abortRunning()
   }

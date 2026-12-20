@@ -296,6 +296,9 @@ func fakeConfig(dir string, args []string) int {
 `, profile != "work")
 		return 0
 	}
+	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && key == "modelRoles" {
+		return fakeRecordSetting(dir, profile, args)
+	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == "hideThinkingBlock") {
 		return fakeBoolSetting(dir, profile, key, args)
 	}
