@@ -296,6 +296,35 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
 const chip = (hint: string) => document.querySelector(`[title="${hint}"]`) as HTMLButtonElement
 const thinkingMenu = () => document.querySelector('.menu[role="listbox"]')
 
+test('Alt+M opens the active tab\'s model picker, closes it again, and waits while a modal is open', async () => {
+  go.overrides.RestoreTabs = async () => ONE
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const picker = () => document.querySelector('.picker')
+  press('m', { altKey: true })
+  await settle()
+  expect(picker()).not.toBeNull()
+  press('m', { altKey: true })
+  await settle()
+  expect(picker()).toBeNull()
+  // Not with Ctrl or Shift as well, and not under a modal.
+  press('m', { altKey: true, ctrlKey: true })
+  press('M', { altKey: true, shiftKey: true })
+  await settle()
+  expect(picker()).toBeNull()
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+  await settle()
+  press('m', { altKey: true })
+  await settle()
+  expect(picker()).toBeNull()
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+  await settle()
+  press('m', { altKey: true })
+  await settle()
+  expect(picker()).not.toBeNull()
+})
+
 test('Esc closes the top layer only, reaches neither the one below nor the composer, and gives the focus back', async () => {
   go.replies.get_available_thinking_levels = { levels: ['low', 'high'] }
   go.overrides.RestoreTabs = async () => ONE

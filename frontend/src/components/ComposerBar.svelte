@@ -28,7 +28,6 @@
     canSend: boolean
   } = $props()
 
-  let showModels = $state(false)
   let showThinking = $state(false)
   let thinkSel = $state(0)
   let showContext = $state(false)
@@ -102,10 +101,10 @@
     title={t('composer.attachHint')}
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
-    <button class="chip" onclick={() => (showModels = !showModels)} title={t('composer.modelHint')}>
+    <button class="chip" onclick={() => (tab.modelPickerOpen = !tab.modelPickerOpen)} title={t('composer.modelHint')}>
       <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if advisor.enabled}{@const label = advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active')}<span class="advisor" class:trouble={advisorTrouble(advisor)} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
     </button>
-    {#if showModels}<ModelPicker {tab} onClose={() => (showModels = false)} />{/if}
+    {#if tab.modelPickerOpen}<ModelPicker {tab} onClose={() => (tab.modelPickerOpen = false)} />{/if}
   </div>
   <!-- Whole chips or none: short of room, reasoning goes to "⋯"; its menu still opens here. The modes keep their chip. -->
   {#if compact}

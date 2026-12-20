@@ -49,7 +49,7 @@
   import { accounts } from './lib/accounts.svelte'
   import Icon from './components/Icon.svelte'
   import ConversationHeader from './components/ConversationHeader.svelte'
-  import { layer, openModal } from './lib/layers'
+  import { layer, layerOpen, openModal } from './lib/layers'
 
   const workspace = new Workspace({
     onAttention: (tab, e) => void attend(tab, e),
@@ -345,6 +345,13 @@
   })
 
   function keydown(e: KeyboardEvent) {
+    // Alt+M: the active tab's model picker (the chip's hint); pressed again, it closes it.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'm') {
+      if (!active || active.dormant || chooser || (!active.modelPickerOpen && layerOpen())) return
+      active.modelPickerOpen = !active.modelPickerOpen
+      e.preventDefault()
+      return
+    }
     const mod = e.ctrlKey || e.metaKey
     if (!mod) return
     const k = e.key.toLowerCase()
