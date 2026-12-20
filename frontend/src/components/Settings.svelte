@@ -12,6 +12,7 @@
     info,
     section: initial = SECTIONS[0].id,
     profile = '',
+    tabId = '',
     onUsage,
     onOmpChanged,
     onClose,
@@ -19,6 +20,7 @@
     info: Partial<AppInfo>
     section?: string
     profile?: string
+    tabId?: string
     onUsage?: (provider: { id: string; name: string }) => void
     onOmpChanged?: () => void
     onClose: () => void
@@ -43,7 +45,7 @@
     </nav>
     <section class="content" aria-labelledby="settings-section">
       <h2 id="settings-section">{t(section.label)}</h2>
-      <section.component {info} {profile} {onUsage} {onOmpChanged} />
+      <section.component {info} {profile} {tabId} {onUsage} {onOmpChanged} />
     </section>
     <button class="x" onclick={onClose} aria-label={t('settings.close')} title={t('settings.close')}>✕</button>
   </div>
@@ -109,7 +111,8 @@
     flex: 1;
     min-width: 0;
     overflow-y: auto;
-    padding: 14px 22px 18px;
+    /* The right is the ✕'s room: nothing sits under it. */
+    padding: 14px 44px 18px 22px;
   }
   h2 {
     margin: 0 0 4px;

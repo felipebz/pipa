@@ -647,6 +647,7 @@
         {info}
         section={settingsDialog.section}
         profile={active?.profile ?? ''}
+        tabId={active && !active.dormant ? active.id : ''}
         onUsage={active && !active.dormant && active.usage.available() ? showUsage : undefined}
         onOmpChanged={() => void retryOmp()}
         onClose={closeSettings}

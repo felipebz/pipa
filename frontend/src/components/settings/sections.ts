@@ -7,12 +7,15 @@ import General from './General.svelte'
 import Editor from './Editor.svelte'
 import Notifications from './Notifications.svelte'
 import Accounts from './Accounts.svelte'
+import Omp from './Omp.svelte'
 import About from './About.svelte'
 
 export interface SectionProps {
   info: Partial<AppInfo>
   /** the omp profile of the tab on show, "" for the default */
   profile: string
+  /** the tab on show, for the project's settings; "" when none can read them */
+  tabId?: string
   /** shows a provider's usage in the tab on show; absent when no tab can */
   onUsage?: (provider: { id: string; name: string }) => void
   /** the omp executable changed: the app checks it again */
@@ -30,5 +33,6 @@ export const SECTIONS: SettingsSection[] = [
   { id: 'editor', label: 'settings.editor', component: Editor },
   { id: 'notifications', label: 'settings.notifications', component: Notifications },
   { id: 'accounts', label: 'settings.accounts', component: Accounts },
+  { id: 'omp', label: 'settings.omp', component: Omp },
   { id: 'about', label: 'settings.about', component: About },
 ]

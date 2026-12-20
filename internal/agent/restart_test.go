@@ -277,6 +277,9 @@ func (f *fakeLogins) answer(send func(string), id, value string, cancelled bool)
 // mode in PIPA_FAKE_PROJECT_MODE stands for a project config over the
 // profile's; PIPA_FAKE_OLD_OMP fails as an omp without the settings would.
 func fakeConfig(dir string, args []string) int {
+	if os.Getenv("PIPA_FAKE_CONFIG_UI") != "" {
+		return fakeConfigUI(dir, args)
+	}
 	profile := os.Getenv("OMP_PROFILE")
 	cwd, _ := os.Getwd()
 	if f, err := os.OpenFile(filepath.Join(dir, "config-calls"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
