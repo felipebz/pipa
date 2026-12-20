@@ -38,3 +38,18 @@ test('a single command of several lines gets the same, and one of a line is as i
   await card('ls -la')
   expect(document.querySelector('.sum')?.textContent).toBe('ls -la')
 })
+
+async function editCard(input: string) {
+  const run = { id: 'e1', name: 'edit', args: { input }, status: 'done' as const, result: { content: [{ type: 'text', text: 'ok' }], details: { diff: ' 1|a\n+2|b' } } }
+  app = mount(ToolCard, { target: document.body, props: { run } })
+  await tick()
+  flushSync()
+}
+
+test("an edit's header names its file, whichever form the edit takes, and how many more it touches", async () => {
+  await editCard('[frontend/src/lib/tools.ts#EDCF]\nPUT 1.=1:\n+x\n')
+  expect(document.body.textContent).toContain('frontend/src/lib/tools.ts')
+  document.body.innerHTML = ''
+  await editCard('[a/one.go#1A2B]\nPUT 1.=1:\n+x\n[b/two.go#3C4D]\nPUT 1.=1:\n+y\n[c/three.go#5E6F]\nPUT 1.=1:\n+z\n')
+  expect(document.body.textContent).toContain('a/one.go +2')
+})

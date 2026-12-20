@@ -68,6 +68,23 @@ export function parsePartialJson(text: string): unknown {
   return undefined
 }
 
+/**
+ * The files an edit call names, in the order it names them, from whichever
+ * form omp's edit mode takes: a path argument, `@@:open <path>`, a hashline
+ * header `[<path>#<tag>]` or an apply_patch `*** Update File: <path>`.
+ */
+export function editPaths(args: any): string[] {
+  const out: string[] = []
+  const add = (p: string | undefined) => {
+    const path = p?.trim()
+    if (path && !out.includes(path)) out.push(path)
+  }
+  if (typeof args?.path === 'string') add(args.path)
+  const input = typeof args?.input === 'string' ? args.input : ''
+  for (const m of input.matchAll(/^(?:@@:open[ \t]+(\S+)|\[([^\]\n]+?)#[0-9A-Fa-f]{4}\][ \t]*$|\*\*\* (?:Update|Add|Delete) File:[ \t]*(.+?)[ \t]*$)/gm)) add(m[1] ?? m[2] ?? m[3])
+  return out
+}
+
 /** The one-line summary shown in a tool card header. */
 export function toolSummary(name: string, args: any, status?: string): string {
   if (!args) return ''
@@ -77,10 +94,8 @@ export function toolSummary(name: string, args: any, status?: string): string {
     case 'read':
     case 'write':
       return args.path ?? ''
-    case 'edit': {
-      const m = /@@:open\s+(\S+)/.exec(args.input ?? '')
-      return m?.[1] ?? args.path ?? ''
-    }
+    case 'edit':
+      return editPaths(args)[0] ?? ''
     case 'grep':
       return args.pattern && args.path ? t('tool.in', { pattern: args.pattern, path: args.path }) : (args.pattern ?? args.path ?? '')
     case 'glob':

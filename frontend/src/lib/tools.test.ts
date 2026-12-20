@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, shellSteps, splitCommand, toolArgs, toolSummary, withoutSelector } from './tools'
+import { editPaths, editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, shellSteps, splitCommand, toolArgs, toolSummary, withoutSelector } from './tools'
 import { parseUnified } from './changes'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
@@ -341,5 +341,24 @@ describe('a command that opens a heredoc', () => {
     expect(one('cat <<< hi\nnext', 10)).toBe('cat <<< hi')
     expect(one('cat <<EOF\nnever closed', 9)).toBe('cat <<EOF')
     expect(one('cat <<EOF && echo x\nbody\nEOF', 9)).toBe('cat <<EOF')
+  })
+})
+
+describe('the file an edit names', () => {
+  const hashline = '[frontend/src/lib/tools.ts#EDCF]\nPUT 1.=1:\n+x\n[docs/readme.md#3C4D]\nPUT >2:\n+- task\n'
+  it('is read from whichever form the edit mode takes', () => {
+    expect(editPaths({ input: '@@:open src/a.go\n@@:find\nx\n@@:rep\ny\n@@:open src/b.go\n' })).toEqual(['src/a.go', 'src/b.go'])
+    expect(editPaths({ input: hashline })).toEqual(['frontend/src/lib/tools.ts', 'docs/readme.md'])
+    expect(editPaths({ input: '*** Begin Patch\n*** Update File: src/a.go\n@@\n-x\n+y\n*** Add File: src/new file.go\n+z\n*** End Patch' })).toEqual(['src/a.go', 'src/new file.go'])
+    expect(editPaths({ path: 'src/a.go', op: 'replace' })).toEqual(['src/a.go'])
+  })
+
+  it('is the one the card header shows, also from a hashline edit, and is not taken from the text being written', () => {
+    expect(toolSummary('edit', { input: hashline })).toBe('frontend/src/lib/tools.ts')
+    expect(toolSummary('edit', { input: '@@:open src/a.go\n@@:find\nx\n' })).toBe('src/a.go')
+    // A bracketed line that is not a header (no tag), and a path the edit writes in a body line.
+    expect(editPaths({ input: '[a list]\n+[b#1234] mentioned\n' })).toEqual([])
+    expect(toolSummary('edit', { input: '' })).toBe('')
+    expect(toolSummary('edit', {})).toBe('')
   })
 })

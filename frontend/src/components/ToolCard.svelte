@@ -8,7 +8,7 @@
   import { getContext, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
+  import { diffStats, editPaths, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
   import { openFile, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
@@ -51,6 +51,7 @@
   const todoProgress = $derived(name === 'todo' && Array.isArray(details?.phases) ? progress(phasesFrom(details.phases)) : null)
   // A command that spans lines (a heredoc, a loop) is one line here, its first and a mark that there is more; the steps below have it whole.
   const firstLine = (s: string) => (s.includes('\n') ? `${s.slice(0, s.indexOf('\n')).trimEnd()} …` : s)
+  const editFiles = $derived(name === 'edit' ? editPaths(args) : [])
   const summary = $derived(
     todoProgress
       ? t('todo.updated', { done: todoProgress.done, total: todoProgress.total })
@@ -58,7 +59,9 @@
         ? `${firstLine(steps[0].text)} ${tn('tool.moreCommands', steps.length - 1)}`
         : name === 'bash'
           ? firstLine(toolSummary(name, args, status))
-          : toolSummary(name, args, status),
+          : editFiles.length > 1
+            ? `${editFiles[0]} +${editFiles.length - 1}`
+            : toolSummary(name, args, status),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
   const found = $derived(name === 'find' && status !== 'error' ? findResult(details) : undefined)
