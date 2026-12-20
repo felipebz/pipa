@@ -11,11 +11,33 @@ Platforms: Linux is the main platform. Windows support is experimental: CI build
 
 ![A conversation in pipa: the agent read a file, edited it and ran its tests](docs/screenshot.png)
 
-## Requirements
+## Installing
 
-- `omp` on your `PATH`, or set `PIPA_OMP=/path/to/omp`. If it isn't on the `PATH`, the app also looks in the usual install locations:
-  - Linux: `~/.bun/bin`, `~/.local/bin`, `~/.npm-global/bin` and `~/.omp/bin`.
-  - Windows: the `install.ps1` location (`%PI_INSTALL_DIR%` or `%LOCALAPPDATA%\omp`), `~\.bun\bin` and `%APPDATA%\npm`.
+pipa needs [omp](https://github.com/can1357/oh-my-pi) installed: tested with omp 19.8.4, older versions may lack features pipa uses. pipa finds `omp` on your `PATH` or in the usual install locations:
+
+- Linux: `~/.bun/bin`, `~/.local/bin`, `~/.npm-global/bin` and `~/.omp/bin`.
+- Windows: the `install.ps1` location (`%PI_INSTALL_DIR%` or `%LOCALAPPDATA%\omp`), `~\.bun\bin` and `%APPDATA%\npm`.
+
+Elsewhere, set `PIPA_OMP=/path/to/omp` or pick it in pipa (**Locate omp…**).
+
+Download pipa from the [releases page](https://github.com/felipebz/pipa/releases):
+
+| System | File | |
+|---|---|---|
+| Linux with glibc 2.38+ (Ubuntu 24.04, Debian 13, Fedora 39 or newer) | `pipa-<version>-x86_64.AppImage` | `chmod +x` it and run it. It bundles GTK and WebKitGTK, and needs FUSE (`fusermount`) to mount itself; without it, run it with `--appimage-extract-and-run` |
+| Ubuntu 24.04+ / Debian 13+ | `pipa_<version>_amd64.deb` | `sudo apt install ./pipa_<version>_amd64.deb` |
+| Fedora | `pipa-<version>-1.x86_64.rpm` | `sudo dnf install ./pipa-<version>-1.x86_64.rpm` |
+| Arch Linux | `pipa-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./pipa-<version>-1-x86_64.pkg.tar.zst` |
+| Windows 10 / 11 | `pipa-<version>-windows-amd64-setup.exe` | Installs for your user, no admin rights needed |
+| Windows, portable | `pipa-<version>-windows-amd64-portable.zip` | `pipa.exe`, to run from any folder |
+
+The deb, rpm and Arch package use the system's GTK 4 and WebKitGTK 6. `SHA256SUMS` on the release lists each file's checksum.
+
+> [!WARNING]
+> The Windows files are not signed, so SmartScreen warns that it "protected your PC" the first time. Click **More info**, then **Run anyway**.
+
+## Building
+
 - To build: Go 1.27+, Node 22.12+ and the Wails CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
 - On Linux, also a C compiler with `pkg-config` (Wails uses cgo) and the GTK 4 and WebKitGTK 6 development libraries:
 

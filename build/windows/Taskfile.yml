@@ -13,6 +13,9 @@ vars:
 
   # Docker image for cross-compilation with CGO (used when CGO_ENABLED=1 on non-Windows)
   CROSS_IMAGE: wails-cross
+  # The NSIS installer installs for the current user, under %LOCALAPPDATA%,
+  # without asking for admin rights; INSTALL_SCOPE=machine installs for everyone.
+  INSTALL_SCOPE: user
 
 tasks:
   build:

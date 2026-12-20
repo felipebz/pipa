@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/felipebz/pipa/internal/agent"
+	"github.com/felipebz/pipa/internal/sysenv"
 )
 
 // ErrNotRepo: the folder is not inside a git working tree.
@@ -515,7 +516,7 @@ func run(ctx context.Context, dir string, stdin io.Reader, args ...string) ([]by
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
 	cmd.Stdin = stdin
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(sysenv.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
 	agent.HideConsole(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

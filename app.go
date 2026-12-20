@@ -375,7 +375,7 @@ func (s *OmpService) OpenURL(url string) error {
 	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
 		return errors.New("only http(s) links can be opened")
 	}
-	return application.Get().Browser.OpenURL(url)
+	return openURL(url)
 }
 
 func (s *OmpService) tab(id string) (*agent.Tab, error) {

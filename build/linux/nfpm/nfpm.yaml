@@ -6,10 +6,10 @@
 name: "pipa"
 arch: ${GOARCH}
 platform: "linux"
-version: "0.1.0"
-section: "default"
-priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
+version: "0.1.0" # x-release-please-version
+section: "devel"
+priority: "optional"
+maintainer: "Felipe Zorzo <felipe.b.zorzo@gmail.com>"
 description: "Desktop client for oh-my-pi"
 vendor: "felipebz"
 homepage: "https://github.com/felipebz/pipa"
@@ -18,9 +18,9 @@ release: "1"
 
 contents:
   - src: "./bin/pipa"
-    dst: "/usr/local/bin/pipa"
-  - src: "./build/appicon.png"
-    dst: "/usr/share/icons/hicolor/128x128/apps/pipa.png"
+    dst: "/usr/bin/pipa"
+  - src: "./build/appicon.svg"
+    dst: "/usr/share/icons/hicolor/scalable/apps/pipa.svg"
   - src: "./build/linux/pipa.desktop"
     dst: "/usr/share/applications/io.github.felipebz.pipa.desktop"
 

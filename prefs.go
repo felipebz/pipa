@@ -7,8 +7,6 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Preferences are pipa's own settings, kept in state.json. The UI language
@@ -126,5 +124,5 @@ func (s *OmpService) OpenConfigDir() error {
 	if dir == "" {
 		return errors.New("no config folder")
 	}
-	return application.Get().Env.OpenFileManager(dir, false)
+	return showInFolder(dir, false)
 }

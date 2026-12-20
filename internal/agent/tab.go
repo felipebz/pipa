@@ -16,6 +16,7 @@ import (
 	"time"
 
 	omprpc "github.com/can1357/oh-my-pi/sdk/go/omp-rpc"
+	"github.com/felipebz/pipa/internal/sysenv"
 )
 
 // flushInterval batches frames so a fast token stream costs one UI update
@@ -223,7 +224,7 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 func startProcess(ctx context.Context, exe string, args []string, dir string, env []string) (*process, error) {
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(sysenv.Environ(), env...)
 	stderr := &stderrTail{}
 	cmd.Stderr = stderr
 	HideConsole(cmd)

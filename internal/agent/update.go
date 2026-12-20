@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/felipebz/pipa/internal/sysenv"
 )
 
 // omp has no RPC command for its updates, and its update.auto runs only as
@@ -74,7 +76,7 @@ func OmpVersion(ctx context.Context, exe string, env ...string) (string, error) 
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "--version")
 	if len(env) > 0 {
-		cmd.Env = append(os.Environ(), env...)
+		cmd.Env = append(sysenv.Environ(), env...)
 	}
 	HideConsole(cmd)
 	out, err := cmd.Output()
@@ -206,7 +208,7 @@ func (u Updater) update(ctx context.Context, timeout time.Duration, args ...stri
 	defer cancel()
 	cmd := exec.CommandContext(ctx, u.exe(), append([]string{"update"}, args...)...)
 	cmd.Dir = os.TempDir()
-	cmd.Env = append(os.Environ(), u.env()...)
+	cmd.Env = append(sysenv.Environ(), u.env()...)
 	HideConsole(cmd)
 	out, err := cmd.CombinedOutput()
 	return string(out), err

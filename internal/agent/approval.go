@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/felipebz/pipa/internal/sysenv"
 )
 
 // ApprovalModes are omp's tools.approvalMode values, from asking the most to
@@ -68,7 +69,7 @@ func runCLI(ctx context.Context, exe, dir string, env []string, timeout time.Dur
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(sysenv.Environ(), env...)
 	HideConsole(cmd)
 	out, err := cmd.Output()
 	if err != nil {

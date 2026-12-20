@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // OpenPath opens a local file a link in a reply points to: target is the
@@ -30,14 +28,13 @@ func (s *OmpService) OpenPath(base, target string) error {
 		}
 		return err
 	}
-	app := application.Get()
 	switch {
 	case info.IsDir():
-		return app.Env.OpenFileManager(path, false)
+		return showInFolder(path, false)
 	case documents[strings.ToLower(filepath.Ext(path))]:
-		return app.Browser.OpenFile(path)
+		return openFile(path)
 	default:
-		return app.Env.OpenFileManager(path, true)
+		return showInFolder(path, true)
 	}
 }
 

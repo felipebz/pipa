@@ -1,0 +1,43 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"testing"
+)
+
+// The packages take their version from these files, which release-please
+// bumps together (release-please-config.json): each must say build/config.yml's.
+func TestPackagesShareTheVersion(t *testing.T) {
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	marked := regexp.MustCompile(`"(\d+\.\d+\.\d+)"\s*[#;] x-release-please-version`)
+	for _, path := range []string{"build/linux/nfpm/nfpm.yaml", "build/windows/nsis/wails_tools.nsh"} {
+		if m := marked.FindStringSubmatch(read(path)); m == nil || m[1] != version {
+			t.Errorf("%s: %v, want %q", path, m, version)
+		}
+	}
+	var info struct {
+		Fixed struct {
+			FileVersion    string `json:"file_version"`
+			ProductVersion string `json:"product_version"`
+		} `json:"fixed"`
+		Info map[string]struct{ FileVersion, ProductVersion string } `json:"info"`
+	}
+	if err := json.Unmarshal([]byte(read("build/windows/info.json")), &info); err != nil {
+		t.Fatal(err)
+	}
+	got := []string{info.Fixed.FileVersion, info.Fixed.ProductVersion, info.Info["0409"].FileVersion, info.Info["0409"].ProductVersion}
+	for _, v := range got {
+		if v != version {
+			t.Errorf("build/windows/info.json: %v, want %q", got, version)
+			break
+		}
+	}
+}

@@ -74,7 +74,7 @@ func TestScalesOutsideTheOffersAre100(t *testing.T) {
 }
 
 func TestConfigVersion(t *testing.T) {
-	cfg := "version: '3'\n\ninfo:\n  productName: \"pipa\" # name\n  version: \"1.2.3\" # The application version\n\nios:\n  version: \"9\"\n"
+	cfg := "version: '3'\n\ninfo:\n  productName: \"pipa\" # name\n  version: \"1.2.3\" # x-release-please-version\n\nios:\n  version: \"9\"\n"
 	if got := configVersion([]byte(cfg)); got != "1.2.3" {
 		t.Fatalf("got %q", got)
 	}

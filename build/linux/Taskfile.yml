@@ -116,7 +116,7 @@ tasks:
         sh: 'wails3 tool docker-mounts'
 
   package:
-    summary: Packages the application for Linux
+    summary: Packages the application for Linux (AppImage, deb, rpm and Arch package)
     deps:
       - task: build
     cmds:
@@ -262,6 +262,7 @@ tasks:
       Password is retrieved from system keychain (run: wails3 setup signing)
     deps:
       - task: create:rpm
+      - task: create:aur
     cmds:
       - wails3 tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}*.rpm" {{if .PGP_KEY}}--pgp-key "{{.PGP_KEY}}"{{end}}
 
