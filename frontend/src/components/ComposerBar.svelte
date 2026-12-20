@@ -6,6 +6,7 @@
   import { call } from '../lib/bridge'
   import { money, tokens } from '../lib/format'
   import { layer } from '../lib/layers'
+  import { menuKeys } from '../lib/menuKeys'
   import { advisorProblem, advisorTrouble } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
   import Icon from './Icon.svelte'
@@ -113,7 +114,7 @@
       {#if showMore}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="backdrop" onclick={() => (showMore = false)}></div>
-        <div class="menu" role="menu" tabindex="-1" use:layer={{ close: () => (showMore = false) }} use:focusOnMount>
+        <div class="menu" role="menu" tabindex="-1" use:layer={{ close: () => (showMore = false) }} use:menuKeys>
           <button class="item" role="menuitem" onclick={() => ((showMore = false), void openThinking())}>{thinkingLabel}</button>
         </div>
       {/if}

@@ -231,6 +231,26 @@ test('an open with no model to start omp with offers the login in the welcome, a
   expect(document.querySelector('.welcome')).toBeNull()
 })
 
+test('Space on a conversation of the sidebar, as Enter, opens it; a key in a control inside it does not', async () => {
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const item = document.querySelectorAll('.side .item')[1] as HTMLElement
+  const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+  item.dispatchEvent(space)
+  await settle()
+  expect(space.defaultPrevented).toBe(true)
+  expect(started.at(-1)).toEqual(['/b', '', 'work', ''])
+  const inner = document.createElement('input')
+  document.querySelectorAll('.side .item')[2].append(inner)
+  const typed = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+  inner.dispatchEvent(typed)
+  await settle()
+  expect(typed.defaultPrevented).toBe(false)
+  expect(started).toHaveLength(2)
+})
+
 test('folders on the command line open after the saved tabs, which wait', async () => {
   go.overrides.RestoreTabs = async () => SAVED
   go.overrides.StartupFolders = async () => ['/cli']

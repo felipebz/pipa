@@ -11,6 +11,7 @@
   import { prefs, setPrefs } from '../lib/prefs.svelte'
   import { limitText } from '../lib/usage'
   import { layer } from '../lib/layers'
+  import { menuKeys } from '../lib/menuKeys'
   import { shed } from '../lib/fit'
   import StatusDot from './StatusDot.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
@@ -195,7 +196,7 @@
       {#if headMore}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="backdrop" onclick={() => (headMore = false)}></div>
-        <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }}>
+        <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }} use:menuKeys>
           {#each headOrder.filter((x) => headOut.has(x)) as id (id)}
             {#if id === 'bell'}
               <button class="item" role="menuitemcheckbox" aria-checked={prefs.notify.enabled} onclick={() => ((headMore = false), toggleNotify())}>

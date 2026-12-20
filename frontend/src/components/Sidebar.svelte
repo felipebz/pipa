@@ -107,9 +107,16 @@
   }
 
   // F2 renames and Delete asks to remove the focused conversation, as in omp's picker.
+  /** Enter or Space on the item itself (not a control inside it): it is what a button answers to. */
+  function pressed(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return false
+    e.preventDefault()
+    return true
+  }
+
   function sessionKeys(e: KeyboardEvent, s: any) {
     if (e.target !== e.currentTarget) return
-    if (e.key === 'Enter') onOpenSession(s)
+    if (pressed(e)) onOpenSession(s)
     else if (e.key === 'F2') startRename(s.file, s.title || s.preview)
     else if (e.key === 'Delete') askDelete(s.file)
   }
@@ -193,7 +200,7 @@
     <div class="section">{tr('sidebar.open')}</div>
     <div class="group">
       {#each tabs as t (t.id)}
-        <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => e.key === 'Enter' && onSelect(t.id)}>
+        <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
           <StatusDot state={t.phase} />
           <div class="txt">
             <div class="head-row">
@@ -363,7 +370,7 @@
         {@const s = r.session}
         {@const hits = r.hits ?? []}
         <div class="result">
-          <div class="item" role="button" tabindex="0" onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => e.key === 'Enter' && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
+          <div class="item" role="button" tabindex="0" onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => pressed(e) && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
             <div class="txt">
               <div class="head-row">
                 <span class="ellipsis">{s.title || s.preview}</span>

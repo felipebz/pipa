@@ -4,6 +4,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
+  import { menuKeys } from '../lib/menuKeys'
   import { composerModes, type ModeAction } from '../lib/modes'
   import GoalSetter from './GoalSetter.svelte'
 
@@ -31,10 +32,6 @@
     close()
     a.run()
   }
-
-  function focusOnMount(el: HTMLElement) {
-    el.focus()
-  }
 </script>
 
 <div class="pop modepop">
@@ -55,7 +52,7 @@
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={close}></div>
-    <div class="menu" role="menu" tabindex="-1" aria-label={t('modes.chip')} use:layer={{ close }} use:focusOnMount>
+    <div class="menu" role="menu" tabindex="-1" aria-label={t('modes.chip')} use:layer={{ close }} use:menuKeys>
       {#each modes as m (m.id)}
         {@const blocked = !!m.block || (m.id === 'goal' && tab.goalBusy)}
         <div class="mode-row" class:cur={m.active} class:off={blocked && !m.active} data-mode={m.id} title={m.block ?? undefined}>

@@ -128,6 +128,53 @@ describe('the Mode chip', () => {
   })
 })
 
+describe('the keys of a menu', () => {
+  const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
+
+  test('the arrows move the focus between the items and round the ends, Home and End go to the first and the last; the items are not in the Tab order', () => {
+    show({})
+    openMenu()
+    const [plan, goal] = items()
+    expect(items().map((i) => i.tabIndex)).toEqual([-1, -1])
+    // The menu has the focus as it opens: the first arrow starts from it.
+    expect(document.activeElement).toBe(document.querySelector('[role="menu"]'))
+    press('ArrowDown')
+    expect(document.activeElement).toBe(plan)
+    press('ArrowDown')
+    expect(document.activeElement).toBe(goal)
+    press('ArrowDown')
+    expect(document.activeElement).toBe(plan)
+    press('ArrowUp')
+    expect(document.activeElement).toBe(goal)
+    press('Home')
+    expect(document.activeElement).toBe(plan)
+    press('End')
+    expect(document.activeElement).toBe(goal)
+    // A key that is not one of these is left alone.
+    const other = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true })
+    goal.dispatchEvent(other)
+    expect(other.defaultPrevented).toBe(false)
+  })
+
+  test('from the menu itself, ArrowUp goes to the last item', () => {
+    show({})
+    openMenu()
+    press('ArrowUp')
+    expect(document.activeElement).toBe(items().at(-1))
+  })
+
+  test('an item that cannot be used is skipped', () => {
+    show({ goal: { enabled: false, mode: 'active', goal: { ...GOAL, status: 'paused' } } })
+    openMenu()
+    const usable = items().filter((i) => !i.hasAttribute('disabled'))
+    press('ArrowDown')
+    expect(document.activeElement).toBe(usable[0])
+    press('End')
+    expect(document.activeElement).toBe(usable.at(-1))
+  })
+})
+
 describe('the model chip', () => {
   const model = { id: 'opus', name: 'Claude Opus', provider: 'anthropic' }
   const mark = () => document.querySelector('.pop.model .chip .fast')
