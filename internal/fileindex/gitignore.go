@@ -90,30 +90,40 @@ func (r rule) match(rel string, dir bool) bool {
 }
 
 // matchSegs matches path segments against pattern segments, where "**"
-// stands for any number of segments.
+// stands for any number of segments. It keeps the set of path positions
+// each pattern prefix can reach, one pattern segment at a time: trying each
+// split of the path for every "**" in turn takes time exponential in their
+// number, which a repository's .gitignore could use to stall the index.
 func matchSegs(pat, segs []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			rest := pat[1:]
-			if len(rest) == 0 {
-				return true
+	at := make([]bool, len(segs)+1) // at[j]: the pattern so far can match segs[:j]
+	next := make([]bool, len(segs)+1)
+	at[0] = true
+	for _, p := range pat {
+		clear(next)
+		alive := false
+		if p == "**" {
+			// From the first position reached on, every later one.
+			reached := false
+			for j := range at {
+				reached = reached || at[j]
+				next[j] = reached
+				alive = alive || reached
 			}
-			for i := 0; i <= len(segs); i++ {
-				if matchSegs(rest, segs[i:]) {
-					return true
+		} else {
+			for j, ok := range at[:len(segs)] {
+				if ok {
+					if m, _ := path.Match(p, segs[j]); m {
+						next[j+1], alive = true, true
+					}
 				}
 			}
+		}
+		if !alive {
 			return false
 		}
-		if len(segs) == 0 {
-			return false
-		}
-		if ok, _ := path.Match(pat[0], segs[0]); !ok {
-			return false
-		}
-		pat, segs = pat[1:], segs[1:]
+		at, next = next, at
 	}
-	return len(segs) == 0
+	return at[len(segs)]
 }
 
 // ignored applies rules in order; the last one that matches decides.
