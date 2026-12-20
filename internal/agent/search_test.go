@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -213,6 +214,37 @@ func TestSearchEscapedAndLongLines(t *testing.T) {
 	}
 	if got := search(t, sessions, "meianoite", SearchOptions{PerSession: 5}); len(got) != 0 {
 		t.Errorf("a match across text blocks: %+v", got)
+	}
+}
+
+// A message past searchLineMax is skipped, not put together: what a search
+// allocates is bounded by searchLineMax, and the lines after it are searched.
+func TestSearchSkipsALineTooLong(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString(`{"type":"session","version":3,"id":"s","cwd":"/p"}` + "\n")
+	f.WriteString(`{"type":"message","id":"1","message":{"role":"user","content":"agulha `)
+	chunk := strings.Repeat("x", 1<<20)
+	for range 3 * searchLineMax / len(chunk) {
+		f.WriteString(chunk)
+	}
+	f.WriteString(`","timestamp":1}}` + "\n")
+	f.WriteString(`{"type":"message","id":"2","message":{"role":"assistant","content":"agulha depois","timestamp":2}}` + "\n")
+	f.Close()
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	got := search(t, []SessionSummary{{File: file}}, "agulha", SearchOptions{PerSession: 5})
+	runtime.ReadMemStats(&after)
+	if len(got) != 1 || len(got[0].Hits) != 1 || got[0].Hits[0].Timestamp != 2 {
+		t.Fatalf("hits %+v", got)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 4*searchLineMax {
+		t.Errorf("searching allocated %d MiB", grew>>20)
 	}
 }
 

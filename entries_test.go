@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -207,5 +208,53 @@ func TestEntryLogWithoutAFileYet(t *testing.T) {
 	got, err := (&entryLog{}).read(filepath.Join(t.TempDir(), "none.jsonl"), omp.get)
 	if err != nil || ids(got) != "u1" || omp.asked[0] != "" {
 		t.Fatalf("got %q %v, asked %q", ids(got), err, omp.asked)
+	}
+}
+
+// A line past entryLineMax is not put together whole: its entry comes from
+// its start, the lines after it are read, and the file's end is still known.
+// A long line under the bound is read whole. Either way what is allocated
+// is bounded by entryLineMax, not by the line.
+func TestEntryLogBoundsALongLine(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := `{"type":"session","id":"sess","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w"}`
+	f.WriteString(header + "\n" + entryLine("u1", "", "user", strings.Repeat("a", 1<<20)) + "\n")
+	f.WriteString(`{"type":"message","id":"huge","parentId":"u1","timestamp":"2026-01-01T00:00:02.000Z","runtime":{"version":"1"},"message":{"role":"user","content":[{"type":"text","text":"`)
+	chunk := strings.Repeat("b", 1<<20)
+	for range 3 * entryLineMax / len(chunk) {
+		f.WriteString(chunk)
+	}
+	f.WriteString(`"}],"timestamp":2}}` + "\n" + entryLine("a1", "huge", "assistant", "after") + "\n")
+	f.Close()
+
+	l := &entryLog{file: file}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	if err := l.readFile(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 4*entryLineMax {
+		t.Errorf("reading allocated %d MiB", grew>>20)
+	}
+	var got []string
+	for _, e := range l.entries {
+		got = append(got, e.ID+"<"+e.ParentID+":"+e.Role+":"+e.Time+":"+strings.TrimRight(e.Text, "a…")+"|")
+	}
+	want := []string{
+		"u1<:user:2026-01-01T00:00:01.000Z:|",
+		"huge<u1:user:2026-01-01T00:00:02.000Z:|",
+		"a1<huge:assistant:2026-01-01T00:00:01.000Z:after|",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("entries %q, want %q", got, want)
+	}
+	if st, _ := os.Stat(file); l.offset != st.Size() || !strings.HasSuffix(string(l.end), `"after"}],"timestamp":1}}`+"\n") {
+		t.Errorf("offset %d of %d, end %q", l.offset, st.Size(), l.end)
 	}
 }

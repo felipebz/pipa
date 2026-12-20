@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -132,6 +133,10 @@ type entryLog struct {
 const (
 	entryLogEnd  = 256
 	entryTextMax = 160
+	// entryLineMax bounds a line read whole: an image or a long paste fits;
+	// past it only the line's start, entryHeadMax bytes, is kept and read.
+	entryLineMax = 16 << 20
+	entryHeadMax = 64 << 10
 )
 
 // read returns the session's entries: the file's, then those get_entries
@@ -198,11 +203,28 @@ func (l *entryLog) readFile() error {
 		return err
 	}
 	r := bufio.NewReaderSize(f, 256<<10)
-	var long []byte
+	// A line longer than the reader's buffer comes in pieces: put together
+	// up to entryLineMax; past it only its start is kept, and its last bytes.
+	var long, tail []byte
+	var size int64
+	over := false
 	for {
 		chunk, err := r.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
-			long = append(long, chunk...)
+			size += int64(len(chunk))
+			if !over && len(long)+len(chunk) > entryLineMax {
+				over = true
+				long = long[:min(len(long), entryHeadMax)]
+			}
+			if over {
+				tail = lastBytes(append(tail, chunk...), entryLogEnd)
+			} else {
+				// Doubling: Go's own growth of a large slice copies it several times over.
+				if len(long)+len(chunk) > cap(long) {
+					long = slices.Grow(long, max(len(long), len(chunk)))
+				}
+				long = append(long, chunk...)
+			}
 			continue
 		}
 		if errors.Is(err, io.EOF) {
@@ -211,19 +233,34 @@ func (l *entryLog) readFile() error {
 		if err != nil {
 			return err
 		}
-		line := chunk
-		if len(long) > 0 {
-			long = append(long, chunk...)
-			line = long
+		l.offset += size + int64(len(chunk))
+		var s EntrySummary
+		var ok bool
+		if over {
+			l.end = lastBytes(append(append(l.end[:0], tail...), chunk...), entryLogEnd)
+			s, ok = summarizeHead(long)
+		} else {
+			line := chunk
+			if len(long) > 0 {
+				line = append(long, chunk...)
+			}
+			l.end = append(l.end[:0], line[max(0, len(line)-entryLogEnd):]...)
+			s, ok = summarize(line)
 		}
-		l.offset += int64(len(line))
-		l.end = append(l.end[:0], line[max(0, len(line)-entryLogEnd):]...)
 		// A header, the title slot or a broken line is no entry of the tree.
-		if s, ok := summarize(line); ok && s.ID != "" && s.Type != "session" {
+		if ok && s.ID != "" && s.Type != "session" {
 			l.entries = append(l.entries, s)
 		}
-		long = long[:0]
+		long, tail, size, over = long[:0], tail[:0], 0, false
 	}
+}
+
+// lastBytes is the end of b, n bytes at most, in b's own array.
+func lastBytes(b []byte, n int) []byte {
+	if len(b) <= n {
+		return b
+	}
+	return append(b[:0], b[len(b)-n:]...)
 }
 
 // stillEnds reports whether the file still holds, where the last read
@@ -356,6 +393,61 @@ func summarize(raw []byte) (EntrySummary, bool) {
 				g.Status = "complete"
 				s.Goal = &g
 			}
+		}
+	}
+	return s, true
+}
+
+// summarizeHead summarizes an entry from the start of a line too long to
+// read whole: what omp writes before the bulk, its id, type, parent, time
+// and a message's role. Its text and the rest stay out.
+func summarizeHead(head []byte) (EntrySummary, bool) {
+	var s EntrySummary
+	dec := json.NewDecoder(bytes.NewReader(head))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return s, false
+	}
+	str := func(v *string) bool { return dec.Decode(v) == nil }
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			break
+		}
+		var ok bool
+		switch key {
+		case "id":
+			ok = str(&s.ID)
+		case "type":
+			ok = str(&s.Type)
+		case "timestamp":
+			ok = str(&s.Time)
+		case "parentId":
+			var p *string
+			if ok = dec.Decode(&p) == nil; ok && p != nil {
+				s.ParentID = *p
+			}
+		case "message":
+			// Its role comes before its content; the head ends inside that.
+			if t, err := dec.Token(); err == nil && t == json.Delim('{') {
+				for dec.More() {
+					k, err := dec.Token()
+					if err != nil {
+						break
+					}
+					if k == "role" {
+						str(&s.Role)
+						break
+					}
+					if dec.Decode(&json.RawMessage{}) != nil {
+						break
+					}
+				}
+			}
+		default:
+			ok = dec.Decode(&json.RawMessage{}) == nil
+		}
+		if !ok {
+			break
 		}
 	}
 	return s, true

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -412,10 +413,15 @@ func (s *searcher) session(x SessionSummary, perSession int) SearchResult {
 // keepLong is the most a searcher keeps of the buffer of a long line.
 const keepLong = 4 << 20
 
+// searchLineMax is the longest line searched: an image or a long paste fits.
+// Reading a message costs several times its size (its text, folded, the
+// offsets of a hit), and a search reads every session of the list.
+const searchLineMax = 16 << 20
+
 // lines calls fn with each whole line of f that may be a user or assistant
 // message, until fn returns false or the search ends. A line still being
 // written is left out; one too long for the reader is put together only when
-// its start says it may be a message.
+// its start says it may be a message, and skipped past searchLineMax.
 func (s *searcher) lines(f io.Reader, fn func([]byte) bool) error {
 	s.r.Reset(f)
 	defer func() {
@@ -434,7 +440,14 @@ func (s *searcher) lines(f io.Reader, fn func([]byte) bool) error {
 				long, skip = true, !mayBeMessage(chunk)
 				s.long = s.long[:0]
 			}
+			if !skip && len(s.long)+len(chunk) > searchLineMax {
+				skip, s.long = true, s.long[:0]
+			}
 			if !skip {
+				// Doubling: Go's own growth of a large slice copies it several times over.
+				if len(s.long)+len(chunk) > cap(s.long) {
+					s.long = slices.Grow(s.long, max(len(s.long), len(chunk)))
+				}
 				s.long = append(s.long, chunk...)
 			}
 			continue
