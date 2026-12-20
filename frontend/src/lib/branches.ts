@@ -132,15 +132,6 @@ export class SessionTree {
     return out
   }
 
-  /** The mode the active path is in: its last mode_change's, "" without one. */
-  get mode(): string {
-    for (const id of this.path) {
-      const e = this.byId.get(id)
-      if (e?.type === 'mode_change') return e.mode ?? ''
-    }
-    return ''
-  }
-
   /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */
   private messageParent(id: string): string {
     for (let p = this.byId.get(id)?.parentId; p; p = this.byId.get(p)?.parentId) {

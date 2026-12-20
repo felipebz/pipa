@@ -1222,13 +1222,20 @@ describe('goal mode', () => {
     const tab = new TabState('tab-1', '/work/proj', { goal: { enabled: false, mode: 'active', goal } })
     expect(tab.goalBlock).toBe('goal.exists')
     expect(await tab.createGoal('Another')).toBe(false)
-    const planned = new TabState('tab-2', '/work/proj', {})
-    planned.entries = [{ id: 'm1', type: 'mode_change', time: '2026-01-01T00:00:00Z', mode: 'plan' }]
-    planned.leafId = 'm1'
+    const planned = new TabState('tab-2', '/work/proj', { planModeEnabled: true })
     expect(planned.goalBlock).toBe('goal.plan')
     planned.closed = 'gone'
     expect(planned.goalBlock).toBe('goal.closed')
     expect(vi.mocked(call)).not.toHaveBeenCalled()
+  })
+})
+
+describe('the goal after plan mode', () => {
+  test('a transcript that still holds the plan mode_change does not block it once get_state says the plan is off', () => {
+    const tab = new TabState('tab-1', '/work/proj', { planModeEnabled: false })
+    tab.entries = [{ id: 'm1', type: 'mode_change', time: '2026-01-01T00:00:00Z', mode: 'plan' }]
+    tab.leafId = 'm1'
+    expect(tab.goalBlock).toBeNull()
   })
 })
 

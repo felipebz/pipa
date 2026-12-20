@@ -239,6 +239,8 @@ export class TabState {
   private btwSession = ''
   /** a side panel the tab asks to show, as /btw and the context menu do; App takes it */
   sideRequest = $state<SidePanel | null>(null)
+  /** the model picker is open (the chip's, or Alt+M's) */
+  modelPickerOpen = $state(false)
   /** the tool approval mode: the tab's own, or its profile's */
   approval: ApprovalModeState
   /** omp has to start again once the tab is free, and why; null when it need not */
@@ -719,7 +721,7 @@ export class TabState {
   get goalBlock(): string | null {
     if (this.blocked) return t('goal.closed')
     if (this.goal) return t('goal.exists')
-    if (this.planMode || this.tree.mode === 'plan') return t('goal.plan')
+    if (this.planMode) return t('goal.plan')
     return null
   }
 
