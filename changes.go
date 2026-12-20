@@ -228,13 +228,15 @@ func (s *OmpService) CopyPatch(id string, files []RepoFiles) error {
 }
 
 // RevertFile undoes a file's changes: back to HEAD, or to the trash for a
-// file HEAD does not have. repo and path are as FileDiff takes them.
-func (s *OmpService) RevertFile(id, repo, path string) error {
+// file HEAD does not have; a modified file's current version goes to the trash
+// first. repo and path are as FileDiff takes them; print is the Print of the
+// diff the panel showed: a file whose diff is another one is left alone.
+func (s *OmpService) RevertFile(id, repo, path, print string) error {
 	r, err := s.repo(id, repo)
 	if err != nil {
 		return err
 	}
-	return r.Revert(context.Background(), path, trash.Move)
+	return r.Revert(context.Background(), path, print, trash.Move)
 }
 
 // repo opens the tab's repository, or one under its folder that the last

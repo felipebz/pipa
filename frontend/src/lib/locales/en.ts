@@ -859,6 +859,8 @@ const en = {
   'changes.patchFailed': 'Could not copy the patch: {error}',
   'changes.cancel': 'Cancel',
   'changes.confirmRevert': 'Discard the changes to {path} shown below, staged or not, back to HEAD?',
+  'changes.confirmKeep': 'Its current version goes to the trash first.',
+  'changes.revertStale': 'The file changed since you opened the diff. Review it again before reverting.',
   'changes.confirmTrash': 'Move the new file {path}, shown below, to the trash?',
   'changes.revertNoteTool': 'Changed during {tool}; it may contain your own edits.',
   'changes.revertNoteDuring': 'Changed during the reply; it may contain your own edits.',

@@ -166,7 +166,7 @@ func TestOutsidePathsAreRefused(t *testing.T) {
 		if _, err := r.Diff(ctx, p); err == nil {
 			t.Errorf("Diff(%q) accepted", p)
 		}
-		if err := r.Revert(ctx, p, func(string) error { return nil }); err == nil {
+		if err := r.Revert(ctx, p, "", func(string) error { return nil }); err == nil {
 			t.Errorf("Revert(%q) accepted", p)
 		}
 	}
@@ -181,16 +181,34 @@ func TestNotARepository(t *testing.T) {
 	}
 }
 
+// revertShown reverts a file as the panel does: with the print of the diff it shows.
+func revertShown(t *testing.T, r *Repo, path string, trash func(string) error) error {
+	t.Helper()
+	d, err := r.Diff(context.Background(), path)
+	if err != nil {
+		t.Fatalf("diff %s: %v", path, err)
+	}
+	return r.Revert(context.Background(), path, d.Print, trash)
+}
+
 func TestRevert(t *testing.T) {
 	dir, r := repo(t)
 	ctx := context.Background()
-	var trashed []string
+	// What the trash is given: the name, and for a copy what it holds, read before the file goes.
+	type kept struct{ name, text string }
+	var trashed []kept
 	trash := func(p string) error {
-		trashed = append(trashed, p)
+		b, _ := os.ReadFile(p)
+		trashed = append(trashed, kept{filepath.Base(p), string(b)})
 		return os.Remove(p)
 	}
+	current := map[string]string{}
+	for _, p := range []string{"crlf.txt", "keep.txt", "src/ação nova.txt"} {
+		b, _ := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		current[filepath.Base(p)] = string(b)
+	}
 	for _, p := range []string{"crlf.txt", "keep.txt", "gone.txt", "src/ação nova.txt", "img.bin", "staged new.txt", "notes/não rastreado.md"} {
-		if err := r.Revert(ctx, p, trash); err != nil {
+		if err := revertShown(t, r, p, trash); err != nil {
 			t.Fatalf("revert %s: %v", p, err)
 		}
 	}
@@ -207,10 +225,76 @@ func TestRevert(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "old name.txt")); err != nil {
 		t.Errorf("rename not undone: %v", err)
 	}
-	// Under r.Root, git's long-name path: on Windows t.TempDir() can be an 8.3 short name (RUNNER~1).
-	want := []string{filepath.Join(r.Root, "staged new.txt"), filepath.Join(r.Root, "notes", "não rastreado.md")}
-	if len(trashed) != 2 || trashed[0] != want[0] || trashed[1] != want[1] {
-		t.Errorf("trashed %v, want %v", trashed, want)
+	// A modified or renamed file leaves a copy of what it held, under its name; a deleted one has none to leave.
+	for _, name := range []string{"crlf.txt", "keep.txt", "ação nova.txt"} {
+		found := false
+		for _, k := range trashed {
+			if k.name == name && k.text == current[name] {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no copy of %s with what it held in %+v", name, trashed)
+		}
+	}
+	for _, k := range trashed {
+		if k.name == "gone.txt" {
+			t.Error("a deleted file was copied")
+		}
+	}
+	// The files the base does not have go themselves, in the repository's long-name path (on Windows t.TempDir() can be an 8.3 short name, RUNNER~1).
+	if _, err := os.Stat(filepath.Join(r.Root, "staged new.txt")); err == nil {
+		t.Error("staged new.txt stayed")
+	}
+}
+
+func TestRevertOnlyWhatWasShown(t *testing.T) {
+	dir, r := repo(t)
+	ctx := context.Background()
+	shown, err := r.Diff(ctx, "keep.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, "keep.txt"))
+	write(t, dir, "keep.txt", string(before)+"added after it was shown\n")
+	called := false
+	err = r.Revert(ctx, "keep.txt", shown.Print, func(string) error { called = true; return nil })
+	if !errors.Is(err, ErrChanged) || called {
+		t.Fatalf("err %v, trash called %v", err, called)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "keep.txt")); string(b) != string(before)+"added after it was shown\n" {
+		t.Errorf("the file was touched: %q", b)
+	}
+	// An empty print is no print: it matches nothing.
+	if err := r.Revert(ctx, "keep.txt", "", func(string) error { return nil }); !errors.Is(err, ErrChanged) {
+		t.Errorf("empty print: %v", err)
+	}
+	// The same file, shown again, is reverted.
+	if err := revertShown(t, r, "keep.txt", func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "keep.txt")); string(b) != "one\ntwo\nthree\n" {
+		t.Errorf("keep.txt = %q", b)
+	}
+}
+
+func TestRevertNeedsTheCopy(t *testing.T) {
+	dir, r := repo(t)
+	before, _ := os.ReadFile(filepath.Join(dir, "keep.txt"))
+	err := revertShown(t, r, "keep.txt", func(string) error { return errors.New("no trash here") })
+	if err == nil {
+		t.Fatal("reverted without the copy")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "keep.txt")); string(b) != string(before) {
+		t.Errorf("the file was touched: %q", b)
+	}
+	files, _ := r.Files(context.Background())
+	found := false
+	for _, f := range files {
+		found = found || f.Path == "keep.txt"
+	}
+	if !found {
+		t.Error("keep.txt no longer shows as changed")
 	}
 }
 
@@ -364,7 +448,7 @@ func TestARepositoryInsideIsOneEntry(t *testing.T) {
 		t.Error("patch of a repository inside")
 	}
 	trashed := false
-	if err := r.Revert(ctx, got.Path, func(string) error { trashed = true; return nil }); err == nil || trashed {
+	if err := r.Revert(ctx, got.Path, "x", func(string) error { trashed = true; return nil }); err == nil || trashed {
 		t.Errorf("revert of a repository inside: %v, trashed %v", err, trashed)
 	}
 }

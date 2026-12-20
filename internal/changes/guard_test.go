@@ -105,7 +105,7 @@ func TestTheRepositorysConfigRunsNothingUntilTrusted(t *testing.T) {
 	if d, err := r.Diff(ctx, "b.t"); err != nil || !strings.Contains(d.Text, "+2") {
 		t.Errorf("diff b.t: %v %q", err, d.Text)
 	}
-	if err := r.Revert(ctx, "a.f", nil); err != nil {
+	if err := revertShown(t, r, "a.f", func(string) error { return nil }); err != nil {
 		t.Fatalf("revert: %v", err)
 	}
 	if got := ran(t, marks); !slices.Equal(got, []string{"mine"}) {
@@ -121,7 +121,7 @@ func TestTheRepositorysConfigRunsNothingUntilTrusted(t *testing.T) {
 	if _, err := r.Diff(ctx, "b.t"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.Revert(ctx, "a.f", nil); err != nil {
+	if err := revertShown(t, r, "a.f", func(string) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range []string{"fsmonitor", "clean", "smudge", "textconv", "inner"} {

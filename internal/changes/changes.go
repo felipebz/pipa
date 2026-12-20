@@ -5,6 +5,8 @@ package changes
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -60,7 +62,12 @@ type Diff struct {
 	Text     string `json:"text"`
 	Binary   bool   `json:"binary"`
 	TooLarge bool   `json:"tooLarge"`
+	// Print identifies this diff: Revert takes it back, to undo only what it showed.
+	Print string `json:"print"`
 }
+
+// ErrChanged: the file's diff is not the one the caller was shown.
+var ErrChanged = errors.New("the file changed since its diff was shown")
 
 // Repo is a git working tree.
 type Repo struct {
@@ -276,6 +283,30 @@ func (r *Repo) untrackedLines(path string) (int, bool) {
 // Diff is a file's diff against the base: git's for a tracked file (with
 // the old path of a rename), a whole-file addition for an untracked one.
 func (r *Repo) Diff(ctx context.Context, path string) (Diff, error) {
+	d, err := r.diff(ctx, path)
+	if err != nil {
+		return d, err
+	}
+	abs, _ := r.Resolve(path)
+	d.Print = printOf(d, abs)
+	return d, nil
+}
+
+// printOf hashes what a diff shows: its text, and for a file it cannot show
+// (binary, too large) the file's own bytes.
+func printOf(d Diff, abs string) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%t %t %d\n%s", d.Binary, d.TooLarge, len(d.Text), d.Text)
+	if d.Binary || d.TooLarge {
+		if f, err := os.Open(abs); err == nil {
+			_, _ = io.Copy(h, f)
+			f.Close()
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (r *Repo) diff(ctx context.Context, path string) (Diff, error) {
 	d := Diff{Path: path}
 	abs, err := r.Resolve(path)
 	if err != nil {
@@ -429,7 +460,10 @@ func (r *Repo) Patch(ctx context.Context, paths []string, under string) (string,
 // Revert undoes a file's changes: a tracked file goes back to the base,
 // in the index and the working tree; a file the base does not have (untracked
 // or newly added) leaves the index and goes to trash, so it can be recovered.
-func (r *Repo) Revert(ctx context.Context, path string, trash func(string) error) error {
+// A modified or renamed file puts a copy of what it holds now in the trash
+// first, under its own name: no copy, no revert. print is the Diff's: if the
+// file's diff is no longer that one, nothing is undone (ErrChanged).
+func (r *Repo) Revert(ctx context.Context, path, print string, trash func(string) error) error {
 	abs, err := r.Resolve(path)
 	if err != nil {
 		return err
@@ -445,6 +479,13 @@ func (r *Repo) Revert(ctx context.Context, path string, trash func(string) error
 		if f.Nested {
 			return nestedErr(path)
 		}
+		d, err := r.Diff(ctx, path)
+		if err != nil {
+			return err
+		}
+		if d.Print != print {
+			return ErrChanged
+		}
 		switch f.Status {
 		case "untracked":
 			return trash(abs)
@@ -454,15 +495,69 @@ func (r *Repo) Revert(ctx context.Context, path string, trash func(string) error
 			}
 			return trash(abs)
 		case "renamed":
+			if err := trashCopy(abs, trash); err != nil {
+				return err
+			}
 			// The new path is not in the base: restoring removes it and brings the old one back.
 			_, err := r.git(ctx, "restore", "--source="+r.base, "--staged", "--worktree", "--", f.OldPath, path)
 			return err
 		default:
+			if err := trashCopy(abs, trash); err != nil {
+				return err
+			}
 			_, err := r.git(ctx, "restore", "--source="+r.base, "--staged", "--worktree", "--", path)
 			return err
 		}
 	}
 	return fmt.Errorf("%s has no changes", path)
+}
+
+// trashCopy sends a copy of the file as it is now to the trash, under its own
+// name. A file that is not on disk (deleted) has nothing to keep.
+func trashCopy(abs string, trash func(string) error) error {
+	info, err := os.Lstat(abs)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "pipa-keep-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	copy := filepath.Join(dir, filepath.Base(abs))
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(abs)
+		if err != nil {
+			return err
+		}
+		if err := os.Symlink(target, copy); err != nil {
+			return err
+		}
+	} else {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", filepath.Base(abs))
+		}
+		src, err := os.Open(abs)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		dst, err := os.OpenFile(copy, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(dst, src); err != nil {
+			dst.Close()
+			return err
+		}
+		if err := dst.Close(); err != nil {
+			return err
+		}
+	}
+	return trash(copy)
 }
 
 // nestedErr refuses a repository of its own inside this one: what changed in

@@ -4,7 +4,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 
 // FileDiff answers when the test says: each call waits for its file's diff.
 const go = vi.hoisted(() => {
-  const pending = new Map<string, (d: { text: string; binary: boolean; tooLarge: boolean }) => void>()
+  const pending = new Map<string, (d: { text: string; binary: boolean; tooLarge: boolean; print?: string }) => void>()
   /** each patch copied, as the files it holds */
   const copies: string[][] = []
   const svc = {
@@ -379,8 +379,45 @@ describe('a folder of several repositories', () => {
     await settle()
     document.querySelector<HTMLButtonElement>('.view button[aria-label="changes.revert"]')!.click()
     flushSync()
+    go.pending.get('src/A.kt')!({ text: unified('src/A.kt', 'a', 'b'), binary: false, tooLarge: false, print: 'p-zpa' })
+    await settle()
     ;[...document.querySelectorAll<HTMLButtonElement>('.confirm .btn')].find((b) => b.textContent === 'changes.revert')!.click()
     await settle()
-    expect(go.svc.RevertFile).toHaveBeenCalledWith('tab-1', 'zpa', 'src/A.kt')
+    expect(go.svc.RevertFile).toHaveBeenCalledWith('tab-1', 'zpa', 'src/A.kt', 'p-zpa')
+  })
+})
+
+describe('reverting what was shown', () => {
+  const confirmButton = () => [...document.querySelectorAll<HTMLButtonElement>('.confirm .btn')].find((b) => b.textContent === 'changes.revert')!
+
+  test('a file that changed since its diff was shown is not reverted: the diff is read again, the note says so and the confirmation stays', async () => {
+    go.svc.Changes.mockResolvedValue({ repo: true, root: '/w', prefix: '', files: [file('a.go')], repos: [] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [newTranscript()] })
+    await changes.read()
+    app = mountPanel({ ...changesTab(), changes } as unknown as ChangesPanelTab)
+    flushSync()
+    ;[...document.querySelectorAll<HTMLElement>('.file')].find((b) => b.textContent?.includes('a.go'))!.click()
+    await settle()
+    go.pending.get('a.go')!({ text: unified('a.go', 'one', 'two'), binary: false, tooLarge: false, print: 'first' })
+    await settle()
+    document.querySelector<HTMLButtonElement>('.view button[aria-label="changes.revert"]')!.click()
+    flushSync()
+    expect(document.querySelector('.confirm')?.textContent).toContain('changes.confirmKeep')
+
+    go.svc.RevertFile.mockRejectedValueOnce(new Error('the file changed since its diff was shown'))
+    go.pending.clear()
+    confirmButton().click()
+    await settle()
+    expect(go.svc.RevertFile).toHaveBeenLastCalledWith('tab-1', '', 'a.go', 'first')
+    expect(document.querySelector('.view [role="alert"]')?.textContent).toBe('changes.revertStale')
+    expect(document.querySelector('.confirm')).not.toBeNull()
+    // Its diff was asked for again; the next revert is of what that one shows.
+    expect(go.pending.has('a.go')).toBe(true)
+    go.pending.get('a.go')!({ text: unified('a.go', 'one', 'three'), binary: false, tooLarge: false, print: 'second' })
+    await settle()
+    confirmButton().click()
+    await settle()
+    expect(go.svc.RevertFile).toHaveBeenLastCalledWith('tab-1', '', 'a.go', 'second')
+    expect(document.querySelector('.confirm')).toBeNull()
   })
 })

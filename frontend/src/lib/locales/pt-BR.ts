@@ -842,6 +842,8 @@ const ptBR: Record<Key, string> = {
   'changes.patchFailed': 'Não foi possível copiar o patch: {error}',
   'changes.cancel': 'Cancelar',
   'changes.confirmRevert': 'Descartar as mudanças de {path} mostradas abaixo, no stage ou não, voltando ao HEAD?',
+  'changes.confirmKeep': 'A versão atual vai antes para a lixeira.',
+  'changes.revertStale': 'O arquivo mudou desde que você abriu o diff. Revise de novo antes de reverter.',
   'changes.confirmTrash': 'Mover o arquivo novo {path}, mostrado abaixo, para a lixeira?',
   'changes.revertNoteTool': 'Mudou durante {tool}; pode conter edições suas.',
   'changes.revertNoteDuring': 'Mudou durante a resposta; pode conter edições suas.',

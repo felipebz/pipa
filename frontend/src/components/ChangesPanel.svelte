@@ -3,6 +3,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { svc, errorText } from '../lib/bridge'
+  import { DIFF_CHANGED } from '../lib/changes.svelte'
   import { counts, groupByFolder, inRepo, parseUnified, type ChangedFile, type FileGroup } from '../lib/changes'
   import { firstChange, highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
   import { openFile } from '../lib/open'
@@ -92,11 +93,13 @@
   const current = $derived(rows.find((r) => r.path === selected) ?? others.find((r) => r.path === selected))
   // The diff read last, with the file it is of: until the selected file's
   // arrives, the previous one is not shown under its name.
-  let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string; nested?: boolean } | null>(null)
+  let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string; nested?: boolean; print?: string } | null>(null)
   const diff = $derived(loaded && loaded.path === selected ? loaded : null)
   const html = $derived(diff ? highlightDiff(diff.lines, langForPath(diff.path)) : [])
   let confirming = $state<string | null>(null)
   let reverting = $state(false)
+  // Counts the times the diff is asked for again: a revert the file's change refused.
+  let reread = $state(0)
   // Any file can be reverted: the confirmation sits over its diff, which is what decides, not who wrote it.
   const canRevert = $derived(repo && !current?.agent && !current?.nested && !tab.working && !tab.blocked)
 
@@ -105,6 +108,7 @@
   $effect(() => {
     const path = selected
     void tab.changes.status
+    void reread
     if (!path) return
     if (!current) {
       selected = null
@@ -125,7 +129,7 @@
       .FileDiff(tab.id, f.repo, f.path)
       .then((d) => {
         if (stale) return
-        loaded = { path, lines: d.text ? parseUnified(d.text) : [], binary: d.binary, tooLarge: d.tooLarge, crlf: d.text.includes('\r\n') }
+        loaded = { path, lines: d.text ? parseUnified(d.text) : [], binary: d.binary, tooLarge: d.tooLarge, crlf: d.text.includes('\r\n'), print: d.print }
       })
       .catch((e) => !stale && (loaded = { path, lines: [], error: errorText(e) }))
     return () => (stale = true)
@@ -166,13 +170,19 @@
     }
   }
 
-  async function revert(path: string) {
+  async function revert(path: string, print: string) {
     reverting = true
     failed = null
-    const error = await tab.changes.revert(path)
+    const error = await tab.changes.revert(path, print)
+    reverting = false
+    if (error === DIFF_CHANGED) {
+      // Not undone: what is on screen is not what the file holds. The diff is read again, and the confirmation stays.
+      failed = { path, text: t('changes.revertStale') }
+      reread++
+      return
+    }
     if (error) failed = { path, text: error }
     else selected = null
-    reverting = false
     confirming = null
   }
 
@@ -399,12 +409,13 @@
         <div class="confirm" role="alertdialog">
           <span class="confirm-text">
             {current.status === 'untracked' || current.status === 'added' ? t('changes.confirmTrash', { path: current.path }) : t('changes.confirmRevert', { path: current.path })}
+            {#if current.status !== 'untracked' && current.status !== 'added' && current.status !== 'deleted'}{' '}{t('changes.confirmKeep')}{/if}
             {#if current.tool && !current.touched}<span class="confirm-note">{t('changes.revertNoteTool', { tool: current.tool })}</span>
             {:else if current.during}<span class="confirm-note">{t('changes.revertNoteDuring')}</span>{/if}
           </span>
           <span class="spacer"></span>
           <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
-          <button class="btn danger" disabled={reverting || !canRevert} onclick={() => revert(current.path)}>{t('changes.revert')}</button>
+          <button class="btn danger" disabled={reverting || !canRevert || !diff?.print} onclick={() => revert(current.path, diff?.print ?? '')}>{t('changes.revert')}</button>
         </div>
       {/if}
       {#if failed?.path === current.path}<p class="note err small" role="alert">{failed.text}</p>{/if}

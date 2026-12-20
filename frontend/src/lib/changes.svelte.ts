@@ -6,6 +6,11 @@ import { READ_ONLY_TOOLS, agentDiffs, changedSince, inRepo, nestedList, outsideR
 import type { Transcript } from './transcript'
 
 /** What the change tracker reads from its tab. */
+/** what Go's changes.ErrChanged says: the file's diff is not the one the panel showed */
+const DIFF_CHANGED_TEXT = 'the file changed since its diff was shown'
+/** what revert answers then, for the panel to read the diff again and say so */
+export const DIFF_CHANGED = Symbol('diff changed')
+
 export type ChangeDeps = {
   id: string
   cwd: string
@@ -169,17 +174,20 @@ export class ChangeTracker {
   }
 
   /**
-   * Undoes one file the agent changed; not while it works, which could undo
-   * its next edit. Says why it did not, for the panel to show by the file;
+   * Undoes one file the agent changed, as the diff the panel showed of it
+   * (its print): not while the agent works, which could undo its next edit,
+   * and not when the file's diff is another one by now (`changed`: the panel
+   * reads it again). Says why it did not, for the panel to show by the file;
    * null when it did.
    */
-  async revert(path: string): Promise<string | null> {
+  async revert(path: string, print: string): Promise<string | typeof DIFF_CHANGED | null> {
     if (this.d.working()) return t('changes.busy')
     const f = inRepo(this.status?.files.find((x) => x.path === path) ?? { path })
     try {
-      await svc.RevertFile(this.d.id, f.repo, f.path)
+      await svc.RevertFile(this.d.id, f.repo, f.path, print)
       return null
     } catch (e) {
+      if (errorText(e).includes(DIFF_CHANGED_TEXT)) return DIFF_CHANGED
       return t('changes.revertFailed', { path, error: errorText(e) })
     } finally {
       this.refresh(0)
