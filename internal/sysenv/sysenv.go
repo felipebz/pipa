@@ -3,7 +3,6 @@ package sysenv
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -26,7 +25,8 @@ func Environ() []string {
 }
 
 // without drops from env the entries of each list variable that are dir or
-// under it, and the variables left with none.
+// under it, and the variables left with none. The lists are split on ':',
+// as on Linux, the only system with AppImages.
 func without(env []string, dir string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
@@ -36,13 +36,13 @@ func without(env []string, dir string) []string {
 			continue
 		}
 		var keep []string
-		for _, p := range filepath.SplitList(v) {
+		for _, p := range strings.Split(v, ":") {
 			if p != dir && !strings.HasPrefix(p, dir+"/") {
 				keep = append(keep, p)
 			}
 		}
 		if len(keep) > 0 {
-			out = append(out, k+"="+strings.Join(keep, string(os.PathListSeparator)))
+			out = append(out, k+"="+strings.Join(keep, ":"))
 		}
 	}
 	return out
