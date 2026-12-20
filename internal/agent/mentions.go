@@ -16,19 +16,28 @@ var mentionTag = regexp.MustCompile(`<(?:MDL|model)(?:\s+id="[1-9]\d*")?\s+agent
 // TOKEN_TRAILING_PUNCTUATION).
 const tokenTrailing = ".,;:!?)]}\"'`"
 
+// maxModelMentions is the most model mentions of a prompt shown by name: far
+// more than anyone types.
+const maxModelMentions = 64
+
 // MentionNames is a prompt's text with its model mentions as their names, as
 // pipa shows them: each ^ token omp registered (the model segments of the
-// message's richText, in order) and each mention tag.
+// message's richText, in order) and each mention tag. Past maxModelMentions
+// segments the rest stay as typed: each one not in the text costs a scan of
+// it.
 func MentionNames(text string, richText json.RawMessage) string {
 	if strings.Contains(text, "^") && bytes.Contains(richText, []byte(`"model"`)) {
 		var segs []json.RawMessage
 		if json.Unmarshal(richText, &segs) == nil {
 			var b strings.Builder
-			from := 0
+			from, models := 0, 0
 			for _, raw := range segs {
 				var s struct{ Type, Selector, Name string }
 				if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &s) != nil || s.Type != "model" || s.Selector == "" {
 					continue
+				}
+				if models++; models > maxModelMentions {
+					break
 				}
 				if at := tokenAt(text, from, "^"+s.Selector); at >= 0 {
 					b.WriteString(text[from:at])

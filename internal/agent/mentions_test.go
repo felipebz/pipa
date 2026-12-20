@@ -2,7 +2,11 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +30,49 @@ func TestMentionNames(t *testing.T) {
 		if got := MentionNames(c.text, c.rich); got != c.want {
 			t.Errorf("MentionNames(%q) = %q, want %q", c.text, got, c.want)
 		}
+	}
+}
+
+// Past maxModelMentions model segments the rest stay as typed: a message
+// with thousands of selectors the text lacks costs a few scans of it, not one
+// per selector.
+func TestMentionNamesStopsAtMaxModelMentions(t *testing.T) {
+	var rich, text []string
+	for i := range maxModelMentions + 1 {
+		sel := fmt.Sprintf("p/m%d", i)
+		rich = append(rich, fmt.Sprintf(`{"type":"model","selector":%q,"name":"M%d"}`, sel, i))
+		text = append(text, "^"+sel)
+	}
+	got := MentionNames(strings.Join(text, " "), json.RawMessage("["+strings.Join(rich, ",")+"]"))
+	words := strings.Fields(got)
+	if words[0] != "M0" || words[maxModelMentions-1] != fmt.Sprintf("M%d", maxModelMentions-1) || words[maxModelMentions] != text[maxModelMentions] {
+		t.Errorf("got %q", got)
+	}
+}
+
+// A session's preview comes from the start of its first prompt: a prompt of
+// megabytes on one line, with more mention segments than it shows, is cut before
+// its mentions are resolved, and what is read stays a few times the line.
+func TestPreviewOfAHugePrompt(t *testing.T) {
+	segs := make([]string, 100)
+	for i := range segs {
+		segs[i] = `{"type":"model","selector":"z","name":"m"}`
+	}
+	text := "  ^p/a " + strings.Repeat("zá", 4<<20) + "\nsecond line"
+	rich := `[{"type":"model","selector":"p/a","name":"Model A"},` + strings.Join(segs, ",") + "]"
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	writeFile(t, file, `{"type":"session","id":"s","cwd":"/p"}`+"\n"+
+		fmt.Sprintf(`{"type":"message","id":"a","message":{"role":"user","content":%q,"richText":%s}}`, text, rich)+"\n")
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	s, ok := readSummary(file)
+	runtime.ReadMemStats(&after)
+	if want := "Model A " + strings.Repeat("zá", 66) + "…"; !ok || s.Preview != want {
+		t.Fatalf("preview %q, ok %v", s.Preview, ok)
+	}
+	if st, _ := os.Stat(file); after.TotalAlloc-before.TotalAlloc > uint64(7*st.Size()) {
+		t.Errorf("reading a %d MiB session allocated %d MiB", st.Size()>>20, (after.TotalAlloc-before.TotalAlloc)>>20)
 	}
 }
 

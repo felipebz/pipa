@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // SessionSummary describes one saved omp conversation.
@@ -186,7 +188,7 @@ func readSummary(path string) (SessionSummary, bool) {
 			}
 		case "message":
 			if s.Preview == "" && rec.Message != nil && rec.Message.Role == "user" {
-				s.Preview = firstLine(MentionNames(contentText(rec.Message.Content), rec.Message.RichText), 140)
+				s.Preview = firstLine(MentionNames(previewHead(contentText(rec.Message.Content)), rec.Message.RichText), 140)
 			}
 		}
 		if s.ID != "" && s.Preview != "" {
@@ -278,8 +280,34 @@ func firstLine(s string, max int) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
-	if r := []rune(s); len(r) > max {
-		s = string(r[:max]) + "…"
+	n := 0
+	for i := range s {
+		if n == max {
+			return s[:i] + "…"
+		}
+		n++
 	}
 	return s
 }
+
+// previewHead is the part of a prompt its preview can come from: its first
+// line, and of that what no mention's name could stretch past the preview.
+// What follows, possibly megabytes, is not searched for mentions.
+func previewHead(s string) string {
+	s = strings.TrimLeftFunc(s, unicode.IsSpace)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if len(s) > previewHeadMax {
+		end := previewHeadMax
+		for end > 0 && !utf8.RuneStart(s[end]) {
+			end--
+		}
+		s = s[:end]
+	}
+	return s
+}
+
+// previewHeadMax bounds previewHead, in bytes: a 140-character preview with
+// its mentions as names, with room to spare.
+const previewHeadMax = 64 << 10
