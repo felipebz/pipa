@@ -8,5 +8,4 @@ frontend/.vitest
 frontend/bindings
 .idea
 build/linux/appimage/*
-!build/linux/appimage/build.sh
 *.AppImage

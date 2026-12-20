@@ -134,6 +134,17 @@ tasks:
     cmds:
       - cp "{{.APP_BINARY}}" "{{.APP_NAME}}"
       - cp ../../appicon.png "{{.APP_NAME}}.png"
+      # wails3 runs the linuxdeploy in the build folder, and fetches the
+      # rolling "continuous" one, unchecked, when there is none: a release
+      # pinned by its SHA-256 goes there first.
+      - |
+        f=build/linuxdeploy-{{.LD_ARCH}}.AppImage
+        mkdir -p build
+        if ! echo "{{.LD_SHA256}}  $f" | sha256sum -c --status 2>/dev/null; then
+          curl -fsSL -o "$f.part" "https://github.com/linuxdeploy/linuxdeploy/releases/download/{{.LD_RELEASE}}/linuxdeploy-{{.LD_ARCH}}.AppImage" &&
+            echo "{{.LD_SHA256}}  $f.part" | sha256sum -c --quiet &&
+            mv "$f.part" "$f" || { rm -f "$f.part" "$f"; exit 1; }
+        fi
       - wails3 generate appimage -binary "{{.APP_NAME}}" -icon {{.ICON}} -desktopfile {{.DESKTOP_FILE}} -outputdir {{.OUTPUT_DIR}} -builddir {{.ROOT_DIR}}/build/linux/appimage/build
     vars:
       APP_NAME: '{{.APP_NAME}}'
@@ -141,6 +152,9 @@ tasks:
       ICON: '{{.APP_NAME}}.png'
       DESKTOP_FILE: '../{{.APP_NAME}}.desktop'
       OUTPUT_DIR: '../../../bin'
+      LD_RELEASE: 1-alpha-20251107-1
+      LD_ARCH: '{{if eq ARCH "arm64"}}aarch64{{else}}x86_64{{end}}'
+      LD_SHA256: '{{if eq ARCH "arm64"}}620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff{{else}}c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d{{end}}'
 
   create:deb:
     summary: Creates a deb package
