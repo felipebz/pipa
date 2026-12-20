@@ -12,7 +12,10 @@ const CONTROLS = 'input, select, textarea'
  * - choices get a `name` of pipa's own, one per question: radios of one block (a fieldset, else
  *   the controls beside each other) with no names, or each with a name of its own, are one
  *   question, as the model meant them;
- * - a choice's label text sits in one span, so `<code>` or `<strong>` in it wraps as one text.
+ * - a choice's label text sits in one span, so `<code>` or `<strong>` in it wraps as one text;
+ * - the form looks as pipa's dialog shows it, with nothing of its own that could cover the window
+ *   or pass for pipa (style, class, id), no buttons, nowhere to send or go to, and no masked or
+ *   hidden fields: a password field is a text field, so what the model asks for is seen as typed.
  */
 export function formMarkup(html: string): string {
   const raw = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
@@ -22,15 +25,23 @@ export function formMarkup(html: string): string {
   })
   const clean = DOMPurify.sanitize(raw.body.innerHTML, {
     ADD_TAGS: ['form', 'fieldset', 'legend'],
-    FORBID_TAGS: ['style', 'script'],
+    FORBID_TAGS: ['style', 'script', 'button'],
+    FORBID_ATTR: ['style', 'class', 'id', 'action', 'formaction', 'target'],
   })
   const doc = new DOMParser().parseFromString(`<body>${clean}</body>`, 'text/html')
   const root = doc.querySelector('form') ?? doc.body
+  root.querySelectorAll('input').forEach((i) => {
+    if (NO_INPUT.has(i.type)) i.remove()
+    else if (i.type === 'password') i.type = 'text'
+  })
   root.querySelectorAll<HTMLInputElement>(CHOICE).forEach((i) => i.dataset.name ?? (i.dataset.name = ''))
   nameChoices(root)
   wrapLabels(root)
   return root.innerHTML
 }
+
+/** Inputs that are no question: they send, reset, pick files or hide what they hold. */
+const NO_INPUT = new Set(['submit', 'reset', 'button', 'image', 'file', 'hidden'])
 
 /** Gives every radio and checkbox the `name` of its question; see formMarkup. */
 function nameChoices(root: HTMLElement) {
