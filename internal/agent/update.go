@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/felipebz/pipa/internal/sysenv"
+	"github.com/felipebz/pipa/internal/winexec"
 )
 
 // omp has no RPC command for its updates, and its update.auto runs only as
@@ -74,7 +75,10 @@ type Updater struct {
 func OmpVersion(ctx context.Context, exe string, env ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "--version")
+	cmd, err := winexec.Command(ctx, exe, "--version")
+	if err != nil {
+		return "", err
+	}
 	if len(env) > 0 {
 		cmd.Env = append(sysenv.Environ(), env...)
 	}
@@ -206,7 +210,10 @@ func (u Updater) version(ctx context.Context) (string, error) {
 func (u Updater) update(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, u.exe(), append([]string{"update"}, args...)...)
+	cmd, err := winexec.Command(ctx, u.exe(), append([]string{"update"}, args...)...)
+	if err != nil {
+		return "", err
+	}
 	cmd.Dir = os.TempDir()
 	cmd.Env = append(sysenv.Environ(), u.env()...)
 	HideConsole(cmd)

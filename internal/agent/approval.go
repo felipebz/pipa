@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/felipebz/pipa/internal/sysenv"
+	"github.com/felipebz/pipa/internal/winexec"
 )
 
 // ApprovalModes are omp's tools.approvalMode values, from asking the most to
@@ -67,7 +68,10 @@ func runCLI(ctx context.Context, exe, dir string, env []string, timeout time.Dur
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd, err := winexec.Command(ctx, exe, args...)
+	if err != nil {
+		return nil, err
+	}
 	cmd.Dir = dir
 	cmd.Env = append(sysenv.Environ(), env...)
 	HideConsole(cmd)
