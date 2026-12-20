@@ -96,6 +96,120 @@ export function splitCommand(text: string): string[] {
   return words
 }
 
+/** One environment variable (stdio) or header (http, sse) of a server. */
+export interface Pair {
+  key: string
+  value: string
+}
+
+/** A pair as the form holds it: an id to keep its row, and whether its value is shown. */
+export interface PairRow extends Pair {
+  id: number
+  show: boolean
+}
+
+let rowId = 0
+export const newRow = (key = '', value = ''): PairRow => ({ id: ++rowId, key, value, show: false })
+export const rowsOf = (pairs: Pair[]): PairRow[] => pairs.map((p) => newRow(p.key, p.value))
+/** The pairs of the rows with something in them. */
+export const pairsOf = (rows: Pair[]): Pair[] => rows.filter((r) => r.key.trim() || r.value).map((r) => ({ key: r.key.trim(), value: r.value }))
+
+/** What omp's configuration values refer to: a variable's name or a !command. Anything else is the secret itself. */
+export const isReference = (value: string): boolean => value === '' || value.startsWith('!') || /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
+
+/** The field of a server that holds its pairs: stdio has the environment, http and sse the headers. */
+export const pairField = (type: string): 'env' | 'headers' => (type === 'http' || type === 'sse' ? 'headers' : 'env')
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
+
+/** Why pairs cannot be saved: a name that is not valid or empty, or given twice; null when they can. */
+export function pairsProblem(rows: Pair[], field: 'env' | 'headers'): 'pairKey' | 'pairDup' | null {
+  const seen = new Set<string>()
+  for (const p of pairsOf(rows)) {
+    if (!(field === 'env' ? ENV_NAME : HEADER_NAME).test(p.key)) return 'pairKey'
+    const k = field === 'env' ? p.key : p.key.toLowerCase()
+    if (seen.has(k)) return 'pairDup'
+    seen.add(k)
+  }
+  return null
+}
+
+/** The oauth block of an http or sse server as the form holds it: the client of an app already registered with the provider. */
+export interface OAuthForm {
+  clientId: string
+  clientSecret: string
+  scope: string
+  redirectUri: string
+  /** a number, as typed */
+  callbackPort: string
+  callbackPath: string
+  prompt: string
+  /** the secret shows */
+  show: boolean
+}
+
+/** The oauth block as the file has it: no field empty is a field not there, a callback port of 0 is none. */
+export interface OAuthData {
+  clientId: string
+  clientSecret: string
+  scope: string
+  redirectUri: string
+  callbackPort: number
+  callbackPath: string
+  prompt: string
+}
+
+export const emptyOAuth = (): OAuthForm => ({ clientId: '', clientSecret: '', scope: '', redirectUri: '', callbackPort: '', callbackPath: '', prompt: '', show: false })
+
+export const oauthFormOf = (o: OAuthData): OAuthForm => ({ ...o, callbackPort: o.callbackPort ? String(o.callbackPort) : '', show: false })
+
+/** The form's fields trimmed, the port as a number (NaN when it is not a whole number). */
+export function oauthOf(f: OAuthForm): OAuthData {
+  const port = f.callbackPort.trim()
+  return {
+    clientId: f.clientId.trim(),
+    clientSecret: f.clientSecret.trim(),
+    scope: f.scope.trim(),
+    redirectUri: f.redirectUri.trim(),
+    callbackPort: port === '' ? 0 : /^\d+$/.test(port) ? Number(port) : NaN,
+    callbackPath: f.callbackPath.trim(),
+    prompt: f.prompt.trim(),
+  }
+}
+
+export const oauthEmpty = (f: OAuthForm): boolean => {
+  const o = oauthOf(f)
+  return !(o.clientId || o.clientSecret || o.scope || o.redirectUri || o.callbackPort || o.callbackPath || o.prompt)
+}
+
+/**
+ * What omp refuses of an oauth block when it signs in (mcp/oauth-flow.ts), said
+ * before the file holds it: a port that is not 1 to 65535, a redirect that is
+ * not an http(s) URL, an https redirect on localhost without a callback port
+ * of its own, and a secret without its client.
+ */
+export function oauthProblem(f: OAuthForm): 'oauthPort' | 'oauthRedirect' | 'oauthHttpsPort' | 'oauthSecretNoId' | null {
+  const o = oauthOf(f)
+  if (Number.isNaN(o.callbackPort) || o.callbackPort > 65535) return 'oauthPort'
+  if (o.clientSecret && !o.clientId) return 'oauthSecretNoId'
+  if (!o.redirectUri) return null
+  let u: URL
+  try {
+    u = new URL(o.redirectUri)
+  } catch {
+    return 'oauthRedirect'
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'oauthRedirect'
+  if (u.protocol === 'https:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
+    if (!o.callbackPort || o.callbackPort === Number(u.port || 443)) return 'oauthHttpsPort'
+  }
+  return null
+}
+
+/** omp's answer to a test says the server wants a sign-in: it answered 401, and /mcp test never signs in. */
+export const needsLogin = (text: string): boolean => /^Connection to ".*" failed: HTTP 401\b/.test(text)
+
 export interface McpAdd {
   name: string
   transport: McpTransport
@@ -106,10 +220,16 @@ export interface McpAdd {
   /** http and sse; optional */
   token: string
   scope: McpScope
+  /** stdio: the environment /mcp add cannot take; omp is not asked for it, pipa writes it */
+  env: PairRow[]
+  /** http and sse: the headers beside the token */
+  headers: PairRow[]
+  /** http and sse: the client of an app registered with the provider; none is empty */
+  oauth: OAuthForm
 }
 
 /** Why a form cannot be sent, as a key of the locale (mcp.error.*); null when it can. */
-export function addProblem(f: McpAdd): 'name' | 'command' | 'quote' | 'url' | 'token' | null {
+export function addProblem(f: McpAdd): 'name' | 'command' | 'quote' | 'url' | 'token' | 'pairKey' | 'pairDup' | 'pairAuth' | 'oauthPort' | 'oauthRedirect' | 'oauthHttpsPort' | 'oauthSecretNoId' | null {
   if (!NAME.test(f.name.trim())) return 'name'
   if (f.transport === 'stdio') {
     let words: string[]
@@ -124,12 +244,16 @@ export function addProblem(f: McpAdd): 'name' | 'command' | 'quote' | 'url' | 't
     } catch {
       return 'quote'
     }
-    return null
+    return pairsProblem(f.env, 'env')
   }
   const url = f.url.trim()
   if (!url || /[\r\n\0]/.test(url) || /\s/.test(url)) return 'url'
   if (/[\r\n\0]/.test(f.token) || /\s/.test(f.token.trim())) return 'token'
-  return null
+  const problem = pairsProblem(f.headers, 'headers')
+  if (problem) return problem
+  // The token is the Authorization header: another one would take its place.
+  if (f.token.trim() && pairsOf(f.headers).some((p) => p.key.toLowerCase() === 'authorization')) return 'pairAuth'
+  return oauthProblem(f.oauth)
 }
 
 /** The /mcp add line for a form that addProblem passes. */
@@ -166,6 +290,28 @@ export function mcpWorked(action: McpAction | 'add', text: string): boolean {
     case 'test':
       return /^Server ".*" connected/.test(text)
     case 'reauth':
-      return !/^(Usage:|Server ".*" not found|Failed )/.test(text)
+      return reauthProgress(text) || /^✓ /.test(text)
   }
 }
+
+/** What /mcp reauth says on the way, as it signs in; its last message is not one of these. */
+export const reauthProgress = (text: string): boolean => /^(Reauthorizing "|━━━ OAuth Authorization Required|Waiting for you to finish|Finishing sign-in)/.test(text)
+
+/**
+ * What /mcp reauth says to end (slash-commands/helpers/mcp.ts, mcp/oauth-reauth.ts
+ * in omp): it signed in, it was cancelled, it failed, or it refused.
+ */
+const REAUTH_END = [
+  /^✓ Reauthorized /,
+  /^Reauthorization cancelled for /,
+  /^Failed to reauthorize server /,
+  /^Usage: \/mcp reauth/,
+  /^Server ".*" not found\. Run \/mcp list/,
+  /^Server ".*" is disabled\. Run \/mcp enable/,
+  /^Server connection succeeded without OAuth/,
+  /^this server proxies OAuth through mcp-remote/,
+  /^stdio servers manage their own credentials/,
+]
+
+/** Whether a message is /mcp reauth's own, on the way or at its end: any other is another command's. */
+export const reauthOwn = (text: string): boolean => reauthProgress(text) || REAUTH_END.some((re) => re.test(text))

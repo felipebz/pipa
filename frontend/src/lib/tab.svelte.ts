@@ -278,6 +278,14 @@ export class TabState {
       commands: () => this.commands,
       reload: () => (this.reloadWanted = { kind: 'mcp' }),
       reloading: () => this.reloadWanted?.kind === 'mcp',
+      pairs: {
+        read: async (scope, name, field) => ((await svc.McpPairs(id, scope, name, field)) ?? []).map((p) => ({ key: p.key, value: p.value })),
+        write: (scope, name, field, pairs, merge) => svc.SetMcpPairs(id, scope, name, field, pairs, merge),
+      },
+      oauth: {
+        read: (scope, name) => svc.McpOAuth(id, scope, name),
+        write: (scope, name, oauth) => svc.SetMcpOAuth(id, scope, name, oauth),
+      },
     })
     this.subagents = new Subagents({
       id,

@@ -1,12 +1,19 @@
 import type { call as bridgeCall } from './bridge'
 
 /**
+ * What a taker returns for an output that is not its own: the next command
+ * waiting gets it. A command that went on in the background after it
+ * answered knows its own messages and no others.
+ */
+export const NOT_MINE = Symbol('not mine')
+
+/**
  * Commands sent for their output (/context, /usage), oldest first: omp runs
  * typed input in order, so each command_output goes to the oldest, not to
  * the chat.
  */
 export class CommandOutputs {
-  private queue: ((text: string) => void)[] = []
+  private queue: ((text: string) => unknown)[] = []
 
   constructor(
     private id: string,
@@ -15,9 +22,12 @@ export class CommandOutputs {
 
   /**
    * Sends a command whose output goes to `take`, not to the chat. A command
-   * that failed to send, or that omp handed to the model, gives none.
+   * that failed to send, or that omp handed to the model, gives none. One that
+   * goes on in the background and says more as it does (/mcp reauth) has `take`
+   * return false until its last, and NOT_MINE for what it does not recognize as
+   * its own: that is another command's output, which may come in between.
    */
-  async promptFor(message: string, take: (text: string) => void): Promise<boolean> {
+  async promptFor(message: string, take: (text: string) => unknown): Promise<boolean> {
     this.queue.push(take)
     const drop = () => {
       const i = this.queue.indexOf(take)
@@ -40,11 +50,23 @@ export class CommandOutputs {
     })
   }
 
-  /** Hands a command_output to the oldest command waiting for one; false when none waits. */
+  /** Stops waiting for a command's output: it took too long to end. */
+  release(take: (text: string) => unknown) {
+    const i = this.queue.indexOf(take)
+    if (i >= 0) this.queue.splice(i, 1)
+  }
+
+  /**
+   * Hands a command_output to the oldest command waiting for one that takes
+   * it, in order; false when none does.
+   */
   take(frame: { text?: string }): boolean {
-    const take = this.queue.shift()
-    if (!take) return false
-    take(frame.text ?? '')
-    return true
+    for (let i = 0; i < this.queue.length; i++) {
+      const r = this.queue[i](frame.text ?? '')
+      if (r === NOT_MINE) continue
+      if (r !== false) this.queue.splice(i, 1)
+      return true
+    }
+    return false
   }
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/felipebz/pipa/internal/agent"
 	"github.com/felipebz/pipa/internal/fileindex"
@@ -285,6 +286,53 @@ func approvalInfo(tab *agent.Tab) ApprovalInfo {
 		info.Profile = mode
 	}
 	return info
+}
+
+// McpPairs is the env (a stdio server) or headers (http and sse) of server
+// name in the mcp.json of scope "user" or "project" for the tab, as the file has them.
+func (s *OmpService) McpPairs(id, scope, name, field string) ([]agent.McpPair, error) {
+	path, err := s.mcpConfigPath(id, scope)
+	if err != nil {
+		return nil, err
+	}
+	return agent.ReadMcpPairs(path, name, field)
+}
+
+// SetMcpPairs writes them: see agent.WriteMcpPairs. omp reads the file when it starts.
+func (s *OmpService) SetMcpPairs(id, scope, name, field string, pairs []agent.McpPair, merge bool) error {
+	path, err := s.mcpConfigPath(id, scope)
+	if err != nil {
+		return err
+	}
+	return agent.WriteMcpPairs(path, name, field, pairs, merge)
+}
+
+// McpOAuth is the oauth block of an http or sse server, as its mcp.json has it.
+func (s *OmpService) McpOAuth(id, scope, name string) (agent.McpOAuth, error) {
+	path, err := s.mcpConfigPath(id, scope)
+	if err != nil {
+		return agent.McpOAuth{}, err
+	}
+	return agent.ReadMcpOAuth(path, name)
+}
+
+// SetMcpOAuth writes it: see agent.WriteMcpOAuth.
+func (s *OmpService) SetMcpOAuth(id, scope, name string, oauth agent.McpOAuth) error {
+	path, err := s.mcpConfigPath(id, scope)
+	if err != nil {
+		return err
+	}
+	return agent.WriteMcpOAuth(path, name, oauth)
+}
+
+func (s *OmpService) mcpConfigPath(id, scope string) (string, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return tab.McpConfigPath(ctx, scope)
 }
 
 // SetTabApprovalMode starts omp again on the tab's session with mode as its

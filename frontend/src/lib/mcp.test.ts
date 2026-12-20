@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { addProblem, mcpActionCommand, mcpAddCommand, mcpWorked, nameable, parseMcpList, quoteArg, splitCommand, type McpAdd } from './mcp'
+import { addProblem, emptyOAuth, isReference, needsLogin, newRow, oauthEmpty, oauthFormOf, oauthOf, oauthProblem, pairField, pairsOf, pairsProblem, mcpActionCommand, mcpAddCommand, mcpWorked, nameable, parseMcpList, quoteArg, splitCommand, type McpAdd } from './mcp'
 
 const LIST = [
   'files | stdio | enabled | npx [user]',
@@ -59,7 +59,7 @@ test('a typed command splits like a shell reads quotes; a backslash is a letter'
   expect(() => splitCommand('npx "oops')).toThrow()
 })
 
-const form = (over: Partial<McpAdd>): McpAdd => ({ name: 'files', transport: 'stdio', command: '', url: '', token: '', scope: 'user', ...over })
+const form = (over: Partial<McpAdd>): McpAdd => ({ name: 'files', transport: 'stdio', command: '', url: '', token: '', scope: 'user', env: [], headers: [], oauth: emptyOAuth(), ...over })
 
 test('/mcp add, stdio: the command goes after --, each argument quoted for omp', () => {
   const f = form({ command: 'npx -y @modelcontextprotocol/server-filesystem "/home/me/my docs"' })
@@ -109,4 +109,95 @@ test("omp's answers: what says it worked, and what is an error", () => {
   expect(mcpWorked('remove', 'Failed to remove MCP server: nope')).toBe(false)
   expect(mcpWorked('reauth', 'Reauthorizing "x"… opening your browser (5 minute timeout).')).toBe(true)
   expect(mcpWorked('reauth', 'Server "x" not found. Run /mcp list to see configured servers.')).toBe(false)
+})
+
+test('a value is a reference when it names a variable or is a !command; any other is the secret itself', () => {
+  for (const v of ['', 'MY_API_KEY', 'token', '!pass show grafana']) expect(isReference(v), v).toBe(true)
+  for (const v of ['sk-123abc', 'Bearer abc', 'a b', '9lives', 'p@ss']) expect(isReference(v), v).toBe(false)
+})
+
+test('empty rows are not pairs; the others keep their value as typed and lose the spaces around the name', () => {
+  expect(pairsOf([newRow(), newRow(' API_KEY ', ' x '), newRow('', 'orphan value')])).toEqual([
+    { key: 'API_KEY', value: ' x ' },
+    { key: '', value: 'orphan value' },
+  ])
+})
+
+test('names: variables and headers each have their own, and none is given twice', () => {
+  const rows = (...kv: string[][]) => kv.map(([k, v]) => newRow(k, v))
+  expect(pairsProblem(rows(['API_KEY', 'x'], ['_B2', 'y']), 'env')).toBeNull()
+  expect(pairsProblem(rows(['2BAD', 'x']), 'env')).toBe('pairKey')
+  expect(pairsProblem(rows(['has space', 'x']), 'env')).toBe('pairKey')
+  expect(pairsProblem(rows(['', 'value without a name']), 'env')).toBe('pairKey')
+  expect(pairsProblem(rows(['A', '1'], ['A', '2']), 'env')).toBe('pairDup')
+  expect(pairsProblem(rows(['X-Team', 'a']), 'headers')).toBeNull()
+  expect(pairsProblem(rows(['X Team', 'a']), 'headers')).toBe('pairKey')
+  expect(pairsProblem(rows(['X-Team', 'a'], ['x-team', 'b']), 'headers')).toBe('pairDup')
+  expect(pairsProblem([newRow(), newRow()], 'env')).toBeNull()
+})
+
+test('the environment is for stdio, the headers for http and sse', () => {
+  expect([pairField('stdio'), pairField('http'), pairField('sse')]).toEqual(['env', 'headers', 'headers'])
+})
+
+test('the form carries the pairs of its transport only, and the token keeps the Authorization header', () => {
+  const bad = [newRow('2BAD', 'x')]
+  expect(addProblem(form({ command: 'x', env: bad }))).toBe('pairKey')
+  expect(addProblem(form({ command: 'x', transport: 'http', url: 'ex.com', env: bad }))).toBeNull()
+  expect(addProblem(form({ transport: 'http', url: 'ex.com', headers: [newRow('X-Team', 't')] }))).toBeNull()
+  expect(addProblem(form({ transport: 'http', url: 'ex.com', token: 'abc', headers: [newRow('authorization', 'other')] }))).toBe('pairAuth')
+  expect(addProblem(form({ transport: 'http', url: 'ex.com', headers: [newRow('Authorization', 'MY_TOKEN_VAR')] }))).toBeNull()
+  // The /mcp add line has no place for them: they are written to mcp.json, not sent to omp.
+  expect(mcpAddCommand(form({ command: 'npx x', env: [newRow('A', 'B')] }))).toBe('/mcp add files --scope user -- npx x')
+})
+
+const oauth = (over: Partial<ReturnType<typeof emptyOAuth>>) => ({ ...emptyOAuth(), ...over })
+
+test('the oauth form: trimmed fields, the port a number, and empty when nothing is in it', () => {
+  expect(oauthEmpty(emptyOAuth())).toBe(true)
+  expect(oauthEmpty(oauth({ scope: '  ' }))).toBe(true)
+  expect(oauthEmpty(oauth({ clientId: 'abc' }))).toBe(false)
+  expect(oauthOf(oauth({ clientId: ' fake-id ', callbackPort: ' 8765 ', prompt: ' consent ' }))).toEqual({
+    clientId: 'fake-id',
+    clientSecret: '',
+    scope: '',
+    redirectUri: '',
+    callbackPort: 8765,
+    callbackPath: '',
+    prompt: 'consent',
+  })
+  expect(oauthOf(oauth({ callbackPort: '' })).callbackPort).toBe(0)
+  expect(oauthOf(oauth({ callbackPort: '80a' })).callbackPort).toBeNaN()
+  // What the file has comes back as the form: no port is an empty field, and the secret is hidden.
+  expect(oauthFormOf({ clientId: 'fake-id', clientSecret: 's', scope: '', redirectUri: '', callbackPort: 0, callbackPath: '', prompt: '' })).toMatchObject({ callbackPort: '', show: false })
+})
+
+test("what omp refuses at sign-in is a problem in the form: the port, the redirect, an https one on localhost, a secret alone", () => {
+  expect(oauthProblem(emptyOAuth())).toBeNull()
+  expect(oauthProblem(oauth({ clientId: 'a', callbackPort: '8765' }))).toBeNull()
+  for (const port of ['0x10', '-1', '1.5', '70000', 'abc']) expect(oauthProblem(oauth({ clientId: 'a', callbackPort: port })), port).toBe('oauthPort')
+  expect(oauthProblem(oauth({ clientSecret: 's' }))).toBe('oauthSecretNoId')
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'example.com/cb' }))).toBe('oauthRedirect')
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'ftp://example.com/cb' }))).toBe('oauthRedirect')
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'https://example.com/cb' }))).toBeNull()
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'http://localhost:8765/cb' }))).toBeNull()
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'https://localhost/cb' }))).toBe('oauthHttpsPort')
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'https://127.0.0.1:8443/cb', callbackPort: '8443' }))).toBe('oauthHttpsPort')
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'https://localhost/cb', callbackPort: '443' }))).toBe('oauthHttpsPort')
+  expect(oauthProblem(oauth({ clientId: 'a', redirectUri: 'https://localhost/cb', callbackPort: '8765' }))).toBeNull()
+})
+
+test('the oauth block is for http and sse; stdio does not look at it', () => {
+  const bad = oauth({ clientSecret: 's' })
+  expect(addProblem(form({ transport: 'http', url: 'ex.com', oauth: bad }))).toBe('oauthSecretNoId')
+  expect(addProblem(form({ transport: 'sse', url: 'ex.com', oauth: bad }))).toBe('oauthSecretNoId')
+  expect(addProblem(form({ command: 'x', oauth: bad }))).toBeNull()
+  expect(mcpAddCommand(form({ transport: 'http', url: 'ex.com', oauth: oauth({ clientId: 'a' }) }))).toBe('/mcp add files --scope user --url ex.com --transport http')
+})
+
+test('a test that fails with 401 says the server wants a sign-in; other failures do not', () => {
+  expect(needsLogin('Connection to "web" failed: HTTP 401: {"error": "unauthorized"} [WWW-Authenticate: Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource"]')).toBe(true)
+  expect(needsLogin('Connection to "web" failed: HTTP 403: forbidden')).toBe(false)
+  expect(needsLogin('Connection to "web" failed: HTTP 500: boom')).toBe(false)
+  expect(needsLogin('Server "web" connected (2 tools).')).toBe(false)
 })

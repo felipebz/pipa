@@ -5,8 +5,10 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
-  import { addProblem, nameable, reauthable, type McpAdd, type McpServer } from '../lib/mcp'
+  import { addProblem, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
   import Modal from './Modal.svelte'
+  import McpPairs from './McpPairs.svelte'
+  import McpOAuth from './McpOAuth.svelte'
 
   let { tab, home }: { tab: TabState; home: string } = $props()
 
@@ -17,12 +19,56 @@
   let confirming = $state<string | null>(null)
   let adding = $state(false)
   let touched = $state(false)
-  let form = $state<McpAdd>({ name: '', transport: 'stdio', command: '', url: '', token: '', scope: 'user' })
+  let form = $state<McpAdd>({ name: '', transport: 'stdio', command: '', url: '', token: '', scope: 'user', env: [], headers: [], oauth: emptyOAuth() })
+  /** the server whose environment or headers are being edited, and what the edit holds */
+  let editing = $state<string | null>(null)
+  let editRows = $state<PairRow[]>([])
+  /** the oauth client of an http or sse server being edited, and what it was */
+  let editOAuth = $state<OAuthForm | null>(null)
+  let editOAuthWas = ''
+  /** the server whose oauth client was just changed: it may need to sign in again */
+  let oauthChanged = $state<string | null>(null)
+  let editLoading = $state(false)
+  let editError = $state('')
+  /** the file could not be read: there is nothing to edit */
+  let editUnread = $state(false)
+  const editProblem = $derived(
+    editing ? (pairsProblem(editRows, pairField(mcp.list?.servers.find((x) => x.name === editing)?.type ?? '')) ?? (editOAuth ? oauthProblem(editOAuth) : null)) : null,
+  )
 
   const problem = $derived(addProblem(form))
   const empty = $derived(!!mcp.list && !mcp.list.servers.length && !mcp.list.other.length)
 
   const running = (s: McpServer, action: string) => mcp.running?.name === s.name && mcp.running.action === action
+
+  async function edit(s: McpServer) {
+    confirming = null
+    editing = s.name
+    editRows = []
+    editOAuth = null
+    editError = ''
+    editUnread = false
+    editLoading = true
+    const r = await mcp.readEdit(s)
+    editLoading = false
+    if ('error' in r) (editError = r.error), (editUnread = true)
+    else {
+      editRows = rowsOf(r.pairs)
+      editOAuth = r.oauth
+      editOAuthWas = r.oauth ? JSON.stringify(oauthOf(r.oauth)) : ''
+    }
+  }
+
+  async function saveEdit(s: McpServer) {
+    const r = await mcp.saveEdit(s, editRows, editOAuth)
+    if (!('saved' in r)) {
+      editError = r.error
+      return
+    }
+    // A server that was already signed in has a credential made for the old client.
+    if (editOAuth && JSON.stringify(oauthOf(editOAuth)) !== editOAuthWas && !oauthEmpty(editOAuth)) oauthChanged = s.name
+    editing = null
+  }
 
   async function remove(s: McpServer) {
     confirming = null
@@ -35,7 +81,7 @@
     if (await mcp.add(form)) {
       adding = false
       touched = false
-      form = { ...form, name: '', command: '', url: '', token: '' }
+      form = { ...form, name: '', command: '', url: '', token: '', env: [], headers: [], oauth: emptyOAuth() }
     }
   }
 
@@ -100,6 +146,14 @@
             <span class="faint small">{t('mcp.form.tokenHint')}</span>
           </label>
         {/if}
+        <McpPairs bind:rows={form[form.transport === 'stdio' ? 'env' : 'headers']} field={form.transport === 'stdio' ? 'env' : 'headers'} />
+        {#if form.transport !== 'stdio'}
+          <details class="sect">
+            <summary>{t('mcp.oauth')}</summary>
+            <div class="faint small">{t('mcp.oauthHint')}</div>
+            <McpOAuth bind:oauth={form.oauth} />
+          </details>
+        {/if}
         <fieldset class="field">
           <legend>{t('mcp.form.scope')}</legend>
           <div class="radios col">
@@ -148,6 +202,9 @@
                 <div class="where faint mono ellipsis" title={s.where}>{s.where}</div>
                 {#if !named}<div class="faint small">{t('mcp.nameSpace')}</div>{/if}
                 {#if res}<pre class="out" class:err={!res.ok}>{res.text}</pre>{/if}
+                {#if res && reauthable(s) && needsLogin(res.text)}<div class="note" role="status">{t('mcp.needsLogin')}</div>{/if}
+                {#if oauthChanged === s.name && reauthable(s)}<div class="note" role="status">{t('mcp.oauthChanged')}</div>{/if}
+
               </div>
               <div class="acts">
                 {#if confirming === s.name}
@@ -159,13 +216,39 @@
                   {#if reauthable(s)}
                     <button class="btn" disabled={mcp.busy} title={t('mcp.reauthHint')} onclick={() => void mcp.act('reauth', s)}>{running(s, 'reauth') ? t('mcp.reauthorizing') : t('mcp.reauth')}</button>
                   {/if}
+                  <button class="btn" disabled={mcp.busy} onclick={() => void edit(s)}>{t('mcp.edit')}</button>
                   <button class="btn ghost danger" disabled={mcp.busy || !named} onclick={() => (confirming = s.name)}>{t('mcp.remove')}</button>
                 {/if}
               </div>
+              {#if editing === s.name}
+                <div class="edit">
+                  {#if editLoading}
+                    <div class="faint small" role="status">{t('mcp.pairsLoading')}</div>
+                  {:else if editUnread}
+                    <div class="msg err" role="alert">{editError}</div>
+                  {:else}
+                    <McpPairs bind:rows={editRows} field={pairField(s.type)} />
+                    {#if editOAuth}
+                      <details class="sect" open={!oauthEmpty(editOAuth)}>
+                        <summary>{t('mcp.oauth')}</summary>
+                        <div class="faint small">{t('mcp.oauthHint')}</div>
+                        <McpOAuth bind:oauth={editOAuth} />
+                      </details>
+                    {/if}
+                    {#if editProblem}<div class="msg err" role="alert">{t(`mcp.error.${editProblem}`)}</div>{/if}
+                    {#if editError}<div class="msg err" role="alert">{editError}</div>{/if}
+                  {/if}
+                  <div class="actions">
+                    <button class="btn" onclick={() => (editing = null)}>{t('mcp.cancel')}</button>
+                    <button class="btn primary" disabled={!!editProblem || mcp.busy || editLoading} onclick={() => void saveEdit(s)}>{t('mcp.save')}</button>
+                  </div>
+                </div>
+              {/if}
             </div>
           {/each}
           {#if mcp.list.other.length}
             <pre class="out other">{mcp.list.other.join('\n')}</pre>
+            <div class="faint small">{t('mcp.otherNote')}</div>
           {/if}
         {/if}
       </div>
@@ -234,6 +317,7 @@
     font-size: var(--fs-xs);
   }
   .row {
+    flex-wrap: wrap;
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -299,6 +383,29 @@
   .out.err,
   .msg.err {
     color: var(--err);
+  }
+  .sect {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: var(--fs-sm);
+  }
+  .sect summary {
+    cursor: pointer;
+    margin-bottom: 4px;
+  }
+  .note {
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+  }
+  .edit {
+    flex: 1 0 100%;
+    padding-left: 42px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
   }
   .out.other {
     margin-top: 10px;
