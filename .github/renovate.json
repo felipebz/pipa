@@ -12,6 +12,13 @@
             "description": "svelte-check supports TypeScript 7 only from 7.1, and still as experimental",
             "matchPackageNames": ["typescript"],
             "allowedVersions": "<7"
+        },
+        {
+            "description": "The Linux packages are built on Ubuntu 24.04 on purpose: its glibc is the oldest the AppImage and the deb run on",
+            "matchFileNames": [".github/workflows/release.yml"],
+            "matchDatasources": ["github-runners"],
+            "matchDepNames": ["ubuntu"],
+            "enabled": false
         }
     ]
 }
