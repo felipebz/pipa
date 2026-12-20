@@ -86,3 +86,55 @@ func TestSubagentMessagesRejectsSymlinkOut(t *testing.T) {
 		t.Fatal("a symlink out of the session folder must be refused")
 	}
 }
+
+// symlink makes link point at target, or skips the test where it cannot.
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("creating symlinks needs developer mode on Windows:", err)
+		}
+		t.Fatal(err)
+	}
+}
+
+// A session's artifacts folder that is a link out of the sessions folder
+// does not lead there: its transcripts are not read.
+func TestSubagentMessagesRejectsALinkedArtifactsFolder(t *testing.T) {
+	root := t.TempDir()
+	fakeHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	session := filepath.Join(root, "sessions", "proj", "abc.jsonl")
+	writeFile(t, session, "")
+	outside := filepath.Join(t.TempDir(), "private")
+	writeFile(t, filepath.Join(outside, "Secret.jsonl"), `{"type":"message","message":{"role":"user","content":"x"}}`+"\n")
+	symlink(t, outside, filepath.Join(root, "sessions", "proj", "abc"))
+	if msgs, err := SubagentMessages(session, "Secret"); err == nil {
+		t.Fatalf("read %d messages through the link", len(msgs))
+	}
+}
+
+// A session that does not exist, in a project folder that is a link out of
+// the sessions folder, is in no profile: deleting it deletes nothing there.
+func TestDeleteSessionRefusesALinkedProjectFolder(t *testing.T) {
+	root := t.TempDir()
+	fakeHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	outside := t.TempDir()
+	keep := filepath.Join(outside, "victim", "keep.txt")
+	writeFile(t, keep, "x")
+	if err := os.MkdirAll(filepath.Join(root, "sessions"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, outside, filepath.Join(root, "sessions", "proj"))
+	session := filepath.Join(root, "sessions", "proj", "victim.jsonl")
+	if _, ok := ProfileOf(session); ok {
+		t.Error("a session through the link is in a profile")
+	}
+	if err := DeleteSession(session); err == nil {
+		t.Error("deleted")
+	}
+	if _, err := os.Stat(keep); err != nil {
+		t.Fatalf("the folder out of the sessions folder is gone: %v", err)
+	}
+}

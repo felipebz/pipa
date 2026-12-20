@@ -21,15 +21,17 @@ func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 	if !ok || !filepath.IsAbs(sessionFile) {
 		return nil, fmt.Errorf("not a session file: %s", sessionFile)
 	}
-	if _, ok := ProfileOf(sessionFile); !ok {
+	prof, ok := ProfileOf(sessionFile)
+	if !ok {
 		return nil, fmt.Errorf("not in the sessions of any omp profile: %s", sessionFile)
 	}
 	// An id names a file directly inside dir: no separators, no "." or "..".
 	if id == "" || id[0] == '.' || !filepath.IsLocal(id) || strings.ContainsAny(id, `/\:`) {
 		return nil, fmt.Errorf("invalid subagent id: %q", id)
 	}
+	// Against the sessions folder, not dir: dir may be a link out of it.
 	file := filepath.Join(dir, id+".jsonl")
-	if err := checkInside(dir, file); err != nil {
+	if err := checkInside(filepath.Join(prof.AgentDir, "sessions"), file); err != nil {
 		return nil, err
 	}
 	f, err := os.Open(file)
@@ -58,7 +60,8 @@ func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 }
 
 // checkInside fails when file, after resolving symlinks, is not inside dir.
-// A file that does not exist yet passes when its name is inside dir.
+// A file that does not exist yet passes when the folder it would be in,
+// resolved as far as it exists, is inside dir.
 func checkInside(dir, file string) error {
 	realDir, err := filepath.EvalSymlinks(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -67,15 +70,32 @@ func checkInside(dir, file string) error {
 	if err != nil {
 		return err
 	}
-	realFile, err := filepath.EvalSymlinks(file)
-	if errors.Is(err, os.ErrNotExist) {
-		realFile = filepath.Join(realDir, filepath.Base(file))
-	} else if err != nil {
+	realFile, err := resolveExisting(file)
+	if err != nil {
 		return err
 	}
 	rel, err := filepath.Rel(realDir, realFile)
 	if err != nil || !filepath.IsLocal(rel) {
-		return fmt.Errorf("subagent transcript outside the session folder: %s", file)
+		return fmt.Errorf("outside the sessions folder: %s", file)
 	}
 	return nil
+}
+
+// resolveExisting resolves the symlinks of path's longest part that exists,
+// and puts the rest back on: a link among the folders of a file not created
+// yet is followed too.
+func resolveExisting(path string) (string, error) {
+	rest := ""
+	for {
+		real, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			return filepath.Join(real, rest), nil
+		}
+		parent := filepath.Dir(path)
+		if !errors.Is(err, os.ErrNotExist) || parent == path {
+			return "", err
+		}
+		rest = filepath.Join(filepath.Base(path), rest)
+		path = parent
+	}
 }
