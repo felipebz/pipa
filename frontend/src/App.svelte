@@ -42,6 +42,7 @@
   import BranchTree from './components/BranchTree.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
+  import McpDialog from './components/McpDialog.svelte'
   import Kite from './components/Kite.svelte'
   import Settings from './components/Settings.svelte'
   import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
@@ -517,6 +518,7 @@
             <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '')} />
           {/key}
           <Dialogs tab={active} />
+          {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}
           {#if active.restarting}
             <div class="restarting" role="status">
               <span class="line">

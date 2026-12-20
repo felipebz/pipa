@@ -300,11 +300,13 @@ test('after "/name ", a command\'s subcommands are listed with their usage; Tab 
   await settle()
   expect(omp.prompts).toEqual(['/mcp reload'])
 
-  // Only offered, the subcommands do not hold back the command alone.
+  // Only offered, the subcommands do not hold back the command alone: /mcp alone opens the servers screen, which reads the list.
   type(ta, '/mcp ')
   key(ta, 'Enter')
   await settle()
-  expect(omp.prompts.at(-1)).toBe('/mcp')
+  expect(tab.mcp.open).toBe(true)
+  expect(omp.prompts.at(-1)).toBe('/mcp list')
+  expect(omp.prompts).not.toContain('/mcp')
 })
 
 test('a command\'s input hint shows where its argument goes while the argument is empty', async () => {

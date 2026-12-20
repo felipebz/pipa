@@ -170,7 +170,26 @@
   {/if}
   {#if !headOut.has('tree')}{@render chip(actions.tree)}{/if}
   {#if !headOut.has('newSession')}{@render chip(actions.newSession)}{/if}
-  {#if headOut.size}
+  {#if (!headOut.has('tree') || !headOut.has('newSession')) && (!headOut.has('btw') || !headOut.has('changes') || !headOut.has('subagents'))}<span class="sep" aria-hidden="true"></span>{/if}
+  <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
+  {#if !headOut.has('btw')}{@render chip(actions.btw)}{/if}
+  {#if !headOut.has('changes')}{@render chip(actions.changes)}{/if}
+  {#if !headOut.has('subagents')}{@render chip(actions.subagents)}{/if}
+  {#key tab.id}
+    <ApprovalMenu {tab} {onProfileChanged} />
+  {/key}
+  {#if !headOut.has('bell')}
+    <button
+      class="chip"
+      aria-pressed={prefs.notify.enabled}
+      aria-label={t('notify.toggle')}
+      title={t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}
+      onclick={toggleNotify}
+    >
+      <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
+    </button>
+  {/if}
+  {#if headOut.size || tab.mcp.available()}
     <div class="pop">
       <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
       {#if headMore}
@@ -193,27 +212,12 @@
               {@render item(actions[id])}
             {/if}
           {/each}
+          {#if tab.mcp.available()}
+            <button class="item" role="menuitem" title={t('mcp.hint')} onclick={() => ((headMore = false), tab.mcp.show())}>{t('mcp.title')}</button>
+          {/if}
         </div>
       {/if}
     </div>
-  {/if}
-  <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
-  {#if !headOut.has('btw')}{@render chip(actions.btw)}{/if}
-  {#if !headOut.has('changes')}{@render chip(actions.changes)}{/if}
-  {#if !headOut.has('subagents')}{@render chip(actions.subagents)}{/if}
-  {#key tab.id}
-    <ApprovalMenu {tab} {onProfileChanged} />
-  {/key}
-  {#if !headOut.has('bell')}
-    <button
-      class="chip"
-      aria-pressed={prefs.notify.enabled}
-      aria-label={t('notify.toggle')}
-      title={t(prefs.notify.enabled ? 'notify.turnOff' : 'notify.turnOn')}
-      onclick={toggleNotify}
-    >
-      <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
-    </button>
   {/if}
 </header>
 
@@ -240,6 +244,13 @@
   }
   .pop {
     position: relative;
+  }
+  /* between the actions and the panels: quieter than a button, shorter than one */
+  .sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border);
+    margin: 0 2px;
   }
   .backdrop {
     position: fixed;

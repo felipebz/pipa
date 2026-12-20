@@ -14,6 +14,7 @@ import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
 import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
+import { McpState } from './mcp.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { ApprovalModeState } from './approvalMode.svelte'
@@ -67,7 +68,7 @@ export interface TabView {
  * Why omp starts again on the tab's session once nothing runs: a login or
  * logout changed its profile's credentials, or omp was updated to version.
  */
-export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string }
+export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string } | { kind: 'mcp' }
 
 export interface UiRequest {
   id: string
@@ -204,6 +205,8 @@ export class TabState {
   context: ContextState
   /** the account's usage: /usage, its saved resets and its limit */
   usage: UsageState
+  /** the MCP servers: /mcp list and the commands behind the screen that manages them */
+  mcp: McpState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
@@ -268,6 +271,13 @@ export class TabState {
       closed: () => this.blocked,
       commands: () => this.commands,
       limit: () => this.state?.usageLimit,
+    })
+    this.mcp = new McpState({
+      outputs: this.outputs,
+      closed: () => this.blocked || !!this.dormant,
+      commands: () => this.commands,
+      reload: () => (this.reloadWanted = { kind: 'mcp' }),
+      reloading: () => this.reloadWanted?.kind === 'mcp',
     })
     this.subagents = new Subagents({
       id,
@@ -402,7 +412,7 @@ export class TabState {
       await svc.ReloadTab(this.id)
     } catch (e) {
       this.reloading = null
-      this.toast('error', t(reason?.kind === 'update' ? 'update.reloadFailed' : 'accounts.reloadFailed', { error: errorText(e) }))
+      this.toast('error', t(reason?.kind === 'update' ? 'update.reloadFailed' : reason?.kind === 'mcp' ? 'mcp.reloadFailed' : 'accounts.reloadFailed', { error: errorText(e) }))
     }
   }
 
@@ -1081,6 +1091,7 @@ export class TabState {
     const reload = this.reloading
     this.reloading = null
     this.restarting = null
+    this.mcp.started()
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
     this.lostReply = false
@@ -1094,6 +1105,7 @@ export class TabState {
     if (!asked || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
     else if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
     else if (reload?.kind === 'update') addNote(this.transcript, 'info', t('update.tabReloaded', { version: reload.version }))
+    else if (reload?.kind === 'mcp') addNote(this.transcript, 'info', t('mcp.tabReloaded'))
     else addNote(this.transcript, 'info', t('accounts.tabReloaded'))
     // A tab started over before its first message loses nothing: no need to say so.
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))

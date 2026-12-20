@@ -361,6 +361,15 @@
       if (btw[1]?.trim()) void tab.askBtw(btw[1])
       return
     }
+    // "/mcp" alone opens the servers screen, which runs omp's /mcp commands itself; with an argument it goes to omp.
+    if (/^\/mcp$/.test(typed) && !images.length && !files.length && tab.mcp.available()) {
+      history.unshift({ text, chips })
+      histPos = -1
+      parked = null
+      setDraft('')
+      tab.mcp.show()
+      return
+    }
     if (images.length && !tab.draft.imagesAllowed) {
       tab.toast('error', t('composer.imagesUnsupported'))
       return
