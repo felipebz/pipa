@@ -50,13 +50,20 @@
   import Icon from './components/Icon.svelte'
   import ConversationHeader from './components/ConversationHeader.svelte'
   import { layer, layerOpen, openModal } from './lib/layers'
+  import { noModel } from './lib/noModel'
+  import { loginTerm } from './lib/loginTerm.svelte'
+  import LoginDialog from './components/LoginDialog.svelte'
 
   const workspace = new Workspace({
     onAttention: (tab, e) => void attend(tab, e),
     leaveChooser: () => (chooser = null),
     report: (error) => {
       globalError = error
-      if (error && active) active.toast('error', error)
+      if (!error || !active) return
+      // omp has no model to start with: its words stay, and a way out beside them.
+      const profile = workspace.failedOpen?.profile
+      if (noModel(error) && profile !== undefined) active.toast('error', error, undefined, { label: t('noModel.login'), run: () => logIn(profile) })
+      else active.toast('error', error)
     },
     untouched,
     knownTitle: (file) => {
@@ -66,6 +73,8 @@
     refreshLists: () => void lists.refresh(),
   })
   const lists = new Lists()
+  /** the login dialog for a profile with no model; once it ends well, what failed for want of one starts again */
+  const logIn = (profile: string) => loginTerm.start(profile, () => workspace.retryNoModel(profile))
   /** a folder waiting for its profile to be picked */
   let picking = $state<{ folder: string; initial: string } | null>(null)
   /** a folder just opened, showing its conversations before anything starts */
@@ -505,6 +514,7 @@
       {#if workspace.wakeFailed[active.id]}
         <div class="closed wake">
           <span class="selectable">{t('restore.failed', { error: workspace.wakeFailed[active.id] })}</span>
+          {#if noModel(workspace.wakeFailed[active.id])}<button class="btn primary" onclick={() => logIn(active.dormant?.profile ?? '')}>{t('noModel.login')}</button>{/if}
           <button class="btn" onclick={() => workspace.retryWake(active)}>{t('app.reopen')}</button>
         </div>
       {/if}
@@ -576,6 +586,7 @@
         recent={lists.recent}
         home={info.home ?? ''}
         error={globalError}
+        onLogin={noModel(globalError) && workspace.failedOpen ? () => logIn(workspace.failedOpen!.profile) : null}
         omp={info.ompError ? { path: info.ompPath ?? '', from: info.ompFrom ?? '', error: info.ompError } : null}
         onOpenFolder={openFolder}
         onOpenProject={(r) => chooseIn(r.dir, r.profile)}
@@ -585,6 +596,7 @@
       />
     {/if}
     <Toasts tab={toastTab} onUpdateDetails={showUpdateDetails} />
+    {#if loginTerm.open}<LoginDialog />{/if}
     {#if picking}
       <ProfilePicker
         folder={picking.folder}

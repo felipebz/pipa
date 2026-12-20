@@ -12,6 +12,7 @@
     recent,
     home,
     error,
+    onLogin,
     omp,
     onOpenFolder,
     onOpenProject,
@@ -22,6 +23,8 @@
     recent: Recent[]
     home: string
     error: string
+    /** omp has no model to start with: logs in to an account, then opens what failed again; null when that is not the error */
+    onLogin: (() => void) | null
     /** omp did not answer: the executable tried, where it came from, the system's error */
     omp: { path: string; from: string; error: string } | null
     onOpenFolder: () => void
@@ -61,6 +64,7 @@
       </section>
     {/if}
     {#if error}<p class="err">{error}</p>{/if}
+    {#if onLogin}<button class="btn primary" onclick={onLogin}>{t('noModel.login')}</button>{/if}
     <button class="btn big" class:primary={!omp} onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
     {#if recent.length}
       <div class="section">{t('welcome.recent')}</div>

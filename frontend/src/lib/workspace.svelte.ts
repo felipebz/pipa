@@ -2,6 +2,7 @@ import { untrack } from 'svelte'
 import { errorText, svc, type DroppedTab, type TabInfo } from './bridge'
 import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
+import { noModel } from './noModel'
 import { TabState, reloadFreeTabs } from './tab.svelte'
 import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
@@ -50,6 +51,8 @@ export class Workspace {
   private endOpen = () => {}
   /** why a reopened tab failed to start, by tab id: it waits for a retry */
   wakeFailed = $state<Record<string, string>>({})
+  /** the open that failed for want of a model to start omp with: it runs again once an account is logged in */
+  failedOpen = $state<{ cwd: string; file: string; profile: string; approval: string } | null>(null)
   /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
   private closedTabs: ClosedTab[] = []
   private reopened = 0
@@ -178,6 +181,23 @@ export class Workspace {
     this.wakeFailed = rest
   }
 
+  /**
+   * An account of this profile is logged in: what failed for want of a model
+   * starts again, the reopened tabs that did not wake and the open that did not
+   * make a tab.
+   */
+  retryNoModel(profile: string) {
+    for (const tab of this.tabs) {
+      if (tab.dormant && tab.dormant.profile === profile && noModel(this.wakeFailed[tab.id] ?? '')) this.retryWake(tab)
+    }
+    const f = this.failedOpen
+    if (f && f.profile === profile) {
+      this.failedOpen = null
+      this.d.report('')
+      void this.open(f.cwd, f.file, f.profile, f.approval)
+    }
+  }
+
   /** approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's) */
   async open(cwd: string, sessionFile = '', profile = '', approval = '') {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
@@ -202,8 +222,11 @@ export class Workspace {
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
       if (replace && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
+      this.failedOpen = null
     } catch (e) {
-      this.d.report(errorText(e))
+      const error = errorText(e)
+      this.failedOpen = noModel(error) ? { cwd, file: sessionFile, profile, approval } : null
+      this.d.report(error)
     } finally {
       this.endOpening()
       this.d.refreshLists()

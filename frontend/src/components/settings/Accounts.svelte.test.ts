@@ -10,7 +10,10 @@ const go = vi.hoisted(() => {
   let login: { resolve: () => void; reject: (e: Error) => void } | null = null
   const state = {
     alpha: [] as { credentialId: number; label: string; detail: string; type: string; active: boolean }[],
+    /** omp ends before it is ready, with nothing to start a model with */
+    noModel: false,
   }
+  let loginExit: (run: number, code: number) => void = () => {}
   const svc = {
     Profiles: async () => [
       { name: '', agentDir: '/home/u/.omp/agent' },
@@ -18,6 +21,7 @@ const go = vi.hoisted(() => {
     ],
     LoginProviders: async (profile: string) => {
       calls.push(['LoginProviders', profile])
+      if (state.noModel) throw new Error('omp failed to start: exit status 1\nNo default model selected. Use /login, set an API key environment variable.')
       return [
         { id: 'alpha', name: 'Alpha', available: true, authenticated: state.alpha.length > 0 },
         { id: 'gamma', name: 'Gamma', available: false, authenticated: false },
@@ -40,12 +44,17 @@ const go = vi.hoisted(() => {
       login = null
     },
     OpenURL: async (url: string) => void calls.push(['OpenURL', url]),
+    StartLogin: async (profile: string) => (calls.push(['StartLogin', profile]), 5),
+    StopLogin: async () => void calls.push(['StopLogin']),
+    SendLoginInput: async () => {},
   }
   return {
     calls,
     svc,
     state,
     emit: (req: unknown) => ui?.(req),
+    exitLogin: (run: number, code: number) => loginExit(run, code),
+    onLoginExit: (fn: (run: number, code: number) => void) => ((loginExit = fn), () => {}),
     onAccountsUi: (fn: (req: unknown) => void) => ((ui = fn), () => (ui = null)),
     finish: (error?: string) => {
       if (error) login?.reject(new Error(error))
@@ -57,10 +66,11 @@ const go = vi.hoisted(() => {
     },
   }
 })
-vi.mock('../../lib/bridge', () => ({ svc: go.svc, errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)), onAccountsUi: go.onAccountsUi }))
+vi.mock('../../lib/bridge', () => ({ svc: go.svc, errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)), onAccountsUi: go.onAccountsUi, onLoginOutput: () => () => {}, onLoginExit: go.onLoginExit }))
 
 import Settings from '../Settings.svelte'
 import { accounts } from '../../lib/accounts.svelte'
+import { loginTerm } from '../../lib/loginTerm.svelte'
 import { setLocale } from '../../lib/i18n.svelte'
 
 let cmp: Record<string, unknown> | null = null
@@ -70,6 +80,7 @@ let offChanged = () => {}
 beforeEach(async () => {
   go.calls.length = 0
   go.state.alpha = []
+  go.state.noModel = false
   changed = []
   setLocale('en')
   offChanged = accounts.onCredentialsChanged((p) => changed.push(p))
@@ -195,4 +206,24 @@ test('another profile lists its own providers; closing the dialog ends the proce
   unmount(cmp!)
   cmp = null
   expect(go.calls.at(-1)).toEqual(['CloseAccounts'])
+})
+
+test('with no model to start omp with, the section shows its words and a login that reads the providers again once it ended well', async () => {
+  go.state.noModel = true
+  accounts.open('work')
+  await settle()
+  expect(document.querySelector('.notice.error')?.textContent).toContain('No default model selected. Use /login, set an API key environment variable.')
+  expect(document.querySelector('.provider')).toBeNull()
+  button(document.body, 'Log in to an account').click()
+  await settle()
+  expect(go.calls.at(-1)).toEqual(['StartLogin', 'work'])
+  expect(loginTerm.open).toBe(true)
+
+  go.state.noModel = false
+  go.calls.length = 0
+  go.exitLogin(5, 0)
+  await settle()
+  expect(loginTerm.open).toBe(false)
+  expect(go.calls).toContainEqual(['LoginProviders', 'work'])
+  expect(provider('Alpha')).toBeDefined()
 })

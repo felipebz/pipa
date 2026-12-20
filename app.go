@@ -84,6 +84,8 @@ type OmpService struct {
 	overlay string
 	// accountsRun logs profiles in and out of providers (accounts.go).
 	accountsRun accountsRun
+	// loginTerm is the login dialog's `omp login` (loginterm.go).
+	loginTerm loginTerm
 	// updates checks for and installs omp's updates (update.go).
 	updates ompUpdates
 }

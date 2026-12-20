@@ -3,6 +3,8 @@
   import { t } from '../../lib/i18n.svelte'
   import { accounts } from '../../lib/accounts.svelte'
   import { svc } from '../../lib/bridge'
+  import { noModel } from '../../lib/noModel'
+  import { loginTerm } from '../../lib/loginTerm.svelte'
   import { copyError } from '../../lib/clipboard'
   import type { Profile } from '../../lib/profiles'
   import type { SectionProps } from './sections'
@@ -93,6 +95,9 @@
 
 {#if accounts.error}
   <p class="notice error">{accounts.error}</p>
+  {#if noModel(accounts.error)}
+    <button class="btn primary" onclick={() => loginTerm.start(accounts.profile, () => accounts.open(accounts.profile))}>{t('noModel.login')}</button>
+  {/if}
 {:else if accounts.loading && accounts.providers.length === 0}
   <p class="faint">{t('accounts.loading')}</p>
 {:else}

@@ -15,7 +15,7 @@ const go = vi.hoisted(() => {
   /** the commands sent to omp, and the replies to some */
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {} }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
   return { overrides, svc, states, sent, replies, emit, searchers }
@@ -34,6 +34,14 @@ vi.mock('./lib/bridge', () => {
       return () => {}
     },
     onClosed: off,
+    onLoginOutput: (fn: (run: number, text: string) => void) => {
+      go.emit.loginOutput = fn
+      return () => {}
+    },
+    onLoginExit: (fn: (run: number, code: number) => void) => {
+      go.emit.loginExit = fn
+      return () => {}
+    },
     onRestarting: off,
     onRestarted: off,
     onCloseRequested: (fn: () => void) => {
@@ -150,6 +158,77 @@ test('the saved tabs come back in order; only the one on show starts its omp', a
   ;(document.querySelectorAll('.side .item')[2] as HTMLElement).click()
   await settle()
   expect(started).toHaveLength(2)
+})
+
+const NO_MODEL = new Error('omp failed to start: exit status 1\nNo default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model.')
+const button = (root: Element | Document, text: string) => [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === text) as HTMLButtonElement | undefined
+
+test('a reopened tab whose omp has no model says so, logs in in the login dialog, and starts again once that ended well', async () => {
+  go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/w', profile: 'work', title: 'W' }], active: 0, dropped: [] })
+  go.overrides.StartupFolders = async () => []
+  const open = go.overrides.OpenTab
+  let broken = true
+  go.overrides.OpenTab = async (...args: unknown[]) => {
+    if (broken) throw NO_MODEL
+    return open(...args)
+  }
+  go.overrides.StartLogin = vi.fn(async () => 7)
+  app = mount(App, { target: document.body })
+  await settle()
+  // omp's words, whole, and the way out beside them.
+  const note = document.querySelector('.closed.wake')!
+  expect(note.textContent).toContain('No default model selected. Use /login, set an API key environment variable')
+  button(note, 'noModel.login')!.click()
+  await settle()
+  expect(go.overrides.StartLogin).toHaveBeenCalledWith('work')
+
+  go.emit.loginOutput(7, 'Select a provider:\n  1) Fake AI https://example.test/login\nNumber: ')
+  await settle()
+  const dialog = document.querySelector('dialog')!
+  expect(dialog.textContent).toContain('1) Fake AI')
+  expect(dialog.querySelector('a')?.getAttribute('href')).toBe('https://example.test/login')
+
+  // It ended badly: the dialog stays with what omp printed, and a retry.
+  go.emit.loginExit(7, 1)
+  await settle()
+  expect(document.querySelector('dialog')).not.toBeNull()
+  expect(button(document.querySelector('dialog')!, 'login.retry')).toBeDefined()
+  expect(started).toEqual([])
+
+  go.overrides.StartLogin = vi.fn(async () => 8)
+  button(document.querySelector('dialog')!, 'login.retry')!.click()
+  await settle()
+  expect(go.overrides.StartLogin).toHaveBeenCalledWith('work')
+  broken = false
+  go.emit.loginExit(8, 0)
+  await settle()
+  expect(document.querySelector('dialog')).toBeNull()
+  // The tab that failed starts again, with its profile.
+  expect(started).toEqual([['/w', '', 'work', '']])
+})
+
+test('an open with no model to start omp with offers the login in the welcome, and opens again once it ended well', async () => {
+  go.overrides.RestoreTabs = async () => null
+  go.overrides.StartupFolders = async () => ['/cli']
+  go.overrides.FolderProfile = async () => ''
+  const open = go.overrides.OpenTab
+  let broken = true
+  go.overrides.OpenTab = async (...args: unknown[]) => {
+    if (broken) throw NO_MODEL
+    return open(...args)
+  }
+  go.overrides.StartLogin = vi.fn(async () => 20)
+  app = mount(App, { target: document.body })
+  await settle()
+  expect(document.querySelector('.welcome .err')?.textContent).toContain('No default model selected')
+  button(document.querySelector('.welcome')!, 'noModel.login')!.click()
+  await settle()
+  expect(go.overrides.StartLogin).toHaveBeenCalledWith('')
+  broken = false
+  go.emit.loginExit(20, 0)
+  await settle()
+  expect(started).toEqual([['/cli', '', '', '']])
+  expect(document.querySelector('.welcome')).toBeNull()
 })
 
 test('folders on the command line open after the saved tabs, which wait', async () => {

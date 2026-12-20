@@ -36,6 +36,16 @@ export function onAccountsUi(fn: (request: Json) => void): () => void {
   return Events.On('accounts:ui', (ev: any) => fn(ev.data))
 }
 
+/** What `omp login` prints in the login dialog, in pieces, with the run it belongs to. */
+export function onLoginOutput(fn: (run: number, text: string) => void): () => void {
+  return Events.On('login:output', (ev: any) => fn(ev.data.run, ev.data.text))
+}
+
+/** The end of a login run: omp's exit status, or -1 when pipa ended it. */
+export function onLoginExit(fn: (run: number, code: number) => void): () => void {
+  return Events.On('login:exit', (ev: any) => fn(ev.data.run, ev.data.code))
+}
+
 export function onClosed(fn: (tab: string, reason: string) => void): () => void {
   return Events.On('omp:closed', (ev: any) => fn(ev.data.tab, ev.data.reason))
 }

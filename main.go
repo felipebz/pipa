@@ -19,6 +19,8 @@ func init() {
 	application.RegisterEvent[TabRestarting]("omp:restarting")
 	application.RegisterEvent[TabRestarted]("omp:restarted")
 	application.RegisterEvent[FilesDropped]("pipa:files-dropped")
+	application.RegisterEvent[LoginOutput]("login:output")
+	application.RegisterEvent[LoginExit]("login:exit")
 	application.RegisterEvent[CloseRequested]("pipa:close-requested")
 	application.RegisterEvent[TabActivated]("pipa:activate-tab")
 	application.RegisterEvent[FocusChanged]("pipa:focus")
