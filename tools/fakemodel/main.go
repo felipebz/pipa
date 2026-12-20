@@ -94,7 +94,7 @@ type reply struct {
 
 var (
 	delay   = flag.Duration("delay", 25*time.Millisecond, "pause between streamed chunks")
-	runRe   = regexp.MustCompile(`^run (\S[^\n]*)`)
+	runRe   = regexp.MustCompile(`^run (\S[^\n]*(?:\n[\s\S]*)?)`)
 	writeRe = regexp.MustCompile(`^write (\S+)`)
 	editRe  = regexp.MustCompile(`^edit (\S+)`)
 	readRe  = regexp.MustCompile(`^read (\S+)`)

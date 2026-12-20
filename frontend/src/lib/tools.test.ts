@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, toolArgs, toolSummary, withoutSelector } from './tools'
+import { editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, shellSteps, splitCommand, toolArgs, toolSummary, withoutSelector } from './tools'
 import { parseUnified } from './changes'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
@@ -281,5 +281,65 @@ describe('the line a file opens at', () => {
     const lines = parseUnified('@@ -1,2 +1,1 @@\n a\n-b\n@@ -10,1 +9,1 @@\n z\n')
     const removed = lines.findIndex((l) => l.kind === '-')
     expect(newLineAt(lines, removed)).toBe(2)
+  })
+})
+
+describe('a command that opens a heredoc', () => {
+  // omp's trace for `python3 - <<'EOF' … EOF` then `cd .. && echo done | cat`: the pipeline's range ends with its first line.
+  const script = "python3 - <<'EOF'\nprint('hi')\nx = 1\nEOF\ncd .. && echo done | cat"
+  const timed = { state: 'ok', at: 1000, end_ns: 3000 }
+  const trace = {
+    script,
+    units: [
+      { at: 0, bytes: 39, nodes: [{ k: 'and_or', lo: 0, hi: 17, state: 'ok' }, { k: 'pipeline', lo: 0, hi: 17, state: 'ok' }, { k: 'simple', lo: 0, hi: 17, ...timed }] },
+      {
+        at: 40,
+        bytes: 24,
+        nodes: [
+          { k: 'and_or', lo: 0, hi: 24, state: 'ok' },
+          { k: 'pipeline', lo: 0, hi: 5, state: 'ok' },
+          { k: 'simple', lo: 0, hi: 5, ...timed },
+          { k: 'pipeline', lo: 9, hi: 24, state: 'ok' },
+          { k: 'simple', lo: 9, hi: 18, ...timed },
+          { k: 'simple', lo: 21, hi: 24, ...timed },
+        ],
+      },
+    ],
+  }
+
+  it("shows the heredoc's body as part of its step, with the steps after it as they were", () => {
+    const steps = shellSteps(trace, false)!
+    expect(steps.map((s) => [s.text, s.joiner])).toEqual([
+      ["python3 - <<'EOF'\nprint('hi')\nx = 1\nEOF", ''],
+      ['cd ..', '&&'],
+      ['echo done | cat', ''],
+    ])
+    expect(steps[0].ms).toBeCloseTo(0.002)
+  })
+
+  it('does the same without a trace', () => {
+    expect(splitCommand(script)!.map((s) => s.text)).toEqual(["python3 - <<'EOF'\nprint('hi')\nx = 1\nEOF", 'cd ..', 'echo done | cat'])
+  })
+
+  it('counts bytes, not characters, in a body with accents', () => {
+    const s = "cat <<EOF\nação ✓\nEOF\necho ok"
+    const enc = new TextEncoder()
+    const first = enc.encode("cat <<EOF\nação ✓\nEOF").length
+    const t = {
+      script: s,
+      units: [
+        { at: 0, bytes: first, nodes: [{ k: 'and_or', lo: 0, hi: 9, state: 'ok' }, { k: 'pipeline', lo: 0, hi: 9, state: 'ok' }] },
+        { at: first + 1, bytes: 7, nodes: [{ k: 'and_or', lo: 0, hi: 7, state: 'ok' }, { k: 'pipeline', lo: 0, hi: 7, state: 'ok' }] },
+      ],
+    }
+    expect(shellSteps(t, false)!.map((x) => x.text)).toEqual(['cat <<EOF\nação ✓\nEOF', 'echo ok'])
+  })
+
+  it('takes a tab-indented closing line for <<-, a quoted tag, and leaves here-strings, unclosed heredocs and ones that share their line alone', () => {
+    const one = (script: string, hi: number) => shellSteps({ script, units: [{ at: 0, bytes: new TextEncoder().encode(script).length, nodes: [{ k: 'and_or', lo: 0, hi, state: 'ok' }, { k: 'pipeline', lo: 0, hi, state: 'ok' }] }] }, false)![0].text
+    expect(one('cat <<-"END"\n\ta\n\tEND\n', 12)).toBe('cat <<-"END"\n\ta\n\tEND')
+    expect(one('cat <<< hi\nnext', 10)).toBe('cat <<< hi')
+    expect(one('cat <<EOF\nnever closed', 9)).toBe('cat <<EOF')
+    expect(one('cat <<EOF && echo x\nbody\nEOF', 9)).toBe('cat <<EOF')
   })
 })

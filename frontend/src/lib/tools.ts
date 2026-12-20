@@ -585,6 +585,35 @@ function within(a: Ranged, b: Ranged): boolean {
 }
 
 /**
+ * How many bytes past a command are the bodies of the heredocs it opens, up to
+ * and with the last closing line, when the command ends its line: `rest` is
+ * what follows it in its unit. 0 when it opens none, goes on after its line
+ * (the bodies are then not its own to show) or never closes them.
+ */
+function heredocBytes(command: string, rest: string): number {
+  const opens = [...command.matchAll(/(?<!<)<<(?!<)(-?)\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_]\w*))/g)]
+  if (!opens.length) return 0
+  const eol = rest.indexOf('\n')
+  if (eol < 0 || rest.slice(0, eol).trim()) return 0
+  let pos = eol + 1
+  let end = 0
+  for (const m of opens) {
+    const tag = m[2] ?? m[3] ?? m[4]
+    let closed = false
+    while (pos <= rest.length && !closed) {
+      const nl = rest.indexOf('\n', pos)
+      const lineEnd = nl < 0 ? rest.length : nl
+      const line = rest.slice(pos, lineEnd).replace(/\r$/, '')
+      closed = (m[1] ? line.replace(/^\t+/, '') : line) === tag
+      if (closed) end = lineEnd
+      pos = nl < 0 ? rest.length + 1 : nl + 1
+    }
+    if (!closed) return 0
+  }
+  return new TextEncoder().encode(rest.slice(0, end)).length
+}
+
+/**
  * The commands of a bash call as omp ran them, from the execution trace in
  * its details, with how each ended and how long it took. A command is a
  * pipeline of a top-level list: `a && b; c | d` gives `a`, `b` and `c | d`;
@@ -599,7 +628,7 @@ export function shellSteps(trace: ShellTrace | undefined, running: boolean): She
   const slice = (lo: number, hi: number) => decoder.decode(bytes.subarray(lo, hi))
 
   // Byte ranges in the script, each with the nodes that ran in it.
-  const parts: { lo: number; hi: number; nodes: Ranged[] }[] = []
+  const parts: { lo: number; hi: number; end: number; nodes: Ranged[] }[] = []
   for (const u of trace?.units ?? []) {
     // A unit without an offset runs code that is not in the script (a function body, eval).
     if (typeof u.at !== 'number' || typeof u.bytes !== 'number') continue
@@ -615,16 +644,18 @@ export function shellSteps(trace: ShellTrace | undefined, running: boolean): She
     )
     const ranges = pipelines.length ? pipelines : [{ lo: 0, hi: u.bytes }]
     for (const r of ranges) {
-      parts.push({ lo: at + r.lo, hi: at + r.hi, nodes: nodes.filter((n) => r.lo <= n.lo && n.hi <= r.hi) })
+      parts.push({ lo: at + r.lo, hi: at + r.hi, end: at + u.bytes, nodes: nodes.filter((n) => r.lo <= n.lo && n.hi <= r.hi) })
     }
   }
   if (!parts.length) return null
   parts.sort((a, b) => a.lo - b.lo)
 
   return parts.map((part, i) => {
-    const between = slice(part.hi, parts[i + 1]?.lo ?? part.hi).replace(/\\\r?\n/g, ' ').trim()
+    // The trace ranges end where the command's line does: the body of a heredoc it opens comes after, in the same unit.
+    const hi = part.hi + heredocBytes(slice(part.lo, part.hi), slice(part.hi, part.end))
+    const between = slice(hi, parts[i + 1]?.lo ?? hi).replace(/\\\r?\n/g, ' ').trim()
     const step: ShellStep = {
-      text: slice(part.lo, part.hi),
+      text: slice(part.lo, hi),
       joiner: ['&&', '||', '|'].includes(between) ? between : '',
       state: unitState(part.nodes, running),
     }

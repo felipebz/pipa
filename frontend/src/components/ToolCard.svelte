@@ -49,12 +49,16 @@
   const exitCode = $derived(status === 'done' || status === 'error' ? details?.trace?.status : undefined)
   // todo: the panel above the composer shows the list; the card only says how far it got.
   const todoProgress = $derived(name === 'todo' && Array.isArray(details?.phases) ? progress(phasesFrom(details.phases)) : null)
+  // A command that spans lines (a heredoc, a loop) is one line here, its first and a mark that there is more; the steps below have it whole.
+  const firstLine = (s: string) => (s.includes('\n') ? `${s.slice(0, s.indexOf('\n')).trimEnd()} …` : s)
   const summary = $derived(
     todoProgress
       ? t('todo.updated', { done: todoProgress.done, total: todoProgress.total })
       : steps && steps.length > 1
-        ? `${steps[0].text} ${tn('tool.moreCommands', steps.length - 1)}`
-        : toolSummary(name, args, status),
+        ? `${firstLine(steps[0].text)} ${tn('tool.moreCommands', steps.length - 1)}`
+        : name === 'bash'
+          ? firstLine(toolSummary(name, args, status))
+          : toolSummary(name, args, status),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
   const found = $derived(name === 'find' && status !== 'error' ? findResult(details) : undefined)
@@ -590,6 +594,9 @@
   .step .tx {
     flex: 1;
     min-width: 0;
+    /* a command can span lines (a heredoc, a loop): its line breaks and indentation are part of it */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .step.skipped .tx,
   .step.pending .tx {
