@@ -6,7 +6,6 @@
   "draft": true,
   "force-tag-creation": true,
   "include-component-in-tag": false,
-  "last-release-sha": "002b2b7ec2f4513ef692c471a50a4d1e9b8762d1",
   "packages": {
     ".": {
       "package-name": "pipa",
