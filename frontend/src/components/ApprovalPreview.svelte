@@ -110,7 +110,6 @@
   }
   .asked {
     border-bottom: 1px solid var(--border-soft);
-    box-shadow: inset 2px 0 var(--warn);
     background: color-mix(in srgb, var(--warn) 7%, transparent);
   }
   .asked .label {

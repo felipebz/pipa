@@ -153,9 +153,9 @@
     margin: 10px 0;
     padding: 10px 12px;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--needs-you);
     border-radius: var(--radius);
-    background: var(--bg-elev);
+    /* A login waits on you: a light wash of that color, not a stripe on one side. */
+    background: color-mix(in srgb, var(--needs-you) 7%, var(--bg-elev));
   }
   .login-head {
     display: flex;

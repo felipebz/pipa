@@ -93,7 +93,6 @@
   .section.on {
     background: var(--sel-bg);
     color: var(--sel-fg);
-    box-shadow: inset 2px 0 0 var(--sel-mark);
   }
   .x {
     position: absolute;

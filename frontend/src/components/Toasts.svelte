@@ -89,17 +89,17 @@
     gap: 10px;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-left: 3px solid var(--text-faint);
     border-radius: var(--radius);
     padding: 8px 10px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
     font-size: var(--fs-sm);
   }
+  /* The level is the whole border's color, not a stripe on one side. */
   .toast.error {
-    border-left-color: var(--err);
+    border-color: var(--err);
   }
   .toast.warning {
-    border-left-color: var(--warn);
+    border-color: var(--warn);
   }
   .toast .x {
     color: var(--text-faint);

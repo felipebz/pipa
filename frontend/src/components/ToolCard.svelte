@@ -544,7 +544,7 @@
     color: var(--err) !important;
   }
   .tool.waiting > .head {
-    box-shadow: inset 2px 0 var(--warn);
+    background: color-mix(in srgb, var(--warn) 7%, transparent);
   }
   .wait {
     flex: none;

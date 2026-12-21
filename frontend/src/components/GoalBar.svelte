@@ -62,17 +62,17 @@
     margin-bottom: 8px;
     padding: 6px 8px 6px 10px;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--running);
     border-radius: var(--radius);
-    background: var(--bg-elev);
+    /* The state is a light wash of its color, not a stripe on one side. */
+    background: color-mix(in srgb, var(--running) 7%, var(--bg-elev));
     font-size: var(--fs-sm);
   }
   .goal.paused,
   .goal.budget-limited {
-    border-left-color: var(--needs-you);
+    background: color-mix(in srgb, var(--needs-you) 7%, var(--bg-elev));
   }
   .goal.complete {
-    border-left-color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 7%, var(--bg-elev));
   }
   .row {
     display: flex;

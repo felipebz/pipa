@@ -140,7 +140,6 @@
   .row.leaf {
     background: var(--sel-bg);
     color: var(--sel-fg);
-    box-shadow: inset 2px 0 var(--sel-mark);
   }
   .mark {
     position: relative;

@@ -233,7 +233,6 @@
     padding: 6px 10px;
     border-radius: var(--radius);
     background: var(--bg-elev2);
-    border-left: 2px solid var(--accent-2);
     white-space: pre-wrap;
     font-size: var(--fs-sm);
   }
@@ -252,7 +251,6 @@
     margin: 8px 0;
     padding: 8px 10px;
     border: 1px solid var(--border);
-    border-left: 2px solid var(--text-faint);
     border-radius: var(--radius);
     background: var(--bg);
   }

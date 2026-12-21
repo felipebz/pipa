@@ -88,7 +88,6 @@
   }
   .opt.on {
     background: var(--sel-bg);
-    box-shadow: inset 2px 0 var(--sel-mark);
   }
   .n {
     font: var(--fs-xs) var(--mono);

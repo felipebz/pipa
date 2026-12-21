@@ -165,14 +165,12 @@
     width: 100%;
     padding: 6px 14px 6px 12px;
     text-align: left;
-    border-left: 2px solid transparent;
   }
   .mode:hover {
     background: var(--hover-bg);
   }
   .mode.picked {
-    border-left-color: var(--sel-mark);
-    background: var(--hover-bg);
+    background: var(--sel-bg);
   }
   .mode.yolo .name {
     color: var(--warn);

@@ -311,7 +311,6 @@
     color: var(--text);
     background: var(--bg-elev2);
     border: 1px solid var(--border);
-    border-left: 2px solid var(--accent-2);
     border-radius: var(--radius);
   }
   .assignment[open] {

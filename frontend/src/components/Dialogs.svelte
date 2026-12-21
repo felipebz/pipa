@@ -785,7 +785,8 @@
   }
   .opt:focus-visible {
     outline: none;
-    box-shadow: inset 2px 0 var(--focus-ring);
+    /* the focus ring, whole: a stripe on one side is not one */
+    box-shadow: inset 0 0 0 1px var(--focus-ring);
   }
   .mark {
     color: var(--sel-mark);

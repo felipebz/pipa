@@ -511,10 +511,22 @@
   .item.active {
     --row-bg: var(--sel-bg);
     background: var(--row-bg);
-    box-shadow: inset 2px 0 var(--sel-mark);
   }
-  .item.opening {
-    box-shadow: inset 2px 0 var(--accent-2);
+  /* A short mark by the row's left edge, its own shape: it does not follow the row's rounded corners. */
+  .item.active::before,
+  .item.opening::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--sel-mark);
+  }
+  .item.opening::before {
+    background: var(--accent-2);
   }
   /* Shown over the end of the row instead of keeping room for it. */
   .actions {
