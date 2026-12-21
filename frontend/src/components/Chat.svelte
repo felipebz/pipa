@@ -12,6 +12,7 @@
   import { Pin, follow } from '../lib/pin.svelte'
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
+  import RetryNote from './RetryNote.svelte'
   import { thinkingProfile } from '../lib/thinking.svelte'
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
@@ -110,7 +111,11 @@
     {/if}
     <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagents.list} {onOpenSubagent} {tab} {onFork} />
     {#if tab.phase === 'running' && tab.busy && !visible.some((m) => m.streaming)}
-      <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
+      {#if tab.autoRetry}
+        <div class="working"><Tail /><RetryNote {tab} /></div>
+      {:else}
+        <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
+      {/if}
     {/if}
   </div>
   {#if !pin.pinned}

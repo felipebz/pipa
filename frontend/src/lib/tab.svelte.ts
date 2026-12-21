@@ -178,6 +178,8 @@ export class TabState {
   /** a reply was running when omp stopped: the restart note says it was lost */
   private lostReply = false
   activity = $state<string>('')
+  /** omp is waiting to try the request again: the attempt, when it does, and the error that made it wait */
+  autoRetry = $state<{ attempt: number; max: number; until: number; error: string } | null>(null)
   /** set by the composer to receive set_editor_text; replaces the draft */
   editorText = $state<string | null>(null)
   /** what the next message holds before it is sent: its text, images and files */
@@ -848,6 +850,15 @@ export class TabState {
     setTimeout(() => this.dismiss(t.id), level === 'error' ? 9000 : 5000)
   }
 
+  /** Stops omp from trying the request again; the turn itself goes on as it was. */
+  async stopRetry() {
+    try {
+      await call(this.id, 'abort_retry')
+    } catch (e) {
+      this.toast('error', errorText(e))
+    }
+  }
+
   dismiss(id: number) {
     this.toasts = this.toasts.filter((t) => t.id !== id)
   }
@@ -886,6 +897,7 @@ export class TabState {
         this.busy = true
         this.looping = true
         this.activity = ''
+        this.autoRetry = null
         break
       case 'turn_end':
         // omp has no event for a usage limit reached: get_state says it, read each turn.
@@ -911,6 +923,7 @@ export class TabState {
         this.busy = false
         this.looping = false
         this.activity = ''
+        this.autoRetry = null
         void this.refresh()
         void this.loadEntries()
         break
@@ -963,9 +976,19 @@ export class TabState {
         break
       case 'auto_retry_start':
         this.activity = t('tab.retrying', { attempt: frame.attempt ?? '', max: frame.maxAttempts ?? '' })
+        this.autoRetry = { attempt: Number(frame.attempt) || 0, max: Number(frame.maxAttempts) || 0, until: Date.now() + (Number(frame.delayMs) || 0), error: String(frame.errorMessage ?? '') }
         break
       case 'auto_retry_end':
         this.activity = ''
+        this.autoRetry = null
+        if (frame.success === false && frame.finalError) this.toast('error', String(frame.finalError))
+        break
+      case 'retry_fallback_applied':
+        this.toast('info', frame.reason ? t('tab.fallbackReason', { from: frame.from ?? '', to: frame.to ?? '', reason: frame.reason }) : t('tab.fallback', { from: frame.from ?? '', to: frame.to ?? '' }))
+        break
+      case 'retry_fallback_succeeded':
+        // The model that answered is the fallback: the chip reads it from the state.
+        void this.refresh()
         break
       case 'advisor_catchup_start':
         this.activity = this.advisor.catchupStart(frame.advisors)

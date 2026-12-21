@@ -1649,3 +1649,54 @@ describe('Fast mode', () => {
     expect(tab.toasts.at(-1)).toMatchObject({ level: 'error', text: 'Fast mode is not supported by this model' })
   })
 })
+
+describe('omp retrying a request', () => {
+  const toasts = (tab: TabState) => tab.toasts.map((t) => [t.level, t.text])
+
+  test('a retry says when, why and which attempt; its end clears it, and a failure with its final error is a toast', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const tab = new TabState('tab-1', '/w', {})
+    tab.handle({ type: 'auto_retry_start', attempt: 2, maxAttempts: 4, delayMs: 12000, errorMessage: '529 overloaded' })
+    expect(tab.autoRetry).toEqual({ attempt: 2, max: 4, until: Date.now() + 12000, error: '529 overloaded' })
+    expect(tab.activity).toBe('tab.retrying')
+    tab.handle({ type: 'auto_retry_end', success: false, attempt: 4, finalError: 'Overloaded: gave up' })
+    expect(tab.autoRetry).toBeNull()
+    expect(tab.activity).toBe('')
+    expect(toasts(tab)).toEqual([['error', 'Overloaded: gave up']])
+    vi.useRealTimers()
+  })
+
+  test('a retry that worked ends quietly', () => {
+    const tab = new TabState('tab-1', '/w', {})
+    tab.handle({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 1000, errorMessage: 'x' })
+    tab.handle({ type: 'auto_retry_end', success: true, attempt: 1 })
+    expect(tab.autoRetry).toBeNull()
+    expect(tab.toasts).toEqual([])
+    // A failure with nothing to say shows nothing either.
+    tab.handle({ type: 'auto_retry_end', success: false, attempt: 1 })
+    expect(tab.toasts).toEqual([])
+  })
+
+  test('Stop retrying sends abort_retry and nothing else: not the turn\'s abort', async () => {
+    const tab = new TabState('tab-1', '/w', {})
+    await tab.stopRetry()
+    const sent = vi.mocked(call).mock.calls.map((c) => c[1])
+    expect(sent).toEqual(['abort_retry'])
+  })
+
+  test('a fallback is told with where from and to, and its reason when omp gives one; the one that answered reads the state again', async () => {
+    const tab = new TabState('tab-1', '/w', {})
+    tab.handle({ type: 'retry_fallback_applied', from: 'a/one', to: 'b/two', role: 'default' })
+    tab.handle({ type: 'retry_fallback_applied', from: 'b/two', to: 'c/three', role: 'default', reason: 'rate limited' })
+    expect(toasts(tab)).toEqual([
+      ['info', 'tab.fallback'],
+      ['info', 'tab.fallbackReason'],
+    ])
+    vi.mocked(call).mockClear()
+    tab.handle({ type: 'retry_fallback_succeeded', model: 'c/three', role: 'default' })
+    await Promise.resolve()
+    expect(vi.mocked(call).mock.calls.map((c) => c[1])).toContain('get_state')
+    expect(tab.toasts).toHaveLength(2)
+  })
+})
