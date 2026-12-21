@@ -3,7 +3,7 @@
   import type { TabView } from '../lib/tab.svelte'
   import type { Msg } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
-  import { findMatches, fold, foldedText, rangesIn, type Match } from '../lib/search'
+  import { closedCard, findMatches, fold, foldedText, rangesIn, scrollWithin, shown, type Match } from '../lib/search'
   import { t } from '../lib/i18n.svelte'
   import { openModal } from '../lib/layers'
 
@@ -107,8 +107,20 @@
   function close() {
     open = false
     lazy.revealed = null
+    release()
     layer?.remove()
     layer = undefined
+  }
+
+  // Cards the search opened to show a match; each closes when the search goes elsewhere.
+  const opened = new Set<HTMLElement>()
+  const tell = (card: HTMLElement, on: boolean) => card.dispatchEvent(new CustomEvent('pipa-search', { detail: on }))
+  function release(keep?: HTMLElement | null) {
+    for (const card of opened) {
+      if (card === keep) continue
+      tell(card, false)
+      opened.delete(card)
+    }
   }
 
   const element = (key: string) => root?.querySelector<HTMLElement>(`.msg[data-key="${CSS.escape(key)}"]`) ?? null
@@ -202,12 +214,25 @@
     // around it settle their sizes as they come on screen: bring it into
     // view, then center the match itself, until it stays put.
     const q = fold(query.trim())
-    for (let tries = 0; tries < 6 && current === i; tries++) {
+    for (let tries = 0; tries < 8 && current === i; tries++) {
       const ranges = rangesIn(el, q)
-      const range = ranges[m.index] ?? ranges.at(-1)
+      const range = ranges[m.index]
+      // A match in a closed command: the card opens to show it. Without a place for it at all,
+      // the commands of the reply open, in case the count differs from what the page holds.
+      const hidden = closedCard(range) ?? (range ? null : [...el.querySelectorAll<HTMLElement>('.tool')].find((c) => c.querySelector('.full') && !opened.has(c)) ?? null)
+      if (hidden && !opened.has(hidden)) {
+        release(hidden)
+        opened.add(hidden)
+        tell(hidden, true)
+        await tick()
+        continue
+      }
+      release(range?.startContainer.parentElement?.closest<HTMLElement>('.tool'))
+      // A block around it that scrolls (a long command) shows the match first.
+      if (range && scrollWithin(range)) await frame()
       const box = range?.getBoundingClientRect()
       const view = root.getBoundingClientRect()
-      if (!box || box.height === 0) el.scrollIntoView({ block: 'center' })
+      if (!box || box.height === 0 || !shown(range)) el.scrollIntoView({ block: 'center' })
       else {
         const off = box.top - view.top - root.clientHeight / 2 + box.height / 2
         if (Math.abs(off) < 2) break
@@ -243,8 +268,17 @@
       for (const el of root.querySelectorAll<HTMLElement>('.msg')) {
         if (el.querySelector(':scope > .far')) continue
         const ranges = rangesIn(el, q)
-        const mine = m && el.dataset.key === m.key ? (ranges[m.index] ?? ranges.at(-1)) : undefined
+        const mine = m && el.dataset.key === m.key ? ranges[m.index] : undefined
+        // The match on show with no place to mark (cut off by the page, or out of sight): its card, or its reply, is outlined.
+        if (m && el.dataset.key === m.key && !shown(mine)) {
+          const b = (mine?.startContainer.parentElement?.closest('.tool') ?? el).getBoundingClientRect()
+          const box = document.createElement('div')
+          box.className = 'search-box current whole'
+          box.style.cssText = `top:${b.top - origin.top}px;left:${b.left - origin.left}px;width:${b.width}px;height:${b.height}px`
+          boxes.append(box)
+        }
         for (const r of ranges) {
+          if (!shown(r)) continue
           for (const b of r.getClientRects()) {
             const box = document.createElement('div')
             box.className = r === mine ? 'search-box current' : 'search-box'
@@ -260,6 +294,7 @@
   // Leaving (another tab shows) takes the marks away; the bar's state stays in memory.
   $effect(() => () => {
     lazy.revealed = null
+    release()
     layer?.remove()
   })
 </script>

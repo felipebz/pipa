@@ -28,15 +28,15 @@ async function card(command: string) {
 
 test('the header says a command that spans lines in its first, with a mark that there is more', async () => {
   await card("python3 - <<'EOF'\nprint('hi')\nEOF\necho done")
-  expect(document.querySelector('.sum')?.textContent).toBe("python3 - <<'EOF' … tool.moreCommands(1)")
+  expect(document.querySelector('.sum .vis')?.textContent).toBe("python3 - <<'EOF' … tool.moreCommands(1)")
 })
 
 test('a single command of several lines gets the same, and one of a line is as it was', async () => {
   await card("cat <<EOF\nbody\nEOF")
-  expect(document.querySelector('.sum')?.textContent).toBe('cat <<EOF …')
+  expect(document.querySelector('.sum .vis')?.textContent).toBe('cat <<EOF …')
   document.body.innerHTML = ''
   await card('ls -la')
-  expect(document.querySelector('.sum')?.textContent).toBe('ls -la')
+  expect(document.querySelector('.sum .vis')?.textContent).toBe('ls -la')
 })
 
 async function editCard(input: string) {

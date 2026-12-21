@@ -145,7 +145,7 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
 
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .uactions, .meta, .tool .body, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .thinking, .typing'
+  '.code-head, .uactions, .meta, .tool .sum .vis, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .thinking, .typing'
 
 /**
  * A text node's data folded as fold does, with where each folded character
@@ -183,7 +183,12 @@ function foldNode(data: string, leadingSpace: boolean): { text: string; map: num
  */
 export function rangesIn(el: Element, query: string): Range[] {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    // A tool's body is searched only where it holds the command (.searchable); its output and cards are not.
+    acceptNode: (n) => {
+      const p = n.parentElement
+      if (!p || p.closest(SKIP) || (p.closest('.tool .body') && !p.closest('.searchable'))) return NodeFilter.FILTER_REJECT
+      return NodeFilter.FILTER_ACCEPT
+    },
   })
   const nodes: Text[] = []
   const starts: number[] = []
@@ -216,4 +221,52 @@ export function rangesIn(el: Element, query: string): Range[] {
     r.setEnd(node, Math.min(offset + 1, node.data.length))
     return r
   })
+}
+
+/** The elements around a match, inside its message, that cut off what sticks out of them (an ellipsis, a scrolling code block). */
+function clips(r: Range): HTMLElement[] {
+  const out: HTMLElement[] = []
+  for (let el = r.startContainer.parentElement; el && !el.matches('.msg'); el = el.parentElement) {
+    const s = getComputedStyle(el)
+    if (s.overflowX !== 'visible' || s.overflowY !== 'visible') out.push(el)
+  }
+  return out
+}
+
+/** A match the page cuts off (the end of a long line, under an ellipsis, past the end of a scrolling block): it is there but not to be seen. */
+export function clipped(r: Range): boolean {
+  const boxes = [...r.getClientRects()]
+  return clips(r).some((el) => {
+    const c = el.getBoundingClientRect()
+    return boxes.some((b) => b.right > c.right + 1 || b.left < c.left - 1 || b.bottom > c.bottom + 1 || b.top < c.top - 1)
+  })
+}
+
+/** Scrolls the blocks around a match (a command taller than its box) to show it in the middle; whether any moved. */
+export function scrollWithin(r: Range): boolean {
+  const b = r.getBoundingClientRect()
+  let moved = false
+  for (const el of clips(r)) {
+    const s = getComputedStyle(el)
+    const c = el.getBoundingClientRect()
+    if (/auto|scroll/.test(s.overflowY) && (b.top < c.top || b.bottom > c.bottom)) {
+      el.scrollTop += b.top - c.top - el.clientHeight / 2 + b.height / 2
+      moved = true
+    }
+    if (/auto|scroll/.test(s.overflowX) && (b.left < c.left || b.right > c.right)) {
+      el.scrollLeft += b.left - c.left - el.clientWidth / 2 + b.width / 2
+      moved = true
+    }
+  }
+  return moved
+}
+
+/** Whether a match has a place on the page to be marked at. */
+export function shown(r: Range | undefined): boolean {
+  return !!r && !clipped(r) && [...r.getClientRects()].some((b) => b.width > 0)
+}
+
+/** The card a match is in that keeps it out of sight (a closed command), which opening shows. */
+export function closedCard(r: Range | undefined): HTMLElement | null {
+  return r?.startContainer.parentElement?.closest('.full')?.closest<HTMLElement>('.tool') ?? null
 }

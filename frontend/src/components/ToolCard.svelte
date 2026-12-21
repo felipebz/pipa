@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import { getContext, untrack } from 'svelte'
+  import { getContext, onMount, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
   import { diffStats, editPaths, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
@@ -142,10 +142,18 @@
   const waits = getContext<ApprovalWaits | undefined>(approvalWaits)
   // The ask tool waits on the question the dialog shows.
   const waiting = $derived(!!callId && (!!waits?.has(callId) || (name === 'ask' && status === 'running' && !!waits?.asking())))
-  const open = $derived(manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error')))
+  // Search opens the card a match is hidden in (a command's later lines, the end of a long one) and closes it as it goes on.
+  let revealed = $state(false)
+  let card = $state<HTMLElement>()
+  onMount(() => {
+    const on = (e: Event) => (revealed = (e as CustomEvent<boolean>).detail)
+    card?.addEventListener('pipa-search', on)
+    return () => card?.removeEventListener('pipa-search', on)
+  })
+  const open = $derived(revealed || (manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))))
 </script>
 
-<div class="tool" class:error={status === 'error'} class:waiting>
+<div class="tool" class:error={status === 'error'} class:waiting bind:this={card}>
   <div class="head" role="button" tabindex="0" aria-expanded={open} onclick={toggle} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toggle())}>
     <span class="st">
       {#if waiting}
@@ -181,6 +189,9 @@
           }}>{summary}</button
         >
       </span>
+    {:else if name === 'bash'}
+      <!-- Search reads the whole command, which the card does not always show (its steps leave out a cd, a line's end): from a copy that is not shown, or, once it opens the card for a match, from the command in the body. -->
+      <span class="sum mono ellipsis"><span class="vis">{summary}</span>{#if !revealed}<span class="full" hidden>{args.command ?? ''}</span>{/if}</span>
     {:else}
       <span class="sum mono ellipsis">{summary}</span>
     {/if}
@@ -242,7 +253,7 @@
         <pre class="out mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
         {#if status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if name === 'bash'}
-        {#if steps}
+        {#if steps && !revealed}
           <div class="steps mono">
             {#each steps as s, i (i)}
               <div class="step {s.state}">
@@ -255,7 +266,7 @@
             {/each}
           </div>
         {:else}
-          <pre class="out mono cmd"><code class="hljs">{@html highlight(args.command ?? '', 'bash')}</code></pre>
+          <pre class="out mono cmd"><code class="hljs searchable">{@html highlight(args.command ?? '', 'bash')}</code></pre>
         {/if}
         {#if output || exitCode != null}
           <div class="out-head mono">
