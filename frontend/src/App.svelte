@@ -53,6 +53,7 @@
   import { noModel } from './lib/noModel'
   import { loginTerm } from './lib/loginTerm.svelte'
   import LoginDialog from './components/LoginDialog.svelte'
+  import SessionMenu from './components/SessionMenu.svelte'
 
   const workspace = new Workspace({
     onAttention: (tab, e) => void attend(tab, e),
@@ -597,6 +598,7 @@
     {/if}
     <Toasts tab={toastTab} onUpdateDetails={showUpdateDetails} />
     {#if loginTerm.open}<LoginDialog />{/if}
+    <SessionMenu />
     {#if picking}
       <ProfilePicker
         folder={picking.folder}

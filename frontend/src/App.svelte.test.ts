@@ -83,6 +83,7 @@ vi.mock('./lib/images', async (original) => ({
 
 import App from './App.svelte'
 import { ompUpdates } from './lib/ompUpdate.svelte'
+import { sessionMenu } from './lib/sessionMenu.svelte'
 import { frames } from './lib/__fixtures__/recordings'
 
 const IDLE_UPDATES = { disabled: false, running: '', target: '', last: null }
@@ -249,6 +250,38 @@ test('Space on a conversation of the sidebar, as Enter, opens it; a key in a con
   await settle()
   expect(typed.defaultPrevented).toBe(false)
   expect(started).toHaveLength(2)
+})
+
+test('a right click on a conversation of the sidebar offers the export of its file; on one open in a tab, too', async () => {
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.StartupFolders = async () => []
+  go.overrides.ExportSession = vi.fn(async () => '')
+  app = mount(App, { target: document.body })
+  await settle()
+  const click = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 30, clientY: 50 })
+  // The first tab was saved with its session and has not started.
+  ;(document.querySelectorAll('.side .item')[0] as HTMLElement).dispatchEvent(click)
+  await settle()
+  expect(click.defaultPrevented).toBe(true)
+  ;(document.querySelector('[role="menuitem"]') as HTMLButtonElement).click()
+  await settle()
+  expect(go.overrides.ExportSession).toHaveBeenCalledWith('/s/a.jsonl')
+  sessionMenu.hide()
+  // A field inside the row (the rename's) keeps the system's menu for copy and paste.
+  const row = document.querySelectorAll('.side .item')[0] as HTMLElement
+  const field = document.createElement('input')
+  row.append(field)
+  const inField = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+  field.dispatchEvent(inField)
+  await settle()
+  expect(inField.defaultPrevented).toBe(false)
+  expect(document.querySelector('[role="menu"]')).toBeNull()
+  // The second has no session yet: nothing to export, the system's menu stays.
+  const none = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+  ;(document.querySelectorAll('.side .item')[1] as HTMLElement).dispatchEvent(none)
+  await settle()
+  expect(none.defaultPrevented).toBe(false)
+  expect(document.querySelector('[role="menu"]')).toBeNull()
 })
 
 test('folders on the command line open after the saved tabs, which wait', async () => {

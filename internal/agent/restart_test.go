@@ -55,6 +55,8 @@ func fakeOmp(plan, dir string) int {
 			return fakeUpdate(dir, os.Args[1:])
 		case "login":
 			return fakeLogin(dir)
+		case "--export":
+			return fakeExport(dir, os.Args[2:])
 		}
 	}
 	modes := strings.Split(plan, ",")

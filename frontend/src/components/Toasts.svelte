@@ -4,6 +4,7 @@
   import { t } from '../lib/i18n.svelte'
   import { svc } from '../lib/bridge'
   import { ompUpdates, type UpdateNotice } from '../lib/ompUpdate.svelte'
+  import { appToasts } from '../lib/appToasts.svelte'
   import Kite from './Kite.svelte'
 
   let {
@@ -30,7 +31,7 @@
   }
 </script>
 
-{#if ompUpdates.notice || tab?.toasts.length}
+{#if ompUpdates.notice || appToasts.list.length || tab?.toasts.length}
   <div class="toasts">
     {#if ompUpdates.notice}
       {@const n = ompUpdates.notice}
@@ -42,6 +43,15 @@
         {#if n.kind !== 'updating'}<button class="x" onclick={() => ompUpdates.dismiss()} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>{/if}
       </div>
     {/if}
+    {#each appToasts.list as toast (toast.id)}
+      <div class="toast {toast.level}" role="status">
+        <span class="selectable">{toast.text}</span>
+        {#each toast.actions as a (a.label)}
+          <button class="btn" onclick={() => (a.run(), appToasts.dismiss(toast.id))}>{a.label}</button>
+        {/each}
+        <button class="x" onclick={() => appToasts.dismiss(toast.id)} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>
+      </div>
+    {/each}
     {#each tab?.toasts ?? [] as toast (toast.id)}
       <div class="toast {toast.level}">
         <span class="selectable">{toast.text}</span>

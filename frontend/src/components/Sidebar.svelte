@@ -14,6 +14,7 @@
   import { showProfiles, type Profile } from '../lib/profiles'
   import { progress } from '../lib/todos'
   import Icon from './Icon.svelte'
+  import { sessionMenu } from '../lib/sessionMenu.svelte'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
 
@@ -200,7 +201,7 @@
     <div class="section">{tr('sidebar.open')}</div>
     <div class="group">
       {#each tabs as t (t.id)}
-        <div class="item" class:active={t.id === active} role="button" tabindex="0" onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
+        <div class="item" class:active={t.id === active} role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, t.state?.sessionFile ?? t.dormant?.session)} onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
           <StatusDot state={t.phase} />
           <div class="txt">
             <div class="head-row">
@@ -279,6 +280,7 @@
         class:opening={!!opening && samePath(opening, s.file)}
         role="button"
         tabindex="0"
+        oncontextmenu={(e) => sessionMenu.show(e, s.file)}
         onclick={() => editing !== s.file && confirming !== s.file && busy !== s.file && onOpenSession(s)}
         onkeydown={(e) => sessionKeys(e, s)}
         title={[shortPath(s.cwd, home), s.model, bytes(s.size)].filter(Boolean).join('\n')}
@@ -370,7 +372,7 @@
         {@const s = r.session}
         {@const hits = r.hits ?? []}
         <div class="result">
-          <div class="item" role="button" tabindex="0" onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => pressed(e) && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
+          <div class="item" role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => pressed(e) && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
             <div class="txt">
               <div class="head-row">
                 <span class="ellipsis">{s.title || s.preview}</span>

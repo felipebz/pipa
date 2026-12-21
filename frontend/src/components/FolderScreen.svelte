@@ -6,6 +6,7 @@
   import { snippet } from '../lib/search'
   import { MessageSearch, PAGE, matchesFilter } from '../lib/sessionSearch.svelte'
   import type { SearchHit, SessionSummary } from '../lib/bridge'
+  import { sessionMenu } from '../lib/sessionMenu.svelte'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
 
@@ -117,7 +118,7 @@
             {t('search.showMore', { n: saved.length - limit })}
           </button>
         {:else if x.kind === 'hit'}
-          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
+          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, x.s.file)} onclick={() => choose(x)}>
             <span class="txt">
               <span class="title ellipsis">{x.s.title || x.s.preview}</span>
               <span class="sub faint ellipsis hit"
@@ -128,7 +129,7 @@
           </button>
         {:else}
           {@const s = x.s}
-          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
+          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => choose(x)}>
             <span class="txt">
               <span class="title ellipsis">{s.title || s.preview}</span>
               <span class="sub faint ellipsis">
