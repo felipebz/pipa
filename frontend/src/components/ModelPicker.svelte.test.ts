@@ -40,16 +40,10 @@ test('with many roles the model keeps its own line; two roles show and "+N roles
   // The model and its provider are a line of their own, whole.
   expect(row.querySelector('.line .prov')?.textContent).toBe('anthropic/claude-opus-4-1-20250805-with-a-long-id')
   expect(row.querySelector('.line .prov')?.closest('.line')?.querySelector('.role')).toBeNull()
-  // The default role first, then one more; the rest behind "+3 roles".
-  expect([...row.querySelectorAll('.role')].map((r) => r.textContent)).toEqual(['default', 'slow'])
-  const more = row.querySelector<HTMLButtonElement>('.more')!
-  expect(more.textContent).toBe('models.moreRoles 3')
-  more.click()
-  flushSync()
+  // Every role shows, the default first.
   expect(row.querySelectorAll('.role')).toHaveLength(5)
+  expect(row.querySelector('.role')?.textContent).toBe('default')
   expect(row.querySelector('.more')).toBeNull()
-  // Opening the roles does not pick the model.
-  expect(tab.command).not.toHaveBeenCalled()
 })
 
 async function picker(state: Record<string, unknown>) {

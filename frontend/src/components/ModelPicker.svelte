@@ -25,8 +25,6 @@
   let loading = $state(true)
   let input: HTMLInputElement
   let seq = 0
-  /** the row whose roles all show, after its "+N roles" */
-  let expanded = $state<string | null>(null)
 
   /** The roles a row holds: the one it is listed for and the default first, the rest after. */
   function rolesOf(row: any): { role: string; label?: string }[] {
@@ -115,8 +113,6 @@
     {/if}
     {#each rows as row, i (row.provider + '/' + row.id + (row.role ?? ''))}
       {@const roles = rolesOf(row)}
-      {@const key = row.provider + '/' + row.id + (row.role ?? '')}
-      {@const shown = expanded === key ? roles : roles.slice(0, 2)}
       {#if recent > 0 && i === recent}<div class="sep"></div>{/if}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => pick(row)}>
@@ -129,16 +125,7 @@
           </div>
           {#if roles.length || row.overContext}
             <div class="line roles">
-              {#each shown as r (r.role)}<span class="role">{r.label || r.role}</span>{/each}
-              {#if roles.length > shown.length}
-                <button
-                  class="more faint"
-                  onclick={(e) => {
-                    e.stopPropagation()
-                    expanded = key
-                  }}>{tn('models.moreRoles', roles.length - shown.length)}</button
-                >
-              {/if}
+              {#each roles as r (r.role)}<span class="role">{r.label || r.role}</span>{/each}
               {#if row.overContext}<span class="warn">{t('models.overContext')}</span>{/if}
             </div>
           {/if}
@@ -393,15 +380,6 @@
   }
   .roles {
     gap: 4px;
-  }
-  .more {
-    font-size: var(--fs-xs);
-    padding: 1px 4px;
-    border-radius: var(--radius);
-  }
-  .more:hover {
-    color: var(--text);
-    background: var(--hover-bg);
   }
   .role {
     font-size: var(--fs-xs);

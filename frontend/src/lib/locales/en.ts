@@ -256,8 +256,6 @@ const en = {
   'modes.goalSet': 'Set…',
   'modes.planDescription': 'The agent only reads and writes a plan, then asks you to approve it',
   'modes.goalDescription': 'The agent works on its own toward an objective, turn after turn',
-  'models.moreRoles.one': '+{n} role',
-  'models.moreRoles.other': '+{n} roles',
   'models.noProvider': 'No provider is logged in.',
   'models.logIn': 'Log in to a provider…',
 

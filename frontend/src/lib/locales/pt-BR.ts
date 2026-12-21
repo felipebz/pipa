@@ -246,8 +246,6 @@ const ptBR: Record<Key, string> = {
   'modes.goalSet': 'Definir…',
   'modes.planDescription': 'O agente só lê e escreve um plano, depois pede sua aprovação',
   'modes.goalDescription': 'O agente trabalha sozinho rumo a um objetivo, turno após turno',
-  'models.moreRoles.one': '+{n} papel',
-  'models.moreRoles.other': '+{n} papéis',
   'models.noProvider': 'Nenhum provedor conectado.',
   'models.logIn': 'Entrar em um provedor…',
 
