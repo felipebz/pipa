@@ -31,7 +31,7 @@ afterEach(() => {
 
 test('with many roles the model keeps its own line; two roles show and "+N roles" opens the rest', async () => {
   const advisor = { overview: { supported: false, enabled: false, advisors: [] }, loadCost: vi.fn() }
-  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false }, advisor } as unknown as TabState
+  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false }, slow: { enabled: false, supported: false, scope: '' }, advisor } as unknown as TabState
   app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
   await tick()
   await new Promise((r) => setTimeout(r, 0))
@@ -55,10 +55,11 @@ test('with many roles the model keeps its own line; two roles show and "+N roles
 async function picker(state: Record<string, unknown>) {
   const tab = new TabState('tab-1', '/work', state)
   const setFast = vi.spyOn(tab, 'setFastMode').mockResolvedValue()
+  const setSlow = vi.spyOn(tab, 'setSlowMode').mockResolvedValue()
   app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
   await tick()
   flushSync()
-  return { tab, setFast }
+  return { tab, setFast, setSlow }
 }
 const fastRow = () => document.querySelector<HTMLLabelElement>('.picker .fast')
 const fastSwitch = () => fastRow()?.querySelector<HTMLInputElement>('input[role="switch"]')
@@ -193,4 +194,44 @@ test('the pick for the advisor stays open when omp refuses, and "back" returns t
   flushSync()
   expect(document.querySelector('.pick-head')).toBeNull()
   expect(advisorRow()).not.toBeNull()
+})
+
+const slowRow = () => document.querySelector<HTMLLabelElement>('.picker .band.slow')
+const slowSwitch = () => slowRow()?.querySelector<HTMLInputElement>('input[role="switch"]')
+
+test('Slow shows just under Fast where the model takes it, and while it is on; not otherwise', async () => {
+  await picker({ fastModeSupported: true, slowModeSupported: true, slowModeEnabled: false })
+  expect(fastRow()!.nextElementSibling).toBe(slowRow())
+  expect(slowRow()?.textContent).toContain('models.slow')
+  expect(slowSwitch()?.checked).toBe(false)
+  unmount(app!)
+  await picker({ slowModeSupported: false, slowModeEnabled: true })
+  expect(slowSwitch()?.checked).toBe(true)
+  unmount(app!)
+  await picker({ slowModeSupported: false, slowModeEnabled: false })
+  expect(slowRow()).toBeNull()
+  unmount(app!)
+  // An omp from before the fields says nothing: no line.
+  await picker({})
+  expect(slowRow()).toBeNull()
+})
+
+test('the hint says what Slow is for the model, and a global one that it applies to every conversation', async () => {
+  await picker({ slowModeSupported: true, slowModeScope: 'session' })
+  expect(slowRow()?.textContent).toContain('models.slowHintFlex')
+  expect(slowRow()?.textContent).not.toContain('models.slowGlobal')
+  unmount(app!)
+  await picker({ slowModeSupported: true, slowModeScope: 'global' })
+  expect(slowRow()?.textContent).toContain('models.slowHintLowPriority')
+  expect(slowRow()?.textContent).toContain('models.slowGlobal')
+})
+
+test('the Slow switch asks omp to turn it on or off', async () => {
+  const { setSlow } = await picker({ slowModeSupported: true, slowModeEnabled: false })
+  slowSwitch()!.click()
+  expect(setSlow).toHaveBeenLastCalledWith(true)
+  unmount(app!)
+  const off = await picker({ slowModeSupported: true, slowModeEnabled: true })
+  slowSwitch()!.click()
+  expect(off.setSlow).toHaveBeenLastCalledWith(false)
 })

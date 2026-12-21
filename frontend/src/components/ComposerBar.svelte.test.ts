@@ -194,6 +194,25 @@ describe('the model chip', () => {
   })
 })
 
+describe('the Slow mark on the model chip', () => {
+  const model = { id: 'opus', name: 'Claude Opus', provider: 'anthropic' }
+  const mark = () => document.querySelector('.pop.model .chip .slow')
+  test('shows a quiet mark while Slow is on, with what it means, beside the Fast one', () => {
+    show({ model, slowModeSupported: true, slowModeEnabled: true, fastModeActive: true })
+    expect(mark()?.getAttribute('title')).toBe('composer.slowActive')
+    expect(mark()?.getAttribute('aria-label')).toBe('composer.slowActive')
+    expect(document.querySelector('.pop.model .chip .fast')).not.toBeNull()
+  })
+  test('nothing while it is off, or on an omp that does not say', () => {
+    for (const state of [{ slowModeSupported: true, slowModeEnabled: false }, {}]) {
+      show({ model, ...state })
+      expect(mark()).toBeNull()
+      unmount(app!)
+      app = null
+    }
+  })
+})
+
 describe('the advisor mark on the model chip', () => {
   const mark = () => document.querySelector<HTMLElement>('.chip .advisor')
   const RUNNING = { name: 'default', status: 'running', model: { provider: 'fake', id: 'fake-model' } }

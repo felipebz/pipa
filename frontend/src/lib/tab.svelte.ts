@@ -1208,6 +1208,21 @@ export class TabState {
   }
 
   /**
+   * omp's Slow mode (/slow), from get_state: on for the active model, whether
+   * the model takes it, and where it lives: "global" (a setting every session
+   * shares) or "session"; "" when omp does not say.
+   */
+  get slow(): { enabled: boolean; supported: boolean; scope: 'session' | 'global' | '' } {
+    const s = this.state ?? {}
+    return { enabled: s.slowModeEnabled === true, supported: s.slowModeSupported === true, scope: s.slowModeScope === 'global' || s.slowModeScope === 'session' ? s.slowModeScope : '' }
+  }
+
+  /** Turns Slow on or off; a refusal shows omp's error. The state is read again, which is how both switches show what omp did. */
+  async setSlowMode(enabled: boolean) {
+    await this.command('set_slow_mode', { enabled })
+  }
+
+  /**
    * omp stopped and attempt n of a restart is coming. Its dialogs and the
    * reply in progress die with it; so do the extensions' widgets and title,
    * which they set again in the new one.

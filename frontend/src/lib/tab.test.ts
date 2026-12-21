@@ -1650,6 +1650,26 @@ describe('Fast mode', () => {
   })
 })
 
+describe('Slow mode', () => {
+  test('reads get_state, with where it lives; an omp without the fields says no support', () => {
+    expect(new TabState('t', '/w', { slowModeSupported: true, slowModeEnabled: true, slowModeScope: 'global' }).slow).toEqual({ enabled: true, supported: true, scope: 'global' })
+    expect(new TabState('t', '/w', { slowModeSupported: true, slowModeScope: 'elsewhere' }).slow).toEqual({ enabled: false, supported: true, scope: '' })
+    expect(new TabState('t', '/w', {}).slow).toEqual({ enabled: false, supported: false, scope: '' })
+  })
+
+  test('set_slow_mode is sent as asked and the state is read again, for Fast and Slow to show what omp did; a refusal shows omp\'s words', async () => {
+    const tab = new TabState('t', '/w', {})
+    vi.mocked(call).mockResolvedValueOnce({})
+    vi.mocked(call).mockResolvedValueOnce({ slowModeSupported: true, slowModeEnabled: true, fastModeEnabled: false })
+    await tab.setSlowMode(true)
+    expect(vi.mocked(call).mock.calls.slice(0, 2).map((c) => [c[1], c[2]])).toEqual([['set_slow_mode', { enabled: true }], ['get_state', undefined]])
+    await vi.waitFor(() => expect(tab.slow.enabled).toBe(true))
+    vi.mocked(call).mockRejectedValueOnce(new Error('Slow mode cannot be combined with Fast mode'))
+    await tab.setSlowMode(false)
+    expect(tab.toasts.at(-1)).toMatchObject({ level: 'error', text: 'Slow mode cannot be combined with Fast mode' })
+  })
+})
+
 describe('omp retrying a request', () => {
   const toasts = (tab: TabState) => tab.toasts.map((t) => [t.level, t.text])
 

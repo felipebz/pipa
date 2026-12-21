@@ -103,7 +103,7 @@
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
     <button class="chip" onclick={() => (tab.modelPickerOpen = !tab.modelPickerOpen)} title={t('composer.modelHint')}>
-      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if advisor.enabled}{@const label = advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active')}<span class="advisor" class:trouble={advisorTrouble(advisor)} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
+      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}{@const label = advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active')}<span class="advisor" class:trouble={advisorTrouble(advisor)} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
     </button>
     {#if tab.modelPickerOpen}<ModelPicker {tab} onClose={() => (tab.modelPickerOpen = false)} />{/if}
   </div>
@@ -313,6 +313,13 @@
   .fast {
     font-size: var(--fs-xs);
     color: var(--warn);
+  }
+  /* Slow in effect: an hourglass by the model's name (the reasoning effort has its own glyph in omp's terminal), nothing while off. */
+  .slow {
+    display: inline-flex;
+    margin-left: 6px;
+    vertical-align: -1px;
+    color: var(--text-dim);
   }
   /* The advisor on: a mark by the model's name, nothing while off. */
   .advisor {

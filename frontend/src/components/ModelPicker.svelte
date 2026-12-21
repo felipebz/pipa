@@ -156,6 +156,16 @@
       <input type="checkbox" role="switch" checked={tab.fast.enabled} onchange={(e) => void tab.setFastMode((e.currentTarget as HTMLInputElement).checked)} />
     </label>
   {/if}
+  {#if target === 'chat' && (tab.slow.supported || tab.slow.enabled)}
+    <!-- Slow is omp's too: a flex tier (this session) or a low priority on a subscription (every session). -->
+    <label class="band slow">
+      <span class="txt">
+        <span class="nm">{t('models.slow')}</span>
+        <span class="faint small">{t(tab.slow.scope === 'global' ? 'models.slowHintLowPriority' : 'models.slowHintFlex')}{tab.slow.scope === 'global' ? ` ${t('models.slowGlobal')}` : ''}</span>
+      </span>
+      <input type="checkbox" role="switch" checked={tab.slow.enabled} onchange={(e) => void tab.setSlowMode((e.currentTarget as HTMLInputElement).checked)} />
+    </label>
+  {/if}
   {#if target === 'chat' && advisor.supported}
     <!-- The advisor is omp's too: on or off by /advisor, then each advisor with its model and how it stands. -->
     <div class="advisor">
