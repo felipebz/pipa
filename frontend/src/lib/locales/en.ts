@@ -87,6 +87,7 @@ const en = {
   'composer.model': 'model',
   'composer.modelHint': 'Model (Alt+M)',
   'composer.thinking': 'thinking: {level}',
+  'composer.thinkingAuto': 'auto ({level})',
   'composer.thinkingDefault': 'default',
   'composer.thinkingHint': 'Thinking level',
   'composer.noLevels': 'This model has no thinking levels.',

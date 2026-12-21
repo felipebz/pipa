@@ -80,6 +80,7 @@ const ptBR: Record<Key, string> = {
   'composer.model': 'modelo',
   'composer.modelHint': 'Modelo (Alt+M)',
   'composer.thinking': 'raciocínio: {level}',
+  'composer.thinkingAuto': 'auto ({level})',
   'composer.thinkingDefault': 'padrão',
   'composer.thinkingHint': 'Nível de raciocínio',
   'composer.noLevels': 'Este modelo não tem níveis.',

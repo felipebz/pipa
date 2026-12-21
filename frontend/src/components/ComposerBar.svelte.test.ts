@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
-  t: (key: string) => key,
+  t: vi.fn((key: string, p?: Record<string, unknown>) => (key === 'composer.thinkingAuto' ? `${key}:${p?.level}` : key)),
   tn: (key: string) => key,
   has: () => false,
   i18n: { locale: 'en' },
@@ -12,6 +12,7 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => null), svc: {}, errorT
 
 import ComposerBar from './ComposerBar.svelte'
 import { TabState } from '../lib/tab.svelte'
+import { t } from '../lib/i18n.svelte'
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -243,5 +244,19 @@ describe('the advisor mark on the model chip', () => {
     tab.state = { advisorEnabled: false, advisors: [] }
     flushSync()
     expect(mark()).toBeNull()
+  })
+})
+
+describe('the thinking chip in auto mode', () => {
+  const chip = () => [...document.querySelectorAll('.pop .chip, .chip')].map((c) => c.textContent).join('|')
+  test('says the level omp chose for the turn beside auto', () => {
+    show({ configuredThinkingLevel: 'auto', thinkingLevel: 'high' })
+    expect(chip()).toContain('composer.thinking')
+    expect(chip()).toContain('composer.thinking▾')
+    expect(t).toHaveBeenCalledWith('composer.thinking', { level: 'composer.thinkingAuto:high' })
+  })
+  test('a fixed level shows as it is', () => {
+    show({ configuredThinkingLevel: 'high', thinkingLevel: 'high' })
+    expect(chip()).not.toContain('composer.thinkingAuto')
   })
 })

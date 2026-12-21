@@ -75,7 +75,9 @@
   const model = $derived(tab.state?.model)
   const cost = $derived(tab.stats?.cost)
   const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
-  const thinkingLabel = $derived(t('composer.thinking', { level: thinking ?? t('composer.thinkingDefault') }))
+  // In auto mode the level omp chose for the turn follows, as the state has it.
+  const chosen = $derived(thinking === 'auto' ? tab.state?.thinkingLevel : undefined)
+  const thinkingLabel = $derived(t('composer.thinking', { level: chosen && chosen !== 'auto' ? t('composer.thinkingAuto', { level: chosen }) : (thinking ?? t('composer.thinkingDefault')) }))
 
   // The bar's chips keep their whole labels: measured with every chip, the bar
   // goes compact when they do not fit, and again at each change of its width or labels.
