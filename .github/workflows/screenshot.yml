@@ -11,6 +11,8 @@ on:
     paths:
       - "frontend/**"
       - "tools/readme-scene/**"
+      # A screenshot pull request merged: any other one still open may now hold what main has.
+      - "docs/screenshot.png"
       - ".github/workflows/screenshot.yml"
   workflow_dispatch:
 
@@ -74,6 +76,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # main may have moved while this run went on (a screenshot pull request merged), so what counts is the
+          # screenshot main has now: when it is this one, a pull request left open for it has nothing to say.
+          if [ "$(git hash-object docs/screenshot.png)" = "$(gh api "repos/$GITHUB_REPOSITORY/contents/docs/screenshot.png?ref=main" --jq .sha)" ]; then
+            echo "main already has this screenshot."
+            for pr in $(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number'); do
+              gh pr close "$pr" --delete-branch --comment "main already has this screenshot."
+            done
+            exit 0
+          fi
           if [ -z "$(git status --porcelain -- docs/screenshot.png)" ]; then
             echo "The screenshot did not change."
             exit 0
