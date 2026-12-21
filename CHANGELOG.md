@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.2.0](https://github.com/felipebz/pipa/compare/v0.1.0...v0.2.0) (2026-12-21)
+
+
+### Features
+
+* draw the flying kite's tail as the icon's folded ribbon ([d870a8f](https://github.com/felipebz/pipa/commit/d870a8f281f6e48b014254bcb1e6eb20e1890501))
+* env, headers and OAuth client of an MCP server, written to its mcp.json ([1c83094](https://github.com/felipebz/pipa/commit/1c83094fd980051a1c67fc773a124d7791dbb9c1))
+* export a conversation as HTML from its menu in the lists ([a5c0b64](https://github.com/felipebz/pipa/commit/a5c0b6485842cd6bb22dee50b4bb308cf965eabf))
+* keep a code block's header in view while it scrolls ([91a38ab](https://github.com/felipebz/pipa/commit/91a38ab0a7a8dc9bc63a5c3534c51f5b6235b406))
+* log in to an account from the dialog when omp has no model to start with ([edb4693](https://github.com/felipebz/pipa/commit/edb4693284e1f99e5d4a84bffbc227ed56336c1f))
+* manage a tab's MCP servers over omp's /mcp commands ([b8f10b0](https://github.com/felipebz/pipa/commit/b8f10b0b7f4005da3143e8e77640dfe1326384f2))
+* model picker lists every role of a model ([46e6257](https://github.com/felipebz/pipa/commit/46e625771cc3a927beb49b244739abce7284a56b))
+* omp's advisor: switch, model, notes and review activity ([a95817f](https://github.com/felipebz/pipa/commit/a95817fc90c0aa04bd24870245a33b129539b549))
+* omp's own settings in a section of Settings, read and written through omp config ([8dc5312](https://github.com/felipebz/pipa/commit/8dc5312b838f040a76d170267d6735ac2de1908a))
+* omp's slow mode in the model picker, marked on the model chip ([f439a63](https://github.com/felipebz/pipa/commit/f439a630adec9a1c6b79d761be31f717234ae330))
+* open the model picker with Alt+M ([a58efaf](https://github.com/felipebz/pipa/commit/a58efaf088beb20443b502997b966e2b82187af0))
+* revert only the diff the panel showed, keeping the current version in the trash ([5686016](https://github.com/felipebz/pipa/commit/56860166616460772e8eb9b232ae8a5db5ff6eb9))
+* run a shell command from the composer with a ! prefix ([903f21c](https://github.com/felipebz/pipa/commit/903f21cd5943fc2db521639724b8793560e3694d))
+* send a queued follow-up now ([be89e66](https://github.com/felipebz/pipa/commit/be89e662a5c08678f6fb880aba6fab2ad5b1f02d))
+* show a server's tested tools in a folded, grouped, filterable list ([7982d4e](https://github.com/felipebz/pipa/commit/7982d4e13c3fdc06f861d113f7e0e0df88879edb))
+* show omp's automatic retry with its reason and a way to stop it ([2b66673](https://github.com/felipebz/pipa/commit/2b6667343f4250eb5bac93fc88e91e81969e13d0))
+* show the effort omp's auto mode chose on the thinking chip ([056b3d4](https://github.com/felipebz/pipa/commit/056b3d4f080e958cef79c4ce7b0f3b46581ea119))
+
+
+### Bug Fixes
+
+* answer Space on the sidebar's items and the arrow keys in the menus ([6f53cb8](https://github.com/felipebz/pipa/commit/6f53cb8dbb7d4863ee6a20e50fe40caeb9b15653))
+* **deps:** update dependency mermaid to v13 ([79fa5b7](https://github.com/felipebz/pipa/commit/79fa5b78c988210ec098b94385c2027a9252b7bd))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to 4428cb0 ([e8ce493](https://github.com/felipebz/pipa/commit/e8ce493acee23f494c89fd49a3ad6fc4c4ceae8a))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to 4428cb0 ([fc8811d](https://github.com/felipebz/pipa/commit/fc8811de1204805020354a328c4ef55ac5ef44e8))
+* drop the $ before a shell command in its card ([e923282](https://github.com/felipebz/pipa/commit/e923282b8b1c9e1b13b39907d8022cadc57a905c))
+* give the programs pipa starts the PATH of the user's login shell ([0fa54af](https://github.com/felipebz/pipa/commit/0fa54aff615d18584610de4e2bbf710ca1d9ae22))
+* keep the shortcut legible on the secondary welcome button ([50d1e89](https://github.com/felipebz/pipa/commit/50d1e890411e335da8604bb383e23734ab87d831))
+* name a tab as the conversation list does, not by what compaction left ([4c5e0f5](https://github.com/felipebz/pipa/commit/4c5e0f52c0e9f88531036eca51370a6aa77fef40))
+* name the file in the header of an edit call in hashline and patch forms ([95a7c5b](https://github.com/felipebz/pipa/commit/95a7c5b451192a7e588f0f91bfd22e06fe0aa800))
+* search shows where a match is, opening the command that hides it ([e23e5ba](https://github.com/felipebz/pipa/commit/e23e5ba9e8fec1863c8a76461f8305698fb935b3))
+* show a shell command that spans lines, heredoc body included, with its line breaks ([2395668](https://github.com/felipebz/pipa/commit/23956680c15ce49bbf4543e571277c09d8570654))
+* unblock the goal once plan mode is turned off ([2f74a7e](https://github.com/felipebz/pipa/commit/2f74a7e47170f76f38f0072ff2843994f9f69595))
+
 ## 0.1.0 (2026-12-20)
 
 
