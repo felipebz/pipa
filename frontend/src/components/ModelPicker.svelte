@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
-  import { t, tn } from '../lib/i18n.svelte'
-  import { call, errorText } from '../lib/bridge'
+  import { t } from '../lib/i18n.svelte'
+  import { call, errorText, svc } from '../lib/bridge'
   import { openSettings } from '../lib/settings.svelte'
   import { layer } from '../lib/layers'
   import { lacksModel } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
   import { money } from '../lib/format'
+  import { rowModels, selectorOf, startModel, switchRoles, type ModelRow } from '../lib/modelRoles'
+  import type { ModelRoles } from '../../bindings/github.com/felipebz/pipa/internal/agent'
+  import ModelList from './ModelList.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -18,29 +21,23 @@
 
   // What the advisors have cost, read once as the picker opens.
   onMount(() => void tab.advisor.loadCost())
-  let rows = $state<any[]>([])
+  let rows = $state.raw<ModelRow[]>([])
+  /** the rows without a search: the models that hold a role are among them */
+  let home = $state.raw<ModelRow[]>([])
   let recent = $state(0)
-  let sel = $state(0)
   let error = $state('')
   let loading = $state(true)
-  let input: HTMLInputElement
   let seq = 0
-
-  /** The roles a row holds: the one it is listed for and the default first, the rest after. */
-  function rolesOf(row: any): { role: string; label?: string }[] {
-    const rank = (r: { role: string }) => (r.role === row.role ? 0 : r.role === 'default' ? 1 : 2)
-    return [...(row.roles ?? [])].sort((a, b) => rank(a) - rank(b))
-  }
 
   async function load(q: string) {
     const mine = ++seq
     loading = true
     try {
-      const r = (await call(tab.id, 'get_model_picker', { query: q, limit: 80 })) as any
+      const r = (await call(tab.id, 'get_model_picker', { query: q, limit: 80 })) as { rows?: ModelRow[]; recent?: number } | null
       if (mine !== seq) return
       rows = r?.rows ?? []
+      if (!q) home = rows
       recent = q ? 0 : (r?.recent ?? 0)
-      sel = 0
       error = ''
     } catch (e) {
       if (mine === seq) error = errorText(e)
@@ -52,14 +49,11 @@
   $effect(() => {
     void load(query)
   })
-  $effect(() => {
-    input?.focus()
-  })
 
-  async function pick(row: any) {
+  async function pick(row: ModelRow) {
     if (target === 'advisor') {
       // Kept open on a refusal (omp's answer is a toast), to pick another.
-      if (await tab.advisor.chooseModel(`${row.provider}/${row.id}`)) onClose()
+      if (await tab.advisor.chooseModel(selectorOf(row))) onClose()
       return
     }
     const params: Record<string, any> = { provider: row.provider, modelId: row.id }
@@ -69,16 +63,46 @@
     onClose()
   }
 
-  function key(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown') {
-      sel = Math.min(sel + 1, rows.length - 1)
-      e.preventDefault()
-    } else if (e.key === 'ArrowUp') {
-      sel = Math.max(sel - 1, 0)
-      e.preventDefault()
-    } else if (e.key === 'Enter' && rows[sel]) {
-      void pick(rows[sel])
-      e.preventDefault()
+  // A pick changes this conversation alone. When its model is not the one new
+  // conversations start with, a line says which that is and offers to change it.
+  let roles = $state.raw<ModelRoles | null>(null)
+  let saving = $state(false)
+  onMount(async () => {
+    try {
+      roles = await svc.ModelRoles(tab.id, tab.profile)
+    } catch {
+      /* no line: nothing else here depends on it */
+    }
+  })
+  const here = $derived(tab.state?.model as { provider: string; id: string; name?: string } | undefined)
+  // Not before the rows are there, which have the names.
+  const start = $derived.by(() => {
+    if (!here || !roles || !home.length) return null
+    const s = startModel(roles, home)
+    return s.selector !== selectorOf(here) ? s : null
+  })
+
+  /** Writes the conversation's model as the profile's default, which keeps its own reasoning level. */
+  async function useAsDefault() {
+    if (!here || !roles) return
+    saving = true
+    try {
+      const selector = selectorOf(here)
+      // The list has its first rows only: a model past them is searched for.
+      let models = rowModels(home)
+      if (!models.some((m) => m.selector === selector)) {
+        const found = (await call(tab.id, 'get_model_picker', { query: selector, limit: 80 })) as { rows?: ModelRow[] } | null
+        models = [...models, ...rowModels(found?.rows ?? [])]
+      }
+      const model = models.find((m) => m.selector === selector) ?? { selector, name: here.name || here.id, thinking: null }
+      const { values, lost } = switchRoles(roles.profile ?? {}, ['default'], model, models)
+      await svc.SetModelRoles(tab.profile, values)
+      roles = { ...roles, profile: { ...roles.profile, ...values } }
+      tab.toast('info', t(lost.length ? 'models.defaultSetLost' : 'models.defaultSet', { model: model.name, level: lost[0]?.level ?? '' }))
+    } catch (e) {
+      tab.toast('error', errorText(e))
+    } finally {
+      saving = false
     }
   }
 </script>
@@ -92,47 +116,19 @@
       <span class="nm">{t('advisor.pickTitle')}</span>
     </div>
   {/if}
-  <input bind:this={input} bind:value={query} onkeydown={key} placeholder={target === 'advisor' ? t('advisor.pickSearch') : t('models.search')} />
-  <div class="list">
-    {#if error}
-      <div class="msg err">{error}</div>
-    {:else if !loading && rows.length === 0 && !query}
+  <ModelList {rows} bind:query {recent} {loading} {error} placeholder={target === 'advisor' ? t('advisor.pickSearch') : t('models.search')} mark={target === 'chat'} onPick={(row) => void pick(row)}>
+    {#snippet noModels()}
       <!-- No model at all: no provider is logged in. -->
-      <div class="msg">
-        <div class="faint">{t('models.noProvider')}</div>
-        <button
-          class="btn primary login"
-          onclick={() => {
-            onClose()
-            openSettings('accounts')
-          }}>{t('models.logIn')}</button
-        >
-      </div>
-    {:else if !loading && rows.length === 0}
-      <div class="msg faint">{t('models.none')}</div>
-    {/if}
-    {#each rows as row, i (row.provider + '/' + row.id + (row.role ?? ''))}
-      {@const roles = rolesOf(row)}
-      {#if recent > 0 && i === recent}<div class="sep"></div>{/if}
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => pick(row)}>
-        <span class="check">{row.current && target === 'chat' ? '●' : ''}</span>
-        <div class="txt">
-          <!-- The model has its line: the roles never push it into the ellipsis. -->
-          <div class="line">
-            <span class="nm">{row.role ? `@${row.role}` : row.name || row.id}</span>
-            <span class="prov faint mono">{row.provider}/{row.id}</span>
-          </div>
-          {#if roles.length || row.overContext}
-            <div class="line roles">
-              {#each roles as r (r.role)}<span class="role">{r.label || r.role}</span>{/each}
-              {#if row.overContext}<span class="warn">{t('models.overContext')}</span>{/if}
-            </div>
-          {/if}
-        </div>
-      </div>
-    {/each}
-  </div>
+      <div class="faint">{t('models.noProvider')}</div>
+      <button
+        class="btn primary login"
+        onclick={() => {
+          onClose()
+          openSettings('accounts')
+        }}>{t('models.logIn')}</button
+      >
+    {/snippet}
+  </ModelList>
   {#if target === 'chat' && (tab.fast.supported || tab.fast.enabled)}
     <!-- Fast is omp's: shown where the model allows it, or while on, so it can be turned off. -->
     <label class="band fast">
@@ -191,6 +187,14 @@
           {/if}
           {#if tab.advisor.cost != null}<div class="faint small">{t('advisor.cost', { cost: money(tab.advisor.cost) })}</div>{/if}
         </div>
+      {/if}
+    </div>
+  {/if}
+  {#if target === 'chat' && start}
+    <div class="start faint">
+      <span>{t(start.project ? 'models.startProject' : start.auto ? 'models.startAuto' : 'models.start', { model: start.name })}</span>
+      {#if !start.project}
+        <button class="btn" disabled={saving} onclick={() => void useAsDefault()}>{t('models.useAsDefault', { model: here?.name || here?.id || '' })}</button>
       {/if}
     </div>
   {/if}
@@ -327,80 +331,22 @@
   .pick-head .link {
     color: var(--text-dim);
   }
-  input:not([type='checkbox']) {
-    width: 100%;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    background: transparent;
-    padding: 10px 12px;
-    outline: none;
-  }
-  .list {
-    max-height: 340px;
-    overflow-y: auto;
-    padding: 4px;
-  }
-  .row {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 8px;
-    border-radius: var(--radius);
-    text-align: left;
-    cursor: pointer;
-  }
-  .row.sel {
-    background: var(--sel-bg);
-  }
-  .check {
-    width: 10px;
-    flex: none;
-    color: var(--sel-mark);
-    font-size: calc(9px * var(--ui-scale));
-    line-height: 1.6;
-  }
-  .txt {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
-    flex: 1;
-  }
-  .line {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 2px 8px;
-    min-width: 0;
-  }
-  .prov {
-    font-size: var(--fs-xs);
-    overflow-wrap: anywhere;
-  }
-  .roles {
-    gap: 4px;
-  }
-  .role {
-    font-size: var(--fs-xs);
-    padding: 1px 6px;
-    border-radius: var(--radius);
-    background: var(--hover-bg);
-    color: var(--text-dim);
-  }
   .warn {
     font-size: var(--fs-xs);
     color: var(--warn);
   }
-  .sep {
+  .start {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 14px;
     border-top: 1px solid var(--border);
-    margin: 4px 6px;
+    font-size: var(--fs-xs);
   }
-  .msg {
-    padding: 10px;
-  }
-  .err {
-    color: var(--err);
+  .start .btn {
+    flex: none;
+    font-size: var(--fs-xs);
   }
   .login {
     margin-top: 8px;

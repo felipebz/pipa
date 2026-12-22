@@ -82,7 +82,7 @@ function toggle(input: HTMLInputElement) {
 }
 
 test('the sections switch from the list', async () => {
-  expect([...document.querySelectorAll('.sections .section')].map((b) => b.textContent?.trim())).toEqual(['General', 'Editor', 'Notifications', 'Accounts', 'omp', 'About'])
+  expect([...document.querySelectorAll('.sections .section')].map((b) => b.textContent?.trim())).toEqual(['General', 'Editor', 'Notifications', 'Accounts', 'Models', 'omp', 'About'])
   expect(heading()).toBe('General')
   section('Notifications').click()
   await settle()

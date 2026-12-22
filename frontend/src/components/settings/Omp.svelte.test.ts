@@ -258,3 +258,15 @@ test('a list that cannot be read says why, in omp\'s words', async () => {
   await settle()
   expect(q('[role="alert"]').textContent).toBe('omp config list: boom')
 })
+
+test('the model roles stay editable here, with a way to their own screen', async () => {
+  go.state.list = [go.entry('modelRoles', 'record', { value: { default: 'a/b' }, hasValue: true }), go.entry('other', 'record', { value: {}, hasValue: true })]
+  const onSection = vi.fn()
+  app = mount(Omp, { target: document.body, props: { info: {}, profile: '', tabId: '', onSection } })
+  await settle()
+  const row = (id: string) => field(id).closest('.row')!
+  expect([...row('modelRoles').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['omp.edit', 'omp.editInModels'])
+  expect(row('other').textContent).not.toContain('omp.editInModels')
+  row('modelRoles').querySelector<HTMLButtonElement>('.to-models')!.click()
+  expect(onSection).toHaveBeenCalledWith('models')
+})

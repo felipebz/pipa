@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
@@ -8,7 +8,8 @@ vi.mock('../lib/i18n.svelte', () => ({
   has: () => false,
   i18n: { locale: 'en' },
 }))
-const ROWS = [
+type Row = Record<string, unknown>
+const ROWS: Row[] = [
   {
     provider: 'anthropic',
     id: 'claude-opus-4-1-20250805-with-a-long-id',
@@ -17,16 +18,27 @@ const ROWS = [
     roles: ['slow', 'plan', 'default', 'review', 'commit'].map((role) => ({ role, label: role })),
   },
 ]
-vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => ({ rows: ROWS, recent: 0 })), errorText: String }))
+const go = vi.hoisted(() => ({
+  rows: null as Record<string, unknown>[] | null,
+  svc: {
+    ModelRoles: vi.fn(async (_tab: string, _profile: string): Promise<{ profile: Record<string, unknown>; project: Record<string, unknown> }> => ({ profile: {}, project: {} })),
+    SetModelRoles: vi.fn(async (_profile: string, _roles: Record<string, string>) => {}),
+    Models: vi.fn(async (_profile: string): Promise<unknown[]> => []),
+  },
+}))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => ({ rows: go.rows ?? ROWS, recent: 0 })), svc: go.svc, errorText: String }))
 
 import ModelPicker from './ModelPicker.svelte'
 import { TabState } from '../lib/tab.svelte'
+import { call } from '../lib/bridge'
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
   if (app) unmount(app)
   app = null
   document.body.innerHTML = ''
+  go.rows = null
+  vi.clearAllMocks()
 })
 
 test('with many roles the model keeps its own line; two roles show and "+N roles" opens the rest', async () => {
@@ -228,4 +240,89 @@ test('the Slow switch asks omp to turn it on or off', async () => {
   const off = await picker({ slowModeSupported: true, slowModeEnabled: true })
   slowSwitch()!.click()
   expect(off.setSlow).toHaveBeenLastCalledWith(false)
+})
+
+// The line under it all: which model new conversations start with, when it is not this one's.
+describe('the default of new conversations', () => {
+  const five = { provider: 'a', id: 'opus-5', name: 'Opus 5', thinking: ['auto', 'low', 'high', 'max'] }
+  const six = { provider: 'a', id: 'opus-6', name: 'Opus 6', thinking: ['auto', 'low', 'high'] }
+  const line = () => document.querySelector<HTMLElement>('.picker .start')
+  async function on(model: Row, profile: Row, project: Row = {}, rows: Row[] = [{ ...five, roles: [{ role: 'default' }] }, six]) {
+    go.rows = rows
+    go.svc.ModelRoles.mockResolvedValueOnce({ profile, project })
+    const tab = new TabState('tab-1', '/work', { model }, 'work')
+    app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
+    await settled()
+    return tab
+  }
+  async function settled() {
+    for (let i = 0; i < 4; i++) {
+      await tick()
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    flushSync()
+  }
+
+  test('shows only while the conversation is on another model, whatever the level', async () => {
+    await on(six, { default: 'a/opus-5' })
+    expect(go.svc.ModelRoles).toHaveBeenCalledWith('tab-1', 'work')
+    expect(line()?.textContent).toContain('models.start')
+    expect(line()?.querySelector('button')?.textContent).toBe('models.useAsDefault')
+    unmount(app!)
+    await on(five, { default: 'a/opus-5:high' })
+    expect(line()).toBeNull()
+    unmount(app!)
+    // Not set: omp shows the one it chooses, or none; either way the conversation's can be made the default.
+    await on(five, {})
+    expect(line()).toBeNull()
+    unmount(app!)
+    await on(five, {}, {}, [five, six])
+    expect(line()?.textContent).toContain('models.startAuto')
+    line()!.querySelector('button')!.click()
+    await settled()
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-5' })
+    expect(line()).toBeNull()
+  })
+
+  test('a click makes the conversation\'s model the default of the profile, with the level the default had; the line goes', async () => {
+    const tab = await on(six, { default: 'a/opus-5:high', plan: 'a/opus-5' })
+    const command = vi.spyOn(tab, 'command')
+    line()!.querySelector('button')!.click()
+    await settled()
+    expect(go.svc.SetModelRoles.mock.calls).toEqual([['work', { default: 'a/opus-6:high' }]])
+    expect(line()).toBeNull()
+    expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['info', 'models.defaultSet']])
+    // The conversation has its model already: nothing is asked of it.
+    expect(command).not.toHaveBeenCalled()
+  })
+
+  test('a level the model lacks is dropped, and told; what omp refuses is told, and the line stays', async () => {
+    const tab = await on(six, { default: 'a/opus-5:max' })
+    go.svc.SetModelRoles.mockRejectedValueOnce(new Error('read-only'))
+    line()!.querySelector('button')!.click()
+    await settled()
+    expect(line()).not.toBeNull()
+    line()!.querySelector('button')!.click()
+    await settled()
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-6' })
+    expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([
+      ['error', 'Error: read-only'],
+      ['info', 'models.defaultSetLost'],
+    ])
+  })
+
+  test('the levels of a model past the rows of the list are searched for, "off" among them', async () => {
+    await on(six, { default: 'a/opus-5:off' }, {}, [{ ...five, thinking: ['auto', 'off', 'high'], roles: [{ role: 'default' }] }])
+    vi.mocked(call).mockImplementationOnce((async () => ({ rows: [{ ...six, thinking: ['auto', 'off', 'high'] }] })) as typeof call)
+    line()!.querySelector('button')!.click()
+    await settled()
+    expect(call).toHaveBeenLastCalledWith('tab-1', 'get_model_picker', { query: 'a/opus-6', limit: 80 })
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-6:off' })
+  })
+
+  test('the project\'s default is told, without the button: writing the profile\'s would not change it', async () => {
+    await on(six, { default: 'a/opus-6' }, { default: 'a/opus-5' })
+    expect(line()?.textContent).toContain('models.startProject')
+    expect(line()?.querySelector('button')).toBeNull()
+  })
 })

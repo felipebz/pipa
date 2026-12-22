@@ -337,18 +337,6 @@ func (s *OmpService) mcpConfigPath(id, scope string) (string, error) {
 	return tab.McpConfigPath(ctx, scope)
 }
 
-// SetAdvisorModel gives the advisor role of the tab's profile the model
-// ("provider/id"). The running omp reads its settings again on its own.
-func (s *OmpService) SetAdvisorModel(id, model string) error {
-	tab, err := s.tab(id)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return tab.SetAdvisorModel(ctx, model)
-}
-
 // SetTabApprovalMode starts omp again on the tab's session with mode as its
 // own approval mode, or with its profile's for "".
 func (s *OmpService) SetTabApprovalMode(id, mode string) error {

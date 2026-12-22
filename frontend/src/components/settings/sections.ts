@@ -7,6 +7,7 @@ import General from './General.svelte'
 import Editor from './Editor.svelte'
 import Notifications from './Notifications.svelte'
 import Accounts from './Accounts.svelte'
+import Models from './Models.svelte'
 import Omp from './Omp.svelte'
 import About from './About.svelte'
 
@@ -20,6 +21,8 @@ export interface SectionProps {
   onUsage?: (provider: { id: string; name: string }) => void
   /** the omp executable changed: the app checks it again */
   onOmpChanged?: () => void
+  /** goes to another section of the dialog */
+  onSection?: (id: string) => void
 }
 
 export interface SettingsSection {
@@ -33,6 +36,7 @@ export const SECTIONS: SettingsSection[] = [
   { id: 'editor', label: 'settings.editor', component: Editor },
   { id: 'notifications', label: 'settings.notifications', component: Notifications },
   { id: 'accounts', label: 'settings.accounts', component: Accounts },
+  { id: 'models', label: 'settings.models', component: Models },
   { id: 'omp', label: 'settings.omp', component: Omp },
   { id: 'about', label: 'settings.about', component: About },
 ]

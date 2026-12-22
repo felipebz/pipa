@@ -55,6 +55,8 @@ func fakeOmp(plan, dir string) int {
 			return fakeUpdate(dir, os.Args[1:])
 		case "login":
 			return fakeLogin(dir)
+		case "models":
+			return fakeModels(os.Args[2:])
 		case "--export":
 			return fakeExport(dir, os.Args[2:])
 		}
@@ -303,8 +305,21 @@ func fakeConfig(dir string, args []string) int {
 `, profile != "work")
 		return 0
 	}
+	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && slices.Equal(args, []string{"list", "--json", "--scope", "project"}) {
+		roles := os.Getenv("PIPA_FAKE_PROJECT_ROLES")
+		if roles == "" {
+			fmt.Println("{}")
+			return 0
+		}
+		fmt.Printf(`{"modelRoles": {"value": %s, "type": "record", "description": ""}}`+"\n", roles)
+		return 0
+	}
+	if key == "--" && len(args) >= 3 {
+		args = append([]string{args[0]}, args[2:]...)
+		key = args[1]
+	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && key == "modelRoles" {
-		return fakeRecordSetting(dir, profile, args)
+		return fakeModelRoles(dir, profile, args)
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == "hideThinkingBlock") {
 		return fakeBoolSetting(dir, profile, key, args)

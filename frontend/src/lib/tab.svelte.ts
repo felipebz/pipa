@@ -332,7 +332,7 @@ export class TabState {
       refresh: () => this.refresh(),
       toast: (level, text, url, action) => this.toast(level, text, url, action),
       openFile: (path) => svc.OpenInEditor(this.cwd, path, 0, 0),
-      setRoleModel: (model) => svc.SetAdvisorModel(id, model),
+      setRoleModel: (model) => svc.SetModelRoles(this.profile, { advisor: model }),
     })
     this.subagents = new Subagents({
       id,

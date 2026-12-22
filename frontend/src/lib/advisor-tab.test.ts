@@ -7,7 +7,7 @@ import { statusLabel } from './advisor.svelte'
 vi.mock('./bridge', () => ({
   call: vi.fn(async () => ({})),
   svc: {
-    SetAdvisorModel: vi.fn(async () => {}),
+    SetModelRoles: vi.fn(async () => {}),
     OpenInEditor: vi.fn(async () => {}),
   },
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
@@ -147,13 +147,13 @@ test('giving the role a model writes it, then turns the advisor on again so it t
   const done = tab.advisor.chooseModel('fake/fake-model')
   await answer(tab, 'Advisor enabled.')
   expect(await done).toBe(true)
-  expect(svc.SetAdvisorModel).toHaveBeenCalledWith('tab-1', 'fake/fake-model')
+  expect(svc.SetModelRoles).toHaveBeenCalledWith('', { advisor: 'fake/fake-model' })
   expect(sent()).toEqual(['/advisor on'])
   expect(tab.advisor.overview.advisors[0].status).toBe('running')
 })
 
 test('a model the config refuses: the error shows and the advisor is not touched', async () => {
-  vi.mocked(svc.SetAdvisorModel).mockRejectedValueOnce(new Error('Unknown setting'))
+  vi.mocked(svc.SetModelRoles).mockRejectedValueOnce(new Error('Unknown setting'))
   state = { advisorEnabled: true, advisors: [{ name: 'default', status: 'no_model' }] }
   const tab = tabWith()
   expect(await tab.advisor.chooseModel('a/b')).toBe(false)

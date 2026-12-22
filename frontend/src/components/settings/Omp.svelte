@@ -9,7 +9,7 @@
   import type { ConfigEntry } from '../../../bindings/github.com/felipebz/pipa/internal/agent'
   import type { SectionProps } from './sections'
 
-  let { profile, tabId = '' }: SectionProps = $props()
+  let { profile, tabId = '', onSection }: SectionProps = $props()
 
   type Scope = 'user' | 'project'
   let scope = $state<Scope>('user')
@@ -206,6 +206,8 @@
                 <span id={field} class="faint">{summary(e)}</span>
                 {#if !editing[e.id]}<button class="btn" disabled={off} onclick={() => edit(e)}>{t('omp.edit')}</button>{/if}
               </div>
+              <!-- The roles have a screen of their own; the record stays here for what that one only shows. -->
+              {#if e.id === 'modelRoles' && onSection}<button class="link faint to-models" onclick={() => onSection('models')}>{t('omp.editInModels')}</button>{/if}
             {:else}
               <input
                 id={field}
@@ -375,6 +377,11 @@
     gap: 8px;
     font-size: var(--fs-sm);
     padding-top: 2px;
+  }
+  .to-models {
+    align-self: flex-end;
+    font-size: var(--fs-xs);
+    text-decoration: underline;
   }
   .btns {
     display: flex;
