@@ -16,6 +16,7 @@ import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
 import { JobsState } from './jobs.svelte'
 import { ASYNC_RESULT } from './jobs'
+import { within } from './within'
 import { McpState } from './mcp.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
@@ -49,8 +50,8 @@ interface RemovedQueued {
 /** The panels beside a tab's conversation. */
 export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
 
-/** What closing a tab would lose: a reply in progress, running subagents, background jobs, a pending request, queued messages, an unsent draft. */
-export type CloseRisk = 'reply' | 'subagents' | 'jobs' | 'request' | 'queue' | 'draft'
+/** What closing a tab would lose: a reply in progress, running subagents, the user's shell command, background jobs, a pending request, queued messages, an unsent draft. */
+export type CloseRisk = 'reply' | 'subagents' | 'shell' | 'jobs' | 'request' | 'queue' | 'draft'
 
 /** Where the user was in a tab: restored when it shows again. */
 export interface TabView {
@@ -121,6 +122,9 @@ export interface FindRequest {
 
 /** How long a todo list stays after its last task closed (the TUI's tasks.todoClearDelay). */
 export const TODO_HIDE_MS = 60_000
+
+/** How long omp may take to cancel the user's shell command before it is ended without its answer. */
+const SHELL_WAIT_MS = 2000
 
 /**
  * Where a conversation stands: a request waits for you; omp stopped or the
@@ -209,6 +213,8 @@ export class TabState {
   private slashSent: { text: string; key: string | null }[] = []
   /** the conversation's entry for the shell command (a ! in the composer) running now */
   private shellKey = $state<string | null>(null)
+  /** omp's answer to that command, to come when it ends */
+  private shellAnswer: Promise<unknown> | null = null
   /** what the conversation list calls this session (its saved title, or its first message), and the file it was read for */
   private fileTitle = $state('')
   private fileTitleOf = ''
@@ -346,7 +352,7 @@ export class TabState {
       call,
       toast: (level, text) => this.toast(level, text),
       profile: () => this.profile,
-      locked: () => this.working || this.blocked,
+      locked: () => this.working || this.shellRunning || this.blocked,
       endJobs: () => this.jobs.endAll(),
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
@@ -409,6 +415,7 @@ export class TabState {
     const risks: CloseRisk[] = []
     if (this.busy) risks.push('reply')
     if (this.subagents.running > 0) risks.push('subagents')
+    if (this.shellRunning) risks.push('shell')
     if (this.jobs.running) risks.push('jobs')
     if (this.ui.length) risks.push('request')
     if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
@@ -450,9 +457,9 @@ export class TabState {
     return this.idle && !this.jobs.running && !this.jobs.checking
   }
 
-  /** Nothing runs or waits for an answer but, maybe, background jobs. */
+  /** Nothing runs, a shell command of the user's included, or waits for an answer but, maybe, background jobs. */
   private get idle(): boolean {
-    return !this.dormant && !this.blocked && !this.working && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+    return !this.dormant && !this.blocked && !this.working && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
   }
 
   /** omp has to start again and can now: with jobs running, only when the user was told that they end. */
@@ -1121,7 +1128,7 @@ export class TabState {
     }
   }
 
-  /** A shell command of the user's is running. */
+  /** A shell command of the user's is running: what it printed is lost if its omp ends. */
   get shellRunning(): boolean {
     return this.shellKey != null
   }
@@ -1130,8 +1137,8 @@ export class TabState {
    * Runs a shell command for the user (a ! in the composer; !! keeps its output
    * from the model). It shows at once, running, and is swapped for omp's answer
    * when the command ends. omp takes it while the agent answers and records it
-   * at the turn's end. False when it did not run: the text says why, and the
-   * draft goes back.
+   * ahead of the next message. False when it did not run: the text says why,
+   * and the draft goes back.
    */
   async runShell(command: string, excluded: boolean): Promise<boolean> {
     if (this.shellKey) {
@@ -1141,8 +1148,8 @@ export class TabState {
     const key = addShell(this.transcript, command, excluded)
     this.shellKey = key
     try {
-      const result = await call(this.id, 'bash', { command, ...(excluded ? { excludeFromContext: true } : {}) })
-      settleShell(this.transcript, key, result)
+      this.shellAnswer = call(this.id, 'bash', { command, ...(excluded ? { excludeFromContext: true } : {}) })
+      settleShell(this.transcript, key, await this.shellAnswer)
       return true
     } catch (e) {
       dropShell(this.transcript, key)
@@ -1150,6 +1157,7 @@ export class TabState {
       return false
     } finally {
       this.shellKey = null
+      this.shellAnswer = null
     }
   }
 
@@ -1160,6 +1168,16 @@ export class TabState {
     } catch (e) {
       this.toast('error', errorText(e))
     }
+  }
+
+  /**
+   * Ends the commands that would outlive the tab's omp, before it ends: the
+   * user's shell command and the background jobs. An omp that does not answer
+   * is not waited for.
+   */
+  async endCommands() {
+    const shell = this.shellAnswer
+    await Promise.all([shell && within(Promise.allSettled([call(this.id, 'abort_bash'), shell]), SHELL_WAIT_MS), this.jobs.endAll()])
   }
 
   /**

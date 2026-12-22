@@ -1096,6 +1096,82 @@ describe('closing a tab', () => {
     expect(tabCount()).toBe(1)
   })
 
+  test('a shell command of the user still running asks; once it ends, the tab closes at once', async () => {
+    const ta = await open()
+    let finish: (r: unknown) => void = () => {}
+    go.replies.bash = new Promise((r) => (finish = r))
+    type(ta, '!npm run build')
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await settle()
+    ctrlW()
+    await settle()
+    expect([...confirmBox()!.querySelectorAll('.list li')].map((l) => l.textContent)).toEqual(['closeTab.shell'])
+    ;(document.activeElement as HTMLElement).click()
+    await settle()
+    expect(closed).toEqual([])
+    expect(go.sent).not.toContain('abort_bash')
+    finish({ output: '', exitCode: 0, cancelled: false, truncated: false })
+    await settle()
+    ctrlW()
+    await settle()
+    expect(confirmBox()).toBeNull()
+    expect(closed).toEqual(['tab-1'])
+    expect(go.sent).not.toContain('abort_bash')
+  })
+
+  /** A tab with a shell command of the user running, whose omp ends it when asked, unless it hangs; and closing confirmed. */
+  async function closeOverShell(hangs: boolean, close: () => void, confirm: string) {
+    const ta = await open()
+    let finish: (r: unknown) => void = () => {}
+    go.replies.bash = new Promise((r) => (finish = r))
+    type(ta, '!npm run dev')
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await settle()
+    Object.defineProperty(go.replies, 'abort_bash', { configurable: true, enumerable: true, get: () => (hangs ? new Promise(() => {}) : (finish({ output: '', cancelled: true, truncated: false }), {})) })
+    close()
+    await settle()
+    vi.useFakeTimers()
+    ;[...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === confirm)!.click()
+  }
+
+  test('closing over a running shell command cancels it before its omp ends, which would leave its processes behind', async () => {
+    try {
+      await closeOverShell(false, ctrlW, 'close.quit')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(go.sent.filter((c) => c === 'abort_bash')).toHaveLength(1)
+      expect(closed).toEqual(['tab-1'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('an omp that does not cancel it holds neither the tab nor pipa for long', async () => {
+    try {
+      await closeOverShell(true, ctrlW, 'close.quit')
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(closed).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(closed).toEqual(['tab-1'])
+    } finally {
+      vi.useRealTimers()
+    }
+    unmount(app!)
+    app = null
+    document.body.innerHTML = ''
+    let quits = 0
+    go.overrides.Quit = async () => void quits++
+    try {
+      // The second tab of this test: its omp hangs as well.
+      await closeOverShell(true, () => go.emit.close(), 'close.discard')
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(quits).toBe(0)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(quits).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('the × in the list asks the same', async () => {
     await open()
     go.emit.frames('tab-1', [{ type: 'agent_start' }])

@@ -18,8 +18,9 @@
 
   const mode = $derived(tab.approval.mode)
   const choice = $derived(picked ?? mode)
-  // A restart now would lose the reply in progress.
-  const canRestart = $derived(!tab.working && !tab.blocked)
+  // A restart now would lose the reply in progress, or the user's shell command.
+  const canRestart = $derived(!tab.working && !tab.shellRunning && !tab.blocked)
+  const busyHint = $derived(t(tab.shellRunning && !tab.working ? 'approval.shellHint' : 'approval.busyHint'))
 
   function toggle() {
     open = !open
@@ -99,7 +100,7 @@
           <button
             class="btn primary"
             disabled={!choice || !canRestart || choice === tab.approval.info.own}
-            title={canRestart ? t('approval.thisTabHint') : t('approval.busyHint')}
+            title={canRestart ? t('approval.thisTabHint') : busyHint}
             onclick={() => choice && thisTab(choice)}>{t('approval.thisTab')}</button
           >
         </div>
@@ -111,7 +112,7 @@
         {#if tab.approval.info.own}
           <div class="extra">
             <span class="faint small">{t('approval.ownNote')}</span>
-            <button class="btn ghost" disabled={!canRestart} title={canRestart ? t('approval.resetHint') : t('approval.busyHint')} onclick={() => thisTab('')}>
+            <button class="btn ghost" disabled={!canRestart} title={canRestart ? t('approval.resetHint') : busyHint} onclick={() => thisTab('')}>
               {t('approval.reset')}
             </button>
           </div>

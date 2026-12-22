@@ -2,6 +2,7 @@ import type { CommandOutputs } from './commandOutput'
 import { modesOf } from './context'
 import { has, t } from './i18n.svelte'
 import { parseJobs, type JobsReport } from './jobs'
+import { within } from './within'
 
 /** How often /jobs is read again with the panel closed, while jobs run: omp has no event for one. */
 const FOLDED_POLL_MS = 10_000
@@ -12,13 +13,6 @@ const FRESH_MS = 2000
 /** How long omp may take to list its jobs, and to cancel them, before it is ended without its answer. */
 const LIST_WAIT_MS = 1500
 const KILL_WAIT_MS = 2000
-
-/** p, or null once ms have passed: an omp that hangs answers nothing. */
-function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
-  return Promise.race([p, late]).finally(() => clearTimeout(timer))
-}
 
 /** A job's status in words; one pipa does not know, as omp says it. */
 export function jobStatus(status: string): string {

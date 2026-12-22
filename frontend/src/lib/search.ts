@@ -47,6 +47,8 @@ const folds = new Lru<string, string>(5000)
 export function searchText(msg: Msg): string {
   // A command: what was typed, and its output as it shows, without markdown.
   if (msg.role === 'command') return [msg.command, markdownText(String(msg.content ?? ''))].filter(Boolean).join('\n')
+  // The user's shell command and what it printed, as they are.
+  if (msg.shell) return [msg.command, msg.shell.output.trimEnd()].filter(Boolean).join('\n')
   // Finished jobs: the card's lines; what they gave the agent is folded.
   if (msg.jobs) return cardJobs(msg.jobs).map((j) => t('jobs.finished', { name: j.name })).join('\n')
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
@@ -149,7 +151,7 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
 
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .uactions, .meta, .job-facts, .job .sys-body, .tool .sum .vis, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .thinking, .typing'
+  '.code-head, .uactions, .meta, .job-facts, .job .sys-body, .tool .sum .vis, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .thinking, .typing'
 
 /**
  * A text node's data folded as fold does, with where each folded character
@@ -270,7 +272,8 @@ export function shown(r: Range | undefined): boolean {
   return !!r && !clipped(r) && [...r.getClientRects()].some((b) => b.width > 0)
 }
 
-/** The card a match is in that keeps it out of sight (a closed command), which opening shows. */
+/** The card a match is in that keeps it out of sight (a closed command, a folded output), which opening shows. */
 export function closedCard(r: Range | undefined): HTMLElement | null {
-  return r?.startContainer.parentElement?.closest('.full')?.closest<HTMLElement>('.tool') ?? null
+  const at = r?.startContainer.parentElement
+  return at?.closest('.full')?.closest<HTMLElement>('.tool') ?? at?.closest('.shell-body.folded')?.closest<HTMLElement>('.shell') ?? null
 }

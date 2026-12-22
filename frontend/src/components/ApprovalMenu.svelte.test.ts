@@ -15,7 +15,7 @@ import type { JobsState } from '../lib/jobs.svelte'
 import { effectiveMode, type Approval, type ApprovalMode } from '../lib/approval'
 
 /** The tab as the menu reads it: a field it starts reading fails the check here. Its getters are plain fields the tests set. */
-type MenuTab = { -readonly [K in 'profile' | 'working' | 'blocked']: TabState[K] } & {
+type MenuTab = { -readonly [K in 'profile' | 'working' | 'shellRunning' | 'blocked']: TabState[K] } & {
   approval: Pick<ApprovalModeState, 'info' | 'mode' | 'setTab' | 'setProfile' | 'forget'>
   jobs: { running: number } & Pick<JobsState, 'check'>
 }
@@ -25,6 +25,7 @@ function fakeTab(info: Approval, working = false, profile = '') {
   const tab = $state<MenuTab>({
     profile,
     working,
+    shellRunning: false,
     blocked: false,
     approval: {
       info,
@@ -123,6 +124,18 @@ describe('approval menu', () => {
     flushSync()
     ui.click(ui.button('approval.reset'))
     await vi.waitFor(() => expect(tab.approval.setTab).toHaveBeenCalledWith(''))
+  })
+
+  test('nor one where a shell command of the user runs, and says that is why', () => {
+    const tab = fakeTab({ profile: 'yolo', own: 'write' })
+    tab.shellRunning = true
+    const ui = show(tab)
+    ui.click(ui.chip())
+    expect(ui.button('approval.reset')!.disabled).toBe(true)
+    expect(ui.button('approval.thisTab')!.title).toBe('approval.shellHint')
+    tab.shellRunning = false
+    flushSync()
+    expect(ui.button('approval.reset')!.disabled).toBe(false)
   })
 
   test('with background jobs running it says that they end before the mode changes; saying no changes nothing', async () => {

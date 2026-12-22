@@ -2,6 +2,7 @@
   // A shell command of the user's (! in the composer) and what it did, as one block:
   // the command and how it went on top, its output below. It looks like the composer
   // it was typed in, not like the agent's own commands.
+  import { onMount } from 'svelte'
   import type { ShellRun } from '../lib/transcript'
   import { t } from '../lib/i18n.svelte'
   import { duration } from '../lib/format'
@@ -44,9 +45,18 @@
   const seconds = $derived(run.running && startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0)
   /** a command that takes this long may be waiting for something it has already said */
   const SLOW_S = 3
+
+  // Search unfolds the output a match is in, and folds it again as it goes on.
+  let card = $state<HTMLElement>()
+  let revealed = $state(false)
+  onMount(() => {
+    const on = (e: Event) => (revealed = (e as CustomEvent<boolean>).detail)
+    card?.addEventListener('pipa-search', on)
+    return () => card?.removeEventListener('pipa-search', on)
+  })
 </script>
 
-<div class="shell">
+<div class="shell" bind:this={card}>
   <div class="shell-head">
     <span class="sigil mono" aria-hidden="true">!</span>
     <code class="cmd mono hljs selectable">{@html highlight(command, 'bash')}</code>
@@ -69,10 +79,10 @@
     </span>
   </div>
   {#if output}
-    <div class="shell-body" class:folded>
+    <div class="shell-body" class:folded={folded && !revealed}>
       <pre class="shell-out selectable"><FileRefText text={output} urls /></pre>
       {#if run.truncated}<div class="aside">{t('shell.truncated')}</div>{/if}
-      {#if long}<button class="link more" aria-expanded={!folded} onclick={onToggle}>{folded ? t('message.showAll') : t('message.showLess')}</button>{/if}
+      {#if long && !(folded && revealed)}<button class="link more" aria-expanded={!folded} onclick={onToggle}>{folded ? t('message.showAll') : t('message.showLess')}</button>{/if}
     </div>
   {:else if !run.running && !run.cancelled}
     <div class="shell-body aside">{t('shell.noOutput')}</div>

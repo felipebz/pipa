@@ -593,6 +593,28 @@ describe('the user\'s shell commands', () => {
     expect(run(tab)).toHaveLength(1)
   })
 
+  test('while one runs the tab says closing loses it, and omp does not start again, for its own reasons or for a new mode', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    let finish: (r: unknown) => void = () => {}
+    replayer.next = (command) => (command === 'bash' ? new Promise((r) => (finish = r)) : undefined)
+    expect(tab.closeRisks).toEqual([])
+    const pending = tab.runShell('npm run build', false)
+    expect(tab.closeRisks).toEqual(['shell'])
+    for (const wanted of [{ kind: 'credentials' }, { kind: 'update', version: '1' }, { kind: 'mcp' }, { kind: 'mcp', endJobs: true }] as const) {
+      tab.reloadWanted = wanted
+      reloadFreeTabs([tab])
+    }
+    await tab.approval.setTab('write')
+    expect(svc.ReloadTab).not.toHaveBeenCalled()
+    expect(svc.SetTabApprovalMode).not.toHaveBeenCalled()
+
+    finish({ output: '', exitCode: 0, cancelled: false, truncated: false })
+    await pending
+    expect(tab.closeRisks).toEqual([])
+    reloadFreeTabs([tab])
+    await vi.waitFor(() => expect(svc.ReloadTab).toHaveBeenCalledTimes(1))
+  })
+
   test('the saved command reads back as the live one', () => {
     const saved = fromHistory([{ role: 'bashExecution', command: 'ls', output: 'a', exitCode: 0, cancelled: false, truncated: false, excludeFromContext: true, timestamp: 1 }])
     expect(saved.messages[0]).toMatchObject({ role: 'bashExecution', command: 'ls', shell: { output: 'a', exitCode: 0, cancelled: false, truncated: false, excluded: true, running: false } })

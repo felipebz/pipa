@@ -49,6 +49,17 @@ describe('search', () => {
     expect(findMatches(msgs, 'analise')).toEqual([{ key: 'a1', index: 0 }])
     expect(findMatches(msgs, '   ')).toEqual([])
   })
+
+  test("finds the user's shell commands and what they printed, as they are", () => {
+    const shell = (output: string, running = false) => ({ output, exitCode: 0, cancelled: false, truncated: false, excluded: false, running })
+    const msgs: Msg[] = [
+      { key: 's1', role: 'bashExecution', command: 'git push', content: '', streaming: false, shell: shell('To **github**.com\n   main -> main\n') },
+      { key: 's2', role: 'bashExecution', command: 'git status', content: '', streaming: false, shell: shell('', true) },
+    ]
+    expect(searchText(msgs[0])).toBe('git push\nTo **github**.com\n   main -> main')
+    expect(findMatches(msgs, 'git').map((m) => [m.key, m.index])).toEqual([['s1', 0], ['s1', 1], ['s2', 0]])
+    expect(findMatches(msgs, 'main -> main')).toEqual([{ key: 's1', index: 0 }])
+  })
 })
 
 describe('snippet', () => {

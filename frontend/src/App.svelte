@@ -112,7 +112,7 @@
 
   async function quit() {
     closing = null
-    await Promise.all(workspace.tabs.map((t) => t.jobs.endAll()))
+    await Promise.all(workspace.tabs.map((t) => t.endCommands()))
     await workspace.save()
     void svc.Quit()
   }

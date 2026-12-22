@@ -227,7 +227,7 @@
         await tick()
         continue
       }
-      release(range?.startContainer.parentElement?.closest<HTMLElement>('.tool'))
+      release(range?.startContainer.parentElement?.closest<HTMLElement>('.tool, .shell'))
       // A block around it that scrolls (a long command) shows the match first.
       if (range && scrollWithin(range)) await frame()
       const box = range?.getBoundingClientRect()
