@@ -29,6 +29,7 @@
   import AttachmentStrip from './AttachmentStrip.svelte'
   import Suggestions from './Suggestions.svelte'
   import TodoPanel from './TodoPanel.svelte'
+  import JobsPanel from './JobsPanel.svelte'
   import GoalBar from './GoalBar.svelte'
   import ExtensionWidgets from './ExtensionWidgets.svelte'
   import ComposerBar from './ComposerBar.svelte'
@@ -588,6 +589,7 @@
 <div class="wrap">
   <GoalBar {tab} />
   <TodoPanel {tab} />
+  <JobsPanel {tab} />
   {#if !waiting && (tab.queue.steering.length || tab.queue.followUp.length)}
     <div class="queue">
       {#each tab.queue.steering as q, i (i + q)}

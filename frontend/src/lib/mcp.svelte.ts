@@ -20,8 +20,8 @@ export type McpDeps = {
   closed: () => boolean
   /** the commands omp offers */
   commands: () => Parameters<typeof modesOf>[0]
-  /** omp starts again on the session once the tab is free */
-  reload: () => void
+  /** omp starts again on the session once the tab is free; endJobs: even with background jobs running, which end */
+  reload: (endJobs: boolean) => void
   /** that restart is asked for and waits */
   reloading: () => boolean
   /** the environment and headers of a server, in the mcp.json of its scope: pipa's own, omp has no command for them */
@@ -253,10 +253,10 @@ export class McpState {
     this.changed = false
   }
 
-  /** Starts omp again on this conversation, when nothing runs, so the servers as listed are the ones it uses. */
-  applyNow() {
+  /** Starts omp again on this conversation, when nothing runs, so the servers as listed are the ones it uses; endJobs: the user agreed to end the jobs running. */
+  applyNow(endJobs = false) {
     if (!this.changed || this.d.reloading()) return
     this.open = false
-    this.d.reload()
+    this.d.reload(endJobs)
   }
 }

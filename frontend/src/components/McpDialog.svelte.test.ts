@@ -10,7 +10,7 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => ({})), svc: {
     }, errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)) }))
 vi.mock('../lib/i18n.svelte', () => ({
   t: (key: string, p?: Record<string, unknown>) => (p ? `${key}(${Object.values(p).join(',')})` : key),
-  tn: (key: string) => key,
+  tn: (key: string, n: number) => `${key} ${n}`,
   has: () => false,
   i18n: { locale: 'en' },
 }))
@@ -168,6 +168,32 @@ test('after a change the screen says it applies when omp starts again, and offer
   await settle()
   expect(tab.reloadWanted).toEqual({ kind: 'mcp' })
   expect(tab.mcp.open).toBe(false)
+})
+
+test('with background jobs running it says that they end before omp starts again; saying no leaves everything as it was', async () => {
+  const tab = await open()
+  q<HTMLInputElement>('.row input[role="switch"]')!.click()
+  await answer(tab, 'Server "files" disabled (user config).')
+  await answer(tab, LIST)
+  void tab.jobs.load()
+  await answer(tab, 'Background Jobs\nRunning: 2\n\n```text\n[a] bash (running) — 1s\n[b] bash (running) — 1s\n```')
+  const ask = () => document.querySelector('[role="alertdialog"]')
+  q<HTMLButtonElement>('.apply button')!.click()
+  await settle()
+  expect(ask()?.textContent).toContain('mcp.endJobs 2')
+  expect(tab.reloadWanted).toBeNull()
+  ask()!.querySelector<HTMLButtonElement>('[data-autofocus]')!.click()
+  await settle()
+  expect(ask()).toBeNull()
+  expect(tab.reloadWanted).toBeNull()
+  expect(tab.mcp.open).toBe(true)
+  q<HTMLButtonElement>('.apply button')!.click()
+  await settle()
+  ask()!.querySelector<HTMLButtonElement>('.danger')!.click()
+  await settle()
+  expect(tab.reloadWanted).toEqual({ kind: 'mcp', endJobs: true })
+  expect(tab.mcp.open).toBe(false)
+  tab.jobs.stop()
 })
 
 const rowInputs = (root: ParentNode = document) => [...root.querySelectorAll<HTMLInputElement>('.pair')].map((p) => [...p.querySelectorAll('input')] as HTMLInputElement[])

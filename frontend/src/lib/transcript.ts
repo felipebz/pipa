@@ -4,6 +4,7 @@
 import { registeredMentions, type ModelMention } from './modelMentions'
 import { noticeKeyword } from './magicKeywords'
 import { advisorNotes, type AdvisorNote } from './advisor'
+import { finishedJobs, type FinishedJob } from './jobs'
 import type { GoalMark } from './goal'
 import type { PlanMark } from './plan'
 
@@ -35,6 +36,8 @@ export interface Msg {
   keywords?: string[]
   /** an advisor's card: the notes it left, one line each */
   advisor?: AdvisorNote[]
+  /** the background jobs whose results this message gives the agent */
+  jobs?: FinishedJob[]
   /** a shell command of the user's (a ! in the composer): its command is `command`, what it did is here */
   shell?: ShellRun
 }
@@ -162,6 +165,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     mark: messageMark(m),
     skill: m?.role === 'custom' && m.customType === 'skill-prompt' && typeof m.details?.name === 'string' ? m.details.name : undefined,
     advisor: advisorNotes(m),
+    jobs: finishedJobs(m),
     ...(m?.role === 'bashExecution' ? { command: String(m.command ?? ''), shell: shellRun(m) } : {}),
   }
 }
@@ -210,12 +214,22 @@ function noteToolCalls(t: Transcript, m: any) {
   }
 }
 
-function applyToolResultMessage(t: Transcript, m: any) {
+/**
+ * How a call omp moved to the background goes on (its result says so, and later
+ * updates of the call); undefined for any other, and for a task, whose agents show apart.
+ */
+function backgroundStatus(result: { details?: { async?: { state?: string; type?: string } } } | undefined): ToolRun['status'] | undefined {
+  const job = result?.details?.async
+  if (!job || job.type === 'task') return undefined
+  return job.state === 'running' ? 'running' : job.state === 'completed' ? 'done' : 'error'
+}
+
+function applyToolResultMessage(t: Transcript, m: any, live = false) {
   const id = m?.toolCallId
   if (!id) return
   const run = t.tools[id] ?? { id, name: m.toolName, args: undefined, status: 'pending' as const }
   run.result = { content: m.content, details: m.details }
-  run.status = m.isError ? 'error' : 'done'
+  run.status = m.isError ? 'error' : ((live && backgroundStatus(run.result)) || 'done')
   t.tools[id] = run
 }
 
@@ -295,7 +309,7 @@ export function applyEvent(t: Transcript, ev: any, full = false): boolean {
       const key = ev.messageId ?? t.current ?? `s${++t.seq}`
       upsert(t, key, ev.message, false)
       noteToolCalls(t, ev.message)
-      if (ev.message?.role === 'toolResult') applyToolResultMessage(t, ev.message)
+      if (ev.message?.role === 'toolResult') applyToolResultMessage(t, ev.message, true)
       if (t.current === key) t.current = null
       return true
     }
@@ -314,7 +328,13 @@ export function applyEvent(t: Transcript, ev: any, full = false): boolean {
     case 'tool_execution_update': {
       const run = t.tools[ev.toolCallId]
       if (run) {
-        run.partial = ev.partialResult
+        // Past its end, a call in the background goes on: its output so far takes the place of the result.
+        const status = run.result ? backgroundStatus(ev.partialResult) : undefined
+        if (status) {
+          run.result = ev.partialResult
+          run.status = status
+          run.endedAt = status === 'running' ? undefined : Date.now()
+        } else run.partial = ev.partialResult
         if (ev.args) run.args = ev.args
       }
       return true
@@ -323,8 +343,8 @@ export function applyEvent(t: Transcript, ev: any, full = false): boolean {
       const run = t.tools[ev.toolCallId] ?? { id: ev.toolCallId, name: ev.toolName, args: undefined, status: 'running' as const }
       run.result = ev.result
       run.partial = undefined
-      run.status = ev.isError ? 'error' : 'done'
-      run.endedAt = Date.now()
+      run.status = ev.isError ? 'error' : (backgroundStatus(ev.result) ?? 'done')
+      run.endedAt = run.status === 'running' ? undefined : Date.now()
       t.tools[ev.toolCallId] = run
       return true
     }
@@ -420,12 +440,13 @@ export function insertMarks(t: Transcript, marksAfter: (m: Msg) => Mark[] | unde
   out.forEach((m, i) => (t.index[m.key] = i))
 }
 
-/** Marks messages still streaming as finished (after an abort or crash). */
-export function settle(t: Transcript) {
+/** Marks messages still streaming as finished (after an abort or crash); jobsRun: calls in the background go on. */
+export function settle(t: Transcript, jobsRun = false) {
   for (const m of t.messages) m.streaming = false
   for (const run of Object.values(t.tools)) {
     if (run.status === 'running' || run.status === 'pending') {
       if (!run.result) run.status = 'error'
+      else if (!jobsRun) run.status = 'done'
     }
   }
 }

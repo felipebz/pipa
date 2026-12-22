@@ -8,6 +8,8 @@ import { mentionText } from './modelMentions'
 import { promptText } from './prompt'
 import { markdownText } from './markdown'
 import { toolLabel, toolSummary } from './tools'
+import { cardJobs } from './jobs'
+import { t } from './i18n.svelte'
 import { Lru } from './lru'
 
 /** One character as search compares it: no case, no accent ("Ç" → "c"); any space is " ". */
@@ -45,6 +47,8 @@ const folds = new Lru<string, string>(5000)
 export function searchText(msg: Msg): string {
   // A command: what was typed, and its output as it shows, without markdown.
   if (msg.role === 'command') return [msg.command, markdownText(String(msg.content ?? ''))].filter(Boolean).join('\n')
+  // Finished jobs: the card's lines; what they gave the agent is folded.
+  if (msg.jobs) return cardJobs(msg.jobs).map((j) => t('jobs.finished', { name: j.name })).join('\n')
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
   if (msg.role === 'user') return promptText(mentionText(contentText(msg.content), msg.mentions))
   if (msg.role !== 'assistant') return contentText(msg.content)
@@ -145,7 +149,7 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
 
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .uactions, .meta, .tool .sum .vis, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .thinking, .typing'
+  '.code-head, .uactions, .meta, .job-facts, .job .sys-body, .tool .sum .vis, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .thinking, .typing'
 
 /**
  * A text node's data folded as fold does, with where each folded character

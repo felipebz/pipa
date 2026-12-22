@@ -1455,3 +1455,31 @@ describe("a conversation's own approval mode", () => {
     expect(chip.title).toContain('approval.ownHint')
   })
 })
+
+test('a tab whose jobs run on is marked in the sidebar; closed, its jobs are read no more', async () => {
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  const mark = () => document.querySelectorAll('.side .item .jobs-left')
+  const reads = () => go.sent.filter((c) => c === 'prompt {"message":"/jobs"}').length
+  vi.useFakeTimers()
+  try {
+    go.emit.frames('tab-1', [{ type: 'available_commands_update', commands: [{ name: 'jobs' }] }, { type: 'session_settled' }])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reads()).toBe(1)
+    expect(mark()).toHaveLength(0)
+    go.emit.frames('tab-1', [{ type: 'command_output', text: 'Background Jobs\nRunning: 2\n\n```text\n[sh-1] bash (running) — 1m\n  a\n[sh-2] bash (running) — 1m\n  b\n```' }])
+    await vi.advanceTimersByTimeAsync(0)
+    flushSync()
+    expect(mark()).toHaveLength(1)
+    expect(mark()[0].closest('.item')?.querySelector('.head-row .ellipsis')?.textContent).toBe('hello')
+    ;(mark()[0].closest('.item')!.querySelector('.x[title="sidebar.close"]') as HTMLElement).click()
+    await vi.advanceTimersByTimeAsync(60_000)
+    flushSync()
+    expect(mark()).toHaveLength(0)
+    expect(reads()).toBe(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})

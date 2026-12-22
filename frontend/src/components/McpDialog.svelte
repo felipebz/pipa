@@ -3,10 +3,11 @@
   // The list is what /mcp list prints, each action a command, each answer shown
   // as omp said it. The project scope is the tab's folder, so it is named here.
   import type { TabState } from '../lib/tab.svelte'
-  import { t } from '../lib/i18n.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
   import { addProblem, parseMcpTools, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
   import Modal from './Modal.svelte'
+  import ConfirmClose from './ConfirmClose.svelte'
   import McpPairs from './McpPairs.svelte'
   import McpOAuth from './McpOAuth.svelte'
   import McpTools from './McpTools.svelte'
@@ -19,6 +20,8 @@
   /** the server whose removal waits for a yes */
   let confirming = $state<string | null>(null)
   let adding = $state(false)
+  /** starting omp again waits for a yes: it ends the background jobs */
+  let endingJobs = $state(false)
   let touched = $state(false)
   let form = $state<McpAdd>({ name: '', transport: 'stdio', command: '', url: '', token: '', scope: 'user', env: [], headers: [], oauth: emptyOAuth() })
   /** the server whose environment or headers are being edited, and what the edit holds */
@@ -111,7 +114,7 @@
     {#if mcp.changed && !adding}
       <div class="apply" role="status">
         <span>{t('mcp.applyNote')}</span>
-        <button class="btn" onclick={() => mcp.applyNow()}>{t('mcp.applyNow')}</button>
+        <button class="btn" onclick={() => (tab.jobs.running ? (endingJobs = true) : mcp.applyNow())}>{t('mcp.applyNow')}</button>
       </div>
     {/if}
 
@@ -261,6 +264,20 @@
     {/if}
   </div>
 </Modal>
+
+{#if endingJobs}
+  <ConfirmClose
+    title={t('mcp.endJobsTitle')}
+    text={tab.jobs.running ? tn('mcp.endJobs', tab.jobs.running) : t('mcp.endJobsNone')}
+    confirm={t('mcp.endJobsConfirm')}
+    stay={t('mcp.endJobsStay')}
+    onConfirm={() => {
+      endingJobs = false
+      mcp.applyNow(true)
+    }}
+    onCancel={() => (endingJobs = false)}
+  />
+{/if}
 
 <style>
   .box {

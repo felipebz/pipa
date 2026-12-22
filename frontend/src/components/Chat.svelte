@@ -5,7 +5,7 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { conversationFiles } from '../lib/open'
   import { approvalWaits, type ApprovalWaits } from '../lib/permission'
-  import { t } from '../lib/i18n.svelte'
+  import { t, tn } from '../lib/i18n.svelte'
   import MessageList from './MessageList.svelte'
   import SearchBar from './SearchBar.svelte'
   import { LazyList } from '../lib/lazy.svelte'
@@ -114,7 +114,7 @@
       {#if tab.autoRetry}
         <div class="working"><Tail /><RetryNote {tab} /></div>
       {:else}
-        <div class="working"><Tail /><span class="dim">{tab.activity || t('chat.working')}</span></div>
+        <div class="working"><Tail /><span class="dim">{tab.activity || (tab.jobs.waiting ? (tab.jobs.running ? tn('jobs.waitingCount', tab.jobs.running) : t('jobs.waiting')) : t('chat.working'))}</span></div>
       {/if}
     {/if}
   </div>

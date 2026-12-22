@@ -14,6 +14,8 @@ import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
 import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
+import { JobsState } from './jobs.svelte'
+import { ASYNC_RESULT } from './jobs'
 import { McpState } from './mcp.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
@@ -68,8 +70,9 @@ export interface TabView {
 /**
  * Why omp starts again on the tab's session once nothing runs: a login or
  * logout changed its profile's credentials, or omp was updated to version.
+ * endJobs: the user was told of the background jobs that end with it.
  */
-export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string } | { kind: 'mcp' }
+export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string } | { kind: 'mcp'; endJobs?: true }
 
 export interface UiRequest {
   id: string
@@ -214,6 +217,8 @@ export class TabState {
   context: ContextState
   /** the account's usage: /usage, its saved resets and its limit */
   usage: UsageState
+  /** omp's background jobs: whether the run waits for them, and /jobs */
+  jobs: JobsState
   /** the MCP servers: /mcp list and the commands behind the screen that manages them */
   mcp: McpState
   /** omp's advisor, a second model that reviews each turn: on or off, and what it shows */
@@ -285,12 +290,19 @@ export class TabState {
       commands: () => this.commands,
       limit: () => this.state?.usageLimit,
     })
+    this.jobs = new JobsState({
+      outputs: this.outputs,
+      closed: () => this.blocked || !!this.dormant,
+      commands: () => this.commands,
+      toast: (level, text) => this.toast(level, text),
+    })
     this.mcp = new McpState({
       outputs: this.outputs,
       closed: () => this.blocked || !!this.dormant,
       commands: () => this.commands,
-      reload: () => (this.reloadWanted = { kind: 'mcp' }),
-      reloading: () => this.reloadWanted?.kind === 'mcp',
+      reload: (endJobs) => (this.reloadWanted = endJobs ? { kind: 'mcp', endJobs } : { kind: 'mcp' }),
+      // One that jobs hold back can be asked for again, to end them.
+      reloading: () => this.reloadWanted?.kind === 'mcp' && (!!this.reloadWanted.endJobs || !this.jobs.running),
       pairs: {
         read: async (scope, name, field) => ((await svc.McpPairs(id, scope, name, field)) ?? []).map((p) => ({ key: p.key, value: p.value })),
         write: (scope, name, field, pairs, merge) => svc.SetMcpPairs(id, scope, name, field, pairs, merge),
@@ -431,9 +443,20 @@ export class TabState {
     return !!this.closed || !!this.restarting
   }
 
-  /** Nothing runs or waits for an answer: omp can start again without losing anything. */
+  /** Nothing runs or waits for an answer, background jobs included: omp can start again without losing anything. */
   get free(): boolean {
+    return this.idle && !this.jobs.running && !this.jobs.checking
+  }
+
+  /** Nothing runs or waits for an answer but, maybe, background jobs. */
+  private get idle(): boolean {
     return !this.dormant && !this.blocked && !this.working && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+  }
+
+  /** omp has to start again and can now: with jobs running, only when the user was told that they end. */
+  get reloadDue(): boolean {
+    const r = this.reloadWanted
+    return !!r && (r.kind === 'mcp' && r.endJobs ? this.idle : this.free)
   }
 
   /** Starts omp again on the session, for what reloadWanted says. */
@@ -441,6 +464,8 @@ export class TabState {
     const reason = this.reloadWanted
     this.reloadWanted = null
     this.reloading = reason
+    // omp leaves a command's & running when it exits, where the next one neither lists nor cancels it.
+    if (reason?.kind === 'mcp' && reason.endJobs && this.jobs.running) await this.jobs.kill('all')
     try {
       await svc.ReloadTab(this.id)
     } catch (e) {
@@ -642,6 +667,8 @@ export class TabState {
         followUp: this.state?.queuedMessages?.followUp ?? [],
       }
       this.busy = !!this.state?.isStreaming || this.state?.isSettled === false
+      // Seen live, the frames say it: a state read before the agent woke can come after its start.
+      if (load) this.jobs.waiting = !!this.state?.hasPendingAsyncWork && !this.state?.isStreaming
       this.setTodos(phasesFrom(this.state?.todoPhases), !load)
       this.setGoal(goalFrom(this.state?.goal), false)
       // A new session (opened, reopened, started anew) has its own side questions.
@@ -890,6 +917,7 @@ export class TabState {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
         addNote(this.transcript, 'error', frame.message.errorMessage || t('tab.modelError'))
       }
+      if (frame.type === 'message_end' && frame.message?.customType === ASYNC_RESULT && (this.jobs.open || this.jobs.running)) void this.jobs.load()
       return
     }
     switch (frame.type) {
@@ -898,6 +926,7 @@ export class TabState {
         this.looping = true
         this.activity = ''
         this.autoRetry = null
+        this.jobs.resumed()
         break
       case 'turn_end':
         // omp has no event for a usage limit reached: get_state says it, read each turn.
@@ -905,7 +934,8 @@ export class TabState {
         break
       case 'agent_end':
         this.looping = false
-        if (frame.isTerminal !== false || frame.yielded) settle(this.transcript)
+        this.jobs.waiting = frame.awaitingAsyncWork === true
+        if (frame.isTerminal !== false || frame.yielded) settle(this.transcript, this.jobs.waiting)
         if (this.goalDone) {
           addMark(this.transcript, this.goalDone)
           this.goalDone = null
@@ -922,6 +952,7 @@ export class TabState {
       case 'session_settled':
         this.busy = false
         this.looping = false
+        this.jobs.sessionSettled()
         this.activity = ''
         this.autoRetry = null
         void this.refresh()
@@ -1161,7 +1192,7 @@ export class TabState {
     } catch (e) {
       this.toast('error', errorText(e))
     }
-    settle(this.transcript)
+    settle(this.transcript, this.jobs.waiting)
     void this.refresh()
   }
 
@@ -1289,6 +1320,7 @@ export class TabState {
     this.busy = false
     this.looping = false
     this.activity = ''
+    this.jobs.stop()
     this.advisor.reset()
     settle(this.transcript)
     this.subagents.abortRunning()
@@ -1306,11 +1338,12 @@ export class TabState {
 
 /**
  * Starts omp again in each tab that wants it (new credentials, a new omp)
- * and is free; a tab at work waits until it is done. Run in an effect, it
+ * and is free; a tab at work, or with background jobs running, waits until
+ * they are done. Run in an effect, it
  * runs again as they change.
  */
 export function reloadFreeTabs(tabs: TabState[]) {
-  for (const t of tabs) if (t.reloadWanted && t.free) untrack(() => void t.reloadNow())
+  for (const t of tabs) if (t.reloadDue) untrack(() => void t.reloadNow())
 }
 
 /** The machine-readable reason of a failed omp command ("session_busy"…), or "". */

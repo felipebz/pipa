@@ -5,7 +5,7 @@
 <script lang="ts">
   import { type TabState } from '../lib/tab.svelte'
   import StatusDot from './StatusDot.svelte'
-  import { t as tr } from '../lib/i18n.svelte'
+  import { t as tr, tn } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
   import { errorText, type SearchHit, type SessionSummary } from '../lib/bridge'
@@ -227,6 +227,10 @@
               <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.subagents.running ? ' · ' + tr('sidebar.subagents', { n: t.subagents.running }) : ''}</div>
             {/if}
           </div>
+          {#if t.jobs.running}
+            {@const label = tn('jobs.left', t.jobs.running)}
+            <span class="jobs-left" role="img" title={label} aria-label={label}><Icon name="terminal" size={12} /></span>
+          {/if}
           {#if busy === 'tab:' + t.id}
             <Kite size={10} flying />
           {:else if editing !== 'tab:' + t.id}
@@ -609,6 +613,11 @@
   }
   .sub {
     font-size: var(--fs-xs);
+  }
+  .jobs-left {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-dim);
   }
   /* --text-faint drops below 4.5:1 on the hover/active backgrounds */
   .item:hover .sub,

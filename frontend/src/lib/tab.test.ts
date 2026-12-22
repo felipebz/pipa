@@ -38,6 +38,9 @@ vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
 
 beforeEach(() => vi.clearAllMocks())
 
+/** The tab's own read of the background jobs, as a session settles. */
+const readsJobs = (params: unknown) => (params as { message?: string } | undefined)?.message === '/jobs'
+
 const CONTEXT_COMMAND = /^\/(compact|shake|handoff)\b/
 
 /**
@@ -75,7 +78,12 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
     if (r?.error) throw new Error(r.error)
     return r?.data
   }
-  replayer.next = next
+  // Recorded before the tab read /jobs as a session settles: their omp answers that there are none.
+  replayer.next = (command, params) => {
+    if (command !== 'prompt' || !readsJobs(params)) return next(command)
+    tab.handle({ type: 'command_output', text: 'No background jobs running.' })
+    return { agentInvoked: false }
+  }
 
   const tab = new TabState('tab-1', '/work/proj', next('get_state'))
   let lastSent = ''
@@ -748,7 +756,7 @@ describe('conversation with images', () => {
     const tab = await play('image')
     const sent = recording('image').filter((l) => l.pipa === 'sent' && l.command === 'prompt')
     expect(sent.map((l) => (l.params?.images as unknown[] | undefined)?.length)).toEqual([1, 1])
-    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => c[2])).toEqual(sent.map((l) => l.params))
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !readsJobs(c[2])).map((c) => c[2])).toEqual(sent.map((l) => l.params))
     const users = tab.transcript.messages.filter((m) => m.role === 'user')
     expect(users.map((m) => (m.content as { type: string }[]).map((b) => b.type))).toEqual([['text', 'image'], ['text', 'image']])
     expect(tab.draft.images).toEqual([])
@@ -1057,7 +1065,7 @@ describe('context actions', () => {
 
   test('the menu leaves a divider with the context before and after; an action that changed nothing shows its output', async () => {
     const tab = await play('context')
-    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message).filter((m) => m.startsWith('/') && m !== '/context')).toEqual([
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message).filter((m) => m.startsWith('/') && m !== '/context' && m !== '/jobs')).toEqual([
       '/shake elide',
       '/shake',
       '/compact',

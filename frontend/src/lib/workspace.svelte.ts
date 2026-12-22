@@ -241,6 +241,7 @@ export class Workspace {
       this.closedTabs.push(closedTab(this.tabs[i]))
       if (this.closedTabs.length > 20) this.closedTabs.shift()
     }
+    this.tabs[i].jobs.stop()
     this.tabs.splice(i, 1)
     if (this.activeId === id) this.activeId = this.tabs[Math.min(i, this.tabs.length - 1)]?.id ?? null
     void svc.Withdraw(id)

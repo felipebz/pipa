@@ -13,7 +13,7 @@
   import type { Msg, Transcript } from '../lib/transcript'
   import { i18n, t, tn } from '../lib/i18n.svelte'
   import type { Subagent, TabState } from '../lib/tab.svelte'
-  import { contentText, stamp, tokens } from '../lib/format'
+  import { contentText, duration, stamp, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
   import { MAGIC_KEYWORDS, keywordParts } from '../lib/magicKeywords'
   import { promptParts } from '../lib/prompt'
@@ -32,6 +32,8 @@
   import { CONTINUATION } from '../lib/goal'
   import { isBtwInject, startsTurn } from '../lib/transcript'
   import { thinkingHidden, thinkingProfile } from '../lib/thinking.svelte'
+  import { cardJobs, resultOf } from '../lib/jobs'
+  import { jobStatus } from '../lib/jobs.svelte'
 
   let {
     msg,
@@ -298,6 +300,26 @@
       {#if run.excluded}<span>{t('shell.excluded')}</span>{/if}
     </div>
   </div>
+{:else if msg.jobs}
+  <!-- Background jobs that finished, with what they gave the agent folded. -->
+  {@const jobs = cardJobs(msg.jobs)}
+  {#if jobs.length}
+    <details class="sys job">
+      <summary>
+        {#each jobs as j, i (i)}
+          <span class="job-line">
+            <span class="job-name ellipsis" title={j.name}>{t('jobs.finished', { name: j.name })}</span>
+            <span class="job-facts">
+              {#if j.status}<span class="status {j.status}">{jobStatus(j.status)}</span>{/if}
+              {#if j.exitCode != null}<span>{t('tool.exitCode', { code: j.exitCode })}</span>{/if}
+              {#if j.durationMs != null}<span>{duration(j.durationMs)}</span>{/if}
+            </span>
+          </span>
+        {/each}
+      </summary>
+      <div class="sys-body selectable">{resultOf(contentText(msg.content))}</div>
+    </details>
+  {/if}
 {:else if msg.role !== 'toolResult' && msg.display !== false && contentText(msg.content)}
   <!-- A skill the user invoked: what omp sent the model for it, folded under the skill's name. -->
   <details class="sys" class:skill={msg.skill != null}>
@@ -705,6 +727,36 @@
   }
   .sys[open] summary::before {
     content: '⌄ ';
+  }
+  .sys.job {
+    padding: 6px 10px;
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    color: var(--text-dim);
+  }
+  .sys.job summary::before {
+    content: none;
+  }
+  .job-line {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .job-name {
+    min-width: 0;
+  }
+  .job-facts {
+    display: flex;
+    flex: none;
+    gap: 10px;
+    margin-left: auto;
+    color: var(--text-faint);
+  }
+  .status.completed {
+    color: var(--ok);
+  }
+  .status.failed {
+    color: var(--err);
   }
   .sys-body {
     white-space: pre-wrap;
