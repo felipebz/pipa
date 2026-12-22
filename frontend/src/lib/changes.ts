@@ -3,7 +3,7 @@ import { parseDiff, type DiffLine } from './tools'
 
 /** One changed file, as the backend's `Changes` lists it. */
 export interface ChangedFile {
-  /** relative to the repository root, forward slashes; under a folder of several repositories, relative to the folder */
+  /** relative to the repository root, forward slashes; in a repository beside the tab's own, after its `dir` */
   path: string
   oldPath?: string
   status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
@@ -14,16 +14,18 @@ export interface ChangedFile {
   binary: boolean
   /** the file's size and modification time, "" when it is missing */
   stamp: string
-  /** under a folder of several repositories: the folder of the file's (`NestedRepo.dir`) */
+  /** the key of the file's repository (`NestedRepo.dir`), which its path starts with; none for the tab's own */
   repo?: string
   /** an untracked folder that is a git repository of its own: git lists the folder, which has no diff here */
   nested?: boolean
 }
 
-/** A repository under a tab's folder that is not in one, as the backend lists it. */
+/** A repository listed beside the tab's own, or in its absence, as the backend lists it. */
 export interface NestedRepo {
-  /** its folder relative to the tab's, forward slashes */
+  /** its key: its folder relative to the tab's, or its root when it is `outside`; forward slashes */
   dir: string
+  /** it comes from a folder added to the conversation, out of the tab's: `dir` is absolute, and its patch is one of its own */
+  outside?: boolean
   root: string
   branch: string
   /** relative to its root */
@@ -37,6 +39,8 @@ export interface NestedRepo {
 export interface ChangeList {
   repo: boolean
   root: string
+  /** the branch checked out, or a short commit hash */
+  branch?: string
   /** the tab's folder inside the repository, "" at its top */
   prefix: string
   files: ChangedFile[]
@@ -44,11 +48,13 @@ export interface ChangeList {
   gitError?: string
   /** what the repository's own config has git run while reading it (`key=value`), held back until the user trusts it */
   untrusted?: string[] | null
-  /** the repositories under a folder that is not in one; `nested` lists them as one */
+  /** the repositories under a folder that is not in one, then those of the folders added to the conversation; `mergeRepos` lists their files with the rest */
   repos?: NestedRepo[] | null
+  /** folders reached through a link, with where each leads: git tells real paths, the agent may name either */
+  links?: Record<string, string> | null
   /**
-   * The folder holds repositories: their files are listed as one repository's
-   * at the folder (`root` is the folder), each with its `repo`.
+   * The tab's folder is in no repository, and others are listed: the paths are
+   * as in one at the folder (`root` is the folder), each file with its `repo`.
    */
   nested?: boolean
 }
@@ -93,6 +99,8 @@ function slashes(p: string): string {
 
 /** omp's own places (local://, proc://, xd://…): not files in the folder. */
 const INTERNAL = /^[A-Za-z][A-Za-z0-9+.-]+:\/\//
+/** Where local:// is on disk, under the session's own folder: a result names a plan written there by this path. */
+const ARTIFACT = /\/\d{4}-\d\d-\d\dT[\d-]+Z_[0-9a-f-]{36}\/local\//
 
 function absolute(p: string): boolean {
   return p.startsWith('/') || /^[A-Za-z]:\//.test(p) || p.startsWith('//')
@@ -125,7 +133,7 @@ function runFiles(run: ToolRun): { path: string; diff?: string }[] {
   if (run.name === 'resolve') d = d?.action === 'apply' ? d.sourceResultDetails : undefined
   const out: { path: string; diff?: string }[] = []
   const add = (path: unknown, diff?: unknown) => {
-    if (typeof path === 'string' && path && !INTERNAL.test(path)) out.push({ path, diff: typeof diff === 'string' ? diff : undefined })
+    if (typeof path === 'string' && path && !INTERNAL.test(path) && !ARTIFACT.test(slashes(path))) out.push({ path, diff: typeof diff === 'string' ? diff : undefined })
   }
   if (Array.isArray(d?.perFileResults)) {
     // An edit of several files reports each, and no path of its own; a move names its source too.
@@ -173,28 +181,6 @@ export function touchedPaths(transcripts: Transcript[], cwd: string): Set<string
 }
 
 /**
- * The repository paths (as `ChangeList.files` has them) of absolute paths
- * under the tab's folder or the repository root. The folder is checked first:
- * the root is its real path, which a link in the folder's path would hide.
- */
-export function repoPaths(abs: Set<string>, list: Pick<ChangeList, 'root' | 'prefix'>, cwd: string): Set<string> {
-  const out = new Set<string>()
-  const dirs: [string, string][] = [
-    [key(slashes(cwd)) + '/', list.prefix ? list.prefix + '/' : ''],
-    [key(slashes(list.root)) + '/', ''],
-  ]
-  for (const p of abs) {
-    const k = key(p)
-    for (const [dir, prefix] of dirs) {
-      if (!k.startsWith(dir)) continue
-      out.add(prefix + p.slice(dir.length))
-      break
-    }
-  }
-  return out
-}
-
-/**
  * The files written between two reads of the repository: new in the list,
  * or with another state or stamp. A file that went back to HEAD leaves the
  * list and is not counted: nothing is left to show for it.
@@ -231,16 +217,18 @@ export function groupByFolder<T extends ChangedFile>(files: T[]): FileGroup<T>[]
 }
 
 /**
- * A folder holding repositories, as one list: each repository's files with
- * paths relative to the folder, and `root` the folder. Repositories that git
- * could not read keep their error in `repos`.
+ * The repositories listed beside the tab's own (or in its absence) as one
+ * list with it: each one's files by the path of their repository's `dir` and
+ * their own in it. In a folder that is in no repository, `root` is the folder.
+ * Repositories that git could not read keep their error in `repos`.
  */
-export function nestedList(list: ChangeList, cwd: string): ChangeList {
-  const files = (list.repos ?? []).flatMap((r) =>
+export function mergeRepos(list: ChangeList, cwd: string): ChangeList {
+  if (!list.repos?.length) return list
+  const theirs = list.repos.flatMap((r) =>
     r.files.map((f) => ({ ...f, repo: r.dir, path: `${r.dir}/${f.path}`, ...(f.oldPath ? { oldPath: `${r.dir}/${f.oldPath}` } : {}) })),
   )
-  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-  return { ...list, repo: true, nested: true, root: cwd, prefix: '', files }
+  const files = [...list.files, ...theirs].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  return list.repo ? { ...list, files } : { ...list, repo: true, nested: true, root: cwd, prefix: '', files }
 }
 
 /** A listed file's repository ("" for the tab's own) and its path in it, as the backend's git calls take them. */
@@ -249,14 +237,32 @@ export function inRepo(f: Pick<ChangedFile, 'path' | 'repo'>): { repo: string; p
 }
 
 /**
- * The agent's own diffs of the files in no repository under the folder: with
- * repositories under it, what is inside one is git's to tell.
+ * Tells where a file of the agent's (an absolute path) is in a list: the path
+ * the list has it by, or null when it is in none of its repositories. A
+ * folder is known by the path it was opened with and by its real one, which
+ * is what git tells; of two that hold the file, the inner one has it.
  */
-export function outsideRepos(diffs: Map<string, DiffLine[]>, repos: NestedRepo[], cwd: string): Map<string, DiffLine[]> {
-  if (!repos.length) return diffs
+export function listedPath(list: Pick<ChangeList, 'root' | 'prefix' | 'nested' | 'repos' | 'links'>, cwd: string): (abs: string) => string | null {
   const base = slashes(cwd)
-  const dirs = repos.flatMap((r) => [key(`${base}/${r.dir}`) + '/', key(slashes(r.root)) + '/'])
-  return new Map([...diffs].filter(([abs]) => !dirs.some((d) => key(abs).startsWith(d))))
+  const dirs: [dir: string, to: string][] = []
+  const add = (dir: string, to: string) => dirs.push([key(slashes(dir)) + '/', to && to + '/'])
+  if (!list.nested) {
+    add(base, list.prefix)
+    add(list.root, '')
+  }
+  for (const r of list.repos ?? []) {
+    add(r.root, r.dir)
+    if (!r.outside) add(`${base}/${r.dir}`, r.dir)
+  }
+  dirs.sort((a, b) => b[0].length - a[0].length)
+  const links = Object.entries(list.links ?? {}).map(([from, to]) => [key(slashes(from)) + '/', slashes(to) + '/'])
+  return (abs) => {
+    const link = links.find(([from]) => key(abs).startsWith(from))
+    const p = link ? link[1] + abs.slice(link[0].length) : abs
+    const k = key(p)
+    const at = dirs.find(([dir]) => k.startsWith(dir))
+    return at ? at[1] + p.slice(at[0].length) : null
+  }
 }
 
 /**
@@ -304,9 +310,10 @@ export function parseUnified(text: string): DiffLine[] {
 
 /**
  * Without git, the changes are what the agent's runs say: per file (absolute
- * path), each edit's diff in order, a write as its whole content added.
+ * path), each edit's diff in order, a write as its whole content added. only
+ * chooses the files: the diffs of the others are not read.
  */
-export function agentDiffs(transcripts: Transcript[], cwd: string): Map<string, DiffLine[]> {
+export function agentDiffs(transcripts: Transcript[], cwd: string, only?: (abs: string) => boolean): Map<string, DiffLine[]> {
   const base = slashes(cwd)
   const out = new Map<string, DiffLine[]>()
   const runs = transcripts
@@ -317,6 +324,7 @@ export function agentDiffs(transcripts: Transcript[], cwd: string): Map<string, 
     for (const f of runFiles(run)) {
       const s = slashes(f.path)
       const abs = normalize(absolute(s) ? s : `${base}/${s}`)
+      if (only && !only(abs)) continue
       let lines: DiffLine[] | null = null
       if (f.diff !== undefined) lines = parseDiff(f.diff)
       else if (run.name === 'write' && typeof run.args?.content === 'string') {

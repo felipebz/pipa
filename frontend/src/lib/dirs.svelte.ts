@@ -14,6 +14,8 @@ export type DirsDeps = {
   expecting: () => boolean
   commands: () => Parameters<typeof modesOf>[0]
   toast: (level: string, text: string) => void
+  /** the added folders are others now */
+  changed: () => void
 }
 
 /** The conversation's folders beside the one it runs in, over omp's /dirs, /add-dir and /remove-dir. */
@@ -24,6 +26,8 @@ export class DirsState {
   changing = $state(false)
   /** the session the folders were read for */
   private session = ''
+  /** the added folders `changed` was last called for */
+  private told = ''
 
   constructor(private d: DirsDeps) {}
 
@@ -58,7 +62,7 @@ export class DirsState {
   private async load() {
     const session = this.session
     const text = await this.read()
-    if (session === this.session) this.list = text == null ? null : parseDirs(text)
+    if (session === this.session) this.set(text == null ? null : parseDirs(text))
   }
 
   /** The answer to /dirs, whatever it says; null when it gave none. */
@@ -97,7 +101,7 @@ export class DirsState {
   /** The output of a command typed in the composer: /add-dir and /remove-dir say the folders too. */
   seen(text: string) {
     const list = parseDirs(text)
-    if (list) this.list = list
+    if (list) this.set(list)
   }
 
   /** omp stopped: the next one says the folders again. */
@@ -105,5 +109,14 @@ export class DirsState {
     this.session = ''
     this.list = null
     this.changing = false
+  }
+
+  /** The folders as omp just said them. Unknown for a moment, before a session's or a new omp's are read, is no change. */
+  private set(list: SessionDirs | null) {
+    this.list = list
+    const now = this.extra.join('\n')
+    if (now === this.told) return
+    this.told = now
+    this.d.changed()
   }
 }

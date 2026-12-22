@@ -27,7 +27,7 @@ vi.mock('../lib/i18n.svelte', () => ({
 import ChangesPanel from './ChangesPanel.svelte'
 import type { TabState } from '../lib/tab.svelte'
 import { changesTab, type ChangesPanelTab } from '../lib/__fixtures__/changesTab'
-import { nestedList, type ChangedFile, type ChangeList } from '../lib/changes'
+import { mergeRepos, type ChangedFile, type ChangeList } from '../lib/changes'
 import { ChangeTracker } from '../lib/changes.svelte'
 import { newTranscript } from '../lib/transcript'
 
@@ -132,7 +132,7 @@ test("a repository whose own config runs commands lists them and trusts what it 
   expect(tab.changes.trust).toHaveBeenCalledWith('', commands)
   unmount(app)
 
-  const list = nestedList({ repo: false, root: '', prefix: '', files: [], repos: [{ dir: 'vendor/x', root: '/w/vendor/x', branch: 'main', files: [], untrusted: commands }] }, '/w')
+  const list = mergeRepos({ repo: false, root: '', prefix: '', files: [], repos: [{ dir: 'vendor/x', root: '/w/vendor/x', branch: 'main', files: [], untrusted: commands }] }, '/w')
   const nestedTab = changesTab({ changes: { status: list, shown: list.files } })
   app = mountPanel(nestedTab)
   flushSync()
@@ -260,7 +260,7 @@ test('the count beside the title is what the patch copies; the legend says what 
 
 describe('a folder of several repositories', () => {
   const nested = (): ChangeList =>
-    nestedList(
+    mergeRepos(
       {
         repo: false,
         root: '',
@@ -325,7 +325,7 @@ describe('a folder of several repositories', () => {
   })
 
   test('a repository of its own inside one is one entry, the folder, with nothing to diff, copy or revert', async () => {
-    const status = nestedList(
+    const status = mergeRepos(
       { repo: false, root: '', prefix: '', files: [], repos: [{ dir: 'atlas', root: '/w/atlas', branch: 'main', files: [file('AGENTS.md'), { ...file('readers/inner'), status: 'untracked', nested: true, added: 0, deleted: 0 }] }] },
       '/w',
     )
@@ -364,7 +364,7 @@ describe('a folder of several repositories', () => {
         { dir: 'site', root: '/w/site', branch: 'main', files: [] },
       ],
     })
-    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [tr] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [tr], dirs: () => [] })
     await changes.read()
     const tab = { ...changesTab(), changes } as unknown as ChangesPanelTab
     app = mountPanel(tab)
@@ -387,12 +387,120 @@ describe('a folder of several repositories', () => {
   })
 })
 
+describe('with folders added to the conversation', () => {
+  const LIB = '/home/me/libs/core'
+  const status = (over: Partial<ChangeList> = {}): ChangeList =>
+    mergeRepos(
+      {
+        repo: true,
+        root: '/home/me/app',
+        branch: 'main',
+        prefix: '',
+        files: [file('src/a.go')],
+        repos: [
+          { dir: LIB, outside: true, root: LIB, branch: 'dev', files: [file('src/b.go'), file('src/c.go')] },
+          { dir: '/srv/clean', outside: true, root: '/srv/clean', branch: 'main', files: [] },
+        ],
+        ...over,
+      },
+      '/home/me/app',
+    )
+  const show = (tab: ChangesPanelTab) => {
+    app = mount(ChangesPanel, { target: document.body, props: { tab: { ...tab, cwd: '/home/me/app' } as unknown as TabState, home: '/home/me', onClose: () => {} } })
+    flushSync()
+  }
+  const names = () => [...document.querySelectorAll('.list .section')].map((s) => (s.querySelector('.sdir')?.textContent ?? '') + s.querySelector('.sname')?.textContent + ' ' + (s.querySelector('.branch')?.textContent ?? '') + ' ' + s.querySelector('.count')?.textContent)
+  const row = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('.list .file')].find((b) => b.querySelector('.fname')?.textContent === name)!
+  const copyAll = () => document.querySelector<HTMLButtonElement>('.side header button[title="changes.copyOwnHint"]')
+  const copyOf = (section: number) => document.querySelectorAll('.list .section-row')[section].querySelector<HTMLButtonElement>('.btn')
+
+  test("each repository has its group, the tab's own first; the list's patch is the tab's, and each other has its own", async () => {
+    const list = status()
+    show(changesTab({ changes: { status: list, shown: list.files, agentFiles: new Map([['/tmp/x.sh', [{ kind: '+', num: '1', text: 'ls' }]]]) } }))
+    expect(names()).toEqual(['~/app main 1', '~/libs/core dev 2', 'changes.outside  1'])
+    // Folders from each repository's top; one of the agent's own edits, in full.
+    expect([...document.querySelectorAll('.list .dir')].map((d) => d.textContent)).toEqual(['src/', 'src/', '/tmp/'])
+    expect(document.querySelector('.side header .small')?.textContent).toBe('4')
+
+    expect(copyAll()?.textContent?.trim()).toBe('changes.copyListed 1')
+    copyAll()!.click()
+    await settle()
+    expect(go.svc.CopyPatch).toHaveBeenLastCalledWith('tab-1', [{ repo: '', paths: ['src/a.go'] }])
+    expect([copyOf(0), copyOf(2)]).toEqual([null, null])
+    expect(copyOf(1)?.title).toContain(`"dir":"${LIB}"`)
+    copyOf(1)!.click()
+    await settle()
+    expect(go.svc.CopyPatch).toHaveBeenLastCalledWith('tab-1', [{ repo: LIB, paths: ['src/b.go', 'src/c.go'] }])
+
+    row('b.go').click()
+    await settle()
+    expect(go.svc.FileDiff).toHaveBeenLastCalledWith('tab-1', LIB, 'src/b.go')
+    document.querySelector<HTMLButtonElement>('.view button[aria-label="changes.copyFilePatch"]')!.click()
+    await settle()
+    expect(go.svc.CopyPatch).toHaveBeenLastCalledWith('tab-1', [{ repo: LIB, paths: ['src/b.go'] }])
+  })
+
+  test("the filter keeps the agent's files of the added folders too, with their marks; the others are apart, and join their repository's patch only when chosen", async () => {
+    const list = status()
+    const [a, b, c] = [`${LIB}/src/b.go`, `${LIB}/src/c.go`, 'src/a.go'].map((p) => list.files.find((f) => f.path === p)!)
+    const tab = $state(
+      changesTab({
+        changes: { status: list, shown: [a], during: [b, c], toolWritten: new Map([[a.path, 'make gen']]), replyWritten: new Set([b.path, c.path]), touchedOnly: true, showDuring: true },
+      }),
+    )
+    show(tab)
+    expect(names()).toEqual(['~/libs/core dev 1'])
+    expect(row('b.go').querySelector('.by-tool')?.getAttribute('title')).toBe('changes.byTool {"tool":"make gen"}')
+    expect(copyAll()).toBeNull()
+    expect(copyOf(0)?.getAttribute('aria-label')).toBe('changes.copyListed 1')
+    document.querySelector<HTMLInputElement>('.others-group input[type="checkbox"]')!.click()
+    flushSync()
+    expect(copyOf(0)?.getAttribute('aria-label')).toBe('changes.copyListed 2')
+    expect(copyAll()?.textContent?.trim()).toBe('changes.copyListed 1')
+  })
+
+  test('a repository whose config runs commands is trusted by its key, the tab\'s own by none', async () => {
+    const list = status({ untrusted: ['core.fsmonitor=./own'], repos: [{ dir: LIB, outside: true, root: LIB, branch: 'dev', files: [], untrusted: ['core.fsmonitor=./lib'] }] })
+    const tab = changesTab({ changes: { status: list, shown: list.files } })
+    show(tab)
+    const notes = [...document.querySelectorAll('.untrusted')]
+    expect(notes.map((n) => n.querySelector('li')?.textContent)).toEqual(['core.fsmonitor=./own', 'core.fsmonitor=./lib'])
+    for (const n of notes) n.querySelector<HTMLButtonElement>('button')!.click()
+    await settle()
+    expect(vi.mocked(tab.changes.trust).mock.calls).toEqual([
+      ['', ['core.fsmonitor=./own']],
+      [LIB, ['core.fsmonitor=./lib']],
+    ])
+  })
+
+  test("without one, an edit outside the repository joins the list as a group, with its own diff, and the repository's files stay as they were", async () => {
+    const tr = newTranscript()
+    const write = (id: string, path: string) => (tr.tools[id] = { id, name: 'write', args: { path, content: 'x\n' }, status: 'done', result: { details: { resolvedPath: path } } })
+    write('in', '/home/me/app/src/a.go')
+    // Committed since: git tells nothing of it, and it is git's to tell.
+    write('done', '/home/me/app/old.go')
+    write('out', '/home/me/notes.md')
+    go.svc.Changes.mockResolvedValue({ repo: true, root: '/home/me/app', branch: 'main', prefix: '', files: [file('src/a.go')] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/home/me/app', working: () => false, dormant: () => false, transcripts: () => [tr], dirs: () => [] })
+    await changes.read()
+    show({ ...changesTab(), changes } as unknown as ChangesPanelTab)
+    expect(names()).toEqual(['changes.outside  1'])
+    expect([...document.querySelectorAll('.list .fname')].map((f) => f.textContent)).toEqual(['a.go', 'notes.md'])
+    expect(row('a.go').closest('.group')).toBeNull()
+    expect(changes.count).toBe(2)
+    row('notes.md').click()
+    await settle()
+    expect(document.querySelector('.view .diff')?.textContent).toContain('x')
+    expect(document.querySelector('.view button[aria-label="changes.revert"]')).toBeNull()
+  })
+})
+
 describe('reverting what was shown', () => {
   const confirmButton = () => [...document.querySelectorAll<HTMLButtonElement>('.confirm .btn')].find((b) => b.textContent === 'changes.revert')!
 
   test('a file that changed since its diff was shown is not reverted: the diff is read again, the note says so and the confirmation stays', async () => {
     go.svc.Changes.mockResolvedValue({ repo: true, root: '/w', prefix: '', files: [file('a.go')], repos: [] })
-    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [newTranscript()] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [newTranscript()], dirs: () => [] })
     await changes.read()
     app = mountPanel({ ...changesTab(), changes } as unknown as ChangesPanelTab)
     flushSync()

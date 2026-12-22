@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { call } from './bridge'
+import { call, svc } from './bridge'
 import { changeNote, dirCommand, parseDirs } from './dirs'
 import { TabState } from './tab.svelte'
 
 vi.mock('./bridge', () => ({
   call: vi.fn(),
-  svc: new Proxy({}, { get: () => async () => null }),
+  svc: new Proxy({ Changes: async () => null }, { get: (o, k) => Reflect.get(o, k) ?? (async () => null) }),
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key, tn: (key: string) => key, has: () => true, i18n: { locale: 'en' } }))
@@ -158,6 +158,21 @@ describe('the folders of a tab', () => {
       ['info', 'Removed /work/my lib.'],
     ])
     expect(tab.transcript.messages).toEqual([])
+  })
+
+  test('the changes are read again once the folders are others, and with them; not for a list that says the same', async () => {
+    const refresh = vi.spyOn(tab.changes, 'refresh')
+    await opened()
+    expect(refresh).not.toHaveBeenCalled()
+    await tab.dirs.add('/work/lib')
+    expect(refresh).toHaveBeenCalledOnce()
+    await tab.dirs.add('/nope')
+    expect(refresh).toHaveBeenCalledOnce()
+    const read = vi.spyOn(svc, 'Changes')
+    await tab.changes.read()
+    expect(read).toHaveBeenLastCalledWith('t', ['/work/lib'])
+    await tab.dirs.remove('/work/lib')
+    expect(refresh).toHaveBeenCalledTimes(2)
   })
 
   test("a refusal is a toast in omp's words, and the folders stay", async () => {

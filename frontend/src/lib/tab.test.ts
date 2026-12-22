@@ -990,7 +990,7 @@ describe('changes', () => {
         list(...generated, file('notes.md', '1'), file('user.txt', '1')), // the reply ends
       ]
       // Only this tab gets the reads: a tab from an earlier test may still read on a real timer.
-      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-changes' ? reads.shift()! : list())) as typeof svc.Changes)
+      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-changes' ? reads.shift()! : list())) as unknown as typeof svc.Changes)
       const tab = new TabState('tab-changes', '/work/proj', {})
       tab.changes.refresh(0)
       await vi.runAllTimersAsync()
@@ -1025,7 +1025,7 @@ describe('changes', () => {
       expect(tab.changes.during.map((f) => f.path)).toEqual(['user.txt'])
     } finally {
       vi.useRealTimers()
-      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
+      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as unknown as typeof svc.Changes)
     }
   })
 
@@ -1033,7 +1033,7 @@ describe('changes', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const reads = [list(), list(), list(file('out.txt', '1')), list(file('out.txt', '1'), file('mine.txt', '1'))]
-      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-sub' ? reads.shift()! : list())) as typeof svc.Changes)
+      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-sub' ? reads.shift()! : list())) as unknown as typeof svc.Changes)
       const tab = new TabState('tab-sub', '/work/proj', {})
       tab.changes.refresh(0)
       await vi.runAllTimersAsync()
@@ -1050,7 +1050,7 @@ describe('changes', () => {
       expect([...tab.changes.replyWritten]).toEqual([])
     } finally {
       vi.useRealTimers()
-      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
+      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as unknown as typeof svc.Changes)
     }
   })
 
@@ -1066,7 +1066,7 @@ describe('changes', () => {
         list(file('menu.svelte', now), file('mine.txt', old)), // the run starts: it already wrote; the user saved a minute ago
         list(file('menu.svelte', now), file('mine.txt', old)), // it ended
       ]
-      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-fast' ? reads.shift()! : list())) as typeof svc.Changes)
+      vi.mocked(svc.Changes).mockImplementation(((id: string) => Promise.resolve(id === 'tab-fast' ? reads.shift()! : list())) as unknown as typeof svc.Changes)
       const tab = new TabState('tab-fast', '/work/proj', {})
       tab.changes.refresh(0)
       await vi.runAllTimersAsync()
@@ -1081,7 +1081,7 @@ describe('changes', () => {
       expect([...tab.changes.replyWritten]).toEqual(['mine.txt'])
     } finally {
       vi.useRealTimers()
-      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as typeof svc.Changes)
+      vi.mocked(svc.Changes).mockImplementation(((_id: string) => Promise.resolve({ ...list(), repo: false, root: '' })) as unknown as typeof svc.Changes)
     }
   })
 })

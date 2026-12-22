@@ -318,6 +318,7 @@ export class TabState {
       expecting: () => this.context.waiting || this.slashSent.length > 0,
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
+      changed: () => this.changes.refresh(),
     })
     this.mcp = new McpState({
       outputs: this.outputs,
@@ -359,6 +360,7 @@ export class TabState {
       working: () => this.working,
       dormant: () => !!this.dormant,
       transcripts: () => [this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)],
+      dirs: () => this.dirs.extra,
     })
     this.draft = new Draft({
       toast: (level, text) => this.toast(level, text),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { agentDiffs, groupByFolder, inRepo, nestedList, outsideRepos, parseUnified, repoPaths, touchedPaths, type ChangedFile } from './changes'
+import { agentDiffs, groupByFolder, inRepo, listedPath, mergeRepos, parseUnified, touchedPaths, type ChangedFile, type NestedRepo } from './changes'
 import { applyEvent, fromHistory, newTranscript, type Transcript } from './transcript'
 import { history, recording, sessionMessages } from './__fixtures__/recordings'
 
@@ -49,7 +49,7 @@ describe('files the agent touched', () => {
       'C:\\repo\\app',
     )
     expect([...abs]).toEqual(['C:/repo/app/sub/a.ts', 'C:/Repo/App/b.ts', 'C:/repo/other/c.ts', 'C:/Elsewhere/d.ts'])
-    expect([...repoPaths(abs, { root: 'C:\\repo', prefix: 'app' }, 'C:\\repo\\app')]).toEqual(['app/sub/a.ts', 'app/b.ts', 'other/c.ts'])
+    expect([...abs].map(listedPath({ root: 'C:\\repo', prefix: 'app' }, 'C:\\repo\\app'))).toEqual(['app/sub/a.ts', 'app/b.ts', 'other/c.ts', null])
   })
 
   // The call as omp wrote it to a session (paths moved under /work/proj): an edit of
@@ -91,8 +91,10 @@ describe('files the agent touched', () => {
   })
 
   it('reach the root through its real path when the folder is a link', () => {
-    const abs = new Set(['/real/repo/x.ts', '/link/y.ts'])
-    expect([...repoPaths(abs, { root: '/real/repo', prefix: '' }, '/link')]).toEqual(['x.ts', 'y.ts'])
+    expect(['/real/repo/x.ts', '/link/y.ts', '/linked.ts'].map(listedPath({ root: '/real/repo', prefix: '' }, '/link'))).toEqual(['x.ts', 'y.ts', null])
+    // Opened at a folder of it, through a link above the repository: the backend says where that leads.
+    const deep = listedPath({ root: '/real/repo', prefix: 'web', links: { '/link/repo': '/real/repo' } }, '/link/repo/web')
+    expect(['/link/repo/web/a.ts', '/link/repo/b.ts', '/real/repo/web/c.ts', '/link/other/d.ts'].map(deep)).toEqual(['web/a.ts', 'b.ts', 'web/c.ts', null])
   })
 })
 
@@ -155,7 +157,7 @@ describe('changes', () => {
 
 describe('a folder of several repositories', () => {
   it('lists their files as one, by path from the folder, each with its repository', () => {
-    const list = nestedList(
+    const list = mergeRepos(
       {
         repo: false,
         root: '',
@@ -179,17 +181,12 @@ describe('a folder of several repositories', () => {
   })
 
   it('leave to git the agent\'s edits inside them, through the folder or their real root, Windows paths without case', () => {
-    const diffs = new Map([
-      ['C:/W/Zpa/a.kt', []],
-      ['C:/real/cli/b.kt', []],
-      ['C:/w/zpa-notes.md', []],
-      ['C:/w/notes.md', []],
-    ])
     const repos = [
       { dir: 'zpa', root: 'C:\\w\\zpa', branch: 'main', files: [] },
       { dir: 'cli', root: 'C:\\real\\cli', branch: 'main', files: [] },
     ]
-    expect([...outsideRepos(diffs, repos, 'C:\\w').keys()]).toEqual(['C:/w/zpa-notes.md', 'C:/w/notes.md'])
+    const at = listedPath({ nested: true, root: 'C:\\w', prefix: '', repos }, 'C:\\w')
+    expect(['C:/W/Zpa/a.kt', 'C:/real/cli/b.kt', 'C:/w/zpa-notes.md', 'C:/w/notes.md'].map(at)).toEqual(['zpa/a.kt', 'cli/b.kt', null, null])
   })
 
   it('do not take omp\'s own places for files', () => {
@@ -197,5 +194,29 @@ describe('a folder of several repositories', () => {
     tr.tools.y = { id: 'y', name: 'write', args: { path: 'proc://bg_1/kill' }, status: 'done', result: { details: { proc: true } } }
     expect(touchedPaths([tr], '/w').size).toBe(0)
     expect(agentDiffs([tr], '/w').size).toBe(0)
+    // Nor a plan by the path on disk its result names, as omp writes and edits it.
+    expect(touchedPaths([replay('plan-mode')], '/work/proj').size).toBe(0)
+    const plan = '/home/user/.omp/agent/sessions/-work-proj/2026-01-01T00-00-00-000Z_00000000-0000-7000-8000-000000000002/local/plan.md'
+    expect(agentDiffs([run('edit', { input: '[local://plan.md#AAAA]\nCUT 1\n' }, { path: plan, diff: '-1|x' })], '/w').size).toBe(0)
+  })
+})
+
+describe('repositories of added folders', () => {
+  const other = (dir: string, files: ChangedFile[] = [], more: Partial<NestedRepo> = {}): NestedRepo => ({ dir, outside: true, root: dir, branch: 'main', files, ...more })
+
+  it("are listed after the tab's own files, by absolute path", () => {
+    const own = { repo: true, root: '/w', prefix: '', files: [file('src/a.ts')] }
+    expect(mergeRepos(own, '/w')).toBe(own)
+    const list = mergeRepos({ ...own, repos: [other('/srv/my lib', [file('src/a.ts')])] }, '/w')
+    expect(list.nested).toBeUndefined()
+    expect(list.files.map((f) => [f.path, inRepo(f)])).toEqual([
+      ['/srv/my lib/src/a.ts', { repo: '/srv/my lib', path: 'src/a.ts' }],
+      ['src/a.ts', { repo: '', path: 'src/a.ts' }],
+    ])
+  })
+
+  it("have the agent's files in them, by the folder's own path or by a link's; of two that hold a file, the inner one", () => {
+    const at = listedPath({ root: '/w/app', prefix: '', repos: [other('/srv/lib'), other('/w'), other('/w/app/inner')], links: { '/w/link': '/srv/lib' } }, '/w/app')
+    expect(['/w/app/a', '/w/app/inner/a', '/w/b', '/srv/lib/c', '/w/link/c', '/srv/library/c'].map(at)).toEqual(['a', '/w/app/inner/a', '/w/b', '/srv/lib/c', '/srv/lib/c', null])
   })
 })

@@ -2,7 +2,7 @@ import { errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
 import { truncate } from './format'
 import { toolSummary, type DiffLine } from './tools'
-import { READ_ONLY_TOOLS, agentDiffs, changedSince, inRepo, nestedList, outsideRepos, repoPaths, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { READ_ONLY_TOOLS, agentDiffs, changedSince, inRepo, listedPath, mergeRepos, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import type { Transcript } from './transcript'
 
 /** What the change tracker reads from its tab. */
@@ -20,6 +20,8 @@ export type ChangeDeps = {
   dormant: () => boolean
   /** the main agent's transcript and its subagents': where the edits and writes are */
   transcripts: () => Transcript[]
+  /** the folders added to the conversation: their repositories are read too */
+  dirs: () => string[]
 }
 
 /** What the changes panel lists and the header's count says: the files git reports and the patch copies, and the agent's own edits outside git. */
@@ -27,9 +29,9 @@ export function changeCount(c: Pick<ChangeTracker, 'shown' | 'during' | 'showDur
   return c.shown.length + (c.showDuring && c.copyDuring ? c.during.length : 0) + (c.agentFiles?.size ?? 0)
 }
 
-/** What changed in the tab's git repository, and what of it is the agent's. */
+/** What changed in the git repositories of the tab's folders, and what of it is the agent's. */
 export class ChangeTracker {
-  /** what changed in the tab's git repository; null until first read */
+  /** what changed in the tab's git repository and those of the folders added to it; null until first read */
   status = $state.raw<ChangeList | null>(null)
   /** the changes panel lists only files the agent's tools name or changed while they ran */
   touchedOnly = $state(false)
@@ -51,6 +53,8 @@ export class ChangeTracker {
   private byAgent = false
   /** numbers the reads, so an older one finishing late is dropped */
   private seq = 0
+  /** the folders added to the conversation when the last read applied started */
+  private dirs: string[] = []
   /**
    * The windows in which a file that changes is put down to a tool: each run
    * of a tool that may write, the main agent's or a subagent's, by call id.
@@ -62,22 +66,23 @@ export class ChangeTracker {
 
   constructor(private d: ChangeDeps) {}
 
-  /** Repository paths of the files this conversation's edits and writes changed, subagents' included. */
+  /** The listed paths of the files this conversation's edits and writes changed, subagents' included; absolute ones without git. */
   touched = $derived.by(() => {
     const abs = touchedPaths(this.d.transcripts(), this.d.cwd)
-    return this.status?.repo ? repoPaths(abs, this.status, this.d.cwd) : abs
+    if (!this.status?.repo) return abs
+    const at = listedPath(this.status, this.d.cwd)
+    return new Set([...abs].map(at).filter((p) => p !== null))
   })
 
   /**
-   * The agent's own diffs (by absolute path) of what git does not tell: all
-   * of them outside a repository, those in no repository under a folder of
-   * several. null while git tells everything, or before the first read.
+   * The agent's own diffs (by absolute path) of what git does not tell: the
+   * files in none of the repositories listed. null before the first read.
    */
   agentFiles = $derived.by<Map<string, DiffLine[]> | null>(() => {
     const s = this.status
-    if (!s || (s.repo && !s.nested)) return null
-    const diffs = agentDiffs(this.d.transcripts(), this.d.cwd)
-    return s.nested ? outsideRepos(diffs, s.repos ?? [], this.d.cwd) : diffs
+    if (!s) return null
+    const at = s.repo ? listedPath(s, this.d.cwd) : null
+    return agentDiffs(this.d.transcripts(), this.d.cwd, at ? (abs) => at(abs) === null : undefined)
   })
 
   /** How many files the panel lists, as the header counts them. */
@@ -118,21 +123,26 @@ export class ChangeTracker {
     const byAgent = this.byAgent || this.d.working()
     this.byAgent = false
     const seq = ++this.seq
+    const dirs = this.d.dirs()
     let next: ChangeList
     try {
-      next = (await svc.Changes(this.d.id)) as ChangeList
+      next = mergeRepos((await svc.Changes(this.d.id, dirs)) as ChangeList, this.d.cwd)
     } catch (e) {
       // git missing or failing: the panel says so and works from the agent's edits.
       next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
     }
-    // Repositories under a folder that is not in one are listed as one.
-    if (!next?.repo && next?.repos?.length) next = nestedList(next, this.d.cwd)
     if (seq !== this.seq) return
+    const same = dirs.join('\n') === this.dirs.join('\n')
+    this.dirs = dirs
     const before = this.status
     if (before?.repo && next.repo) {
-      const written = writtenBetween(before.files, next.files)
+      // A folder added since the last read brings what had already changed in
+      // it, and one removed can show again a repository it hid: neither was written now.
+      const known = same ? null : new Set(before.repos?.map((r) => r.dir))
+      const files = known ? next.files.filter((f) => !f.nested && (!f.repo || known.has(f.repo))) : next.files
+      const written = writtenBetween(before.files, files)
       const windows = [...this.toolWindows.values()]
-      const stamps = new Map(next.files.map((f) => [f.path, f.stamp]))
+      const stamps = new Map(files.map((f) => [f.path, f.stamp]))
       const tools = new Map(this.toolWritten)
       const reply: string[] = []
       for (const p of written) {

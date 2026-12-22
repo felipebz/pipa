@@ -89,19 +89,28 @@ type Repo struct {
 // setting is one git config entry given on top of the repository's.
 type setting struct{ key, value string }
 
-// Open finds the working tree dir is in.
-func Open(ctx context.Context, dir string) (*Repo, error) {
+// Root finds the top folder of the working tree dir is in.
+func Root(ctx context.Context, dir string) (string, error) {
 	out, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		// git ran and said so; any other failure (no git, a refused
 		// repository) is git's to report, not a folder without one.
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && strings.Contains(err.Error(), "not a git repository") {
-			return nil, ErrNotRepo
+			return "", ErrNotRepo
 		}
+		return "", err
+	}
+	return filepath.Clean(filepath.FromSlash(strings.TrimSpace(string(out)))), nil
+}
+
+// Open finds the working tree dir is in.
+func Open(ctx context.Context, dir string) (*Repo, error) {
+	root, err := Root(ctx, dir)
+	if err != nil {
 		return nil, err
 	}
-	r := &Repo{Root: filepath.Clean(filepath.FromSlash(strings.TrimSpace(string(out))))}
+	r := &Repo{Root: root}
 	if r.Commands, r.guard, r.plainDiff, err = localCommands(ctx, r.Root); err != nil {
 		return nil, err
 	}

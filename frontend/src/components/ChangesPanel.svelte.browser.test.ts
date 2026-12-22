@@ -135,3 +135,21 @@ describe.each([100, 125])('a narrow panel at %i percent', (scale) => {
     })
   })
 })
+
+// A repository of an added folder, in the narrowest list: what cuts short is the path it is in, not its name or branch.
+test.each([100, 125])("a repository's name and branch show whole beside the path it is in, its count and its copy button, at %i percent", async (scale) => {
+  document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
+  await page.viewport(965, 625)
+  const dir = '/home/me/projects/with/a/long/way/down/core'
+  const lib = { ...file(`${dir}/src/x.go`), repo: dir }
+  const status = { repo: true, root: '/home/me/app', branch: 'main', prefix: '', files: [file('a.go'), lib], repos: [{ dir, outside: true, root: dir, branch: 'dev', files: [file('src/x.go')] }] }
+  app = mount(ChangesPanel, { target: document.body, props: { tab: changesTab({ changes: { status, shown: status.files } }) as unknown as TabState, home: '/home/me', onClose: () => {} } })
+  await settle()
+  const row = document.querySelectorAll('.section-row')[1]
+  const cut = (sel: string) => row.querySelector(sel)!.scrollWidth > row.querySelector(sel)!.clientWidth
+  expect([cut('.sdir'), cut('.sname'), cut('.branch')]).toEqual([true, false, false])
+  const boxes = ['.kind', '.sdir', '.sname', '.branch', '.count', '.btn'].map((sel) => ({ name: sel, r: row.querySelector(sel)!.getBoundingClientRect() }))
+  const rr = row.getBoundingClientRect()
+  for (const b of boxes) expect(b.r.width > 4 && b.r.left >= rr.left && b.r.right <= rr.right + 0.5, `${b.name} inside the row`).toBe(true)
+  for (let i = 1; i < boxes.length; i++) expect(boxes[i].r.left, `${boxes[i].name} after ${boxes[i - 1].name}`).toBeGreaterThanOrEqual(boxes[i - 1].r.right - 0.5)
+})

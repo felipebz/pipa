@@ -575,7 +575,7 @@
               <SubagentPanel tab={active} bind:selected={active.subagents.selected} onClose={() => (active.side = null)} />
             {:else if active.side === 'changes'}
               {#key active.id}
-                <ChangesPanel tab={active} onClose={() => (active.side = null)} />
+                <ChangesPanel tab={active} home={info.home ?? ''} onClose={() => (active.side = null)} />
               {/key}
             {:else if active.side === 'btw'}
               {#key active.id}
