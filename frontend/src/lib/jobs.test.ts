@@ -313,8 +313,40 @@ describe('jobs left running once the session settled', () => {
     expect(vi.mocked(call).mock.calls.at(-1)?.[2]).toEqual({ message: '/jobs kill all' })
     expect(svc.ReloadTab).not.toHaveBeenCalled()
     await answer(tab, 'Cancelled 1 background job.')
-    await answer(tab, NONE)
     expect(svc.ReloadTab).toHaveBeenCalledTimes(1)
+  })
+
+  test('a new approval mode cancels the jobs before omp starts again, and does not wait for an omp that hangs', async () => {
+    const mode = vi.fn(async () => null)
+    Object.assign(svc, { SetTabApprovalMode: mode })
+    const last = () => vi.mocked(call).mock.calls.at(-1)?.[2]
+    const tab = await settled()
+    await answer(tab, ONE)
+    void tab.approval.setTab('write')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(last()).toEqual({ message: '/jobs kill all' })
+    expect(mode).not.toHaveBeenCalled()
+    await answer(tab, 'Cancelled 1 background job.')
+    expect(mode).toHaveBeenCalledTimes(1)
+
+    void tab.approval.setTab('yolo')
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(mode).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mode).toHaveBeenCalledTimes(2)
+    tab.jobs.stop()
+  })
+
+  test('a new approval mode without jobs cancels nothing', async () => {
+    const mode = vi.fn(async () => null)
+    Object.assign(svc, { SetTabApprovalMode: mode })
+    const tab = await settled()
+    await answer(tab, NONE)
+    void tab.approval.setTab('write')
+    await vi.advanceTimersByTimeAsync(0)
+    await answer(tab, NONE)
+    expect(mode).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(call).mock.calls.some((c) => JSON.stringify(c[2])?.includes('kill'))).toBe(false)
   })
 
   test('a tab whose omp has not started reads nothing', async () => {

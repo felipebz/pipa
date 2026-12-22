@@ -11,6 +11,8 @@ export type ApprovalModeDeps = {
   profile: () => string
   /** the mode cannot change now: the agent works, or omp is not there */
   locked: () => boolean
+  /** cancels the background jobs, which the restart would leave out of reach */
+  endJobs: () => Promise<void>
 }
 
 /** The tab's tool approval mode: its own, or its profile's. */
@@ -45,10 +47,14 @@ export class ApprovalModeState {
 
   /**
    * Starts omp again on the session with mode as the tab's own, or with the
-   * profile's for ''. Not while the agent works: the reply would be lost.
+   * profile's for '', its background jobs ended. Not while the agent works:
+   * the reply would be lost.
    */
   async setTab(mode: ApprovalMode | '') {
     if (this.d.locked()) return
+    await this.d.endJobs()
+    // A message sent meanwhile has the agent at work.
+    if (this.d.locked()) return this.d.toast('warning', t('approval.busyHint'))
     this.change = mode
     try {
       await svc.SetTabApprovalMode(this.d.id, mode)

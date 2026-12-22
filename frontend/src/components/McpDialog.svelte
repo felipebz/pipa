@@ -3,11 +3,11 @@
   // The list is what /mcp list prints, each action a command, each answer shown
   // as omp said it. The project scope is the tab's folder, so it is named here.
   import type { TabState } from '../lib/tab.svelte'
-  import { t, tn } from '../lib/i18n.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
   import { addProblem, parseMcpTools, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
   import Modal from './Modal.svelte'
-  import ConfirmClose from './ConfirmClose.svelte'
+  import EndJobs from './EndJobs.svelte'
   import McpPairs from './McpPairs.svelte'
   import McpOAuth from './McpOAuth.svelte'
   import McpTools from './McpTools.svelte'
@@ -266,11 +266,8 @@
 </Modal>
 
 {#if endingJobs}
-  <ConfirmClose
-    title={t('mcp.endJobsTitle')}
-    text={tab.jobs.running ? tn('mcp.endJobs', tab.jobs.running) : t('mcp.endJobsNone')}
-    confirm={t('mcp.endJobsConfirm')}
-    stay={t('mcp.endJobsStay')}
+  <EndJobs
+    {tab}
     onConfirm={() => {
       endingJobs = false
       mcp.applyNow(true)

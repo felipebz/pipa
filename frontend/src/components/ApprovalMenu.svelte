@@ -5,12 +5,15 @@
   import { APPROVAL_MODES, type ApprovalMode } from '../lib/approval'
   import type { TabState } from '../lib/tab.svelte'
   import Icon from './Icon.svelte'
+  import EndJobs from './EndJobs.svelte'
   import { layer } from '../lib/layers'
 
   let { tab, onProfileChanged }: { tab: TabState; onProfileChanged: () => void } = $props()
   let open = $state(false)
   let picked = $state<ApprovalMode | null>(null)
   let saving = $state(false)
+  /** the mode waiting for a yes: the restart that brings it in ends the background jobs */
+  let ending = $state<ApprovalMode | '' | null>(null)
   let root = $state<HTMLElement>()
 
   const mode = $derived(tab.approval.mode)
@@ -25,7 +28,14 @@
 
   async function thisTab(m: ApprovalMode | '') {
     open = false
-    await tab.approval.setTab(m)
+    if (await tab.jobs.check()) ending = m
+    else await tab.approval.setTab(m)
+  }
+
+  function endJobsAndSet() {
+    const m = ending
+    ending = null
+    if (m !== null) void tab.approval.setTab(m)
   }
 
   async function profileDefault(m: ApprovalMode) {
@@ -114,6 +124,10 @@
       </div>
     {/if}
   </div>
+{/if}
+
+{#if ending !== null}
+  <EndJobs {tab} onConfirm={endJobsAndSet} onCancel={() => (ending = null)} />
 {/if}
 
 <style>

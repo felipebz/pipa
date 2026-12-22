@@ -18,7 +18,7 @@
     type SearchHit,
     type SessionSummary,
   } from './lib/bridge'
-  import { TabState } from './lib/tab.svelte'
+  import { TabState, type CloseRisk } from './lib/tab.svelte'
   import { Workspace } from './lib/workspace.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
   import { dirname, samePath, shortPath } from './lib/paths'
@@ -102,16 +102,23 @@
 
   // Closing the window ends every conversation: ask first when one would lose
   // something, as closing its tab would.
-  function closeRequested() {
+  async function closeRequested() {
     void svc.CloseSeen()
+    await Promise.all(workspace.tabs.map((t) => t.jobs.check()))
     const atRisk = workspace.tabs.filter((t) => t.closeRisks.length)
     if (atRisk.length) closing = atRisk
     else void quit()
   }
 
   async function quit() {
+    closing = null
+    await Promise.all(workspace.tabs.map((t) => t.jobs.endAll()))
     await workspace.save()
     void svc.Quit()
+  }
+
+  function riskText(tab: TabState, risk: CloseRisk): string {
+    return risk === 'jobs' ? tn('closeTab.jobs', tab.jobs.running) : t(`closeTab.${risk}`)
   }
 
   // What went wrong bringing back the last run's tabs shows once a tab does.
@@ -255,9 +262,10 @@
   }
 
   /** Closes a tab, after asking when it holds something closing would lose. */
-  function requestClose(id: string) {
-    const tab = workspace.tabs.find((t) => t.id === id)
+  async function requestClose(id: string) {
+    const tab = workspace.find(id)
     if (!tab) return
+    await tab.jobs.check()
     if (tab.closeRisks.length) closingTab = tab
     else void workspace.close(id)
   }
@@ -620,7 +628,7 @@
       <ConfirmClose
         title={t('close.title')}
         text={t('close.text')}
-        groups={closing.map((tab) => ({ name: tab.label, items: tab.closeRisks.map((r) => t(`closeTab.${r}`)) }))}
+        groups={closing.map((tab) => ({ name: tab.label, items: tab.closeRisks.map((r) => riskText(tab, r)) }))}
         confirm={t('close.discard')}
         stay={t('close.back')}
         onConfirm={() => void quit()}
@@ -632,7 +640,7 @@
       <ConfirmClose
         title={t('closeTab.title', { tab: tab.title })}
         text={tab.closeRisks.some((r) => r !== 'draft') ? t('closeTab.losing') : ''}
-        items={tab.closeRisks.filter((r) => r !== 'draft').map((r) => t(`closeTab.${r}`))}
+        items={tab.closeRisks.filter((r) => r !== 'draft').map((r) => riskText(tab, r))}
         note={recoverable(tab)}
         confirm={t('close.quit')}
         stay={t('closeTab.stay')}

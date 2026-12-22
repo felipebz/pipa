@@ -6,6 +6,20 @@ import { parseJobs, type JobsReport } from './jobs'
 /** How often /jobs is read again with the panel closed, while jobs run: omp has no event for one. */
 const FOLDED_POLL_MS = 10_000
 
+/** A reading this fresh still says whether jobs run, for whoever is about to end their omp. */
+const FRESH_MS = 2000
+
+/** How long omp may take to list its jobs, and to cancel them, before it is ended without its answer. */
+const LIST_WAIT_MS = 1500
+const KILL_WAIT_MS = 2000
+
+/** p, or null once ms have passed: an omp that hangs answers nothing. */
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), ms)))
+  return Promise.race([p, late]).finally(() => clearTimeout(timer))
+}
+
 /** A job's status in words; one pipa does not know, as omp says it. */
 export function jobStatus(status: string): string {
   const key = `jobs.status.${status}`
@@ -42,6 +56,8 @@ export class JobsState {
   /** counts the stops, so a reading one overtook is dropped */
   private gone = 0
   private timer: ReturnType<typeof setTimeout> | undefined
+  /** when `check` last asked omp, answered or not */
+  private checkedAt = 0
 
   constructor(private d: JobsDeps) {}
 
@@ -81,6 +97,7 @@ export class JobsState {
     this.opened = false
     this.waiting = false
     this.report = null
+    this.checkedAt = 0
     clearTimeout(this.timer)
   }
 
@@ -118,5 +135,23 @@ export class JobsState {
     } finally {
       this.killing = ''
     }
+  }
+
+  /** How many jobs run, asked of omp when no fresh reading says: for whoever is about to end it. */
+  async check(): Promise<number> {
+    if (this.running || this.d.closed() || !modesOf(this.d.commands(), 'jobs')) return this.running
+    if (Date.now() - this.checkedAt < FRESH_MS) return 0
+    await within(this.load(), LIST_WAIT_MS)
+    this.checkedAt = Date.now()
+    return this.running
+  }
+
+  /**
+   * Cancels every job before their omp ends: it leaves a command's & running
+   * when it exits, where the next one neither lists nor cancels it. An omp
+   * that does not answer is not waited for.
+   */
+  async endAll() {
+    if (await this.check()) await within(this.d.outputs.text('/jobs kill all'), KILL_WAIT_MS)
   }
 }

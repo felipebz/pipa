@@ -18,7 +18,10 @@ const go = vi.hoisted(() => {
   const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
-  return { overrides, svc, states, sent, replies, emit, searchers }
+  /** the messages sent, each with its tab, and who answers them */
+  const prompts: { tab: string; message: string }[] = []
+  const onPrompt = null as ((tab: string, message: string) => void) | null
+  return { overrides, svc, states, sent, replies, emit, searchers, prompts, onPrompt }
 })
 vi.mock('./lib/bridge', () => {
   const off = () => () => {}
@@ -26,6 +29,11 @@ vi.mock('./lib/bridge', () => {
     svc: go.svc,
     call: async (tab: string, command: string, params?: unknown) => {
       go.sent.push(params ? `${command} ${JSON.stringify(params)}` : command)
+      if (command === 'prompt') {
+        const { message } = params as { message: string }
+        go.prompts.push({ tab, message })
+        go.onPrompt?.(tab, message)
+      }
       return command === 'get_state' ? go.states[tab] : (go.replies[command] ?? null)
     },
     respond: async () => {},
@@ -68,7 +76,7 @@ vi.mock('./lib/bridge', () => {
 })
 vi.mock('./lib/i18n.svelte', () => ({
   t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
-  tn: (key: string, _n: number, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
+  tn: (key: string, n: number, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : `${key} ${n}`),
   has: () => false,
   i18n: { locale: 'en' },
   LOCALES: [{ id: 'en', name: 'English' }],
@@ -94,6 +102,8 @@ let started: string[][] = []
 beforeEach(() => {
   started = []
   go.sent.length = 0
+  go.prompts.length = 0
+  go.onPrompt = null
   for (const k of Object.keys(go.replies)) delete go.replies[k]
   for (const k of Object.keys(go.overrides)) delete go.overrides[k]
   go.overrides.Info = async () => ({})
@@ -1206,6 +1216,30 @@ describe('closing a tab', () => {
     expect(closed).toEqual(['tab-1'])
   })
 
+  /** the jobs omp has running in each tab, and the tab whose omp hangs: at the cancel, or from the list on */
+  let jobsIn: Record<string, number> = {}
+  let deaf = ''
+  let deafToList = false
+  const kills = () => go.prompts.filter((p) => p.message === '/jobs kill all').map((p) => p.tab)
+  /** Two started tabs, tab-1 and tab-2 (on show), whose omps answer /jobs. */
+  async function openTwo() {
+    jobsIn = {}
+    deaf = ''
+    deafToList = false
+    await open()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
+    await settle()
+    for (const id of ['tab-1', 'tab-2']) go.emit.frames(id, [{ type: 'available_commands_update', commands: [{ name: 'jobs' }] }])
+    go.onPrompt = (tab, message) => {
+      if (tab === deaf && (deafToList || message !== '/jobs')) return
+      const n = jobsIn[tab] ?? 0
+      if (message === '/jobs kill all') jobsIn[tab] = 0
+      const rows = Array.from({ length: n }, (_, i) => `[sh-${i}] bash (running) — 1m\n  a`).join('\n')
+      const text = message !== '/jobs' ? `Cancelled ${n} background jobs.` : n ? `Background Jobs\nRunning: ${n}\n\n\`\`\`text\n${rows}\n\`\`\`` : 'No background jobs running.'
+      queueMicrotask(() => go.emit.frames(tab, [{ type: 'command_output', text }]))
+    }
+  }
+
   describe('closing the window', () => {
     let quits = 0
     beforeEach(() => {
@@ -1246,6 +1280,121 @@ describe('closing a tab', () => {
       await settle()
       expect(confirmBox()).toBeNull()
       expect(quits).toBe(1)
+    })
+
+    test('the jobs of every conversation are in one question; confirming cancels them in each, then quits', async () => {
+      await openTwo()
+      jobsIn['tab-1'] = 2
+      jobsIn['tab-2'] = 1
+      go.emit.close()
+      await settle()
+      expect(document.querySelectorAll('dialog[role="alertdialog"]')).toHaveLength(1)
+      expect([...confirmBox()!.querySelectorAll('.risks li')].map((l) => l.textContent)).toEqual(['closeTab.jobs 2', 'closeTab.jobs 1'])
+      expect(kills()).toEqual([])
+      button('close.discard').click()
+      await settle()
+      expect(kills()).toEqual(['tab-1', 'tab-2'])
+      expect(quits).toBe(1)
+    })
+
+    test('going back cancels no job', async () => {
+      await openTwo()
+      jobsIn['tab-2'] = 1
+      go.emit.close()
+      await settle()
+      button('close.back').click()
+      await settle()
+      expect(kills()).toEqual([])
+      expect(quits).toBe(0)
+    })
+
+    test('without jobs it quits at once', async () => {
+      await openTwo()
+      go.emit.close()
+      await settle()
+      expect(confirmBox()).toBeNull()
+      expect(kills()).toEqual([])
+      expect(quits).toBe(1)
+    })
+
+    test('an omp that does not answer the cancel does not keep pipa open', async () => {
+      await openTwo()
+      jobsIn['tab-1'] = 1
+      jobsIn['tab-2'] = 1
+      deaf = 'tab-1'
+      go.emit.close()
+      await settle()
+      vi.useFakeTimers()
+      try {
+        button('close.discard').click()
+        await vi.advanceTimersByTimeAsync(1999)
+        expect(kills()).toEqual(['tab-1', 'tab-2'])
+        expect(quits).toBe(0)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(quits).toBe(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
+  describe('background jobs of the tab', () => {
+    const button = (label: string) => [...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === label)!
+
+    test('no reading says so yet: omp is asked, the warning counts them, and confirming cancels them before the tab closes', async () => {
+      await openTwo()
+      jobsIn['tab-2'] = 3
+      let killedFirst = false
+      go.overrides.CloseTab = async (id: string) => {
+        killedFirst = kills().includes('tab-2')
+        closed.push(id)
+      }
+      ctrlW()
+      await settle()
+      expect(confirmBox()?.querySelector('.list')?.textContent).toContain('closeTab.jobs 3')
+      expect(kills()).toEqual([])
+      button('close.quit').click()
+      await settle()
+      expect(kills()).toEqual(['tab-2'])
+      expect(closed).toEqual(['tab-2'])
+      expect(killedFirst).toBe(true)
+    })
+
+    test('staying cancels nothing', async () => {
+      await openTwo()
+      jobsIn['tab-2'] = 1
+      ctrlW()
+      await settle()
+      button('closeTab.stay').click()
+      await settle()
+      expect(kills()).toEqual([])
+      expect(closed).toEqual([])
+      expect(tabCount()).toBe(2)
+    })
+
+    test('none running: it closes at once, with nothing to cancel', async () => {
+      await openTwo()
+      ctrlW()
+      await settle()
+      expect(confirmBox()).toBeNull()
+      expect(kills()).toEqual([])
+      expect(closed).toEqual(['tab-2'])
+    })
+
+    test('an omp that answers nothing keeps neither the question nor the tab waiting for long', async () => {
+      await openTwo()
+      deaf = 'tab-2'
+      deafToList = true
+      vi.useFakeTimers()
+      try {
+        ctrlW()
+        await vi.advanceTimersByTimeAsync(1499)
+        expect(closed).toEqual([])
+        await vi.advanceTimersByTimeAsync(1)
+        expect(closed).toEqual(['tab-2'])
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })
@@ -1456,7 +1605,7 @@ describe("a conversation's own approval mode", () => {
   })
 })
 
-test('a tab whose jobs run on is marked in the sidebar; closed, its jobs are read no more', async () => {
+test('a tab whose jobs run on is marked in the sidebar; closed, they are cancelled and read no more', async () => {
   go.overrides.RestoreTabs = async () => SAVED
   go.overrides.StartupFolders = async () => []
   app = mount(App, { target: document.body })
@@ -1475,6 +1624,9 @@ test('a tab whose jobs run on is marked in the sidebar; closed, its jobs are rea
     expect(mark()).toHaveLength(1)
     expect(mark()[0].closest('.item')?.querySelector('.head-row .ellipsis')?.textContent).toBe('hello')
     ;(mark()[0].closest('.item')!.querySelector('.x[title="sidebar.close"]') as HTMLElement).click()
+    await vi.advanceTimersByTimeAsync(0)
+    flushSync()
+    ;[...document.querySelectorAll<HTMLButtonElement>('dialog[role="alertdialog"] button')].find((b) => b.textContent === 'close.quit')!.click()
     await vi.advanceTimersByTimeAsync(60_000)
     flushSync()
     expect(mark()).toHaveLength(0)

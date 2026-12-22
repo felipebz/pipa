@@ -49,8 +49,8 @@ interface RemovedQueued {
 /** The panels beside a tab's conversation. */
 export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
 
-/** What closing a tab would lose: a reply in progress, running subagents, a pending request, queued messages, an unsent draft. */
-export type CloseRisk = 'reply' | 'subagents' | 'request' | 'queue' | 'draft'
+/** What closing a tab would lose: a reply in progress, running subagents, background jobs, a pending request, queued messages, an unsent draft. */
+export type CloseRisk = 'reply' | 'subagents' | 'jobs' | 'request' | 'queue' | 'draft'
 
 /** Where the user was in a tab: restored when it shows again. */
 export interface TabView {
@@ -347,6 +347,7 @@ export class TabState {
       toast: (level, text) => this.toast(level, text),
       profile: () => this.profile,
       locked: () => this.working || this.blocked,
+      endJobs: () => this.jobs.endAll(),
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
@@ -408,6 +409,7 @@ export class TabState {
     const risks: CloseRisk[] = []
     if (this.busy) risks.push('reply')
     if (this.subagents.running > 0) risks.push('subagents')
+    if (this.jobs.running) risks.push('jobs')
     if (this.ui.length) risks.push('request')
     if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
     if (!this.draft.empty) risks.push('draft')
@@ -464,8 +466,7 @@ export class TabState {
     const reason = this.reloadWanted
     this.reloadWanted = null
     this.reloading = reason
-    // omp leaves a command's & running when it exits, where the next one neither lists nor cancels it.
-    if (reason?.kind === 'mcp' && reason.endJobs && this.jobs.running) await this.jobs.kill('all')
+    if (reason?.kind === 'mcp' && reason.endJobs) await this.jobs.endAll()
     try {
       await svc.ReloadTab(this.id)
     } catch (e) {

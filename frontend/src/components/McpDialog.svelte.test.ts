@@ -180,7 +180,7 @@ test('with background jobs running it says that they end before omp starts again
   const ask = () => document.querySelector('[role="alertdialog"]')
   q<HTMLButtonElement>('.apply button')!.click()
   await settle()
-  expect(ask()?.textContent).toContain('mcp.endJobs 2')
+  expect(ask()?.textContent).toContain('jobs.end 2')
   expect(tab.reloadWanted).toBeNull()
   ask()!.querySelector<HTMLButtonElement>('[data-autofocus]')!.click()
   await settle()

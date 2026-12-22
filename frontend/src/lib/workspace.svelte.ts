@@ -233,8 +233,9 @@ export class Workspace {
     }
   }
 
-  /** Closes a tab; `remember` keeps it for Ctrl+Shift+T, with its draft. */
+  /** Closes a tab, its background jobs first; `remember` keeps it for Ctrl+Shift+T, with its draft. */
   async close(id: string, remember = true) {
+    await this.find(id)?.jobs.endAll()
     const i = this.tabs.findIndex((t) => t.id === id)
     if (i < 0) return
     if (remember) {
