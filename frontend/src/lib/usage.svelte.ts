@@ -62,9 +62,15 @@ export class UsageState {
     }
   }
 
-  /** Spends a saved reset of the account `target` names (`<provider>/<credential id>`), then reads /usage again. */
+  /**
+   * Spends the saved reset `target` names, then reads /usage again:
+   * `<provider>/<credential id>:<reset id>` as listed, letter case kept, or
+   * the account alone when omp does not list its resets.
+   */
   async spendReset(target: string) {
     if (this.d.closed() || !this.available(true)) return
+    // The last answer goes: the next one may say the same, and is still a new one.
+    this.notice = ''
     const text = await this.d.outputs.text(`/usage reset ${target}`)
     this.notice = text ?? ''
     await this.load()

@@ -1,0 +1,12 @@
+Saved rate-limit resets:
+- first@example.test [Anthropic · anthropic/5]: 3 saved, 1 usable now, expires 2026-12-30T00:00:00Z (active)
+    Launch-2610-Fable “Fable reset” · clears Claude Fable weekly · usable now, offered next · expires 2026-12-30T00:00:00Z
+    full-2612 “Full reset” · clears Claude 5h + Claude weekly · not usable now (unavailable, Launch-2610-Fable is offered first) · 2 left
+- third@example.test [OpenAI Codex · openai-codex/12]: 2 saved, 2 usable now, expires 2027-01-10T08:00:00Z
+    RateLimitResetCredit_a1B2 “One free rate limit reset” · usable now · expires 2027-01-10T08:00:00Z
+    RateLimitResetCredit_c3D4 · not usable now (redeemed)
+- second@example.test · Team [Anthropic · anthropic/7]: 1 saved, 0 usable now (blocked by Claude weekly)
+    full-2612 “Full reset” · clears Claude 5h + Claude weekly · not usable now (unavailable), offered next
+- fourth@example.test [omp pass · stencil/9]: unavailable (network error)
+
+Spend one with `/usage reset <provider>/<credential id>` or `/usage reset <provider>/active`; name the reset with `:<credit id>` after either.

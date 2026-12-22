@@ -1,11 +1,12 @@
 <script lang="ts">
   // Provider usage and limits (/usage) for the account this tab's omp uses,
   // with the session's own tokens and cost from get_session_stats.
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
-  import { money, tokens } from '../lib/format'
-  import { amountNote, byAccount, limitText, resetWhen, sameProvider, type ResetAccount, type UsageLimit } from '../lib/usage'
+  import { money, stamp, tokens } from '../lib/format'
+  import { motion } from '../lib/motion.svelte'
+  import { amountNote, byAccount, limitText, namedLimits, resetBlocked, resetGone, resetWhen, sameProvider, type ResetAccount, type ResetCredit, type UsageLimit } from '../lib/usage'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -16,7 +17,7 @@
   const stats = $derived(tab.stats)
   /** listed accounts whose provider the report does not show by that name */
   const otherResets = $derived(view?.resets?.filter((r) => !providers.some((p) => p.name === r.provider)) ?? [])
-  /** the reset waiting for its confirmation */
+  /** the target of the reset waiting for its confirmation */
   let confirming = $state<string | null>(null)
   let spending = $state(false)
   let body = $state<HTMLElement>()
@@ -36,6 +37,12 @@
     void tick().then(() => body?.querySelector(`[data-provider="${i}"]`)?.scrollIntoView({ block: 'start' }))
   })
 
+  // omp's answer to a spent reset comes above everything, wherever the reset was: the panel goes
+  // there once it is in. Reading usage again scrolls nothing.
+  $effect(() => {
+    if (spending && tab.usage.notice) body?.scrollTo({ top: 0, behavior: untrack(() => motion.reduced) ? 'auto' : 'smooth' })
+  })
+
   function resetsOf(name: string): ResetAccount[] {
     return view?.resets?.filter((r) => r.provider === name) ?? []
   }
@@ -48,6 +55,21 @@
     } finally {
       spending = false
     }
+  }
+
+  /** A saved reset by its title and id: two may share a title. */
+  const resetName = (c: ResetCredit) => (c.title ? `“${c.title}” (${c.id})` : c.id)
+
+  /** What a saved reset clears, how many are left and until when, as far as omp says. */
+  function resetAbout(c: ResetCredit): string {
+    const parts: string[] = []
+    if (c.clears) parts.push(t('usage.clears', { limits: namedLimits(c.clears) }))
+    if (c.left !== undefined) parts.push(t('usage.left', { n: c.left }))
+    if (c.expires) {
+      const ms = Date.parse(c.expires)
+      parts.push(t('usage.expires', { when: Number.isNaN(ms) ? c.expires : stamp(ms) }))
+    }
+    return parts.join(' · ')
   }
 
   /** What a limit's bar does not say: when it resets, and an amount its percent does not give. */
@@ -186,26 +208,50 @@
 </aside>
 
 {#snippet resetRow(r: ResetAccount, provider = false)}
+  {@const saved = r.credits.filter((c) => !resetGone(c))}
   <div class="reset-row small">
     <div class="row">
       <span class="ellipsis" title={r.label}>{r.label}</span>
       {#if provider}<span class="faint">{r.provider}</span>{/if}
       {#if r.active}<span class="badge">{t('usage.inUse')}</span>{/if}
       <span class="spacer"></span>
-      {#if confirming !== r.target}
+      {#if !r.credits.length && confirming !== r.target}
         <button class="btn" disabled={r.usable < 1 || spending || tab.blocked} onclick={() => (confirming = r.target)}>{t('usage.spend')}</button>
       {/if}
     </div>
-    <div class="faint">{r.detail}</div>
-    {#if confirming === r.target}
-      <div class="confirm">
-        <span>{t('usage.spendConfirm', { account: r.label })}</span>
-        <div class="row end">
-          <button class="btn" onclick={() => (confirming = null)}>{t('usage.cancel')}</button>
-          <button class="btn danger" disabled={spending || tab.blocked} onclick={() => void spend(r.target)}>{t('usage.spendYes')}</button>
+    <!-- The account's summary repeats what its resets say; the account's own button is only for an omp that lists none. -->
+    {#if !saved.length}<div class="faint">{r.detail}</div>{/if}
+    {#if !r.credits.length && confirming === r.target}{@render confirm(r.target, t('usage.spendConfirm', { account: r.label }))}{/if}
+    {#each saved as c, j (j)}
+      {@const target = `${r.target}:${c.id}`}
+      {@const why = resetBlocked(r, c)}
+      <div class="credit">
+        <div class="row">
+          <span class="ellipsis" title={resetName(c)}>{c.title ?? c.id}</span>
+          <span class="spacer"></span>
+          {#if why || confirming !== target}
+            <button class="btn" disabled={!!why || spending || tab.blocked} onclick={() => (confirming = target)} title={why ?? t('usage.spendOne', { reset: resetName(c) })} aria-label={t('usage.spendOne', { reset: resetName(c) })}>{t('usage.spendYes')}</button>
+          {/if}
         </div>
+        {#if resetAbout(c)}<div class="faint" title={c.clears && t('usage.clears', { limits: c.clears })}>{resetAbout(c)}</div>{/if}
+        {#if why}
+          <div class="faint">{why}</div>
+        {:else if confirming === target}
+          {@render confirm(target, t('usage.spendOneConfirm', { reset: resetName(c), account: r.label }), c.clears ? t('usage.spendClears', { limits: c.clears }) : t('usage.spendClearsUnknown'))}
+        {/if}
       </div>
-    {/if}
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet confirm(target: string, question: string, clears = '')}
+  <div class="confirm">
+    <span>{question}</span>
+    {#if clears}<span>{clears}</span>{/if}
+    <div class="row end">
+      <button class="btn" onclick={() => (confirming = null)}>{t('usage.cancel')}</button>
+      <button class="btn danger" disabled={spending || tab.blocked} onclick={() => void spend(target)}>{t('usage.spendYes')}</button>
+    </div>
   </div>
 {/snippet}
 
@@ -272,6 +318,10 @@
   }
   .notice span {
     flex: 1;
+    min-width: 0;
+    /* omp's answer may list the resets to choose from, one per line. */
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .x {
     color: var(--text-dim);
@@ -391,6 +441,14 @@
   .resets,
   .reset-row {
     margin: 6px 0;
+  }
+  .reset-row + .reset-row {
+    margin-top: 14px;
+  }
+  .credit {
+    margin-top: 8px;
+    padding-left: 10px;
+    overflow-wrap: anywhere;
   }
   .confirm {
     margin-top: 6px;

@@ -112,6 +112,28 @@ test('spending a reset sends its target, keeps what omp said, and reads /usage a
   expect(tab.usage.data?.report.kind).toBe('providers')
 })
 
+test('a reset is spent by its id, letter case kept, and what omp answers keeps its lines', async () => {
+  const tab = tabWith([USAGE])
+  const load = tab.usage.load()
+  await flush()
+  tab.handle({ type: 'command_output', text: fixture('usage-multi.txt') })
+  await flush()
+  tab.handle({ type: 'command_output', text: fixture('usage-resets-credits.txt') })
+  await load
+  vi.clearAllMocks()
+  const account = tab.usage.data!.resets![0]
+  const spend = tab.usage.spendReset(`${account.target}:${account.credits[0].id}`)
+  await flush()
+  const refusal = 'first@example.test [Anthropic]: name the one to spend. Nothing was spent.\n  - full-2612 “Full reset”\n    /usage reset anthropic/5:full-2612'
+  tab.handle({ type: 'command_output', text: refusal })
+  await flush()
+  tab.handle({ type: 'command_output', text: fixture('usage-no-limits.txt') })
+  await spend
+  expect(sent()).toEqual(['/usage reset anthropic/5:Launch-2610-Fable', '/usage'])
+  expect(tab.usage.notice).toBe(refusal)
+  expect(notes(tab)).toEqual([])
+})
+
 test("get_state's usageLimit is read each turn", async () => {
   const tab = tabWith([USAGE])
   expect(tab.usage.limit).toBeNull()

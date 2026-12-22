@@ -11,6 +11,7 @@ vi.mock('../lib/i18n.svelte', () => ({
 }))
 
 import UsagePanel from './UsagePanel.svelte'
+import { motion } from '../lib/motion.svelte'
 import { parseResetList, parseUsageReport } from '../lib/usage'
 import type { TabState } from '../lib/tab.svelte'
 import type { UsageState } from '../lib/usage.svelte'
@@ -38,12 +39,12 @@ type PanelTab = Pick<TabState, 'stats' | 'blocked'> & {
   usage: Pick<UsageState, 'data' | 'loading' | 'notice' | 'focus' | 'limit' | 'available' | 'load' | 'spendReset'>
 }
 
-function fakeTab(report: string, focus: UsageState['focus'] = null) {
+function fakeTab(report: string, focus: UsageState['focus'] = null, resets = 'usage-resets.txt') {
   const tab = $state<PanelTab>({
     stats: { tokens: { input: 1200, output: 340, cacheRead: 0, cacheWrite: 0, total: 1540 }, cost: 0.0041, premiumRequests: 0 },
     blocked: false,
     usage: {
-      data: { report: parseUsageReport(fixture(report)), resets: parseResetList(fixture('usage-resets.txt')), at: AT },
+      data: { report: parseUsageReport(fixture(report)), resets: parseResetList(fixture(resets)), at: AT },
       loading: false,
       notice: '',
       focus,
@@ -103,6 +104,127 @@ test("each saved reset is spent only after it is confirmed, with its listed targ
   ;[...rows[0].querySelectorAll('button')].find((b) => b.textContent === 'usage.spendYes')!.click()
   await settle()
   expect(tab.usage.spendReset).toHaveBeenCalledWith('anthropic/3')
+})
+
+test('each reset omp lists has its own row, with its own button and confirmation, and is spent by its id', async () => {
+  const tab = fakeTab('usage-multi.txt', null, 'usage-resets-credits.txt')
+  app = mountPanel(tab)
+  await settle()
+  const rows = [...document.querySelectorAll('.credit')]
+  const buttons = (row: Element) => [...row.querySelectorAll('button')]
+  const clean = (e: Element) => e.textContent!.replace(/\s+/g, ' ').trim()
+  // By provider: Claude's two accounts in its section, then the Codex one the report has no section for,
+  // without its spent reset.
+  expect(rows.map((r) => [clean(r.querySelector('.ellipsis')!), buttons(r)[0].disabled])).toEqual([
+    ['Fable reset', false],
+    ['Full reset', true],
+    ['Full reset', true],
+    ['One free rate limit reset', false],
+  ])
+  expect(clean(rows[0])).toContain('usage.clears(Claude Fable weekly) · usage.expires(')
+  // Why a reset cannot be spent, as omp says it.
+  expect(clean(rows[1])).toContain('usage.clears(Claude 5h + Claude weekly) · usage.left(2) unavailable, Launch-2610-Fable is offered first')
+  expect(clean(rows[2])).toContain('blocked by Claude weekly')
+  // The account's own button is left only where omp lists no resets, with omp's summary; the others' resets say it all.
+  expect([...document.querySelectorAll('button')].filter((b) => b.textContent === 'usage.spend')).toHaveLength(1)
+  expect(document.body.textContent).toContain('unavailable (network error)')
+  expect(document.body.textContent).not.toMatch(/\d+ saved, \d+ usable now/)
+
+  buttons(rows[0])[0].click()
+  flushSync()
+  expect(tab.usage.spendReset).not.toHaveBeenCalled()
+  expect(text('.confirm')).toEqual(['usage.spendOneConfirm(“Fable reset” (Launch-2610-Fable),first@example.test) usage.spendClears(Claude Fable weekly) usage.cancel usage.spendYes'])
+  // One confirmation at a time; Codex does not say what the reset clears.
+  buttons(rows[3])[0].click()
+  flushSync()
+  expect(text('.confirm')).toEqual(['usage.spendOneConfirm(“One free rate limit reset” (RateLimitResetCredit_a1B2),third@example.test) usage.spendClearsUnknown usage.cancel usage.spendYes'])
+  buttons(rows[3]).find((b) => b.classList.contains('danger'))!.click()
+  await settle()
+  expect(vi.mocked(tab.usage.spendReset).mock.calls).toEqual([['openai-codex/12:RateLimitResetCredit_a1B2']])
+  expect(document.querySelector('.confirm')).toBeNull()
+})
+
+test('a reset no longer offered once usage is read again loses its open confirmation', async () => {
+  const tab = fakeTab('usage-multi.txt', null, 'usage-resets-credits.txt')
+  app = mountPanel(tab)
+  await settle()
+  document.querySelector<HTMLElement>('.credit button')!.click()
+  flushSync()
+  expect(document.querySelector('.confirm')).not.toBeNull()
+  const listing = fixture('usage-resets-credits.txt').replace('1 usable now', '0 usable now').replace('usable now, offered next', 'not usable now (paused), offered next')
+  tab.usage.data = { ...tab.usage.data!, resets: parseResetList(listing) }
+  await settle()
+  expect(document.querySelector('.confirm')).toBeNull()
+  expect(document.querySelector('.credit')!.textContent).toContain('paused')
+})
+
+/** What omp prints for one account with these resets. */
+const listed = (detail: string, ...credits: string[]) =>
+  parseResetList(['Saved rate-limit resets:', `- first@example.test [Anthropic · anthropic/5]: ${detail} (active)`, ...credits.map((c) => `    ${c}`)].join('\n'))
+
+test('an account with only spent and expired resets keeps its summary, without a button', async () => {
+  const tab = fakeTab('usage-multi.txt')
+  tab.usage.data = { ...tab.usage.data!, resets: listed('0 saved, 0 usable now', 'a-1 “Full reset” · clears Claude 5h · not usable now (redeemed) · 0 left', 'b-2 “Old reset” · not usable now (expired) · expires 2026-12-01T00:00:00Z') }
+  expect(tab.usage.data.resets![0].credits).toHaveLength(2)
+  app = mountPanel(tab)
+  await settle()
+  expect(text('.reset-row')).toEqual(['first@example.test usage.inUse 0 saved, 0 usable now'])
+  expect(document.querySelector('.reset-row button')).toBeNull()
+
+  // Next to one still saved they are left out, and the summary with them; a reason that only names them is another reason.
+  tab.usage.data = { ...tab.usage.data!, resets: listed('1 saved, 0 usable now (cooldown)', 'a-1 “Full reset” · not usable now (redeemed) · 0 left', 'c-3 “Next reset” · not usable now (expired, a-1 is offered first)') }
+  await settle()
+  expect(text('.credit')).toEqual(['Next reset usage.spendYes expired, a-1 is offered first'])
+  expect(text('.reset-row')[0]).not.toContain('1 saved')
+})
+
+test('limits omp has no name for are only in the tooltip and the confirmation, unless a reset clears nothing else', async () => {
+  const tab = fakeTab('usage-multi.txt')
+  const all = 'Claude 5h + anthropic:reset:seven_day_oauth_apps + Claude weekly'
+  const raw = 'anthropic:reset:seven_day_oauth_apps + anthropic:reset:iguana'
+  tab.usage.data = { ...tab.usage.data!, resets: listed('2 saved, 1 usable now', `a-1 “Full reset” · clears ${all} · usable now, offered next`, `b-2 “Apps reset” · clears ${raw} · not usable now (paused)`) }
+  app = mountPanel(tab)
+  await settle()
+  const about = () => [...document.querySelectorAll<HTMLElement>('.credit > [title]')].map((e) => [e.textContent, e.title])
+  expect(about()).toEqual([
+    ['usage.clears(Claude 5h + Claude weekly)', `usage.clears(${all})`],
+    [`usage.clears(${raw})`, `usage.clears(${raw})`],
+  ])
+  document.querySelector<HTMLElement>('.credit button')!.click()
+  flushSync()
+  expect(text('.confirm')[0]).toContain(`usage.spendClears(${all})`)
+})
+
+test('with reduced motion the panel goes to the answer at once; reading usage again scrolls nothing', async () => {
+  const scrolls: unknown[] = []
+  const spy = vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(((o: unknown) => scrolls.push(o)) as never)
+  const tab = fakeTab('usage-multi.txt')
+  tab.usage.spendReset = vi.fn(async () => {
+    tab.usage.notice = 'Reset applied.'
+    await settle()
+  })
+  app = mountPanel(tab)
+  await settle()
+  for (const reduced of [true, false]) {
+    motion.reduced = reduced
+    tab.usage.notice = ''
+    await settle()
+    const row = document.querySelector('.reset-row')!
+    row.querySelector('button')!.click()
+    flushSync()
+    row.querySelector<HTMLElement>('.danger')!.click()
+    await settle()
+    await settle()
+  }
+  document.querySelector<HTMLElement>('header button')!.click()
+  tab.usage.data = { ...tab.usage.data! }
+  await settle()
+  expect(tab.usage.load).toHaveBeenCalledTimes(2)
+  expect(scrolls).toEqual([
+    { top: 0, behavior: 'auto' },
+    { top: 0, behavior: 'smooth' },
+  ])
+  spy.mockRestore()
 })
 
 test("a report in a format it does not know shows as omp wrote it; the session's tokens and cost come from get_session_stats", async () => {

@@ -247,6 +247,23 @@ export function sameProvider(section: string, login: { id: string; name: string 
   return s === name || s.replace(/[\s.]+/g, '-') === login.id || name.startsWith(`${s} (`)
 }
 
+/** One saved reset of an account, as /usage reset lists it from omp 19.8.10 on. */
+export interface ResetCredit {
+  /** what `<target>:<id>` spends, in omp's own letter case */
+  id: string
+  title?: string
+  /** the limits it clears, as omp joins them ("Claude 5h + Claude weekly"); Codex does not say */
+  clears?: string
+  usable: boolean
+  /** why it is not usable now, in omp's words */
+  reason?: string
+  /** the one Claude spends next: omp refuses its others */
+  next: boolean
+  /** how many are left, when omp says: not for a single one */
+  left?: number
+  expires?: string
+}
+
 /** An account /usage reset lists, with the target that spends one of its resets. */
 export interface ResetAccount {
   label: string
@@ -257,36 +274,94 @@ export interface ResetAccount {
   usable: number
   /** what omp says of its resets: expiry, why none is usable */
   detail: string
+  /** why none is usable, out of the detail */
+  reason?: string
   active: boolean
+  /** its resets one by one; empty when omp does not list them, or not in a form known here */
+  credits: ResetCredit[]
 }
 
-// omp's formatResetUsageAccountLine (slash-commands/helpers/reset-usage.ts):
+// omp's formatResetUsageAccountLine and formatResetCreditLine (slash-commands/helpers/reset-usage.ts):
 //   - first@example.test [Anthropic · anthropic/3]: 1 saved, 1 usable now, expires 2026-12-30T00:00:00Z (active)
+//       launch-2610 “Fable reset” · clears Claude Fable weekly · usable now, offered next · expires 2026-12-30T00:00:00Z
+//       full-2612 “Full reset” · clears Claude 5h + Claude weekly · not usable now (unavailable, launch-2610 is offered first) · 2 left
 //   - third@example.test [OpenAI Codex · openai-codex/12]: unavailable (error)
 const RESET_ROW = /^- (.+) \[(.+) · ([\w.-]+\/\d+)\]: (.+?)( \(active\))?$/
-const COUNTS = /^(\d+) saved, (\d+) usable now/
+const COUNTS = /^(\d+) saved, (\d+) usable now(?:[^(]*\((.+)\))?/
+const CREDIT = /^ {4}(\S+)(?: “(.*)”)?(?: · clears (.+?))? · (?:usable now|not usable now \((.*)\))(, offered next)?(?: · (\d+) left)?(?: · expires (.+))?$/
+
+function resetCredit(line: string): ResetCredit | null {
+  const m = CREDIT.exec(line)
+  if (!m) return null
+  return {
+    id: m[1],
+    title: m[2]?.trim() || undefined,
+    clears: m[3],
+    usable: m[4] === undefined,
+    reason: m[4] || undefined,
+    next: !!m[5],
+    left: m[6] === undefined ? undefined : Number(m[6]),
+    expires: m[7],
+  }
+}
 
 /** Reads /usage reset's listing; null when it is not that listing. */
 export function parseResetList(text: string): ResetAccount[] | null {
   const lines = text.replace(/\r/g, '').trim().split('\n')
   if (lines[0] !== 'Saved rate-limit resets:') return null
   const out: ResetAccount[] = []
+  /** the account whose resets the next lines list */
+  let account: ResetAccount | null = null
   for (const line of lines.slice(1)) {
-    if (!line.startsWith('- ')) continue
-    const m = RESET_ROW.exec(line)
-    if (!m) return null
-    const counts = COUNTS.exec(m[4])
-    out.push({
-      label: m[1],
-      provider: m[2],
-      target: m[3],
-      saved: counts ? Number(counts[1]) : 0,
-      usable: counts ? Number(counts[2]) : 0,
-      detail: m[4],
-      active: !!m[5],
-    })
+    if (line.startsWith('- ')) {
+      const m = RESET_ROW.exec(line)
+      if (!m) return null
+      const counts = COUNTS.exec(m[4])
+      account = {
+        label: m[1],
+        provider: m[2],
+        target: m[3],
+        saved: counts ? Number(counts[1]) : 0,
+        usable: counts ? Number(counts[2]) : 0,
+        detail: m[4],
+        reason: counts?.[3],
+        active: !!m[5],
+        credits: [],
+      }
+      out.push(account)
+    } else if (!line.trim()) account = null
+    else if (account) {
+      const credit = resetCredit(line)
+      if (credit) account.credits.push(credit)
+      else {
+        // Some of its resets cannot be told apart: the account goes without any, as with an older omp.
+        account.credits = []
+        account = null
+      }
+    }
   }
   return out
+}
+
+/** Why omp would refuse to spend this reset now, in its own words when it gives them; null when it can be spent. */
+export function resetBlocked(a: ResetAccount, c: ResetCredit): string | null {
+  const offered = c.next || !a.target.startsWith('anthropic/')
+  if (a.usable > 0 && c.usable && offered) return null
+  // A bare "unavailable" says nothing the account's reason ("blocked by Claude weekly") does not say better.
+  const own = c.reason && !/^(un)?available$/.test(c.reason) ? c.reason : undefined
+  return own ?? a.reason ?? t(offered ? 'usage.notUsable' : 'usage.notOffered')
+}
+
+/** Spent or past its date: omp still lists it, but there is nothing left to choose. */
+export const resetGone = (c: ResetCredit): boolean => c.reason === 'redeemed' || c.reason === 'expired'
+
+/**
+ * The limits a reset clears that have a name: omp gives the others as raw ids
+ * ("anthropic:reset:seven_day_oauth_apps"), kept only when there is nothing else.
+ */
+export function namedLimits(clears: string): string {
+  const named = clears.split(' + ').filter((l) => !/^\S+:\S+$/.test(l))
+  return named.length ? named.join(' + ') : clears
 }
 
 /** The state of the account in use past its limit, as get_state gives it. */

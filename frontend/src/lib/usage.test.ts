@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { amountNote, byAccount, limitText, parseResetList, parseUsageReport, resetWhen, sameProvider, usageLimitOf } from './usage'
+import { amountNote, byAccount, limitText, parseResetList, parseUsageReport, resetBlocked, resetWhen, sameProvider, usageLimitOf } from './usage'
 import { usageText as fixture } from './__fixtures__/usage'
 
 vi.mock('./i18n.svelte', () => ({
@@ -93,12 +93,67 @@ describe('/usage report', () => {
 })
 
 describe('/usage reset listing', () => {
-  test('gives each account its target, its counts and whether the session uses it', () => {
+  test('gives each account its target, its counts and whether the session uses it; an older omp lists no resets', () => {
     expect(parseResetList(fixture('usage-resets.txt'))).toEqual([
-      { label: 'first@example.test', provider: 'Anthropic', target: 'anthropic/3', saved: 1, usable: 1, detail: '1 saved, 1 usable now, expires 2026-12-30T00:00:00Z', active: true },
-      { label: 'third@example.test', provider: 'OpenAI Codex', target: 'openai-codex/12', saved: 2, usable: 0, detail: '2 saved, 0 usable now (cooldown until 2026-12-19T08:00:00Z)', active: false },
-      { label: 'second@example.test · Team', provider: 'Anthropic', target: 'anthropic/7', saved: 0, usable: 0, detail: '0 saved, 0 usable now', active: false },
+      { label: 'first@example.test', provider: 'Anthropic', target: 'anthropic/3', saved: 1, usable: 1, detail: '1 saved, 1 usable now, expires 2026-12-30T00:00:00Z', active: true, credits: [] },
+      { label: 'third@example.test', provider: 'OpenAI Codex', target: 'openai-codex/12', saved: 2, usable: 0, detail: '2 saved, 0 usable now (cooldown until 2026-12-19T08:00:00Z)', reason: 'cooldown until 2026-12-19T08:00:00Z', active: false, credits: [] },
+      { label: 'second@example.test · Team', provider: 'Anthropic', target: 'anthropic/7', saved: 0, usable: 0, detail: '0 saved, 0 usable now', active: false, credits: [] },
     ])
+  })
+
+  test('gives the resets of each account: what each clears, whether it is usable and offered next, how many and until when', () => {
+    const list = parseResetList(fixture('usage-resets-credits.txt'))!
+    expect(list.map((a) => [a.target, a.usable, a.reason])).toEqual([
+      ['anthropic/5', 1, undefined],
+      ['openai-codex/12', 2, undefined],
+      ['anthropic/7', 0, 'blocked by Claude weekly'],
+      ['stencil/9', 0, undefined],
+    ])
+    expect(list.map((a) => a.credits)).toEqual([
+      [
+        { id: 'Launch-2610-Fable', title: 'Fable reset', clears: 'Claude Fable weekly', usable: true, next: true, expires: '2026-12-30T00:00:00Z' },
+        { id: 'full-2612', title: 'Full reset', clears: 'Claude 5h + Claude weekly', usable: false, reason: 'unavailable, Launch-2610-Fable is offered first', next: false, left: 2 },
+      ],
+      // Codex does not say what a reset clears; the second has no title either.
+      [
+        { id: 'RateLimitResetCredit_a1B2', title: 'One free rate limit reset', usable: true, next: false, expires: '2027-01-10T08:00:00Z' },
+        { id: 'RateLimitResetCredit_c3D4', usable: false, reason: 'redeemed', next: false },
+      ],
+      [{ id: 'full-2612', title: 'Full reset', clears: 'Claude 5h + Claude weekly', usable: false, reason: 'unavailable', next: true }],
+      [],
+    ])
+  })
+
+  test('a title with the separators of the line in it stays the title', () => {
+    const line = '    x-1 “Full · usable now” · clears · all” · clears Claude 5h · not usable now (paused) · 0 left · expires soon'
+    expect(parseResetList(`Saved rate-limit resets:\n- a@example.test [Anthropic · anthropic/5]: 1 saved, 0 usable now\n${line}`)![0].credits).toEqual([
+      { id: 'x-1', title: 'Full · usable now” · clears · all', clears: 'Claude 5h', usable: false, reason: 'paused', next: false, left: 0, expires: 'soon' },
+    ])
+  })
+
+  test.each([
+    ['first', 0, '    Launch-2610-Fable “Fable reset” · spendable'],
+    ['last', 1, '    full-2612: Full reset'],
+    ['not indented', 1, 'full-2612 “Full reset” · usable now'],
+  ])('a reset line it does not know, %s: that account goes without resets, the others keep theirs', (_name, at, line) => {
+    const lines = fixture('usage-resets-credits.txt').split('\n')
+    lines[2 + at] = line
+    const list = parseResetList(lines.join('\n'))!
+    expect(list.map((a) => a.credits.length)).toEqual([0, 2, 1, 0])
+    expect(list[0]).toMatchObject({ label: 'first@example.test', target: 'anthropic/5', saved: 3, usable: 1, active: true })
+  })
+
+  test('a reset is spent only when omp would: usable, on an account with one to spend, and offered next on Claude', () => {
+    const [claude, codex, blocked] = parseResetList(fixture('usage-resets-credits.txt'))!
+    expect(claude.credits.map((c) => resetBlocked(claude, c))).toEqual([null, 'unavailable, Launch-2610-Fable is offered first'])
+    expect(codex.credits.map((c) => resetBlocked(codex, c))).toEqual([null, 'redeemed'])
+    // "unavailable" is all its line says: the account's line has the reason.
+    expect(resetBlocked(blocked, blocked.credits[0])).toBe('blocked by Claude weekly')
+    // Usable by its own line, on an account in cooldown.
+    expect(resetBlocked({ ...codex, usable: 0, reason: 'cooldown until 2026-12-23T08:00:00Z' }, codex.credits[0])).toBe('cooldown until 2026-12-23T08:00:00Z')
+    // omp gives no reason: the panel's own words.
+    expect(resetBlocked({ ...codex, usable: 0 }, codex.credits[0])).toBe('usage.notUsable')
+    expect(resetBlocked(claude, { ...claude.credits[0], next: false })).toBe('usage.notOffered')
   })
 
   test('is not read from anything else', () => {
