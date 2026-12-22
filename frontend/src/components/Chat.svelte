@@ -16,7 +16,7 @@
   import { thinkingProfile } from '../lib/thinking.svelte'
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
-  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
   setContext<() => string>(thinkingProfile, () => tab.profile)
 

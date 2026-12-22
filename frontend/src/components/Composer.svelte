@@ -24,6 +24,7 @@
   import { FRAME_LIMIT, commandBytes, promptParams, type Attachment } from '../lib/images'
   import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
   import { shellInput, shellMode, withExcluded } from '../lib/shellInput'
+  import { shortPath } from '../lib/paths'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
@@ -187,7 +188,9 @@
   // @ mentions: the files and folders matching what follows the @ at the caret;
   // ^ mentions: the models matching what follows the ^.
   let caret = $state(0)
-  let hits = $state<{ path: string; dir: boolean }[]>([])
+  /** root: the folder added to the conversation it is in; none for the tab's own */
+  type Hit = { path: string; dir: boolean; root?: string }
+  let hits = $state<Hit[]>([])
   let options = $state<ModelOption[]>([])
   let msel = $state(0)
   /** the @ or ^ whose popup Esc closed; it stays closed while the caret is in that mention */
@@ -283,9 +286,12 @@
     })
   }
 
-  function chooseMention(hit: { path: string; dir: boolean }) {
+  /** the path a mention has: from the tab's folder, or whole when it is of an added one */
+  const mentionPath = (hit: Hit) => (hit.root ? `${hit.root.replace(/\/$/, '')}/${hit.path}` : hit.path)
+
+  function chooseMention(hit: Hit) {
     if (!mention) return
-    const r = insertMention(text, mention, hit.path, hit.dir)
+    const r = insertMention(text, mention, mentionPath(hit), hit.dir)
     setDraft(r.text, rebase(chips, text, r.text, r.caret))
     placeCaret(r.caret)
   }
@@ -664,11 +670,16 @@
       </Suggestions>
     {/if}
     {#if mentionOpen}
-      <Suggestions items={hits} selected={msel} key={(h) => h.path} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox>
+      <Suggestions items={hits} selected={msel} key={mentionPath} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox>
         {#snippet row(h)}
           {@const cut = h.path.lastIndexOf('/') + 1}
           <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
           <span class="mono ellipsis"><span class="faint">{h.path.slice(0, cut)}</span>{h.path.slice(cut)}{h.dir ? '/' : ''}</span>
+          {#if h.root}
+            {@const from = shortPath(h.root, home)}
+            {@const name = from.lastIndexOf('/') + 1}
+            <span class="from faint mono" title={h.root}><span class="ellipsis">{from.slice(0, name)}</span><span class="ellipsis">{from.slice(name)}</span></span>
+          {/if}
         {/snippet}
       </Suggestions>
     {/if}
@@ -950,6 +961,18 @@
     border: 1px solid var(--border);
     border-radius: 999px;
     color: var(--text-dim);
+  }
+  /* The added folder a suggestion is in, at the right: its name, after as much of the path as fits. */
+  .from {
+    display: flex;
+    flex: 0 2 auto;
+    min-width: 0;
+    margin-left: auto;
+    font-size: var(--fs-xs);
+  }
+  .from > :first-child {
+    flex: 1 1 0;
+    max-width: max-content;
   }
   /* The command's input hint after "/name ", drawn where the argument goes. */
   .arg-hint {

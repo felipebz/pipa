@@ -12,10 +12,22 @@ const go = vi.hoisted(() => {
       if (state.editorFails) throw new Error('code: not found')
     },
     OpenPath: async (...a: unknown[]) => void calls.push(['OpenPath', ...a]),
-    ExistingFiles: async (base: string, paths: string[]) => {
-      calls.push(['ExistingFiles', base, paths])
-      return paths.filter((p) => state.existing.includes(p))
+    // existing are whole paths; one ending in / is a folder.
+    ExistingFiles: async (bases: string[], paths: string[]) => {
+      calls.push(['ExistingFiles', bases, paths])
+      const at = (path: string) => (state.existing.includes(path) ? { path, dir: false } : state.existing.includes(`${path}/`) ? { path, dir: true } : null)
+      const out: Record<string, { base: string; path: string; dir: boolean }> = {}
+      for (const p of paths) {
+        for (const base of p.startsWith('/') ? [''] : bases) {
+          const found = at(base ? `${base}/${p.replace(/^\.\//, '')}` : p)
+          if (!found) continue
+          out[p] = { base, ...found }
+          break
+        }
+      }
+      return out
     },
+    ReadImage: async (...a: unknown[]) => (calls.push(['ReadImage', ...a]), { mimeType: 'image/png', data: 'AAAA' }),
   }
   return { calls, state, svc }
 })
@@ -35,7 +47,10 @@ import type { ToolRun } from '../lib/transcript'
 
 let app: Record<string, unknown> | null = null
 let failures: string[] = []
+/** the folders added to the conversation */
+let dirs = $state<string[]>([])
 beforeEach(() => {
+  dirs = []
   go.calls.length = 0
   go.state.existing = []
   go.state.editorFails = false
@@ -48,7 +63,7 @@ afterEach(() => {
 })
 
 async function show(component: any, props: Record<string, unknown>) {
-  const links = conversationFiles(() => '/w', (m) => failures.push(m))
+  const links = conversationFiles(() => '/w', () => dirs, (m) => failures.push(m))
   app = mount(component, { target: document.body, props, context: new Map([[conversationLinks, links]]) })
   await settle()
 }
@@ -111,7 +126,7 @@ test('a grep line opens at its line, from the folder grep ran in', async () => {
 })
 
 test('a compiler error in shell output opens there, once the file is found', async () => {
-  go.state.existing = ['./cmd/main.go']
+  go.state.existing = ['/w/cmd/main.go']
   await show(ToolCard, { run: run('bash', { command: 'go build ./...' }, './cmd/main.go:12:5: undefined: foo\nvendor/x.go:3:1: gone') })
   click(el('.head'))
   await settle()
@@ -124,12 +139,12 @@ test('a compiler error in shell output opens there, once the file is found', asy
 })
 
 test('inline code naming a file of the conversation opens it; other code stays text', async () => {
-  go.state.existing = ['src/a.go']
+  go.state.existing = ['/w/src/a.go']
   await show(Markdown, { text: 'See `src/a.go:12`, `nope.go` and `npm`.' })
   const named = [...document.querySelectorAll<HTMLElement>('code.file-ref')]
   expect(named.map((c) => c.textContent)).toEqual(['src/a.go:12'])
   // npm is not a file name: only the two candidates were asked about.
-  expect(go.calls.find((c) => c[0] === 'ExistingFiles')).toEqual(['ExistingFiles', '/w', ['src/a.go', 'nope.go']])
+  expect(go.calls.find((c) => c[0] === 'ExistingFiles')).toEqual(['ExistingFiles', ['/w'], ['src/a.go', 'nope.go']])
   click(named[0])
   await settle()
   expect(opened()).toEqual([['OpenInEditor', '/w', 'src/a.go', 12, 0]])
@@ -145,4 +160,66 @@ test('when the editor fails, the failure shows and the file shows in its folder'
     ['OpenPath', '/w', 'b.go'],
   ])
   expect(failures).toEqual(['editor.failed {"error":"code: not found"}'])
+})
+
+const code = () => [...document.querySelectorAll<HTMLElement>('code.file-ref')].map((c) => [c.textContent, c.title.split('\n')[0]])
+
+test('a path is looked for in the folder, then in those added to the conversation, in order; its hint is the file it opens', async () => {
+  dirs = ['/lib', '/other']
+  go.state.existing = ['/w/both.go', '/lib/both.go', '/lib/src/only.go', '/lib/twice.go', '/other/twice.go', '/lib/docs/']
+  await show(Markdown, { text: 'See `both.go`, `src/only.go:3`, `twice.go`, `docs/`, `none.go`, [the docs](docs), [it](src/only.go "Only") and [web](https://x.dev).' })
+  expect(code()).toEqual([
+    ['both.go', '/w/both.go'],
+    ['src/only.go:3', '/lib/src/only.go'],
+    ['twice.go', '/lib/twice.go'],
+  ])
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('a')]
+  expect(links.map((a) => a.title)).toEqual(['/lib/docs', 'Only\n/lib/src/only.go', ''])
+  for (const c of document.querySelectorAll<HTMLElement>('code.file-ref')) click(c)
+  click(links[0])
+  click(links[1])
+  await settle()
+  expect(opened()).toEqual([
+    ['OpenInEditor', '/w', 'both.go', 0, 0],
+    ['OpenInEditor', '/lib', 'src/only.go', 3, 0],
+    ['OpenInEditor', '/lib', 'twice.go', 0, 0],
+    ['OpenPath', '/lib', 'docs'],
+    ['OpenPath', '/lib', 'src/only.go'],
+  ])
+})
+
+test('adding or removing a folder looks for the paths again: a link comes with it and goes with it', async () => {
+  go.state.existing = ['/lib/a.go', '/lib/b.md', '/other/a.go']
+  await show(Markdown, { text: 'See `a.go` and [b](b.md).' })
+  const link = () => el('a').title
+  expect([code(), link()]).toEqual([[], ''])
+  dirs = ['/lib']
+  await settle()
+  expect([code(), link()]).toEqual([[['a.go', '/lib/a.go']], '/lib/b.md'])
+  dirs = ['/other']
+  await settle()
+  expect([code(), link()]).toEqual([[['a.go', '/other/a.go']], ''])
+  dirs = []
+  await settle()
+  expect([code(), link()]).toEqual([[], ''])
+  // Not there any more, it is what it was: text.
+  click(el('code'))
+  await settle()
+  expect(opened()).toEqual([])
+})
+
+test('an image and a file named in output are found in an added folder too', async () => {
+  dirs = ['/lib']
+  go.state.existing = ['/lib/shot.png', '/lib/x_test.go']
+  await show(Markdown, { text: '![a shot](shot.png)' })
+  expect(go.calls.filter((c) => c[0] === 'ReadImage')).toEqual([['ReadImage', '/lib', 'shot.png']])
+  unmount(app!)
+  await show(ToolCard, { run: { ...run('bash', { command: 'go test' }, 'x_test.go:7: no'), id: 'another' } })
+  click(el('.head'))
+  await settle()
+  expect(el('.out .ref').title.split('\n')[0]).toBe('/lib/x_test.go')
+  go.calls.length = 0
+  click(el('.out .ref'))
+  await settle()
+  expect(opened()).toEqual([['OpenInEditor', '/lib', 'x_test.go', 7, 0]])
 })

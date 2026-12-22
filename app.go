@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,8 +62,8 @@ type TabInfo struct {
 type OmpService struct {
 	mu   sync.Mutex
 	tabs map[string]*agent.Tab
-	// indexes holds each tab's folder listing for @ mentions.
-	indexes map[string]*fileindex.Index
+	// indexes holds each tab's folder listings for @ mentions: its own, then those added to the conversation.
+	indexes map[string][]*fileindex.Index
 	// entryLogs holds what each tab has read of its session file (entries.go).
 	entryLogs map[string]*entryLog
 	// nested holds the repositories found under each tab's folder (changes.go).
@@ -93,7 +94,7 @@ type OmpService struct {
 func NewOmpService() *OmpService {
 	s := &OmpService{
 		tabs:      map[string]*agent.Tab{},
-		indexes:   map[string]*fileindex.Index{},
+		indexes:   map[string][]*fileindex.Index{},
 		entryLogs: map[string]*entryLog{},
 		state:     loadPersisted(),
 		sessions:  agent.NewSessionIndex(),
@@ -220,7 +221,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 	}
 	s.mu.Lock()
 	s.tabs[id] = tab
-	s.indexes[id] = fileindex.New(cwd)
+	s.indexes[id] = []*fileindex.Index{fileindex.New(cwd)}
 	s.mu.Unlock()
 	s.state.addRecent(cwd, tab.Profile)
 	return TabInfo{ID: id, Cwd: cwd, Profile: tab.Profile, State: trimState(state)}, nil
@@ -240,17 +241,42 @@ func (s *OmpService) CloseTab(id string) {
 	}
 }
 
+// IndexDirs lists the folders added to a tab's conversation for @ mentions,
+// beside the tab's own, and forgets those no longer among them. A folder on
+// another machine is not listed: that would reach the host.
+func (s *OmpService) IndexDirs(id string, dirs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.indexes[id]
+	if len(old) == 0 {
+		return
+	}
+	next := old[:1:1]
+	for _, dir := range dirs {
+		if !filepath.IsAbs(dir) || networkPath(dir, dir) {
+			continue
+		}
+		if i := slices.IndexFunc(old[1:], func(ix *fileindex.Index) bool { return ix.Root() == dir }); i >= 0 {
+			next = append(next, old[1+i])
+		} else {
+			next = append(next, fileindex.New(dir))
+		}
+	}
+	s.indexes[id] = next
+}
+
 // MentionCandidates lists the files and folders of a tab's folder that match
 // query, best first, for @ mentions: paths relative to the folder, with
-// forward slashes.
-func (s *OmpService) MentionCandidates(id, query string) ([]fileindex.Entry, error) {
+// forward slashes; and those of the folders added to the conversation, each
+// with its folder as Root.
+func (s *OmpService) MentionCandidates(id, query string) ([]fileindex.Match, error) {
 	s.mu.Lock()
-	ix := s.indexes[id]
+	indexes := s.indexes[id]
 	s.mu.Unlock()
-	if ix == nil {
+	if len(indexes) == 0 {
 		return nil, fmt.Errorf("no tab %s", id)
 	}
-	return ix.Search(query, 50), nil
+	return fileindex.Search(indexes, query, 50), nil
 }
 
 // RestartTab starts omp again in a tab whose process stopped for good.

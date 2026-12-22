@@ -266,22 +266,48 @@ func networkPath(target, resolved string) bool {
 // command's output are checked a screenful at a time.
 const maxExisting = 500
 
-// ExistingFiles returns the targets, resolved against base as links are,
-// that are regular files: what is worth making a link to open. It runs with
-// no click, on paths a reply names, so network paths are left out without
-// touching them; a click still opens one (OpenInEditor).
-func (s *OmpService) ExistingFiles(base string, targets []string) []string {
-	out := []string{}
+// FoundFile is where a path that a reply names leads.
+type FoundFile struct {
+	// Base is the folder it was found from, "" for one that needs none (absolute, file:).
+	Base string `json:"base"`
+	// Path is the whole of it, to show.
+	Path string `json:"path"`
+	Dir  bool   `json:"dir"`
+}
+
+// ExistingFiles tells which targets are files or folders, resolved as links
+// are against the first of bases that has them: what is worth making a link
+// to open, and what it opens. It runs with no click, on paths a reply names,
+// so network paths and folders are left out without touching them; a click
+// still opens one (OpenInEditor).
+func (s *OmpService) ExistingFiles(bases, targets []string) map[string]FoundFile {
+	out := map[string]FoundFile{}
+	find := func(t, base, path string) bool {
+		if networkPath(t, path) {
+			return false
+		}
+		info, err := statFile(path)
+		if err != nil || !info.Mode().IsRegular() && !info.IsDir() {
+			return false
+		}
+		out[t] = FoundFile{Base: base, Path: path, Dir: info.IsDir()}
+		return true
+	}
 	for i, t := range targets {
 		if i == maxExisting {
 			break
 		}
-		path, err := resolveLink(base, t)
-		if err != nil || networkPath(t, path) {
+		if path, err := resolveLink("", t); err == nil {
+			find(t, "", path)
 			continue
 		}
-		if info, err := statFile(path); err == nil && info.Mode().IsRegular() {
-			out = append(out, t)
+		for _, base := range bases {
+			if networkPath(base, base) {
+				continue
+			}
+			if path, err := resolveLink(base, t); err == nil && find(t, base, path) {
+				break
+			}
 		}
 	}
 	return out

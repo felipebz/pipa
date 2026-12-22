@@ -2,6 +2,7 @@ package fileindex
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -20,10 +21,10 @@ func write(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-func paths(entries []Entry) []string {
-	out := make([]string, len(entries))
-	for i, e := range entries {
-		out[i] = e.Path
+func paths(matches []Match) []string {
+	out := make([]string, len(matches))
+	for i, e := range matches {
+		out[i] = path.Join(e.Root, e.Path)
 		if e.Dir {
 			out[i] += "/"
 		}
@@ -101,7 +102,7 @@ func TestRank(t *testing.T) {
 		"docs/mapping.md":                "",
 		"docs/my notes.md":               "",
 	})
-	items := build(root)
+	items := []folder{{filepath.ToSlash(root), build(root)}}
 	cases := []struct {
 		query string
 		want  []string // in this order, at the top
@@ -138,14 +139,50 @@ func TestSearchRefreshesStaleIndex(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, map[string]string{"one.txt": ""})
 	ix := New(root)
-	if got := paths(ix.Search("one", 10)); !slices.Equal(got, []string{"one.txt"}) {
+	if got := paths(Search([]*Index{ix}, "one", 10)); !slices.Equal(got, []string{"one.txt"}) {
 		t.Fatalf("first search: %q", got)
 	}
 	write(t, root, map[string]string{"two.txt": ""})
 	ix.mu.Lock()
 	ix.built = ix.built.Add(-2 * staleAfter)
 	ix.mu.Unlock()
-	if got := paths(ix.Search("two", 10)); !slices.Equal(got, []string{"two.txt"}) {
+	if got := paths(Search([]*Index{ix}, "two", 10)); !slices.Equal(got, []string{"two.txt"}) {
 		t.Errorf("after the index went stale: %q", got)
+	}
+}
+
+// Several folders: the first one's paths are relative, the others' come with
+// their folder, after its own where they match as well.
+func TestSearchSeveralFolders(t *testing.T) {
+	ws := t.TempDir()
+	at := func(name string) string { return filepath.ToSlash(filepath.Join(ws, name)) }
+	write(t, ws, map[string]string{
+		"app/src/long/way/down/util.go": "",
+		"app/utility.go":                "",
+		"my lib/util.go":                "",
+		"my lib/src/deep.go":            "",
+		"my lib/README.md":              "",
+		"other/util.go":                 "",
+	})
+	indexes := []*Index{New(at("app")), New(at("my lib")), New(at("other")), New(at("my lib/src"))}
+	for _, c := range []struct {
+		query string
+		want  []string
+	}{
+		// The same name everywhere: the first folder's own, however deep, then the others' in order; a worse match of its own after them.
+		{"util.go", []string{"src/long/way/down/util.go", at("my lib/util.go"), at("other/util.go"), "utility.go"}},
+		{"util", []string{"utility.go", "src/long/way/down/util.go", at("my lib/util.go"), at("other/util.go")}},
+		{"readme", []string{at("my lib/README.md")}},
+		// Nothing typed: the top of each.
+		{"", []string{"src/", "utility.go", at("my lib/src") + "/", at("my lib/util.go"), at("my lib/README.md"), at("other/util.go"), at("my lib/src/deep.go")}},
+		// Inside a folder of an added one, by the whole path its choice wrote; in two folders, listed once.
+		{at("my lib/src") + "/", []string{at("my lib/src/deep.go")}},
+	} {
+		if got := paths(Search(indexes, c.query, 50)); !slices.Equal(got, c.want) {
+			t.Errorf("%q:\n got %q\nwant %q", c.query, got, c.want)
+		}
+	}
+	if got := Search(indexes, "readme", 50); len(got) != 1 || got[0].Root != at("my lib") || got[0].Path != "README.md" {
+		t.Errorf("an added folder's: %+v", got)
 	}
 }

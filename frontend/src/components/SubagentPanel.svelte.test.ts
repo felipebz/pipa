@@ -18,6 +18,7 @@ import type { Subagents } from '../lib/subagents.svelte'
 /** The tab as the panel reads it: a field it starts reading fails the check here. */
 type PanelTab = Pick<TabState, 'id' | 'cwd' | 'transcript' | 'awaitingApproval' | 'ui' | 'reachRequest' | 'toast'> & {
   subagents: Pick<Subagents, 'byId' | 'list' | 'running' | 'loadTranscript'>
+  dirs: Pick<TabState['dirs'], 'extra'>
 }
 
 let app: Record<string, unknown> | null = null
@@ -34,6 +35,7 @@ function panel(sub: Partial<Subagent>, taskArgs: unknown) {
   const tab: PanelTab = {
     id: 'tab-1',
     cwd: '/work',
+    dirs: { extra: [] },
     subagents: { byId: { [s.id]: s }, list: [s], running: 0, loadTranscript: vi.fn() },
     transcript: main,
     awaitingApproval: new Set(),

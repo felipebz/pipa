@@ -381,10 +381,19 @@ export const conversationLinks = Symbol('conversationLinks')
 export interface ConversationLinks {
   cwd(): string
   fail(message: string): void
-  /** Opens a file of the conversation (lib/open.ts). */
-  open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent): void
-  /** Which of these paths are files, relative to the folder or absolute. */
-  existing(paths: string[]): Promise<Set<string>>
+  /** Opens a file of the conversation (lib/open.ts), from its folder unless it was found from another (`FoundPath.base`). */
+  open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent, base?: string): void
+  /** Where these paths lead, absolute or relative to the folder, or else to one added to it; those that lead nowhere are left out. */
+  existing(paths: string[]): Promise<Map<string, FoundPath>>
+}
+
+/** A path of a reply that is there. */
+export interface FoundPath {
+  /** the folder it is relative to, "" when it is absolute */
+  base: string
+  /** the whole path */
+  path: string
+  dir: boolean
 }
 
 /** Where links in a reply lead: web pages, or files of the conversation. */
@@ -429,11 +438,17 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   const a = target.closest('a') as HTMLAnchorElement | null
   if (!a) return
   ev.preventDefault()
-  // a.href resolves a relative link against the app's own page; the
-  // attribute keeps what the reply wrote.
-  const href = a.getAttribute('href')?.trim() ?? ''
+  const href = hrefOf(a)
   if (/^https?:/i.test(href)) links.openUrl(href)
-  else if (/^(?:file:|[a-z]:[\\/])/i.test(href) || (href && !href.startsWith('#') && !/^[a-z][a-z0-9+.-]*:/i.test(href))) {
-    links.openPath(href)
-  }
+  else if (isLocal(href)) links.openPath(href)
+}
+
+/** A link as the reply wrote it: a.href resolves a relative one against the app's own page. */
+export function hrefOf(a: Element): string {
+  return a.getAttribute('href')?.trim() ?? ''
+}
+
+/** Whether a link leads to a local file: a path, relative or absolute, or a file: address. */
+export function isLocal(href: string): boolean {
+  return /^(?:file:|[a-z]:[\\/])/i.test(href) || (!!href && !href.startsWith('#') && !/^[a-z][a-z0-9+.-]*:/i.test(href))
 }

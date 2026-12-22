@@ -3,7 +3,7 @@
 // their app, the rest shown in the folder).
 import { errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
-import type { ConversationLinks } from './markdown'
+import type { ConversationLinks, FoundPath } from './markdown'
 
 export interface FileAt {
   line?: number
@@ -26,28 +26,41 @@ const MISSING_FOR = 10_000
 
 /**
  * The links of one conversation: its folder, where failures show, opening
- * files, and which of some paths are files, asked of the Go side in one call
- * and kept while the conversation shows.
+ * files, and where some paths lead: its folder first, then those added to it,
+ * in order. Asked of the Go side in one call and kept while the conversation
+ * shows, until its folders are others.
  */
-export function conversationFiles(cwd: () => string, fail: (message: string) => void): ConversationLinks {
-  const known = new Map<string, true | number>()
+export function conversationFiles(cwd: () => string, dirs: () => string[], fail: (message: string) => void): ConversationLinks {
+  let folders = ''
+  /** what each path leads to, or when it was found missing */
+  let known = new Map<string, FoundPath | number>()
   return {
     cwd,
     fail,
-    open: (path, at, e) => openFile(cwd(), path, at, e, fail),
+    open: (path, at, e, base) => openFile(base || cwd(), path, at, e, fail),
     async existing(paths) {
-      const base = cwd()
+      const bases = [cwd(), ...dirs()]
       const now = Date.now()
-      const key = (p: string) => `${base}\0${p}`
+      if (bases.join('\n') !== folders) {
+        folders = bases.join('\n')
+        known = new Map()
+      }
+      // An answer that comes after the folders changed is of the ones it was asked for.
+      const of = known
       const ask = [...new Set(paths)].filter((p) => {
-        const k = known.get(key(p))
-        return k === undefined || (k !== true && now - k > MISSING_FOR)
+        const k = of.get(p)
+        return k === undefined || (typeof k === 'number' && now - k > MISSING_FOR)
       })
       if (ask.length) {
-        const found = new Set(await svc.ExistingFiles(base, ask).catch(() => [] as string[]))
-        for (const p of ask) known.set(key(p), found.has(p) ? true : now)
+        const found = new Map(Object.entries((await svc.ExistingFiles(bases, ask).catch(() => null)) ?? {}))
+        for (const p of ask) of.set(p, found.get(p) ?? now)
       }
-      return new Set(paths.filter((p) => known.get(key(p)) === true))
+      const out = new Map<string, FoundPath>()
+      for (const p of paths) {
+        const k = of.get(p)
+        if (typeof k === 'object') out.set(p, k)
+      }
+      return out
     },
   }
 }

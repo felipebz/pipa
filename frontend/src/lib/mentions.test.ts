@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { mention } from './files'
 import { insertMention, mentionAt } from './mentions'
 
 /** Text with | marking the caret. */
@@ -50,6 +51,16 @@ describe('insertMention', () => {
     expect(choose('@ve|', 'version(1)')).toBe('@"version(1)" |')
     expect(choose('@sa|', 'say "hi".txt')).toBe(`@'say "hi".txt' |`)
     expect(choose('@"my|"', 'docs/my notes.md')).toBe('@"docs/my notes.md" |')
+  })
+
+  // An added folder's: whole, and in quotes, as an attached file's mention (lib/files.ts).
+  it('puts an absolute path in quotes, whatever is in it, and keeps a folder of it open', () => {
+    expect(choose('see @a|', '/srv/lib/a.go')).toBe(`see ${mention('/srv/lib/a.go')} |`)
+    expect(choose('@no|', '/srv/my lib/notes.md')).toBe(`${mention('/srv/my lib/notes.md')} |`)
+    expect(choose('@sa|', '/srv/say "hi".txt')).toBe(`${mention('/srv/say "hi".txt')} |`)
+    expect(choose('@a|', 'C:/src/my lib/a.cs')).toBe('@"C:/src/my lib/a.cs" |')
+    expect(choose('@sr|', '/srv/my lib/src', true)).toBe('@"/srv/my lib/src/|"')
+    expect(choose('@"/srv/my lib/src/|"', '/srv/my lib/src/a.go')).toBe('@"/srv/my lib/src/a.go" |')
   })
 
   it('keeps a folder open with the caret after its slash', () => {

@@ -3,7 +3,7 @@
   // as links to open them there; only those the Go side finds become links.
   // urls: its web addresses are links too.
   import { getContext } from 'svelte'
-  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { conversationLinks, type ConversationLinks, type FoundPath } from '../lib/markdown'
   import { findFileRefs, findUrls, type FoundRef, type FoundUrl } from '../lib/filerefs'
   import { t } from '../lib/i18n.svelte'
 
@@ -11,7 +11,7 @@
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   // Output can be long: the first references are enough to act on.
   const refs = $derived(conversation ? findFileRefs(text).slice(0, 200) : [])
-  let files = $state<Set<string>>(new Set())
+  let files = $state.raw<Map<string, FoundPath>>(new Map())
   $effect(() => {
     const paths = refs.map((r) => r.path)
     if (!paths.length) return
@@ -21,7 +21,7 @@
   })
   const parts = $derived.by(() => {
     const out: (string | FoundRef | FoundUrl)[] = []
-    const found: (FoundRef | FoundUrl)[] = refs.filter((r) => files.has(r.path))
+    const found: (FoundRef | FoundUrl)[] = refs.filter((r) => files.get(r.path)?.dir === false)
     if (urls) found.push(...findUrls(text).slice(0, 200))
     let at = 0
     for (const r of found.sort((a, b) => a.index - b.index)) {
@@ -34,7 +34,7 @@
   })
 </script>
 
-{#each parts as p, i (i)}{#if typeof p === 'string'}{p}{:else if 'url' in p}<a class="ref" href={p.url}>{p.url}</a>{:else}<button class="ref" title={t('editor.openHint')} onclick={(e) => conversation!.open(p.path, p, e)}>{text.slice(p.index, p.index + p.length)}</button>{/if}{/each}
+{#each parts as p, i (i)}{#if typeof p === 'string'}{p}{:else if 'url' in p}<a class="ref" href={p.url}>{p.url}</a>{:else}<button class="ref" title={`${files.get(p.path)?.path}\n${t('editor.openHint')}`} onclick={(e) => conversation!.open(p.path, p, e, files.get(p.path)?.base)}>{text.slice(p.index, p.index + p.length)}</button>{/if}{/each}
 
 <style>
   .ref {

@@ -15,6 +15,14 @@ import (
 
 // Entry is a file or folder, its path relative to the index root with forward slashes.
 type Entry struct {
+	Path string
+	Dir  bool
+}
+
+// Match is an entry a search found.
+type Match struct {
+	// Root is the folder Path is relative to, with forward slashes; "" for the first one searched.
+	Root string `json:"root,omitempty"`
 	Path string `json:"path"`
 	Dir  bool   `json:"dir"`
 }
@@ -99,9 +107,21 @@ func (ix *Index) current() []item {
 	return ix.items
 }
 
-// Search returns up to limit entries matching query, best first.
-func (ix *Index) Search(query string, limit int) []Entry {
-	return rank(ix.current(), query, limit)
+// Root is the folder indexed, as New took it.
+func (ix *Index) Root() string { return ix.root }
+
+// Search returns up to limit entries matching query, best first, from several
+// folders: the first is the one paths are relative to, and of entries that
+// match as well its own come first, then the others' in their order.
+func Search(indexes []*Index, query string, limit int) []Match {
+	folders := make([]folder, len(indexes))
+	var wg sync.WaitGroup
+	for i, ix := range indexes {
+		// Side by side: each may wait for its folder to be read.
+		wg.Go(func() { folders[i] = folder{filepath.ToSlash(ix.root), ix.current()} })
+	}
+	wg.Wait()
+	return rank(folders, query, limit)
 }
 
 // build walks root, honouring .gitignore files (the repository's above root
@@ -235,26 +255,40 @@ func subsequence(s, q string) (gap int, ok bool) {
 	return 0, false
 }
 
-func rank(items []item, query string, limit int) []Entry {
+// folder is one index's items, for a search over several.
+type folder struct {
+	root  string // with forward slashes
+	items []item
+}
+
+func rank(folders []folder, query string, limit int) []Match {
 	q := strings.ToLower(strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(query), `\`, "/"), "./"))
 	type hit struct {
 		it    item
+		from  int // the folder's place in folders
 		score int
 	}
 	var hits []hit
-	for _, it := range items {
-		// With nothing typed, the folder's top level.
-		if q == "" && it.base > 0 {
-			continue
-		}
-		if s := score(it, q); s > 0 {
-			hits = append(hits, hit{it, s})
+	for from, f := range folders {
+		// A whole path, as a choice in an added folder writes it, is of the folder it leads into.
+		q := strings.TrimPrefix(q, strings.ToLower(strings.TrimSuffix(f.root, "/"))+"/")
+		for _, it := range f.items {
+			// With nothing typed, the folder's top level.
+			if q == "" && it.base > 0 {
+				continue
+			}
+			if s := score(it, q); s > 0 {
+				hits = append(hits, hit{it, from, s})
+			}
 		}
 	}
 	sort.Slice(hits, func(i, j int) bool {
 		a, b := hits[i], hits[j]
 		if a.score != b.score {
 			return a.score > b.score
+		}
+		if a.from != b.from {
+			return a.from < b.from
 		}
 		if da, db := strings.Count(a.it.Path, "/"), strings.Count(b.it.Path, "/"); da != db {
 			return da < db
@@ -264,9 +298,25 @@ func rank(items []item, query string, limit int) []Entry {
 		}
 		return a.it.Path < b.it.Path
 	})
-	out := make([]Entry, 0, min(limit, len(hits)))
-	for _, h := range hits[:min(limit, len(hits))] {
-		out = append(out, h.it.Entry)
+	out := make([]Match, 0, min(limit, len(hits)))
+	// A folder inside another has its files in both: each is listed once.
+	seen := map[string]bool{}
+	for _, h := range hits {
+		if len(out) == limit {
+			break
+		}
+		m := Match{Path: h.it.Path, Dir: h.it.Dir}
+		if len(folders) > 1 {
+			full := path.Join(folders[h.from].root, h.it.Path)
+			if seen[full] {
+				continue
+			}
+			seen[full] = true
+			if h.from > 0 {
+				m.Root = folders[h.from].root
+			}
+		}
+		out = append(out, m)
 	}
 	return out
 }

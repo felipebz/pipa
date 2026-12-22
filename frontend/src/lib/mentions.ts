@@ -40,9 +40,9 @@ export function mentionAt(text: string, caret: number): MentionToken | null {
   return { start: at, end, query: typed, quote: '' }
 }
 
-/** Whether omp would read the path wrong without quotes. */
+/** Whether the path goes in quotes: omp would read it wrong without them, or it is absolute, as an attached file's is (lib/files.ts). */
 function needsQuotes(path: string): boolean {
-  return /[\s@]/.test(path) || LEADING.test(path) || TRAILING.test(path)
+  return /[\s@]/.test(path) || LEADING.test(path) || TRAILING.test(path) || /^(?:\/|[A-Za-z]:\/)/.test(path)
 }
 
 /**

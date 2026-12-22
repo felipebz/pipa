@@ -318,7 +318,10 @@ export class TabState {
       expecting: () => this.context.waiting || this.slashSent.length > 0,
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
-      changed: () => this.changes.refresh(),
+      changed: () => {
+        void svc.IndexDirs(this.id, this.dirs.extra)
+        this.changes.refresh()
+      },
     })
     this.mcp = new McpState({
       outputs: this.outputs,

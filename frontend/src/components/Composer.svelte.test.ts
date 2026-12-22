@@ -583,6 +583,29 @@ test('in a shell command @ and ^ list nothing and no magic keyword is marked', a
   expect(asked).toEqual(['ho'])
 })
 
+test("a suggestion of an added folder says which, and goes in with its whole path; the tab's own by its path from the folder", async () => {
+  const hits = [
+    { path: 'src/a.ts', dir: false },
+    { root: '/srv/my lib', path: 'src/a.ts', dir: false },
+    { root: '/srv/other', path: 'src/a.ts', dir: false },
+  ]
+  omp.svc.MentionCandidates = async () => hits
+  const ta = await show()
+  const pick = async (i: number) => {
+    type(ta, 'see @a')
+    await new Promise((r) => setTimeout(r, 80))
+    await settle()
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')]
+    expect(rows.map((r) => r.querySelector('.from')?.textContent ?? '')).toEqual(['', '/srv/my lib', '/srv/other'])
+    rows[i].click()
+    await settle()
+    return ta.value
+  }
+  expect(await pick(0)).toBe('see @src/a.ts ')
+  expect(await pick(1)).toBe('see @"/srv/my lib/src/a.ts" ')
+  expect(await pick(2)).toBe('see @"/srv/other/src/a.ts" ')
+})
+
 test('the model picker, asked for by its shortcut, brings the usual bar back while it is open', async () => {
   const ta = await show()
   type(ta, '!ls')

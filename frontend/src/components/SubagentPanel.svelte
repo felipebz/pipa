@@ -22,7 +22,7 @@
     selected = $bindable(null),
     onClose,
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
-  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, (m) => tab.toast('error', m)))
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
   setContext<() => string>(thinkingProfile, () => tab.profile)
 

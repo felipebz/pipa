@@ -5,7 +5,7 @@ import { TabState } from './tab.svelte'
 
 vi.mock('./bridge', () => ({
   call: vi.fn(),
-  svc: new Proxy({ Changes: async () => null }, { get: (o, k) => Reflect.get(o, k) ?? (async () => null) }),
+  svc: new Proxy({ Changes: async () => null, IndexDirs: async () => {} }, { get: (o, k) => Reflect.get(o, k) ?? (async () => null) }),
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key, tn: (key: string) => key, has: () => true, i18n: { locale: 'en' } }))
@@ -164,8 +164,11 @@ describe('the folders of a tab', () => {
     const refresh = vi.spyOn(tab.changes, 'refresh')
     await opened()
     expect(refresh).not.toHaveBeenCalled()
+    const index = vi.spyOn(svc, 'IndexDirs')
     await tab.dirs.add('/work/lib')
     expect(refresh).toHaveBeenCalledOnce()
+    // Its files are listed for @ mentions, and forgotten with it.
+    expect(index).toHaveBeenLastCalledWith('t', ['/work/lib'])
     await tab.dirs.add('/nope')
     expect(refresh).toHaveBeenCalledOnce()
     const read = vi.spyOn(svc, 'Changes')
@@ -173,6 +176,7 @@ describe('the folders of a tab', () => {
     expect(read).toHaveBeenLastCalledWith('t', ['/work/lib'])
     await tab.dirs.remove('/work/lib')
     expect(refresh).toHaveBeenCalledTimes(2)
+    expect(index).toHaveBeenLastCalledWith('t', [])
   })
 
   test("a refusal is a toast in omp's words, and the folders stay", async () => {

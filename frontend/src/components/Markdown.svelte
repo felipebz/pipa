@@ -7,7 +7,7 @@
 
 <script lang="ts">
   import { getContext } from 'svelte'
-  import { renderMarkdown, markdownClick, conversationLinks, loadedSvgs, type ConversationLinks } from '../lib/markdown'
+  import { renderMarkdown, markdownClick, conversationLinks, hrefOf, isLocal, loadedSvgs, type ConversationLinks, type FoundPath } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
@@ -42,22 +42,25 @@
     }
   })
   // <img> of a file of the conversation: read through the backend, as the page cannot load local files.
+  async function readImage(src: string): Promise<string> {
+    const base = (await conversation?.existing([src]))?.get(src)?.base || (conversation?.cwd() ?? '')
+    const key = `${base}\0${src}`
+    let url = readImages.get(key)
+    if (!url) {
+      url = svc.ReadImage(base, src).then((r) => {
+        if (r.error) throw new Error(r.error)
+        return `data:${r.mimeType};base64,${r.data}`
+      })
+      url.catch(() => readImages.delete(key))
+      readImages.set(key, url)
+    }
+    return url
+  }
   $effect(() => {
     if (!html.includes('data-src')) return
-    const cwd = conversation?.cwd() ?? ''
     for (const img of root.querySelectorAll<HTMLImageElement>('img[data-src]:not([src])')) {
       const src = img.dataset.src ?? ''
-      const key = `${cwd}\0${src}`
-      let url = readImages.get(key)
-      if (!url) {
-        url = svc.ReadImage(cwd, src).then((r) => {
-          if (r.error) throw new Error(r.error)
-          return `data:${r.mimeType};base64,${r.data}`
-        })
-        url.catch(() => readImages.delete(key))
-        readImages.set(key, url)
-      }
-      url.then(
+      readImage(src).then(
         (u) => (img.src = u),
         (e) => {
           const reason = (e as Error).message
@@ -73,36 +76,52 @@
     }
   })
   // Inline code naming a file of the conversation (`src/app.go:42`) opens it,
-  // once the Go side says the file is there.
+  // once the Go side says the file is there; a link to a file says where it
+  // leads. Both are looked for again when the conversation's folders change.
+  let found = new Map<string, FoundPath>()
   $effect(() => {
-    if (!conversation || !html.includes('<code>')) return
+    if (!conversation || !(html.includes('<code>') || html.includes('<a '))) return
     const named: [HTMLElement, FileRef][] = []
     for (const code of root.querySelectorAll<HTMLElement>('code:not(pre code):not(a code)')) {
       const ref = parseFileRef(code.textContent ?? '')
       if (ref) named.push([code, ref])
     }
-    if (!named.length) return
+    const linked = [...root.querySelectorAll<HTMLElement>('a[href]')].filter((a) => isLocal(hrefOf(a)))
+    if (!named.length && !linked.length) return
     let stale = false
-    void conversation.existing(named.map(([, r]) => r.path)).then((files) => {
+    void conversation.existing([...named.map(([, r]) => r.path), ...linked.map(hrefOf)]).then((paths) => {
       if (stale) return
+      found = paths
       for (const [code, ref] of named) {
-        if (!files.has(ref.path)) continue
-        code.classList.add('file-ref')
-        code.dataset.path = ref.path
-        if (ref.line) code.dataset.line = String(ref.line)
-        if (ref.col) code.dataset.col = String(ref.col)
-        code.title = t('editor.openHint')
+        const at = paths.get(ref.path)
+        const file = !!at && !at.dir
+        code.classList.toggle('file-ref', file)
+        if (file) {
+          code.dataset.path = ref.path
+          if (ref.line) code.dataset.line = String(ref.line)
+          if (ref.col) code.dataset.col = String(ref.col)
+          code.title = `${at.path}\n${t('editor.openHint')}`
+        } else {
+          delete code.dataset.path
+          code.removeAttribute('title')
+        }
+      }
+      for (const a of linked) {
+        // The title the reply gave it stays, over the path.
+        const own = (a.dataset.title ??= a.title)
+        a.title = [own, paths.get(hrefOf(a))?.path].filter(Boolean).join('\n')
       }
     })
     return () => (stale = true)
   })
   const links = {
     openUrl: (url: string) => void svc.OpenURL(url),
-    openFile: (path: string, line: number | undefined, col: number | undefined, e: MouseEvent) => conversation?.open(path, { line, col }, e),
-    openPath: (href: string) => {
-      if (conversation) {
-        svc.OpenPath(conversation.cwd(), href).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
-      }
+    openFile: (path: string, line: number | undefined, col: number | undefined, e: MouseEvent) => conversation?.open(path, { line, col }, e, found.get(path)?.base),
+    openPath: async (href: string) => {
+      if (!conversation) return
+      // One that was not there when the reply showed may be by now.
+      const at = found.get(href) ?? (await conversation.existing([href])).get(href)
+      svc.OpenPath(at?.base || conversation.cwd(), href).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
     },
   }
 

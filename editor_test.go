@@ -110,8 +110,33 @@ func TestRegularFile(t *testing.T) {
 	if err := s.OpenInEditor(dir, ".", 1, 1); err == nil {
 		t.Error("OpenInEditor took a folder")
 	}
-	if got := s.ExistingFiles(dir, []string{"a b.go", "missing.go", ".", filepath.Join(dir, "a b.go")}); !reflect.DeepEqual(got, []string{"a b.go", filepath.Join(dir, "a b.go")}) {
-		t.Errorf("existing: %q", got)
+	want := map[string]FoundFile{"a b.go": {Base: dir, Path: file}, ".": {Base: dir, Path: dir, Dir: true}, file: {Path: file}}
+	if got := s.ExistingFiles([]string{dir}, []string{"a b.go", "missing.go", ".", file}); !reflect.DeepEqual(got, want) {
+		t.Errorf("existing: %+v", got)
+	}
+}
+
+// A path is looked for in the tab's folder, then in the added ones, in order.
+func TestExistingFilesOfSeveralFolders(t *testing.T) {
+	ws := t.TempDir()
+	at := func(name string) string { return filepath.Join(ws, filepath.FromSlash(name)) }
+	// A # in a folder's name is part of it, though in a link it starts a fragment.
+	for _, name := range []string{"app/both.go", "lib #1/both.go", "lib #1/src/only.go", "lib #1/twice.go", "other/twice.go"} {
+		writeIn(t, ws, name, "")
+	}
+	s := &OmpService{state: &persisted{}}
+	app, lib, other := at("app"), at("lib #1"), at("other")
+	got := s.ExistingFiles([]string{app, lib, other}, []string{"both.go", "src/only.go", "twice.go", "none.go"})
+	want := map[string]FoundFile{
+		"both.go":     {Base: app, Path: at("app/both.go")},
+		"src/only.go": {Base: lib, Path: at("lib #1/src/only.go")},
+		"twice.go":    {Base: lib, Path: at("lib #1/twice.go")},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+	if path, err := regularFile(got["src/only.go"].Base, "src/only.go"); path != at("lib #1/src/only.go") || err != nil {
+		t.Errorf("what opens: %s, %v", path, err)
 	}
 }
 
@@ -129,16 +154,19 @@ func TestExistingFilesSkipsNetworkPaths(t *testing.T) {
 	}
 	t.Cleanup(func() { statFile = os.Stat })
 	s := &OmpService{state: &persisted{}}
-	if got := s.ExistingFiles(dir, append(slices.Clone(networkTargets), "a.go")); !reflect.DeepEqual(got, []string{"a.go"}) {
-		t.Errorf("got %q", got)
+	want := map[string]FoundFile{"a.go": {Base: dir, Path: filepath.Join(dir, "a.go")}}
+	// An added folder on a share is passed over, whichever comes first.
+	bases := []string{`\\host\share`, "//host/share", dir}
+	if got := s.ExistingFiles(bases, append(slices.Clone(networkTargets), "a.go")); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
 	}
 	if !reflect.DeepEqual(looked, []string{filepath.Join(dir, "a.go")}) {
 		t.Errorf("looked up %q", looked)
 	}
 	// A folder on a share: relative names resolve onto it and are skipped too.
 	looked = nil
-	if got := s.ExistingFiles(`\\host\share`, []string{"a.go"}); len(got) != 0 || len(looked) != 0 {
-		t.Errorf("share folder: %q, looked up %q", got, looked)
+	if got := s.ExistingFiles([]string{`\\host\share`}, []string{"a.go"}); len(got) != 0 || len(looked) != 0 {
+		t.Errorf("share folder: %+v, looked up %q", got, looked)
 	}
 	// Local file: URLs still count.
 	if networkPath("file:///C:/x", `C:\x`) || networkPath("file://localhost/x", "/x") {
