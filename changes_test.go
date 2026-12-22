@@ -106,6 +106,8 @@ func repoIn(t *testing.T, dir, branch string) {
 	t.Helper()
 	writeIn(t, dir, "src/a.txt", "one\n")
 	gitIn(t, dir, "init", "-q", "-b", branch)
+	// Files keep their line endings whatever the machine's git says.
+	gitIn(t, dir, "config", "core.autocrlf", "false")
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "base")
 	writeIn(t, dir, "src/a.txt", "two\n")
@@ -239,7 +241,7 @@ func TestARepositoryOfAnAddedFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	copied := filepath.Join(ws, "copy")
-	gitIn(t, ws, "clone", "-q", lib, copied)
+	gitIn(t, ws, "clone", "-q", "-c", "core.autocrlf=false", lib, copied)
 	writeIn(t, ws, "lib.patch", patch)
 	gitIn(t, copied, "apply", filepath.Join(ws, "lib.patch"))
 	for name, want := range map[string]string{"src/a.txt": "two\n", "new file.txt": "new\n"} {
