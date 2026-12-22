@@ -357,6 +357,82 @@ describe('jobs left running once the session settled', () => {
   })
 })
 
+describe('a job started in the middle of a reply', () => {
+  const sent = () => vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').length
+  const answer = async (tab: TabState, text: string) => {
+    tab.handle({ type: 'command_output', text })
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  const end = (id: string, details: object, tool = 'bash') => ({ type: 'tool_execution_end', toolCallId: id, toolName: tool, result: { content: [{ type: 'text', text: '' }], details } })
+  const amp = (id: string) => end(id, { backgroundJobs: [{ id: 'bg-1', label: 'sleep 60', pid: 42 }] })
+  function working() {
+    const tab = new TabState('t', '/w', {})
+    tab.handle({ type: 'available_commands_update', commands: [{ name: 'jobs' }] })
+    tab.handle({ type: 'agent_start' })
+    return tab
+  }
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    vi.mocked(call).mockImplementation((async (_id: string, command: string) => (command === 'get_state' ? { isSettled: false } : {})) as typeof call)
+  })
+  afterEach(() => vi.useRealTimers())
+
+  test("a command's & shows before the reply ends, and goes once it is done, the agent still at work", async () => {
+    const tab = working()
+    tab.handle(amp('c1'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toBe(1)
+    await answer(tab, ONE)
+    expect(tab.jobs.running).toBe(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(sent()).toBe(2)
+    await answer(tab, NONE)
+    expect(tab.jobs.running).toBe(0)
+  })
+
+  test.each([
+    ['a command gone to the background', end('c1', { async: { state: 'running', jobId: 'sh-1', type: 'bash' } })],
+    ['a background task', end('c1', { async: { state: 'running', jobId: 'MapRoutes', type: 'task' } }, 'task')],
+  ])('%s is read at once too', async (_, frame) => {
+    const tab = working()
+    tab.handle(frame)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toBe(1)
+  })
+
+  test("a subagent's job is read too", async () => {
+    const tab = working()
+    tab.handle({ type: 'subagent_event', payload: { id: 'A', event: amp('c1') } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toBe(1)
+  })
+
+  test('a job started while a reading is under way reads the list again after it', async () => {
+    const tab = working()
+    tab.handle(amp('c1'))
+    await vi.advanceTimersByTimeAsync(0)
+    tab.handle(amp('c2'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toBe(1)
+    await answer(tab, ONE)
+    expect(sent()).toBe(2)
+  })
+
+  test('a reply without jobs reads nothing before it ends; an omp without /jobs is not asked', async () => {
+    const tab = working()
+    tab.handle(end('c1', { async: { state: 'completed', jobId: 'sh-1', type: 'bash' } }))
+    tab.handle(end('c2', { backgroundJobs: [] }))
+    tab.handle(end('c3', {}))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sent()).toBe(0)
+    tab.handle({ type: 'available_commands_update', commands: [] })
+    tab.handle(amp('c4'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent()).toBe(0)
+  })
+})
+
 describe('a call moved to the background', () => {
   const result = (text: string, state: string) => ({ content: [{ type: 'text', text }], details: { async: { state, jobId: 'sh-1', type: 'bash' } } })
   function promoted() {

@@ -15,7 +15,7 @@ import { ContextState } from './context.svelte'
 import { CommandOutputs } from './commandOutput'
 import { UsageState } from './usage.svelte'
 import { JobsState } from './jobs.svelte'
-import { ASYNC_RESULT } from './jobs'
+import { ASYNC_RESULT, startsJob } from './jobs'
 import { within } from './within'
 import { McpState } from './mcp.svelte'
 import { AdvisorState } from './advisor.svelte'
@@ -969,6 +969,7 @@ export class TabState {
       return
     }
     if (ev) this.onAttention(ev)
+    if (startsJob(frame)) this.jobs.started()
     if (frame.type === 'agent_start') void this.changes.read()
     else if (frame.type === 'agent_end') this.changes.refresh(300, true)
     this.changes.toolFrame(frame, '')
@@ -1119,6 +1120,7 @@ export class TabState {
         break
       case 'subagent_event':
         this.subagents.event(frame.payload)
+        if (startsJob(frame.payload?.event)) this.jobs.started()
         this.changes.toolFrame(frame.payload.event, `${frame.payload.id}/`)
         break
     }

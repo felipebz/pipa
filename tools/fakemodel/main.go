@@ -14,6 +14,8 @@
 //     "subagents run <cmd>", one subagent that runs <cmd> (a subagent's task
 //     is read as a prompt, so the tools below work in subagents too)
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
+//   - "runs <cmd> ;; <cmd> ;; ..." (at the start): one `bash` call per model
+//     call, in order, in the same reply
 //   - "write <path>" (at the start): a `write` call creating <path>; "long"
 //     in the message makes the content 120 lines
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
@@ -311,6 +313,34 @@ var jitterSteps = []reply{
 	},
 }
 
+// runsReply runs the commands of "runs a ;; b ;; c" one bash call at a time,
+// then closes the reply; ok is false for another message.
+func runsReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	user := -1
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			user = i
+			break
+		}
+	}
+	if user < 0 || !offered["bash"] {
+		return reply{}, false
+	}
+	rest, ok := strings.CutPrefix(strings.TrimSpace(userText(req.Messages[user].Content)), "runs ")
+	if !ok {
+		return reply{}, false
+	}
+	cmds := strings.Split(rest, ";;")
+	made := 0
+	for _, m := range req.Messages[user+1:] {
+		made += len(m.ToolCalls)
+	}
+	if made < len(cmds) {
+		return reply{tool: "bash", args: map[string]any{"command": strings.TrimSpace(cmds[made])}}, true
+	}
+	return reply{text: "All commands ran."}, true
+}
+
 // jitterReply answers the README scenario; ok is false outside it.
 func jitterReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	user := -1
@@ -486,6 +516,9 @@ func script(req chatRequest) reply {
 		return rep
 	}
 	if rep, ok := advisorReply(req, offered); ok {
+		return rep
+	}
+	if rep, ok := runsReply(req, offered); ok {
 		return rep
 	}
 	if rep, ok := jitterReply(req, offered); ok {

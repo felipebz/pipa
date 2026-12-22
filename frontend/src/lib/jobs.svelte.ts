@@ -47,6 +47,8 @@ export class JobsState {
   checking = $state(false)
   private opened = $state(false)
   private reading: Promise<void> | null = null
+  /** a job started while a reading was under way, one that may be from before it */
+  private again = false
   /** counts the stops, so a reading one overtook is dropped */
   private gone = 0
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -85,9 +87,17 @@ export class JobsState {
     void this.load().finally(() => (this.checking = false))
   }
 
+  /** A tool left a job running, the agent still at work: the list is read now, not when the session settles. */
+  started() {
+    if (!modesOf(this.d.commands(), 'jobs')) return
+    if (this.reading) this.again = true
+    void this.load()
+  }
+
   /** The omp of the tab is gone, and its jobs with it: an answer still to come is not for the next one. */
   stop() {
     this.gone++
+    this.again = false
     this.opened = false
     this.waiting = false
     this.report = null
@@ -100,7 +110,10 @@ export class JobsState {
     if (this.d.closed()) return Promise.resolve()
     return (this.reading ??= this.read().finally(() => {
       this.reading = null
-      this.schedule()
+      if (this.again) {
+        this.again = false
+        void this.load()
+      } else this.schedule()
     }))
   }
 

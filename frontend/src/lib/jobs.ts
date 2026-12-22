@@ -25,6 +25,16 @@ const GUIDE = String.raw`(?:[│| ]*[├└|'\`+][─-]+ )?`
 const JOB = new RegExp(String.raw`^(${GUIDE})\[([^\]\s]+)\] (\S+) \((\w+)\) — (\S+)(?: (.+))?$`)
 const AGENT = new RegExp(String.raw`^(${GUIDE})(\S+)$`)
 
+/**
+ * Whether a tool's end says it left a job running: a command's & (backgroundJobs),
+ * or the call itself gone to the background (async: a long bash, a task).
+ */
+export function startsJob(ev: { type?: string; result?: { details?: unknown } } | null | undefined): boolean {
+  if (ev?.type !== 'tool_execution_end') return false
+  const d = ev.result?.details as { backgroundJobs?: unknown; async?: { state?: unknown } } | null | undefined
+  return (Array.isArray(d?.backgroundJobs) && d.backgroundJobs.length > 0) || d?.async?.state === 'running'
+}
+
 export function parseJobs(text: string): JobsReport {
   const raw = { text: text.trim() }
   const m = /^Background Jobs\nRunning: (\d+)\n+(`{3,})text\n([\s\S]*?)\n\2\s*$/.exec(raw.text)
