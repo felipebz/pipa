@@ -5,6 +5,7 @@
   import type { Snippet } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import type { Room } from '../lib/room.svelte'
+  import { errorText, svc } from '../lib/bridge'
   import { t, tn } from '../lib/i18n.svelte'
   import { motion } from '../lib/motion.svelte'
   import { shortPath } from '../lib/paths'
@@ -17,6 +18,7 @@
   import ProfileBadge from './ProfileBadge.svelte'
   import Icon from './Icon.svelte'
   import ApprovalMenu from './ApprovalMenu.svelte'
+  import DirsMenu from './DirsMenu.svelte'
 
   let {
     tab,
@@ -127,6 +129,28 @@
   })
 
   const toggleNotify = () => void setPrefs({ notify: { ...prefs.notify, enabled: !prefs.notify.enabled } })
+
+  /** the menu of the conversation's folders: the tab it is open for, and where */
+  let dirsAt = $state<{ tab: string; x: number; y: number } | null>(null)
+  /** With folders added, "+N" has the way to add one; without, it is an item of "⋯". */
+  const addInMenu = $derived(tab.dirs.offered && !tab.dirs.extra.length)
+
+  function openDirs(e: MouseEvent) {
+    const at = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    // Kept inside the window: its least width, as DirsMenu has it.
+    dirsAt = { tab: tab.id, x: Math.max(4, Math.min(at.left, window.innerWidth - 320)), y: at.bottom + 6 }
+  }
+
+  async function addDir() {
+    const to = tab
+    dirsAt = null
+    try {
+      const dir = await svc.PickFolder(t('dirs.pick'))
+      if (dir) await to.dirs.add(dir)
+    } catch (e) {
+      to.toast('error', errorText(e))
+    }
+  }
 </script>
 
 {#snippet chip(a: Action)}
@@ -157,6 +181,9 @@
     </div>
     <div class="path faint mono" title={tab.cwd}>
       {#if headPath.dir}<span class="dir ellipsis">{headPath.dir}</span>{/if}<span class="name">{headPath.name}</span>
+      {#if tab.dirs.extra.length}
+        <button class="dirs" class:on={dirsAt?.tab === tab.id} title={tn('dirs.more', tab.dirs.extra.length)} aria-label={tn('dirs.more', tab.dirs.extra.length)} aria-haspopup="menu" aria-expanded={dirsAt?.tab === tab.id} onclick={openDirs}>+{tab.dirs.extra.length}</button>
+      {/if}
     </div>
   </div>
   <span class="spacer"></span>
@@ -190,7 +217,7 @@
       <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
     </button>
   {/if}
-  {#if headOut.size || tab.mcp.available()}
+  {#if headOut.size || tab.mcp.available() || addInMenu}
     <div class="pop">
       <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
       {#if headMore}
@@ -213,6 +240,11 @@
               {@render item(actions[id])}
             {/if}
           {/each}
+          {#if addInMenu}
+            <div title={tab.dirs.block}>
+              <button class="item" role="menuitem" disabled={tab.dirs.block !== null || tab.dirs.changing} title={tab.dirs.block ?? t('dirs.addHint')} onclick={() => ((headMore = false), void addDir())}>{t('dirs.add')}</button>
+            </div>
+          {/if}
           {#if tab.mcp.available()}
             <button class="item" role="menuitem" title={t('mcp.hint')} onclick={() => ((headMore = false), tab.mcp.show())}>{t('mcp.title')}</button>
           {/if}
@@ -220,6 +252,7 @@
       {/if}
     </div>
   {/if}
+  {#if dirsAt && dirsAt.tab === tab.id}<DirsMenu {tab} {home} at={dirsAt} onAdd={() => void addDir()} onClose={() => (dirsAt = null)} />{/if}
 </header>
 
 <style>
@@ -292,8 +325,12 @@
   .hmenu .item.limit {
     color: var(--warn);
   }
-  .hmenu .item:hover {
+  .hmenu .item:hover:not(:disabled) {
     background: var(--hover-bg);
+  }
+  .hmenu .item:disabled {
+    color: var(--disabled-fg);
+    cursor: default;
   }
   .title {
     font-weight: 600;
@@ -331,6 +368,22 @@
   }
   .path .name {
     flex: none;
+  }
+  /* The folders added to the conversation, after its own. */
+  .path .dirs {
+    flex: none;
+    margin-left: 6px;
+    padding: 0 5px;
+    font-size: inherit;
+    line-height: inherit;
+    color: var(--text-dim);
+    background: var(--hover-bg);
+    border-radius: var(--radius);
+  }
+  .path .dirs:hover,
+  .path .dirs.on {
+    color: var(--sel-fg);
+    background: var(--sel-bg);
   }
   .spacer {
     flex: 1;

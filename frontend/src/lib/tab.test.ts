@@ -38,8 +38,13 @@ vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
 
 beforeEach(() => vi.clearAllMocks())
 
-/** The tab's own read of the background jobs, as a session settles. */
-const readsJobs = (params: unknown) => (params as { message?: string } | undefined)?.message === '/jobs'
+/** What the tab reads by commands of its own, as a session opens or settles, and what omp answers with nothing there. */
+const OWN_READS: Record<string, string> = {
+  '/jobs': 'No background jobs running.',
+  '/dirs': 'Workspace directories:\n  /work/proj (working directory)',
+}
+const messageOf = (params: unknown) => (params as { message?: string } | undefined)?.message ?? ''
+const ownRead = (params: unknown) => messageOf(params) in OWN_READS
 
 const CONTEXT_COMMAND = /^\/(compact|shake|handoff)\b/
 
@@ -78,10 +83,10 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
     if (r?.error) throw new Error(r.error)
     return r?.data
   }
-  // Recorded before the tab read /jobs as a session settles: their omp answers that there are none.
+  // Recorded before the tab had reads of its own: their omp answers that there is nothing.
   replayer.next = (command, params) => {
-    if (command !== 'prompt' || !readsJobs(params)) return next(command)
-    tab.handle({ type: 'command_output', text: 'No background jobs running.' })
+    if (command !== 'prompt' || !ownRead(params)) return next(command)
+    tab.handle({ type: 'command_output', text: OWN_READS[messageOf(params)] })
     return { agentInvoked: false }
   }
 
@@ -778,7 +783,7 @@ describe('conversation with images', () => {
     const tab = await play('image')
     const sent = recording('image').filter((l) => l.pipa === 'sent' && l.command === 'prompt')
     expect(sent.map((l) => (l.params?.images as unknown[] | undefined)?.length)).toEqual([1, 1])
-    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !readsJobs(c[2])).map((c) => c[2])).toEqual(sent.map((l) => l.params))
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !ownRead(c[2])).map((c) => c[2])).toEqual(sent.map((l) => l.params))
     const users = tab.transcript.messages.filter((m) => m.role === 'user')
     expect(users.map((m) => (m.content as { type: string }[]).map((b) => b.type))).toEqual([['text', 'image'], ['text', 'image']])
     expect(tab.draft.images).toEqual([])
@@ -1087,7 +1092,7 @@ describe('context actions', () => {
 
   test('the menu leaves a divider with the context before and after; an action that changed nothing shows its output', async () => {
     const tab = await play('context')
-    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message).filter((m) => m.startsWith('/') && m !== '/context' && m !== '/jobs')).toEqual([
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !ownRead(c[2])).map((c) => messageOf(c[2])).filter((m) => m.startsWith('/') && m !== '/context')).toEqual([
       '/shake elide',
       '/shake',
       '/compact',
@@ -1459,7 +1464,7 @@ describe('plan mode', () => {
     const tab = await play('plan-mode', (tab, l) => {
       if (l.pipa === 'response' && l.command === 'get_state') seen.push(tab.planMode)
     })
-    const prompts = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message)
+    const prompts = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !ownRead(c[2])).map((c) => messageOf(c[2]))
     expect(prompts.slice(0, 2)).toEqual(['/plan on', '/plan off'])
     // Read before the chip, after /plan on, after /plan off, while the plan waited, and after its approval.
     expect(seen).toEqual([false, true, false, true, false])

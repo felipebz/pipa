@@ -39,6 +39,11 @@ export class ContextState {
 
   constructor(private d: ContextDeps) {}
 
+  /** An action's output is to come. */
+  get waiting(): boolean {
+    return this.op !== null
+  }
+
   /** Why the context actions cannot run now, or null. */
   get block(): string | null {
     if (this.d.closed()) return t('context.closed')

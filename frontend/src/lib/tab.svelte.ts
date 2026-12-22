@@ -19,6 +19,7 @@ import { ASYNC_RESULT } from './jobs'
 import { within } from './within'
 import { McpState } from './mcp.svelte'
 import { AdvisorState } from './advisor.svelte'
+import { DirsState } from './dirs.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { loopCommand, loopFrom, type LoopForm, type LoopState } from './loop'
 import { modesOf } from './context'
@@ -231,6 +232,8 @@ export class TabState {
   mcp: McpState
   /** omp's advisor, a second model that reviews each turn: on or off, and what it shows */
   advisor: AdvisorState
+  /** the folders the conversation works in beside its own: /dirs and the commands that change them */
+  dirs: DirsState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
@@ -305,6 +308,14 @@ export class TabState {
     this.jobs = new JobsState({
       outputs: this.outputs,
       closed: () => this.blocked || !!this.dormant,
+      commands: () => this.commands,
+      toast: (level, text) => this.toast(level, text),
+    })
+    this.dirs = new DirsState({
+      outputs: this.outputs,
+      closed: () => this.blocked || !!this.dormant,
+      busy: () => this.working || this.loading || !!this.moving,
+      expecting: () => this.context.waiting || this.slashSent.length > 0,
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
     })
@@ -526,7 +537,10 @@ export class TabState {
     const seq = this.commandsSeq
     try {
       const r = (await call(this.id, 'get_available_commands')) as { commands?: SlashCommand[] } | null
-      if (seq === this.commandsSeq && r?.commands) this.commands = r.commands
+      if (seq === this.commandsSeq && r?.commands) {
+        this.commands = r.commands
+        this.dirs.open(this.state?.sessionId ?? '')
+      }
     } catch {
       // The catalog also comes as available_commands_update.
     }
@@ -694,6 +708,7 @@ export class TabState {
         this.btwSession = session
         void this.loadBtw()
       }
+      this.dirs.open(session)
       void this.loadFileTitle(this.state?.sessionFile)
     } catch {
       /* tab may be closing */
@@ -1027,11 +1042,15 @@ export class TabState {
       case 'available_commands_update':
         this.commandsSeq++
         this.commands = frame.commands ?? []
+        this.dirs.open(this.state?.sessionId ?? '')
         break
       case 'command_output':
         // /context and /usage run at once, even during a reply, so their
         // output comes before that of an action sent after them.
-        if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) this.commandOutput(frame.text ?? '')
+        if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) {
+          this.dirs.seen(frame.text ?? '')
+          this.commandOutput(frame.text ?? '')
+        }
         break
       case 'notice':
         this.toast(frame.level ?? 'info', frame.message ?? '')
@@ -1389,6 +1408,7 @@ export class TabState {
     this.loop = null
     this.jobs.stop()
     this.advisor.reset()
+    this.dirs.reset()
     settle(this.transcript)
     this.subagents.abortRunning()
   }

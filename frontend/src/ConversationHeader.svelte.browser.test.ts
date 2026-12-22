@@ -206,3 +206,45 @@ describe.each([
     expect(menu.at(-1)).toBe(t('mcp.title'))
   })
 })
+
+// The folders added to the conversation: "+N" keeps its place after the folder's name, which stays whole,
+// and its list opens under it, inside the window and not cut by the header.
+describe.each([
+  [720, 480],
+  [1280, 860],
+])('with folders added, at %ix%i', (w, h) => {
+  test('"+N" shows whole after the folder, and opens its list', async () => {
+    go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto' }, uiScale: 125, codeScale: 100 })
+    await page.viewport(w, h)
+    app = mount(App, { target: document.body })
+    await settle()
+    const extra = ['/srv/data', `${CWD}/../a-library-with-a-long-name/and/some/folders/under/it`]
+    go.emit.frames('tab-1', [
+      { type: 'available_commands_update', commands: ['dirs', 'add-dir', 'remove-dir'].map((name) => ({ name })) },
+      { type: 'command_output', text: `Workspace directories:\n  ${CWD} (working directory)\n${extra.map((d) => `  ${d}`).join('\n')}` },
+    ])
+    await settle()
+    await new Promise((r) => setTimeout(r, 80))
+    await settle()
+
+    const head = document.querySelector('header.head')!
+    const hr = head.getBoundingClientRect()
+    const folder = head.querySelector('.path .name')!
+    const plus = head.querySelector<HTMLButtonElement>('.path .dirs')!
+    expect(plus.textContent).toBe('+2')
+    expect(shown(plus, hr) && whole(plus), '"+2" on show').toBe(true)
+    expect(shown(folder, hr) && whole(folder), "the folder's own name, whole").toBe(true)
+    expect(cross(folder.getBoundingClientRect(), plus.getBoundingClientRect())).toBe(false)
+
+    plus.click()
+    await settle()
+    const list = document.querySelector<HTMLElement>(`[aria-label="${t('dirs.title')}"]`)!
+    const r = list.getBoundingClientRect()
+    expect(r.left >= 0 && r.right <= w && r.top >= plus.getBoundingClientRect().bottom && r.bottom <= h, 'the list inside the window').toBe(true)
+    for (const b of list.querySelectorAll('button')) {
+      const box = b.getBoundingClientRect()
+      const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+      expect(hit === b || b.contains(hit), `${b.textContent} can be clicked`).toBe(true)
+    }
+  })
+})
