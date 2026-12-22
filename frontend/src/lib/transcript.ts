@@ -48,11 +48,15 @@ export interface ShellRun {
   /** none while it runs or when it was cancelled */
   exitCode?: number
   cancelled: boolean
+  /** cancelled by omp's time limit, not by the user; only known live, as omp does not record it */
+  timedOut?: boolean
   /** omp cut the output: what shows is its tail */
   truncated: boolean
   /** a !! command: kept from the model's context */
   excluded: boolean
   running: boolean
+  /** how long it ran; only known live, as omp does not record it */
+  ms?: number
 }
 
 /** A divider's facts. */
@@ -395,7 +399,10 @@ export function settleShell(t: Transcript, key: string, result: any) {
   const i = t.index[key]
   const m = i == null ? undefined : t.messages[i]
   if (!m?.shell) return
-  t.messages[i] = { ...m, shell: shellRun({ ...result, excludeFromContext: m.shell.excluded }) }
+  const shell = shellRun({ ...result, excludeFromContext: m.shell.excluded })
+  if (result?.timedOut === true) shell.timedOut = true
+  if (m.timestamp) shell.ms = Date.now() - m.timestamp
+  t.messages[i] = { ...m, shell }
 }
 
 /** Takes a shell command off the conversation: omp refused it, so it never ran. */

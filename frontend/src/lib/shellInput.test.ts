@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { shellInput, shellMode } from './shellInput'
+import { shellInput, shellMode, withExcluded } from './shellInput'
 
 describe('shellInput', () => {
   test('! runs a command, !! runs it out of the context', () => {
@@ -8,7 +8,7 @@ describe('shellInput', () => {
     expect(shellInput('!!ls -la')).toEqual({ command: 'ls -la', excluded: true })
   })
 
-  test('a lone sigil, text without it, or one that starts with a paste is a message', () => {
+  test('a lone sigil has no command; text without it, or one that starts with a paste, is a message', () => {
     expect(shellInput('!')).toBeNull()
     expect(shellInput('!!')).toBeNull()
     expect(shellInput('!  ')).toBeNull()
@@ -31,4 +31,15 @@ test('shellMode names what the leading ! makes of the draft', () => {
   expect(shellMode('ls !')).toBeNull()
   expect(shellMode('')).toBeNull()
   expect(shellMode('!ls', true)).toBeNull()
+})
+
+test('withExcluded changes the sigil and leaves the command as it is', () => {
+  expect(withExcluded('!ls -la', true)).toBe('!!ls -la')
+  expect(withExcluded('!!ls -la', false)).toBe('!ls -la')
+  expect(withExcluded('!!ls', true)).toBe('!!ls')
+  expect(withExcluded('  ! a\nb', true)).toBe('  !! a\nb')
+  expect(withExcluded('!', true)).toBe('!!')
+  expect(withExcluded('ls', true)).toBe('ls')
+  // The command is "!ls": it stays so, and out of !!.
+  expect(shellInput(withExcluded('!!!ls', false))).toEqual({ command: '!ls', excluded: false })
 })

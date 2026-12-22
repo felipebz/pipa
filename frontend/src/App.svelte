@@ -566,7 +566,7 @@
               <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
             </div>
           {/if}
-          {#key active.id}<Composer tab={active} />{/key}
+          {#key active.id}<Composer tab={active} home={info.home ?? ''} />{/key}
         </div>
         {#if room.panelShown}
           <!-- One element either way: going over the conversation keeps the panel's state (an open diff). -->

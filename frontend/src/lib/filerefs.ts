@@ -48,3 +48,27 @@ export function findFileRefs(text: string): FoundRef[] {
   }
   return out
 }
+
+export interface FoundUrl {
+  url: string
+  index: number
+  length: number
+}
+
+/** A closing bracket at the end that the address did not open: the text around it did. */
+function strayBracket(url: string): boolean {
+  const close = url.at(-1)!
+  const open = { ')': '(', ']': '[', '}': '{' }[close]
+  return !!open && url.split(close).length > url.split(open).length
+}
+
+/** The web addresses in a command's output, in order, without the punctuation of the sentence around them. */
+export function findUrls(text: string): FoundUrl[] {
+  const out: FoundUrl[] = []
+  for (const m of text.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/g)) {
+    let url = m[0]
+    while (/[.,;:!?]$/.test(url) || strayBracket(url)) url = url.slice(0, -1)
+    if (/^https?:\/\/./.test(url)) out.push({ url, index: m.index, length: url.length })
+  }
+  return out
+}

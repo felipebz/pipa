@@ -10,6 +10,7 @@
 
 :root {
   /* Surfaces, darkest first. */
+  --bg-code: #0e0e0e; /* code blocks, shell commands */
   --bg: #121212;
   --bg-elev: #181818;
   --bg-elev2: #1f1f1f;
@@ -612,7 +613,7 @@ kbd {
   margin: 0.3em 0 1em;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: #0e0e0e;
+  background: var(--bg-code);
   /* clip, not hidden: hidden makes the block a scroll container, and the header could not stick to the conversation's */
   overflow: clip;
 }
@@ -629,7 +630,7 @@ kbd {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #0e0e0e;
+  background: var(--bg-code);
 }
 .code-head .copy {
   color: var(--text-faint);

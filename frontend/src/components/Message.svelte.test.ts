@@ -256,15 +256,71 @@ test('a shell command shows its command, output, exit code and the out-of-contex
   const key = addShell(t, 'make build', true)
   settleShell(t, key, { output: 'boom\n', exitCode: 2, cancelled: false, truncated: true })
   const html = shellCard(t.messages[0])
-  expect(html).toContain('make build')
-  expect(html).toContain('boom')
+  expect(document.querySelector('.shell .cmd')?.textContent).toBe('make build')
+  expect(document.querySelector('.shell-out')?.textContent).toBe('boom')
   expect(html).toContain('tool.exitCode')
   expect(html).toContain('shell.truncated')
   expect(html).toContain('shell.excluded')
   expect(html).not.toContain('shell.cancelled')
+  expect(html).not.toContain('shell.noOutput')
 })
 
-test('a shell command reopened from the session looks as it did live', () => {
+test('a shell command that printed nothing says so, and has nothing to copy', () => {
+  const t = newTranscript()
+  settleShell(t, addShell(t, 'true', false), { output: '\n', exitCode: 0, cancelled: false, truncated: false })
+  const html = shellCard(t.messages[0])
+  expect(html).toContain('shell.noOutput')
+  expect(document.querySelector('.shell .ok')).not.toBeNull()
+  expect(html).not.toContain('message.copy')
+})
+
+test('the web addresses a shell command prints are links; Copy takes the output as it is', async () => {
+  const writeText = vi.fn(async () => {})
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  try {
+    const t = newTranscript()
+    settleShell(t, addShell(t, 'git push', false), { output: 'Sign in: https://ex.com/a?b=c&d=e.\n  done\n', exitCode: 0, cancelled: false, truncated: false })
+    shellCard(t.messages[0])
+    expect(document.querySelector('.shell-out a')?.getAttribute('href')).toBe('https://ex.com/a?b=c&d=e')
+    expect(document.querySelector('.shell-out')?.textContent).toBe('Sign in: https://ex.com/a?b=c&d=e.\n  done')
+    ;[...document.querySelectorAll('button')].find((b) => b.textContent === 'message.copy')!.click()
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('Sign in: https://ex.com/a?b=c&d=e.\n  done'))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a running shell command counts its time, and says after a while that the output comes at the end; then how long it took', () => {
+  vi.useFakeTimers()
+  try {
+    const t = newTranscript()
+    const key = addShell(t, 'sleep 5', false)
+    shellCard(t.messages[0])
+    expect(document.querySelector('.live')?.textContent).toBe('0s')
+    expect(document.body.innerHTML).not.toContain('shell.outputLater')
+    vi.advanceTimersByTime(4000)
+    flushSync()
+    expect(document.querySelector('.live')?.textContent).toBe('4s')
+    expect(document.body.innerHTML).toContain('shell.outputLater')
+    unmount(app!)
+    vi.advanceTimersByTime(1000)
+    settleShell(t, key, { output: 'x', exitCode: 0, cancelled: false, truncated: false })
+    shellCard(t.messages[0])
+    expect(document.querySelector('.time')?.textContent).toBe('5.0s')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a shell command omp stopped at its time limit does not read as cancelled by the user', () => {
+  const t = newTranscript()
+  settleShell(t, addShell(t, 'npm run dev', false), { output: '', cancelled: true, timedOut: true, truncated: false })
+  const html = shellCard(t.messages[0])
+  expect(html).toContain('shell.timedOut')
+  expect(html).not.toContain('shell.cancelled')
+})
+
+test('a shell command reopened from the session looks as it did live, but for the time it took, which omp does not record', () => {
   const result = { output: 'a\nb\n', exitCode: 1, cancelled: false, truncated: false }
   const live = newTranscript()
   settleShell(live, addShell(live, 'false', false), result)
@@ -273,7 +329,7 @@ test('a shell command reopened from the session looks as it did live', () => {
     const out = shellCard({ ...m, key: 'x', timestamp: undefined })
     unmount(app!)
     app = null
-    return out
+    return out.replace(/<span class="time[^>]*>[^<]*<\/span>/, '')
   }
   expect(render(saved.messages[0])).toBe(render(live.messages[0]))
 })

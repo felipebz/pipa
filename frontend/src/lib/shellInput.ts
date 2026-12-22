@@ -9,9 +9,8 @@ export interface ShellInput {
 
 /**
  * The command a submitted draft holds, as omp reads it: a text that starts
- * with ! (or !!) and has something after it. A lone ! goes out as a message,
- * and so does a text that starts with something pasted: a pasted "!" is
- * Markdown or a copied prompt, not a command.
+ * with ! (or !!) and has something after it. A text that starts with something
+ * pasted is a message: a pasted "!" is Markdown or a copied prompt, not a command.
  */
 export function shellInput(text: string, pasted = false): ShellInput | null {
   if (pasted || !text.startsWith('!')) return null
@@ -20,9 +19,17 @@ export function shellInput(text: string, pasted = false): ShellInput | null {
   return command ? { command, excluded } : null
 }
 
-/** What the composer says while the text leads with !: Enter runs a command, it does not talk to the agent. */
+/** What the composer becomes while the text leads with !, the command still to come or not: it does not talk to the agent. */
 export function shellMode(text: string, pasted = false): 'shell' | 'excluded' | null {
   const lead = text.trimStart()
   if (pasted || !lead.startsWith('!')) return null
   return lead.startsWith('!!') ? 'excluded' : 'shell'
+}
+
+/** The draft with its output kept from the model (!!) or shown to it (!): the same command after the sigil. */
+export function withExcluded(text: string, excluded: boolean): string {
+  const [, lead, , command] = /^(\s*)(!{1,2})([\s\S]*)$/.exec(text) ?? []
+  if (command === undefined) return text
+  // A command that starts with a ! of its own is kept apart from a single sigil.
+  return lead + (excluded ? '!!' : command.startsWith('!') ? '! ' : '!') + command
 }

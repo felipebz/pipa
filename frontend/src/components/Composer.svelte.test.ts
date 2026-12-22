@@ -472,14 +472,19 @@ test('!cmd runs a shell command, !!cmd keeps it out of the context, and neither 
   expect(ta.value).toBe('')
 })
 
-test('a lone ! or !! is a message, and text without the sigil is no command', async () => {
+test('a lone ! or !! waits for its command: Enter sends nothing, and Run is off', async () => {
   const ta = await show()
-  for (const text of ['!', '!!', 'run !ls']) {
+  for (const text of ['!', '!!', '! ']) {
     type(ta, text)
+    expect(run()!.disabled).toBe(true)
     key(ta, 'Enter')
     await settle()
+    expect(ta.value).toBe(text)
   }
-  expect(omp.prompts).toEqual(['!', '!!', 'run !ls'])
+  type(ta, 'run !ls')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['run !ls'])
   expect(shells()).toEqual([])
 })
 
@@ -495,16 +500,99 @@ test('a ! that starts with pasted text is part of a message, not a command', asy
   expect(shells()).toEqual([])
 })
 
-test('the composer says it is a shell command while the text starts with !', async () => {
+const bar = () => document.querySelector('.shell-bar')
+const run = () => document.querySelector<HTMLButtonElement>('.shell-bar .run')
+const seen = () => [...document.querySelectorAll('.who button')].map((b) => b.getAttribute('aria-pressed'))
+
+test('while the text starts with ! the composer is a shell: its own bar in place of the model, the modes and the context', async () => {
   const ta = await show()
-  expect(document.querySelector('.shell-mode')).toBeNull()
+  expect(bar()).toBeNull()
   type(ta, '!ls')
-  expect(document.querySelector('.shell-mode')?.textContent).toContain('composer.shellMode')
-  expect(document.querySelector('.shell-mode')?.textContent).not.toContain('Excluded')
-  type(ta, '!!ls')
-  expect(document.querySelector('.shell-mode')?.textContent).toContain('composer.shellModeExcluded')
+  expect(document.querySelector('.box.shell')).not.toBeNull()
+  expect(bar()?.querySelector('.folder')?.textContent).toBe('/work')
+  expect(document.querySelector('.bar .model')).toBeNull()
+  expect(document.querySelector('.attach')).toBeNull()
   type(ta, 'ls')
-  expect(document.querySelector('.shell-mode')).toBeNull()
+  expect(document.querySelector('.box.shell')).toBeNull()
+  expect(bar()).toBeNull()
+  expect(document.querySelector('.bar .model')).not.toBeNull()
+})
+
+test('who sees the output is the number of sigils, and choosing it changes them with the caret in place', async () => {
+  const ta = await show()
+  type(ta, '!ls -la')
+  expect(seen()).toEqual(['true', 'false'])
+  ta.setSelectionRange(3, 3)
+  document.querySelectorAll<HTMLButtonElement>('.who button')[1].click()
+  await settle()
+  expect(ta.value).toBe('!!ls -la')
+  expect(ta.selectionStart).toBe(4)
+  expect(document.activeElement).toBe(ta)
+  expect(seen()).toEqual(['false', 'true'])
+  run()!.click()
+  await settle()
+  expect(shells()).toEqual([{ command: 'ls -la', excludeFromContext: true }])
+})
+
+test('Run is there while the agent works, beside Stop, and off while another command runs', async () => {
+  let finish: (r: unknown) => void = () => {}
+  omp.bash = () => new Promise((r) => (finish = r))
+  const ta = await show()
+  tab.busy = true
+  type(ta, '!sleep 5')
+  expect(bar()?.querySelector('.stop')).not.toBeNull()
+  expect(document.querySelector('.keys')).toBeNull()
+  run()!.click()
+  await settle()
+  type(ta, '!ls')
+  expect(run()!.disabled).toBe(true)
+  finish({ output: '', exitCode: 0, cancelled: false, truncated: false })
+  await settle()
+  expect(run()!.disabled).toBe(false)
+})
+
+test('with an attachment a text that starts with ! is a message, and the composer looks like it', async () => {
+  const ta = await show()
+  tab.draft.setAttachments([{ mimeType: 'image/png', data: 'AAAA', name: 'a.png' } as Attachment], [])
+  type(ta, '!ls')
+  await settle()
+  expect(bar()).toBeNull()
+  expect(document.querySelector('.box.shell')).toBeNull()
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['!ls'])
+  expect(shells()).toEqual([])
+})
+
+test('in a shell command @ and ^ list nothing and no magic keyword is marked', async () => {
+  const asked: string[] = []
+  omp.svc.MentionCandidates = async (_id, q) => (asked.push(q), [{ path: 'src/a.ts', dir: false }])
+  const ta = await show()
+  for (const text of ['!ssh me @ho', '!git show ^fa', '!echo ultrathink']) {
+    type(ta, text)
+    await new Promise((r) => setTimeout(r, 80))
+    await settle()
+    expect(document.querySelector('[role="listbox"]')).toBeNull()
+    expect(document.querySelector('.magic')).toBeNull()
+  }
+  expect(asked).toEqual([])
+  expect(omp.calls.filter((c) => c.command === 'get_model_picker')).toEqual([])
+  // The same text in a message does ask.
+  type(ta, 'see me @ho')
+  await new Promise((r) => setTimeout(r, 80))
+  expect(asked).toEqual(['ho'])
+})
+
+test('the model picker, asked for by its shortcut, brings the usual bar back while it is open', async () => {
+  const ta = await show()
+  type(ta, '!ls')
+  tab.modelPickerOpen = true
+  flushSync()
+  expect(bar()).toBeNull()
+  expect(document.querySelector('.bar .model')).not.toBeNull()
+  tab.modelPickerOpen = false
+  flushSync()
+  expect(bar()).not.toBeNull()
 })
 
 test('a shell command omp refuses comes back to the composer with the text of omp', async () => {

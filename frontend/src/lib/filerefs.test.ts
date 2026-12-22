@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findFileRefs, parseFileRef } from './filerefs'
+import { findFileRefs, findUrls, parseFileRef } from './filerefs'
 
 describe('parseFileRef', () => {
   it('reads a path with its line and column', () => {
@@ -52,5 +52,26 @@ describe('findFileRefs', () => {
 
   it('needs a line in running text', () => {
     expect(findFileRefs('edited src/app.go and README.md')).toEqual([])
+  })
+})
+
+describe('findUrls', () => {
+  const urls = (text: string) =>
+    findUrls(text).map((u) => {
+      expect(text.slice(u.index, u.index + u.length)).toBe(u.url)
+      return u.url
+    })
+
+  it('finds the addresses in an output, without the punctuation around them', () => {
+    expect(urls('To https://github.com/a/b\n  Local: http://localhost:5173/, or (see https://ex.com/x).')).toEqual(['https://github.com/a/b', 'http://localhost:5173/', 'https://ex.com/x'])
+    expect(urls('https://github.com/login?redirect_uri=http%3A%2F%2F127.0.0.1%3A43761&scope=a+b&state=x-Y_z')).toEqual(['https://github.com/login?redirect_uri=http%3A%2F%2F127.0.0.1%3A43761&scope=a+b&state=x-Y_z'])
+  })
+
+  it('keeps a bracket the address opened', () => {
+    expect(urls('(https://en.wikipedia.org/wiki/Pipa_(kite))')).toEqual(['https://en.wikipedia.org/wiki/Pipa_(kite)'])
+  })
+
+  it('leaves what is not a web address', () => {
+    expect(urls('file:///etc/passwd javascript:alert(1) git@github.com:a/b https:// xhttps://a')).toEqual([])
   })
 })

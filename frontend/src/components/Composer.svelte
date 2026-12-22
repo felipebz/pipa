@@ -23,7 +23,7 @@
   import { bytes } from '../lib/format'
   import { FRAME_LIMIT, commandBytes, promptParams, type Attachment } from '../lib/images'
   import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
-  import { shellInput, shellMode } from '../lib/shellInput'
+  import { shellInput, shellMode, withExcluded } from '../lib/shellInput'
   import Icon from './Icon.svelte'
   import Kite from './Kite.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
@@ -33,11 +33,12 @@
   import GoalBar from './GoalBar.svelte'
   import ExtensionWidgets from './ExtensionWidgets.svelte'
   import ComposerBar from './ComposerBar.svelte'
+  import ShellBar from './ShellBar.svelte'
 
   import { tick, untrack } from 'svelte'
   import { prefs } from '../lib/prefs.svelte'
 
-  let { tab }: { tab: TabState } = $props()
+  let { tab, home = '' }: { tab: TabState; home?: string } = $props()
 
   // Each tab gets its own composer (keyed in App), which starts from the tab's
   // draft and its sent messages.
@@ -55,7 +56,17 @@
   let mirror = $state<HTMLDivElement>()
   /** the text starts with something pasted: a ! there is not a shell command, as in omp */
   let leadPasted = $state(false)
-  const shellLabel = $derived(shellMode(text, leadPasted))
+  /** the text is a shell command: the box becomes a shell's. With an attachment it is a message, whatever it starts with. */
+  const shell = $derived(tab.draft.images.length || tab.draft.files.length ? null : shellMode(text, leadPasted))
+
+  /** Shows the command's output to the model, or keeps it from it: one sigil more or less, the caret where it was. */
+  function setExcluded(excluded: boolean) {
+    const next = withExcluded(text, excluded)
+    const by = next.length - text.length
+    const at = Math.max(0, ta.selectionStart + by)
+    if (by) setDraft(next, rebase(chips, text, next, at))
+    placeCaret(at)
+  }
 
   // ^ model mentions: chips over the model names in the text, sent as their tokens.
   let chips = $state<ModelChip[]>(saved.chips)
@@ -182,8 +193,9 @@
   /** the @ or ^ whose popup Esc closed; it stays closed while the caret is in that mention */
   let dismissed = $state<number | null>(null)
   let popLeft = $state(0)
-  const modelToken = $derived(tab.blocked ? null : modelTokenAt(text, caret))
-  const mention = $derived(tab.blocked || modelToken ? null : mentionAt(text, caret))
+  // Neither means anything to a shell, where user@host and HEAD^ are its own.
+  const modelToken = $derived(tab.blocked || shell ? null : modelTokenAt(text, caret))
+  const mention = $derived(tab.blocked || shell || modelToken ? null : mentionAt(text, caret))
   const mentionOpen = $derived(!!mention && dismissed !== mention.start && hits.length > 0)
   const modelOpen = $derived(!!modelToken && dismissed !== modelToken.start && options.length > 0)
   const popStart = $derived(modelOpen ? modelToken!.start : mentionOpen ? mention!.start : null)
@@ -301,6 +313,7 @@
   // omp's magic keywords in the text: what omp would apply on send. A command
   // omp runs itself sends no prompt; a skill or a prompt file sends its text.
   const prompting = $derived.by(() => {
+    if (shell) return false
     const name = /^\/(\S+)/.exec(text)?.[1]
     const c = name ? findCommand(catalog, name) : undefined
     return !c || c.source === 'skill' || c.source === 'file'
@@ -315,14 +328,16 @@
 
   // The chips and the keywords are drawn under the text, so the mirror has the textarea's text.
   const mirrorParts = $derived.by(() => {
-    const marks: { start: number; end: number; keyword?: MagicKeyword }[] = chipsText === text ? [...chips] : []
+    const marks: { start: number; end: number; keyword?: MagicKeyword; sigil?: boolean }[] = chipsText === text ? [...chips] : []
     for (const r of magic) marks.push({ start: r.from, end: r.to, keyword: r.keyword })
+    // The sigil stands where the prompt marker was, marked as one.
+    if (shell) marks.push({ start: text.indexOf('!'), end: text.indexOf('!') + (shell === 'excluded' ? 2 : 1), sigil: true })
     if (!marks.length) return []
     marks.sort((a, b) => a.start - b.start)
-    const out: { text: string; chip?: boolean; keyword?: MagicKeyword }[] = []
+    const out: { text: string; chip?: boolean; keyword?: MagicKeyword; sigil?: boolean }[] = []
     let at = 0
     for (const m of marks) {
-      out.push({ text: text.slice(at, m.start) }, { text: text.slice(m.start, m.end), chip: !m.keyword, keyword: m.keyword })
+      out.push({ text: text.slice(at, m.start) }, { text: text.slice(m.start, m.end), chip: !m.keyword, keyword: m.keyword, sigil: m.sigil })
       at = m.end
     }
     out.push({ text: text.slice(at) + '\n' })
@@ -331,6 +346,11 @@
 
   $effect(() => {
     if (mirrorParts.length) queueMicrotask(resize)
+  })
+  // The shell's text has its own size: the box fits it, and the usual one again after it.
+  $effect(() => {
+    void shell
+    untrack(() => void tick().then(resize))
   })
 
   /** Backspace and Delete take a chip whole; the arrows step over it. */
@@ -377,16 +397,17 @@
       tab.mcp.show()
       return
     }
-    // A text that starts with ! runs as a shell command, which an attachment does not change: it goes to the agent then.
-    const shell = !images.length && !files.length ? shellInput(typed, leadPasted) : null
     if (shell) {
+      const run = shellInput(typed, leadPasted)
+      // Only the sigil: the command is still to come.
+      if (!run) return
       const sent = { text, chips }
       history.unshift(sent)
       histPos = -1
       parked = null
       setDraft('')
       queueMicrotask(resize)
-      void tab.runShell(shell.command, shell.excluded).then((ok) => ok || recover(sent, [], []))
+      void tab.runShell(run.command, run.excluded).then((ok) => ok || recover(sent, [], []))
       return
     }
     if (images.length && !tab.draft.imagesAllowed) {
@@ -617,7 +638,7 @@
   {/if}
 
   {#if !waiting}<ExtensionWidgets widgets={tab.widgets} placement="aboveEditor" />{/if}
-  <div class="box" class:busy={tab.phase === 'running'} class:waiting>
+  <div class="box" class:busy={tab.phase === 'running'} class:waiting class:shell={shell && !waiting}>
     {#if slashL}
       <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={(c) => complete(slash.indexOf(c))} rowClass="cmd">
         {#snippet row(c)}
@@ -663,7 +684,7 @@
     {/if}
     <div class="input">
       {#if mirrorParts.length}
-        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
+        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark class:sigil={p.sigil}>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
       {:else if argHint}
         <div class="mirror" bind:this={mirror} aria-hidden="true">{text}<span class="arg-hint">{argHint}</span></div>
       {/if}
@@ -681,6 +702,8 @@
         rows="1"
         placeholder={tab.busy ? t('composer.placeholderBusy') : tab.planMode ? t('composer.placeholderPlan') : t('composer.placeholder')}
         disabled={tab.blocked}
+        spellcheck={!shell}
+        aria-label={shell ? t('composer.shellInput') : undefined}
       ></textarea>
     </div>
     {#if waiting && (text.trim() || tab.draft.images.length || tab.draft.files.length)}
@@ -700,11 +723,14 @@
         {#each magicFound as k (k.id)}<span><span class="magic kw-{k.id}">{k.word}</span> {t(k.hint)}</span>{/each}
       </div>
     {/if}
-    {#if !waiting && shellLabel}
-      <div class="shell-mode faint"><span class="mono">!</span> {t(shellLabel === 'excluded' ? 'composer.shellModeExcluded' : 'composer.shellMode')}</div>
-    {:else if !waiting && tab.busy && text.trim()}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
+    {#if !waiting && tab.busy && text.trim() && !shell}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     {#if !waiting}
-    <ComposerBar {tab} onPick={() => void pick()} onSubmit={() => submit()} canSend={!!text.trim() || tab.draft.images.length > 0 || tab.draft.files.length > 0} />
+      <!-- The model picker opens from the usual bar, also by its shortcut. -->
+      {#if shell && !tab.modelPickerOpen}
+        <ShellBar {tab} {home} excluded={shell === 'excluded'} canRun={!!shellInput(text.trim(), leadPasted)} onExcluded={setExcluded} onRun={() => submit()} />
+      {:else}
+        <ComposerBar {tab} onPick={() => void pick()} onSubmit={() => submit()} canSend={!!text.trim() || tab.draft.images.length > 0 || tab.draft.files.length > 0} />
+      {/if}
     {/if}
   </div>
   {#if !waiting}<ExtensionWidgets widgets={tab.widgets} placement="belowEditor" />{/if}
@@ -764,6 +790,12 @@
   .box.busy {
     border-color: var(--running);
   }
+  /* A shell command: a terminal's box. The light border is its own, as the other colours say focus, running and "needs you". */
+  .box.shell,
+  .box.shell:focus-within {
+    background: var(--bg-code);
+    border-color: var(--text);
+  }
   /* The keywords the text has, with what each does on send. */
   .magic-note {
     display: flex;
@@ -782,11 +814,6 @@
     background: none;
     box-shadow: none;
     margin-right: 4px;
-  }
-  .shell-mode {
-    padding: 0 14px 2px;
-    font-size: var(--fs-xs);
-    text-align: right;
   }
   .keys {
     padding: 0 14px 2px;
@@ -831,6 +858,10 @@
     color: var(--text-faint);
     pointer-events: none;
   }
+  /* In a shell the text's own ! is the marker. */
+  .box.shell .input::before {
+    content: none;
+  }
   textarea {
     display: block;
     width: 100%;
@@ -868,11 +899,23 @@
     box-shadow: 0 0 0 2px var(--match-bg);
     border-radius: 3px;
   }
+  /* The command starts right after the sigil: its mark grows to the left only. */
+  .mirror mark.sigil {
+    padding: 2px 0;
+    box-shadow: -5px 0 0 var(--match-bg);
+    border-radius: 0;
+  }
   textarea {
     position: relative;
   }
   textarea::placeholder {
     color: var(--text-faint);
+  }
+  .box.shell textarea,
+  .box.shell .mirror {
+    padding-left: 15px;
+    font-family: var(--mono);
+    font-size: var(--fs-md);
   }
   /* What the suggestion rows show: they are drawn here, in the rows of Suggestions. */
   .syntax {

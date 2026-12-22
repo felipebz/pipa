@@ -538,7 +538,7 @@ describe('the user\'s shell commands', () => {
     finish({ output: 'clean\n', exitCode: 0, cancelled: false, truncated: false })
     expect(await pending).toBe(true)
     expect(tab.shellRunning).toBe(false)
-    expect(run(tab).map((m) => m.shell)).toEqual([{ output: 'clean\n', exitCode: 0, cancelled: false, truncated: false, excluded: true, running: false }])
+    expect(run(tab).map((m) => m.shell)).toEqual([{ output: 'clean\n', exitCode: 0, cancelled: false, truncated: false, excluded: true, running: false, ms: expect.any(Number) }])
   })
 
   test('a command without !! sends no excludeFromContext', async () => {
