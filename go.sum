@@ -1,7 +1,7 @@
 git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 h1:N3IGoHHp9pb6mj1cbXbuaSXV/UMKwmbKLf53nQmtqMA=
 git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3/go.mod h1:QtOLZGz8olr4qH2vWK0QH0w0O4T9fEIjMuWpKUsH7nc=
-github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261220231223-4428cb0c569f h1:OIG2aTa3G8DO7k5rSZiqHiNlvpmy2CNod1UoMALBEuI=
-github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261220231223-4428cb0c569f/go.mod h1:RqlRO6l/qOLmi4K4U1ou3eqJHLAXC/BeRqxmv4fZKPM=
+github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261221225645-f98c4d9d64f4 h1:M5x/sOggKu8WCRj3kFJabX2ZTxOk58p7t68OUscpJ8s=
+github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261221225645-f98c4d9d64f4/go.mod h1:RqlRO6l/qOLmi4K4U1ou3eqJHLAXC/BeRqxmv4fZKPM=
 github.com/coder/websocket v1.8.14 h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=
 github.com/coder/websocket v1.8.14/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=

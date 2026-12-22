@@ -5,7 +5,7 @@ go 1.27.0
 ignore ./frontend/node_modules
 
 require (
-	github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261220231223-4428cb0c569f
+	github.com/can1357/oh-my-pi/sdk/go/omp-rpc v0.0.0-20261221225645-f98c4d9d64f4
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/wailsapp/wails/v3 v3.1.0
