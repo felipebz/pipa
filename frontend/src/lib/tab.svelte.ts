@@ -20,6 +20,8 @@ import { within } from './within'
 import { McpState } from './mcp.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
+import { loopCommand, loopFrom, type LoopForm, type LoopState } from './loop'
+import { modesOf } from './context'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { ApprovalModeState } from './approvalMode.svelte'
 import { approvalTarget, type ApprovalTarget } from './permission'
@@ -246,6 +248,10 @@ export class TabState {
   goalBusy = $state(false)
   /** a completed goal's divider: it goes in when the goal's last turn ends, where omp records it */
   private goalDone: GoalMark | null = null
+  /** omp's loop mode (/loop), null while it is off */
+  loop = $state.raw<LoopState | null>(null)
+  /** counts the loop_updated received, so a state read that one overtook leaves the loop as it is */
+  private loopSeq = 0
   /** the session's side questions (/btw), newest topic first */
   btw = $state.raw<BtwTopic[]>([])
   /** the session btw was read for: another one has its own */
@@ -357,6 +363,7 @@ export class TabState {
     })
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
+    this.loop = loopFrom(this.state.loop)
   }
 
   /** What the tab shows as its name: the title an extension set, else the conversation's. */
@@ -663,6 +670,7 @@ export class TabState {
 
   /** Reads omp's state; load: after opening, a branch move or a restart, not a change seen live. */
   async refresh(load = false) {
+    const loopSeq = this.loopSeq
     try {
       const next = await call(this.id, 'get_state')
       // omp sends no event for plan mode: a change seen live leaves its divider where the conversation is.
@@ -679,6 +687,7 @@ export class TabState {
       if (load) this.jobs.waiting = !!this.state?.hasPendingAsyncWork && !this.state?.isStreaming
       this.setTodos(phasesFrom(this.state?.todoPhases), !load)
       this.setGoal(goalFrom(this.state?.goal), false)
+      if (loopSeq === this.loopSeq) this.loop = loopFrom(this.state?.loop)
       // A new session (opened, reopened, started anew) has its own side questions.
       const session = this.state?.sessionId ?? ''
       if (session !== this.btwSession) {
@@ -783,6 +792,33 @@ export class TabState {
     await this.refresh()
     if (!sent) this.toast('error', t('plan.failed'))
     else if (this.planMode !== on && said) this.toast('warning', said)
+  }
+
+  /** omp has loop mode: one without it would take /loop as a prompt. */
+  get loopOffered(): boolean {
+    return !!this.loop || !!modesOf(this.commands, 'loop')
+  }
+
+  /** Turns the loop on, waiting for the next message; false when omp refused, which a toast says. */
+  async startLoop(form: LoopForm): Promise<boolean> {
+    if (this.blocked || this.loop || !this.loopOffered) return false
+    return this.runLoop(loopCommand(form), true)
+  }
+
+  /** Ends the loop; a turn of it under way goes on to its end. */
+  async stopLoop() {
+    if (this.blocked || !this.loop) return
+    await this.runLoop('/loop off', false)
+  }
+
+  /** Runs a /loop command, its output out of the conversation: a toast has it when the loop is not as asked after it. */
+  private async runLoop(line: string, on: boolean): Promise<boolean> {
+    // Its output is waited for: frames come in batches, so it can be behind the answer to the command and the state after it.
+    const said = await this.outputs.text(line)
+    await this.refresh()
+    const done = !!this.loop === on
+    if (!done) this.toast(said ? 'warning' : 'error', said || t('loop.failed'))
+    return done
   }
 
   /** Sets a goal: the agent starts on it at once, or after the reply in progress. */
@@ -979,6 +1015,10 @@ export class TabState {
         this.setGoal(goalFrom(frame.state ?? (g ? { enabled: g.status === 'active' || g.status === 'budget-limited', mode: 'active', goal: g } : null)), true)
         break
       }
+      case 'loop_updated':
+        this.loopSeq++
+        this.loop = loopFrom(frame.loop)
+        break
       case 'available_commands_update':
         this.commandsSeq++
         this.commands = frame.commands ?? []
@@ -1298,6 +1338,7 @@ export class TabState {
     this.tracker.reopened()
     this.lostReply = false
     this.state = state ?? {}
+    this.loop = loopFrom(this.state.loop)
     this.subagents.clear()
     void this.approval.load()
     void this.loadCommands()
@@ -1339,6 +1380,8 @@ export class TabState {
     this.busy = false
     this.looping = false
     this.activity = ''
+    this.loopSeq++
+    this.loop = null
     this.jobs.stop()
     this.advisor.reset()
     settle(this.transcript)

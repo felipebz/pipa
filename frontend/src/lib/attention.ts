@@ -37,8 +37,10 @@ export class AttentionTracker {
   private goal: { id: string; status: string; enabled: boolean } | null = null
   /** the goal just completed or ran out of budget: the next end says so */
   private goalNews: AttentionEvent['goal']
-  /** a turn ended with the goal active: omp continues it, and the session settling is the end */
-  private goalEnd = false
+  /** omp's loop runs: it sends its prompt again after each turn */
+  private looping = false
+  /** a turn ended with a goal active or the loop running: omp goes on by itself, and the session settling is the end */
+  private goesOn = false
 
   /** The user sent a prompt: what ends it is a new event. */
   sent() {
@@ -48,13 +50,14 @@ export class AttentionTracker {
   /** omp runs again in the tab (restart, reopen): a later stop is a new event. */
   reopened() {
     this.closed = false
+    this.looping = false
   }
 
   frame(f: any): AttentionEvent | null {
     switch (f.type) {
       case 'agent_start':
         this.turnDone = false
-        this.goalEnd = false
+        this.goesOn = false
         return null
       case 'goal_updated': {
         const g = f.state?.goal ?? f.goal
@@ -62,9 +65,12 @@ export class AttentionTracker {
         this.goal = g ? { id: g.id, status: g.status, enabled: f.state ? !!f.state.enabled : g.status === 'active' } : null
         return null
       }
+      case 'loop_updated':
+        this.looping = f.loop?.state === 'running'
+        return null
       case 'session_settled':
-        if (!this.goalEnd || this.turnDone) return null
-        this.goalEnd = false
+        if (!this.goesOn || this.turnDone) return null
+        this.goesOn = false
         this.turnDone = true
         return { kind: 'done', detail: '' }
       case 'agent_end': {
@@ -74,9 +80,9 @@ export class AttentionTracker {
         if (!yielded || f.awaitingAsyncWork || this.turnDone) return null
         const last = [...(f.messages ?? [])].reverse().find((m: any) => m?.role === 'assistant')
         const stopped = last?.stopReason === 'aborted' || last?.stopReason === 'error'
-        // An active goal goes on with a turn of its own: the session settling ends it.
-        if (!stopped && this.goal?.enabled && this.goal.status === 'active') {
-          this.goalEnd = true
+        // An active goal, or a loop, goes on with a turn of its own: the session settling ends it.
+        if (!stopped && (this.looping || (this.goal?.enabled && this.goal.status === 'active'))) {
+          this.goesOn = true
           return null
         }
         this.turnDone = true

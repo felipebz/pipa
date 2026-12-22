@@ -1,6 +1,6 @@
 <script lang="ts">
   // Small stroke icons (Lucide-style paths), so the UI does not depend on emoji fonts.
-  let { name, size = 15 }: { name: 'folder' | 'file' | 'edit' | 'panel' | 'plus' | 'paperclip' | 'trash' | 'bell' | 'bellOff' | 'shield' | 'alert' | 'settings' | 'copy' | 'check' | 'undo' | 'branch' | 'eye' | 'hourglass' | 'terminal'; size?: number } = $props()
+  let { name, size = 15 }: { name: 'folder' | 'file' | 'edit' | 'panel' | 'plus' | 'paperclip' | 'trash' | 'bell' | 'bellOff' | 'shield' | 'alert' | 'settings' | 'copy' | 'check' | 'undo' | 'branch' | 'eye' | 'hourglass' | 'terminal' | 'pause'; size?: number } = $props()
   const paths: Record<string, string> = {
     folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
     file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5',
@@ -21,6 +21,7 @@
     hourglass: 'M5 22h14 M5 2h14 M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22 M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2',
     terminal: 'M4 17l6-5-6-5 M12 19h8',
     eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    pause: 'M8 5v14 M16 5v14',
   }
 </script>
 

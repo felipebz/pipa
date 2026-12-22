@@ -595,6 +595,33 @@ test('the model picker, asked for by its shortcut, brings the usual bar back whi
   expect(bar()).not.toBeNull()
 })
 
+test('a loop waiting for its message, or paused, says that the next one repeats: in the empty composer, and beside what is typed', async () => {
+  const ta = await show()
+  const keys = () => [...document.querySelectorAll('.keys')].map((k) => k.textContent)
+  const loop = (state: string | null) => (tab.handle({ type: 'loop_updated', loop: state && { state } }), flushSync())
+  loop('waiting')
+  expect(ta.placeholder).toBe('composer.placeholderLoop')
+  expect(keys()).toEqual([])
+  type(ta, 'fix the tests')
+  expect(keys()).toEqual(['composer.loopRepeats'])
+  // Neither a shell command nor one omp runs itself reaches the agent.
+  tab.handle({ type: 'available_commands_update', commands: [{ name: 'compact', source: 'builtin' }] })
+  for (const text of ['!ls', '/compact ']) {
+    type(ta, text)
+    expect(keys()).toEqual([])
+  }
+  loop('paused')
+  type(ta, 'go on')
+  expect(ta.placeholder).toBe('composer.placeholderLoopPaused')
+  expect(keys()).toEqual(['composer.loopResumes'])
+  // Running, it has its message: one typed now is only sent once.
+  loop('running')
+  expect(ta.placeholder).toBe('composer.placeholder')
+  expect(keys()).toEqual([])
+  loop(null)
+  expect(ta.placeholder).toBe('composer.placeholder')
+})
+
 test('a shell command omp refuses comes back to the composer with the text of omp', async () => {
   omp.bash = async () => {
     throw new Error('shell is not available')

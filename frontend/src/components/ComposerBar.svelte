@@ -79,24 +79,32 @@
   const chosen = $derived(thinking === 'auto' ? tab.state?.thinkingLevel : undefined)
   const thinkingLabel = $derived(t('composer.thinking', { level: chosen && chosen !== 'auto' ? t('composer.thinkingAuto', { level: chosen }) : (thinking ?? t('composer.thinkingDefault')) }))
 
-  // The bar's chips keep their whole labels: measured with every chip, the bar
-  // goes compact when they do not fit, and again at each change of its width or labels.
+  // The bar's chips keep their whole labels: measured with every chip, the bar goes
+  // compact when they do not fit, then tight when that is not enough (two modes on in
+  // the narrowest window), and again at each change of its width or labels.
   let bar = $state<HTMLDivElement>()
   let barW = $state(0)
   let compact = $state(false)
+  let tight = $state(false)
   let showMore = $state(false)
+  const over = () => !!bar && bar.scrollWidth > bar.clientWidth + 1
+  /** the last measuring: one that a new change overtook would read the bar halfway */
+  let measuring = 0
   $effect(() => {
-    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost]
-    untrack(() => {
-      compact = false
-      void tick().then(() => {
-        if (bar) compact = bar.scrollWidth > bar.clientWidth + 1
-      })
+    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost, tab.planMode, tab.goal, tab.loop]
+    untrack(async () => {
+      const run = ++measuring
+      compact = tight = false
+      await tick()
+      if (run !== measuring || !over()) return
+      compact = true
+      await tick()
+      if (run === measuring) tight = over()
     })
   })
 </script>
 
-<div class="bar" class:compact bind:this={bar} bind:clientWidth={barW}>
+<div class="bar" class:compact class:tight bind:this={bar} bind:clientWidth={barW}>
   <button
     class="chip attach"
     onclick={onPick}
@@ -171,7 +179,7 @@
         aria-expanded={showContext}
       >
         <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
-        <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
+        <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : tight ? `${Math.round(ctxPct)}%` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
       </button>
       {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
     </div>
@@ -194,12 +202,13 @@
   }
   /* Every chip keeps its whole label. Compact (measured, see the script),
      only the model's chip gives up width, down to a few letters, so Stop and
-     Send stay inside the box. */
+     Send stay inside the box. Tight, the meter is its number alone, and the
+     mode's chip gives up width too, once the model's has given all of its. */
   .bar > * {
     flex-shrink: 0;
   }
   .bar.compact > .model {
-    flex-shrink: 1;
+    flex-shrink: 1000;
     min-width: 6em;
   }
   .model > .chip {
@@ -215,6 +224,10 @@
     .cost {
       display: none;
     }
+  }
+  .tight .track,
+  .tight .cost {
+    display: none;
   }
   .attach {
     padding: 0 7px;

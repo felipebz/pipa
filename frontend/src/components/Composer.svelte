@@ -601,6 +601,8 @@
   // A pending request takes the height: the composer keeps one line, its draft (text,
   // caret, images) untouched, and says what it holds; all of it comes back once answered.
   const waiting = $derived(tab.ui.length > 0)
+  /** the loop takes the next message as the one it repeats: it has none yet, or is paused */
+  const loopNext = $derived(tab.loop && tab.loop.state !== 'running' ? tab.loop.state : null)
   const draftLines = $derived(text ? text.split('\n').length : 0)
   $effect(() => {
     if (!waiting) untrack(() => void tick().then(resize))
@@ -700,7 +702,13 @@
         onselect={syncCaret}
         onpaste={paste}
         rows="1"
-        placeholder={tab.busy ? t('composer.placeholderBusy') : tab.planMode ? t('composer.placeholderPlan') : t('composer.placeholder')}
+        placeholder={loopNext
+          ? t(loopNext === 'paused' ? 'composer.placeholderLoopPaused' : 'composer.placeholderLoop')
+          : tab.busy
+            ? t('composer.placeholderBusy')
+            : tab.planMode
+              ? t('composer.placeholderPlan')
+              : t('composer.placeholder')}
         disabled={tab.blocked}
         spellcheck={!shell}
         aria-label={shell ? t('composer.shellInput') : undefined}
@@ -723,6 +731,7 @@
         {#each magicFound as k (k.id)}<span><span class="magic kw-{k.id}">{k.word}</span> {t(k.hint)}</span>{/each}
       </div>
     {/if}
+    {#if !waiting && loopNext && text.trim() && prompting}<div class="keys faint">{t(loopNext === 'paused' ? 'composer.loopResumes' : 'composer.loopRepeats')}</div>{/if}
     {#if !waiting && tab.busy && text.trim() && !shell}<div class="keys faint">{t('composer.busyKeys')}</div>{/if}
     {#if !waiting}
       <!-- The model picker opens from the usual bar, also by its shortcut. -->

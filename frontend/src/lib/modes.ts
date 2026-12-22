@@ -1,5 +1,6 @@
 import type { TabState } from './tab.svelte'
 import { t } from './i18n.svelte'
+import { loopLeft, loopText } from './loop'
 
 /** Something a mode's line offers: turn it on, off, pause it… */
 export interface ModeAction {
@@ -19,6 +20,10 @@ export interface ModeAction {
 export interface ComposerMode {
   id: string
   label: string
+  /** more than the label for the chip: what is left of a loop */
+  chip?: string
+  /** on, but standing still: a paused loop */
+  held?: string
   icon: string
   description: string
   active: boolean
@@ -26,11 +31,20 @@ export interface ComposerMode {
   actions: ModeAction[]
 }
 
-/** The modes, in the menu's order; openGoal opens the objective's setter. */
-export function composerModes(tab: TabState, openGoal: () => void): ComposerMode[] {
+/** What a mode asks of the menu: the forms that set the objective and the loop; and the time, for a loop that ends by the clock. */
+export interface ModeMenu {
+  openGoal: () => void
+  openLoop: () => void
+  now: number
+}
+
+/** The modes, in the menu's order; the loop only where omp has it. */
+export function composerModes(tab: TabState, menu: ModeMenu): ComposerMode[] {
   const goal = tab.goal?.goal
+  const loop = tab.loop
+  const left = loop ? loopLeft(loop, menu.now) : ''
   const goalActions: ModeAction[] = !goal
-    ? [{ id: 'set', label: t('modes.goalSet'), run: openGoal }]
+    ? [{ id: 'set', label: t('modes.goalSet'), run: menu.openGoal }]
     : [
         ...(goal.status === 'active' ? [{ id: 'pause', label: t('goal.pause'), hint: t('goal.pauseHint'), run: () => void tab.goalCommand({ op: 'pause' }) }] : []),
         ...(goal.status === 'paused' ? [{ id: 'resume', label: t('goal.resume'), hint: t('goal.resumeHint'), run: () => void tab.goalCommand({ op: 'resume' }) }] : []),
@@ -56,5 +70,20 @@ export function composerModes(tab: TabState, openGoal: () => void): ComposerMode
       block: goal ? (tab.blocked ? t('goal.closed') : null) : tab.goalBlock,
       actions: goalActions,
     },
+    ...(tab.loopOffered
+      ? [
+          {
+            id: 'loop',
+            label: t('loop.chip'),
+            chip: left && `${t('loop.chip')} ${left}`,
+            held: loop?.state === 'paused' ? t('loop.pausedMark') : undefined,
+            icon: '',
+            description: loop ? loopText(loop, menu.now) : t('modes.loopDescription'),
+            active: !!loop,
+            block: tab.blocked ? t('goal.closed') : null,
+            actions: [loop ? { id: 'off', label: t('modes.turnOff'), run: () => void tab.stopLoop() } : { id: 'on', label: t('modes.loopSet'), run: menu.openLoop }],
+          },
+        ]
+      : []),
   ]
 }

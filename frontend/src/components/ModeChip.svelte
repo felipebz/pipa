@@ -1,26 +1,56 @@
 <script lang="ts">
-  // The composer's "Mode" chip: plan mode and the objective in one menu. The
-  // active mode names the chip; while one is on, the others wait, saying why.
+  // The composer's "Mode" chip: plan mode, the objective and the loop in one
+  // menu. The active modes name the chip; one that cannot be turned on beside
+  // another waits, saying why.
+  import { tick } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
   import { menuKeys } from '../lib/menuKeys'
   import { composerModes, type ModeAction } from '../lib/modes'
   import GoalSetter from './GoalSetter.svelte'
+  import LoopForm from './LoopForm.svelte'
+  import Icon from './Icon.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
   let open = $state(false)
   let goalOpen = $state(false)
+  /** the loop's line shows its form */
+  let loopForm = $state(false)
   /** the action that asks again before it runs, by mode and action */
   let confirming = $state<string | null>(null)
 
-  const modes = $derived(composerModes(tab, () => (goalOpen = true)))
-  const active = $derived(modes.find((m) => m.active))
+  // A loop with a time limit counts down.
+  let now = $state(Date.now())
+  const timed = $derived(tab.loop?.limit?.kind === 'duration')
+  $effect(() => {
+    if (!timed) return
+    now = Date.now()
+    const timer = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(timer)
+  })
+
+  function openLoop() {
+    open = true
+    loopForm = true
+  }
+
+  const modes = $derived(composerModes(tab, { openGoal: () => (goalOpen = true), openLoop, now }))
+  const active = $derived(modes.filter((m) => m.active))
 
   function close() {
     open = false
+    loopForm = false
     confirming = null
+  }
+
+  /** The loop's form is done: started, the message to repeat is the next thing to type. */
+  function loopDone(started: boolean) {
+    loopForm = false
+    if (!started) return
+    close()
+    void tick().then(() => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.focus())
   }
 
   function run(modeId: string, a: ModeAction) {
@@ -37,17 +67,17 @@
 <div class="pop modepop">
   <button
     class="chip mode"
-    class:on={!!active}
+    class:on={active.length > 0}
     onclick={() => (open ? close() : (open = true))}
-    title={active ? active.description : t('modes.hint')}
+    title={active.length ? active.map((m) => m.description).join('\n') : t('modes.hint')}
     aria-haspopup="menu"
     aria-expanded={open}
   >
-    {#if active}
-      {#if active.icon}<span class="ico">{active.icon}</span>{/if}<span>{active.label}</span>
+    {#each active as m, i (m.id)}
+      {#if i}<span class="faint">+</span>{/if}{#if m.icon}<span class="ico">{m.icon}</span>{/if}<span class="part" class:left={!!m.chip}>{m.chip || m.label}</span>{#if m.held}<span class="held" title={m.held} aria-label={m.held}><Icon name="pause" size={12} /></span>{/if}
     {:else}
       <span>{t('modes.chip')}</span>
-    {/if}<span class="faint">▾</span>
+    {/each}<span class="faint">▾</span>
   </button>
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -58,15 +88,19 @@
         <div class="mode-row" class:cur={m.active} class:off={blocked && !m.active} data-mode={m.id} title={m.block ?? undefined}>
           <div class="head">
             <span class="name">{#if m.icon}<span class="ico">{m.icon}</span>{/if}{m.label}</span>
-            {#if m.active}<span class="state">{t('modes.on')}</span>{/if}
+            {#if m.active}<span class="state">{m.held ?? t('modes.on')}</span>{/if}
           </div>
           <div class="desc faint">{m.block && !m.active ? m.block : m.description}</div>
-          <div class="actions">
-            {#each m.actions as a (a.id)}
-              {@const asking = confirming === `${m.id}:${a.id}`}
-              <button class="btn small" class:danger={asking} role="menuitem" disabled={blocked} title={a.hint} onclick={() => run(m.id, a)}>{asking ? a.confirm : a.label}</button>
-            {/each}
-          </div>
+          {#if m.id === 'loop' && loopForm && !m.active}
+            <LoopForm {tab} onDone={loopDone} />
+          {:else}
+            <div class="actions">
+              {#each m.actions as a (a.id)}
+                {@const asking = confirming === `${m.id}:${a.id}`}
+                <button class="btn small" class:danger={asking} role="menuitem" disabled={blocked} title={a.hint} onclick={() => run(m.id, a)}>{asking ? a.confirm : a.label}</button>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
@@ -77,10 +111,35 @@
 <style>
   .modepop {
     position: relative;
+    flex-shrink: 0;
+  }
+  /* The bar out of room (ComposerBar): the names are cut, what is left of a loop the last. */
+  :global(.bar.tight) > .modepop {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .chip.mode {
+    max-width: 100%;
+  }
+  :global(.bar.tight) .chip.mode {
+    gap: 3px;
+  }
+  .part {
+    flex-shrink: 1000;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .part.left {
+    flex-shrink: 1;
   }
   .chip.mode.on {
     color: var(--sel-fg);
     background: var(--sel-bg);
+  }
+  /* On but standing still: a paused loop waits on you. */
+  .held {
+    display: inline-flex;
+    color: var(--needs-you);
   }
   .ico {
     margin-right: 4px;

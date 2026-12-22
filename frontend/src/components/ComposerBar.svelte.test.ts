@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
-  t: vi.fn((key: string, p?: Record<string, unknown>) => (key === 'composer.thinkingAuto' ? `${key}:${p?.level}` : key)),
+  t: vi.fn((key: string, p?: Record<string, unknown>) => (key === 'composer.thinkingAuto' ? `${key}:${p?.level}` : key === 'loop.left' ? `${p?.left}/${p?.total}` : key)),
   tn: (key: string) => key,
   has: () => false,
   i18n: { locale: 'en' },
@@ -126,6 +126,84 @@ describe('the Mode chip', () => {
     document.querySelector<HTMLButtonElement>('.chip[aria-label="app.more"]')!.click()
     flushSync()
     expect([...document.querySelectorAll('.menu .item')].map((b) => b.textContent)).toEqual(['composer.thinking'])
+  })
+
+  const loop = (state: string, limit?: object) => ({ type: 'loop_updated', loop: { state, ...(limit ? { limit } : {}) } })
+  const type = (sel: string, value: string) => {
+    const el = document.querySelector<HTMLInputElement>(`.loop-form ${sel}`)!
+    el.value = value
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+
+  test('the loop names the chip with what is left of it: repeats, time, and that it is paused; and goes when it is off', () => {
+    vi.useFakeTimers()
+    try {
+      const { tab } = show({})
+      const label = (frame: object) => (tab.handle(frame), flushSync(), chip().textContent)
+      expect(label(loop('waiting'))).toBe('loop.chip▾')
+      expect(label(loop('running', { kind: 'iterations', initial: 5, remaining: 3 }))).toBe('loop.chip 3/5▾')
+      expect(label(loop('paused', { kind: 'iterations', initial: 5, remaining: 3 }))).toBe('loop.chip 3/5▾')
+      expect(chip().querySelector('.held')?.getAttribute('aria-label')).toBe('loop.pausedMark')
+      expect(label(loop('running', { kind: 'duration', durationMs: 120_000, deadlineMs: Date.now() + 120_000 }))).toBe('loop.chip 2m▾')
+      vi.advanceTimersByTime(90_000)
+      flushSync()
+      expect(chip().textContent).toBe('loop.chip 30s▾')
+      expect(label({ type: 'loop_updated', loop: null })).toBe('modes.chip▾')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('beside plan mode both name the chip: the agent only reads, over and over', () => {
+    const { tab } = show({ planModeEnabled: true })
+    tab.handle(loop('waiting'))
+    flushSync()
+    expect(chip().textContent?.replace(/\s/g, '')).toBe('plan.chip+loop.chip▾')
+  })
+
+  test('Loop: offered where omp has it; "Turn on…" opens the form in the menu, and starts with what it holds', async () => {
+    const { tab } = show({})
+    const start = vi.spyOn(tab, 'startLoop').mockResolvedValueOnce(false).mockResolvedValue(true)
+    openMenu()
+    expect(row('loop')).toBeNull()
+    tab.handle({ type: 'available_commands_update', commands: [{ name: 'loop' }] })
+    flushSync()
+    expect(row('loop').querySelector('.desc')?.textContent).toBe('modes.loopDescription')
+    action('loop', 'modes.loopSet').click()
+    flushSync()
+    expect(document.activeElement).toBe(document.querySelector('.loop-form .limit'))
+    // A word would be sent as the prompt: it is not taken for a limit.
+    type('.limit', 'ten')
+    expect(action('loop', 'modes.turnOn').disabled).toBe(true)
+    expect(row('loop').textContent).toContain('loop.limitBad')
+    type('.limit', '3')
+    type('.command', 'bun test')
+    ;[...document.querySelectorAll<HTMLButtonElement>('.when button')][1].click()
+    flushSync()
+    // Refused: the form stays, as it was filled.
+    action('loop', 'modes.turnOn').click()
+    await tick()
+    await tick()
+    flushSync()
+    expect(start).toHaveBeenLastCalledWith({ limit: '3', command: 'bun test', until: false })
+    expect(document.querySelector<HTMLInputElement>('.loop-form .limit')?.value).toBe('3')
+    document.querySelector('.loop-form .command')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await tick()
+    await tick()
+    flushSync()
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('.mode-row')).toBeNull()
+  })
+
+  test('Loop: on, its line says where it stands and turns it off', () => {
+    const { tab } = show({ loop: { state: 'paused' } })
+    const stop = vi.spyOn(tab, 'stopLoop').mockResolvedValue()
+    openMenu()
+    expect(row('loop').querySelector('.state')?.textContent).toBe('loop.pausedMark')
+    expect(row('loop').querySelector('.desc')?.textContent).toBe('loop.state.paused')
+    action('loop', 'modes.turnOff').click()
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 })
 

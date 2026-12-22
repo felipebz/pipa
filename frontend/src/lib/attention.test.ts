@@ -57,6 +57,19 @@ describe('AttentionTracker', () => {
     expect(seen).toEqual([null, null, null, { kind: 'done', detail: '' }, null])
   })
 
+  it('waits through the turns of a loop, and tells its end once, when the session settles', () => {
+    const tr = new AttentionTracker()
+    const end = (stopReason = 'stop') => ({ type: 'agent_end', yielded: true, messages: [{ role: 'assistant', stopReason }] })
+    const see = (...frames: object[]) => frames.map((f) => tr.frame(f)?.kind ?? null).filter(Boolean)
+    const running = { type: 'loop_updated', loop: { state: 'running' } }
+    expect(see({ type: 'agent_start' }, running, end(), running, { type: 'agent_start' }, end())).toEqual([])
+    expect(see({ type: 'loop_updated', loop: null }, { type: 'session_settled' }, { type: 'session_settled' })).toEqual(['done'])
+    // Off, a reply ends as any other; a loop only waiting for its message repeats nothing yet.
+    expect(see({ type: 'loop_updated', loop: { state: 'waiting' } }, { type: 'agent_start' }, end())).toEqual(['done'])
+    // A turn that failed stops the loop: that is told at once.
+    expect(see(running, { type: 'agent_start' }, end('error'))).toEqual(['error'])
+  })
+
   it('reports a failed reply once, with the provider message', () => {
     const tr = new AttentionTracker()
     tr.frame({ type: 'agent_start' })
