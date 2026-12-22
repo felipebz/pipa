@@ -787,11 +787,7 @@ export class TabState {
   /** Turns plan mode on or off with /plan; omp's answer goes to a toast only when it refused. */
   async setPlanMode(on: boolean) {
     if (this.planBlock || this.planMode === on) return
-    let said = ''
-    const sent = await this.outputs.promptFor(on ? '/plan on' : '/plan off', (text) => (said = text))
-    await this.refresh()
-    if (!sent) this.toast('error', t('plan.failed'))
-    else if (this.planMode !== on && said) this.toast('warning', said)
+    await this.switchMode(on ? '/plan on' : '/plan off', () => this.planMode === on, t('plan.failed'))
   }
 
   /** omp has loop mode: one without it would take /loop as a prompt. */
@@ -811,13 +807,22 @@ export class TabState {
     await this.runLoop('/loop off', false)
   }
 
-  /** Runs a /loop command, its output out of the conversation: a toast has it when the loop is not as asked after it. */
-  private async runLoop(line: string, on: boolean): Promise<boolean> {
-    // Its output is waited for: frames come in batches, so it can be behind the answer to the command and the state after it.
+  /** Runs a /loop command; false when the loop is not as asked after it. */
+  private runLoop(line: string, on: boolean): Promise<boolean> {
+    return this.switchMode(line, () => !!this.loop === on, t('loop.failed'))
+  }
+
+  /**
+   * Runs a command that turns a mode on or off, its output out of the
+   * conversation. When the mode is not as asked after it, a toast has what omp
+   * said, or failed when it said nothing.
+   */
+  private async switchMode(line: string, asked: () => boolean, failed: string): Promise<boolean> {
+    // The output is waited for: frames come in batches, so it can be behind the answer to the command and the state after it.
     const said = await this.outputs.text(line)
     await this.refresh()
-    const done = !!this.loop === on
-    if (!done) this.toast(said ? 'warning' : 'error', said || t('loop.failed'))
+    const done = asked()
+    if (!done) this.toast(said ? 'warning' : 'error', said || failed)
     return done
   }
 

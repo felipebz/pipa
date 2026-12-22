@@ -126,8 +126,8 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           }
           const plan = /^\/plan (on|off)$/.exec(message)
           if (plan) {
-            // The composer's plan chip.
-            await tab.setPlanMode(plan[1] === 'on')
+            // The composer's plan chip. It waits for omp's answer, a line further on.
+            void tab.setPlanMode(plan[1] === 'on')
             break
           }
           const mode = p.streamingBehavior === 'steer' || p.streamingBehavior === 'followUp' ? p.streamingBehavior : 'prompt'
@@ -1499,6 +1499,32 @@ describe('plan mode', () => {
     expect(vi.mocked(call)).not.toHaveBeenCalled()
     // In plan mode, no goal either.
     expect(new TabState('tab-3', '/work/proj', { planModeEnabled: true }).goalBlock).toBe('goal.plan')
+  })
+
+  test("omp's refusal is a toast in its words, though it comes behind the command's answer and the state, and the mode stays off", async () => {
+    const refusal = 'Plan mode is disabled. Enable it in settings (plan.enabled).'
+    const tab = new TabState('tab-1', '/work/proj', { planModeEnabled: false })
+    replayer.next = (command) => {
+      if (command === 'get_state') return { planModeEnabled: false, isSettled: true }
+      if (command !== 'prompt') return null
+      setTimeout(() => tab.handle({ type: 'command_output', text: refusal }), 20)
+      return { agentInvoked: false }
+    }
+    await tab.setPlanMode(true)
+    expect(tab.planMode).toBe(false)
+    expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['warning', refusal]])
+    expect(tab.transcript.messages).toEqual([])
+  })
+
+  test('a plan mode command that does not reach omp says that it failed', async () => {
+    const tab = new TabState('tab-1', '/work/proj', { planModeEnabled: true })
+    replayer.next = (command) => {
+      if (command === 'get_state') return { planModeEnabled: true, isSettled: true }
+      if (command === 'prompt') throw new Error('omp is gone')
+    }
+    await tab.setPlanMode(false)
+    expect(tab.planMode).toBe(true)
+    expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['error', 'plan.failed']])
   })
 })
 
