@@ -4,7 +4,7 @@
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
   import { requestHead } from '../lib/permission'
-  import { approvalOptionLabel } from '../lib/approvalOptions'
+  import { approvalOptionLabel, permanentApproval } from '../lib/approvalOptions'
   import { toolSummary } from '../lib/tools'
   import { cycleFocus, layerOpen } from '../lib/layers'
   import ApprovalPreview from './ApprovalPreview.svelte'
@@ -329,7 +329,8 @@
       } else cancel()
     } else if (req.method === 'select' && /^[1-9]$/.test(e.key) && !e.shiftKey && !editable(e.target)) {
       const opt = req.options?.[Number(e.key) - 1]
-      if (opt != null) {
+      // A permission that outlives the session takes a click, or Tab and Enter: never a number.
+      if (opt != null && !(req.approval && permanentApproval(opt))) {
         e.preventDefault()
         answer({ value: opt })
       }
@@ -530,8 +531,9 @@
       </div>
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
-          <button class="opt" onclick={() => answer({ value: opt })}>
-            <kbd>{i + 1}</kbd>
+          {@const permanent = !!req.approval && permanentApproval(opt)}
+          <button class="opt" title={permanent ? t('dialog.permanentHint') : undefined} onclick={() => answer({ value: opt })}>
+            {#if permanent}<kbd class="nokey" aria-hidden="true"></kbd>{:else}<kbd>{i + 1}</kbd>{/if}
             <span>{req.approval ? approvalOptionLabel(opt) : opt}</span>
             {#if req.optionDetails?.[i]?.description}<span class="faint desc">{req.optionDetails[i].description}</span>{/if}
           </button>
@@ -774,6 +776,13 @@
     padding: 7px 10px;
     border-radius: 0;
     background: transparent;
+  }
+  /* Where the others have their number: one that takes no key shows none, its text in line with theirs
+     (a digit wide, with the padding and the border of a key). */
+  .nokey {
+    flex: none;
+    width: calc(1ch + 10px);
+    visibility: hidden;
   }
   .opt + .opt {
     border-top: 1px solid var(--border-soft);

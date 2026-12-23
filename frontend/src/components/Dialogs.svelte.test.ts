@@ -156,6 +156,45 @@ describe('keys answer a request only when meant for it', () => {
   })
 })
 
+describe('an option that writes a permission later sessions keep', () => {
+  /** omp's "Ask and remember" approval of a read: the folder or the file, for the session or for good; once; or no. */
+  const OPTIONS = ['Approve Directory: /work', 'Approve File', 'Always Approve Directory: /work', 'Always Approve File', 'Approve Once', 'Deny']
+  const cached = { ...approval, id: 'cached', options: OPTIONS } as UiRequest
+  const options = () => [...document.querySelectorAll<HTMLButtonElement>('.opt')]
+  const numbers = () => options().map((o) => o.querySelector('kbd')?.textContent ?? '')
+
+  test('has no number and answers to no number key; the others keep the number of their place', () => {
+    const tab = show([cached])
+    expect(numbers()).toEqual(['1', '2', '', '', '5', '6'])
+    key(box(), '3')
+    key(box(), '4')
+    expect(tab.answer).not.toHaveBeenCalled()
+    key(box(), '5')
+    expect(tab.answer).toHaveBeenCalledWith('cached', { value: 'Approve Once' })
+  })
+
+  test('is chosen by a click, or by Enter on it once Tab reached it', () => {
+    const tab = show([cached])
+    // Enter is left to the button, which the browser then clicks.
+    options()[3].focus()
+    expect(key(options()[3], 'Enter').defaultPrevented).toBe(false)
+    options()[3].click()
+    expect(tab.answer).toHaveBeenCalledWith('cached', { value: 'Always Approve File' })
+  })
+
+  test('"Always Approve", alone, is one too; the same words in a choice that is no approval keep their number', () => {
+    let tab = show([{ ...approval, id: 'tool', options: ['Approve', 'Always Approve', 'Deny'] } as UiRequest])
+    expect(numbers()).toEqual(['1', '', '3'])
+    key(box(), '2')
+    expect(tab.answer).not.toHaveBeenCalled()
+    unmount(app!)
+    tab = show([{ id: 'plain', method: 'select', title: 'Which?', options: OPTIONS } as UiRequest])
+    expect(numbers()).toEqual(['1', '2', '3', '4', '5', '6'])
+    key(box(), '3')
+    expect(tab.answer).toHaveBeenCalledWith('plain', { value: OPTIONS[2] })
+  })
+})
+
 describe('every kind of request', () => {
   const confirm = { id: 'c', method: 'confirm', title: 'Proceed?' } as UiRequest
   const input = { id: 'i', method: 'input', title: 'Name?' } as UiRequest

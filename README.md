@@ -57,7 +57,7 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 | Enter during a response | Steer the agent now |
 | Alt+Enter during a response | Queue for later |
 | Esc | Clear the message being typed (Ctrl+Z brings it back); with it empty, stop (returns the queue to the editor) |
-| 1..9 | Answer an approval |
+| 1..9 | Answer an approval; an answer that saves a permission for later sessions takes a click, or Tab and Enter |
 | F2 / Del on a saved conversation | Rename it / move it to the trash |
 
 ## Building from source
