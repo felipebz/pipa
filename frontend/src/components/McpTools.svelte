@@ -24,7 +24,7 @@
   </div>
   {#if open}
     {#if found.tools.length > FILTER_FROM}
-      <input class="field" type="search" bind:value={query} placeholder={t('mcp.filterTools')} aria-label={t('mcp.filterTools')} autocomplete="off" spellcheck="false" />
+      <input class="filter" type="search" bind:value={query} placeholder={t('mcp.filterTools')} aria-label={t('mcp.filterTools')} autocomplete="off" spellcheck="false" />
     {/if}
     {#each groups as g (g.prefix)}
       <div class="group">
@@ -64,7 +64,7 @@
   .ok {
     color: var(--ok);
   }
-  .field {
+  .filter {
     background: var(--bg-elev);
     border: 1px solid var(--field-border);
     border-radius: var(--radius);

@@ -15,7 +15,7 @@
   </label>
   <div class="f">
     <label for="mcp-oauth-secret">{t('mcp.oauthClientSecret')}</label>
-    <div class="row">
+    <div class="pick">
       <input id="mcp-oauth-secret" class="in mono" type={oauth.show ? 'text' : 'password'} bind:value={oauth.clientSecret} autocomplete="off" spellcheck="false" />
       <button class="btn ghost" aria-pressed={oauth.show} onclick={() => (oauth.show = !oauth.show)}>{t(oauth.show ? 'mcp.pairHide' : 'mcp.pairShow')}</button>
     </div>
@@ -74,11 +74,11 @@
   .port {
     flex: 0 0 110px;
   }
-  .row {
+  .pick {
     display: flex;
     gap: 6px;
   }
-  .row .in {
+  .pick .in {
     flex: 1;
     min-width: 0;
   }

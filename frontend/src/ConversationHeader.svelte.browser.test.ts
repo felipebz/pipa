@@ -161,18 +161,18 @@ describe.each([
   })
 })
 
-// Where omp offers /mcp, "⋯" is always there, at the right end after everything else; a faint
+// Where omp offers /mcp and the plugins' commands, "⋯" is always there, at the right end after everything else; a faint
 // divider sets the actions apart from the panels while both show.
 describe.each([
   [720, 480],
   [1280, 860],
-])('with /mcp offered, at %ix%i', (w, h) => {
-  test('"⋯" ends the header, the divider sits between actions and panels, and the menu has the servers screen', async () => {
+])('with /mcp and plugins offered, at %ix%i', (w, h) => {
+  test('"⋯" ends the header, the divider sits between actions and panels, and the menu has their screens', async () => {
     go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 })
     await page.viewport(w, h)
     app = mount(App, { target: document.body })
     await settle()
-    go.emit.frames('tab-1', [{ type: 'available_commands_update', commands: [{ name: 'mcp', subcommands: [{ name: 'list' }] }] }])
+    go.emit.frames('tab-1', [{ type: 'available_commands_update', commands: ['mcp', 'marketplace', 'plugins'].map((name) => ({ name, subcommands: [{ name: 'list' }] })) }])
     await settle()
     await new Promise((r) => setTimeout(r, 80))
     await settle()
@@ -203,7 +203,7 @@ describe.each([
     more!.click()
     await settle()
     const menu = [...head.querySelectorAll('.hmenu .item')].map((i) => i.textContent!.trim())
-    expect(menu.at(-1)).toBe(t('mcp.title'))
+    expect(menu.slice(-2)).toEqual([t('mcp.title'), t('plugins.title')])
   })
 })
 

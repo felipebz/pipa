@@ -363,6 +363,15 @@ func (s *OmpService) mcpConfigPath(id, scope string) (string, error) {
 	return tab.McpConfigPath(ctx, scope)
 }
 
+// Plugins is what omp plugin list --json prints for the tab: see agent.Tab.Plugins.
+func (s *OmpService) Plugins(id string) (string, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return "", err
+	}
+	return tab.Plugins(context.Background())
+}
+
 // SetTabApprovalMode starts omp again on the tab's session with mode as its
 // own approval mode, or with its profile's for "".
 func (s *OmpService) SetTabApprovalMode(id, mode string) error {

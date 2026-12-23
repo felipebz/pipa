@@ -18,6 +18,7 @@ import { JobsState } from './jobs.svelte'
 import { ASYNC_RESULT, startsJob } from './jobs'
 import { within } from './within'
 import { McpState } from './mcp.svelte'
+import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { DirsState } from './dirs.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
@@ -71,12 +72,18 @@ export interface TabView {
   composerFocused: boolean
 }
 
+/** A screen over omp's commands whose changes wait for omp to start again. */
+type ScreenKind = 'mcp' | 'plugins'
+
 /**
  * Why omp starts again on the tab's session once nothing runs: a login or
- * logout changed its profile's credentials, or omp was updated to version.
+ * logout changed its profile's credentials, omp was updated to version, or
+ * the user asked for it in a screen, whose changes omp reads when it starts.
  * endJobs: the user was told of the background jobs that end with it.
  */
-export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string } | { kind: 'mcp'; endJobs?: true }
+export type ReloadReason = { kind: 'credentials' } | { kind: 'update'; version: string } | { kind: ScreenKind; endJobs?: true }
+
+const endsJobs = (r: ReloadReason | null): boolean => !!r && 'endJobs' in r && !!r.endJobs
 
 export interface UiRequest {
   id: string
@@ -230,6 +237,8 @@ export class TabState {
   jobs: JobsState
   /** the MCP servers: /mcp list and the commands behind the screen that manages them */
   mcp: McpState
+  /** omp's plugins: what is installed, and the marketplaces they come from */
+  plugins: PluginsState
   /** omp's advisor, a second model that reviews each turn: on or off, and what it shows */
   advisor: AdvisorState
   /** the folders the conversation works in beside its own: /dirs and the commands that change them */
@@ -324,13 +333,16 @@ export class TabState {
         this.changes.refresh()
       },
     })
+    const restartFrom = (kind: ScreenKind) => ({
+      reload: (endJobs: boolean) => void (this.reloadWanted = endJobs ? { kind, endJobs } : { kind }),
+      // One that jobs hold back can be asked for again, to end them.
+      reloading: () => this.reloadWanted?.kind === kind && (endsJobs(this.reloadWanted) || !this.jobs.running),
+    })
     this.mcp = new McpState({
       outputs: this.outputs,
       closed: () => this.blocked || !!this.dormant,
       commands: () => this.commands,
-      reload: (endJobs) => (this.reloadWanted = endJobs ? { kind: 'mcp', endJobs } : { kind: 'mcp' }),
-      // One that jobs hold back can be asked for again, to end them.
-      reloading: () => this.reloadWanted?.kind === 'mcp' && (!!this.reloadWanted.endJobs || !this.jobs.running),
+      ...restartFrom('mcp'),
       pairs: {
         read: async (scope, name, field) => ((await svc.McpPairs(id, scope, name, field)) ?? []).map((p) => ({ key: p.key, value: p.value })),
         write: (scope, name, field, pairs, merge) => svc.SetMcpPairs(id, scope, name, field, pairs, merge),
@@ -339,6 +351,13 @@ export class TabState {
         read: (scope, name) => svc.McpOAuth(id, scope, name),
         write: (scope, name, oauth) => svc.SetMcpOAuth(id, scope, name, oauth),
       },
+    })
+    this.plugins = new PluginsState({
+      outputs: this.outputs,
+      closed: () => this.blocked || !!this.dormant,
+      commands: () => this.commands,
+      ...restartFrom('plugins'),
+      installed: () => svc.Plugins(id),
     })
     this.advisor = new AdvisorState({
       outputs: this.outputs,
@@ -489,7 +508,7 @@ export class TabState {
   /** omp has to start again and can now: with jobs running, only when the user was told that they end. */
   get reloadDue(): boolean {
     const r = this.reloadWanted
-    return !!r && (r.kind === 'mcp' && r.endJobs ? this.idle : this.free)
+    return !!r && (endsJobs(r) ? this.idle : this.free)
   }
 
   /** Starts omp again on the session, for what reloadWanted says. */
@@ -497,12 +516,13 @@ export class TabState {
     const reason = this.reloadWanted
     this.reloadWanted = null
     this.reloading = reason
-    if (reason?.kind === 'mcp' && reason.endJobs) await this.jobs.endAll()
+    if (endsJobs(reason)) await this.jobs.endAll()
     try {
       await svc.ReloadTab(this.id)
     } catch (e) {
       this.reloading = null
-      this.toast('error', t(reason?.kind === 'update' ? 'update.reloadFailed' : reason?.kind === 'mcp' ? 'mcp.reloadFailed' : 'accounts.reloadFailed', { error: errorText(e) }))
+      const said = { credentials: 'accounts.reloadFailed', update: 'update.reloadFailed', mcp: 'mcp.reloadFailed', plugins: 'plugins.reloadFailed' } as const
+      this.toast('error', t(said[reason?.kind ?? 'credentials'], { error: errorText(e) }))
     }
   }
 
@@ -1366,6 +1386,7 @@ export class TabState {
     this.reloading = null
     this.restarting = null
     this.mcp.started()
+    this.plugins.started()
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
     this.lostReply = false
@@ -1381,6 +1402,7 @@ export class TabState {
     else if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
     else if (reload?.kind === 'update') addNote(this.transcript, 'info', t('update.tabReloaded', { version: reload.version }))
     else if (reload?.kind === 'mcp') addNote(this.transcript, 'info', t('mcp.tabReloaded'))
+    else if (reload?.kind === 'plugins') addNote(this.transcript, 'info', t('plugins.tabReloaded'))
     else addNote(this.transcript, 'info', t('accounts.tabReloaded'))
     // A tab started over before its first message loses nothing: no need to say so.
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))

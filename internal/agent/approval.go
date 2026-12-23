@@ -55,9 +55,14 @@ func (t *Tab) SetProfileApprovalMode(ctx context.Context, mode string) error {
 
 // config runs omp config in the tab's folder and profile.
 func (t *Tab) config(ctx context.Context, args ...string) ([]byte, error) {
+	return t.cli(ctx, append([]string{"config"}, args...)...)
+}
+
+// cli runs an omp command that answers and exits in the tab's folder and profile.
+func (t *Tab) cli(ctx context.Context, args ...string) ([]byte, error) {
 	// The tab's profile, also when it came from a --profile in ExtraArgs.
 	env := append(slices.Clip(t.opts.Env), "OMP_PROFILE="+t.Profile)
-	return runCLI(ctx, t.opts.Executable, t.Cwd, env, 30*time.Second, append([]string{"config"}, args...)...)
+	return runCLI(ctx, t.opts.Executable, t.Cwd, env, 30*time.Second, args...)
 }
 
 // runCLI runs an omp command that answers and exits, in dir with env added,

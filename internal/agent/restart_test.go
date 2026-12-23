@@ -57,6 +57,8 @@ func fakeOmp(plan, dir string) int {
 			return fakeLogin(dir)
 		case "models":
 			return fakeModels(os.Args[2:])
+		case "plugin":
+			return fakePlugins(os.Args[2:])
 		case "--export":
 			return fakeExport(dir, os.Args[2:])
 		}

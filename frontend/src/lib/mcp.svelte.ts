@@ -1,29 +1,14 @@
 import { modesOf } from './context'
-import type { CommandOutputs } from './commandOutput'
 import { errorText } from './bridge'
 import { NOT_MINE } from './commandOutput'
+import { OmpScreen, type CommandResult, type ScreenDeps } from './ompScreen.svelte'
 import { addProblem, mcpActionCommand, mcpAddCommand, mcpWorked, nameable, pairField, pairsOf, oauthEmpty, oauthFormOf, oauthOf, oauthProblem, pairsProblem, parseMcpList, reauthable, reauthOwn, reauthProgress, type McpAction, type McpAdd, type McpList, type McpScope, type McpServer, type OAuthData, type OAuthForm, type Pair } from './mcp'
 
 /** How long a sign-in may go without a word before the screen lets go of it: omp itself gives up after five minutes. */
 const REAUTH_IDLE_MS = 6 * 60 * 1000
 
-/** What omp answered to a command, and whether that says it worked. */
-export interface McpResult {
-  ok: boolean
-  text: string
-}
-
 /** What the MCP state reads from its tab. */
-export type McpDeps = {
-  outputs: CommandOutputs
-  /** the tab's session is closed, restarting or not started */
-  closed: () => boolean
-  /** the commands omp offers */
-  commands: () => Parameters<typeof modesOf>[0]
-  /** omp starts again on the session once the tab is free; endJobs: even with background jobs running, which end */
-  reload: (endJobs: boolean) => void
-  /** that restart is asked for and waits */
-  reloading: () => boolean
+export type McpDeps = ScreenDeps & {
   /** the environment and headers of a server, in the mcp.json of its scope: pipa's own, omp has no command for them */
   pairs: {
     read: (scope: McpScope, name: string, field: 'env' | 'headers') => Promise<Pair[]>
@@ -42,30 +27,20 @@ export type McpDeps = {
  * said it. omp keeps the servers (mcp.json, its settings); nothing here reads
  * or writes them.
  */
-export class McpState {
-  /** the screen is open */
-  open = $state(false)
+export class McpState extends OmpScreen<McpDeps> {
+  // `changed` here is every change to the servers: omp run by a host (this one)
+  // reads them once, at start. /mcp enable, disable, add and remove only write
+  // the configuration, and neither /mcp reload nor /reload reconnects, so the
+  // conversation's omp uses the old set until it starts again.
+
   /** `/mcp list`, last read; null before the first reading */
   list = $state.raw<McpList | null>(null)
-  /** the list is being read */
-  loading = $state(false)
-  /** a command runs: the actions wait for it, as omp answers in order */
-  busy = $state(false)
   /** the last answer for a server, by name: a test's output, a failure to enable */
-  results = $state.raw<Record<string, McpResult>>({})
+  results = $state.raw<Record<string, CommandResult>>({})
   /** the server a command is running on */
   running = $state<{ name: string; action: McpAction } | null>(null)
   /** the answer to the last add */
-  added = $state.raw<McpResult | null>(null)
-  /**
-   * The servers changed since omp started. omp run by a host (this one) reads
-   * them once, at start: /mcp enable, disable, add and remove only write the
-   * configuration, and neither /mcp reload nor /reload reconnects, so the
-   * conversation's omp uses the old set until it starts again.
-   */
-  changed = $state(false)
-
-  constructor(private d: McpDeps) {}
+  added = $state.raw<CommandResult | null>(null)
 
   /** omp offers /mcp, and the tab can run it. */
   available(): boolean {
@@ -82,10 +57,6 @@ export class McpState {
     void this.load()
   }
 
-  hide() {
-    this.open = false
-  }
-
   /** Reads `/mcp list` again. */
   async load() {
     if (this.d.closed() || this.loading) return
@@ -99,7 +70,7 @@ export class McpState {
   }
 
   /** Runs an action on a listed server, keeps omp's answer by its row, and reads the list again. */
-  async act(action: McpAction, server: Pick<McpServer, 'name' | 'scope'>): Promise<McpResult | null> {
+  async act(action: McpAction, server: Pick<McpServer, 'name' | 'scope'>): Promise<CommandResult | null> {
     // reauth reads the whole rest as the name; the others read one word.
     if (this.busy || this.d.closed() || (action !== 'reauth' && !nameable(server.name))) return null
     this.busy = true
@@ -118,7 +89,7 @@ export class McpState {
     }
   }
 
-  private async run(action: McpAction, server: Pick<McpServer, 'name' | 'scope'>): Promise<McpResult | null> {
+  private async run(action: McpAction, server: Pick<McpServer, 'name' | 'scope'>): Promise<CommandResult | null> {
     const text = await this.d.outputs.text(mcpActionCommand(action, server))
     return text == null ? null : { ok: mcpWorked(action, text), text }
   }
@@ -128,11 +99,11 @@ export class McpState {
    * all of it is its own, shown as it comes, until its last message. A sign-in
    * that worked is for the next omp, which reads the credential when it starts.
    */
-  private reauth(server: Pick<McpServer, 'name' | 'scope'>): Promise<McpResult | null> {
+  private reauth(server: Pick<McpServer, 'name' | 'scope'>): Promise<CommandResult | null> {
     return new Promise((resolve) => {
       const lines: string[] = []
       let idle: ReturnType<typeof setTimeout> | undefined
-      const finish = (result: McpResult | null) => {
+      const finish = (result: CommandResult | null) => {
         clearTimeout(idle)
         this.d.outputs.release(taker)
         resolve(result)
@@ -246,17 +217,5 @@ export class McpState {
     } finally {
       this.busy = false
     }
-  }
-
-  /** omp is starting again: it has read the servers as they are. */
-  started() {
-    this.changed = false
-  }
-
-  /** Starts omp again on this conversation, when nothing runs, so the servers as listed are the ones it uses; endJobs: the user agreed to end the jobs running. */
-  applyNow(endJobs = false) {
-    if (!this.changed || this.d.reloading()) return
-    this.open = false
-    this.d.reload(endJobs)
   }
 }

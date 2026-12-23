@@ -217,7 +217,7 @@
       <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
     </button>
   {/if}
-  {#if headOut.size || tab.mcp.available() || addInMenu}
+  {#if headOut.size || tab.mcp.available() || tab.plugins.available() || addInMenu}
     <div class="pop">
       <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
       {#if headMore}
@@ -247,6 +247,9 @@
           {/if}
           {#if tab.mcp.available()}
             <button class="item" role="menuitem" title={t('mcp.hint')} onclick={() => ((headMore = false), tab.mcp.show())}>{t('mcp.title')}</button>
+          {/if}
+          {#if tab.plugins.available()}
+            <button class="item" role="menuitem" title={t('plugins.hint')} onclick={() => ((headMore = false), tab.plugins.show())}>{t('plugins.title')}</button>
           {/if}
         </div>
       {/if}

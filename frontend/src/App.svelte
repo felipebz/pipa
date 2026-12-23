@@ -43,6 +43,7 @@
   import ProfilePicker from './components/ProfilePicker.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import McpDialog from './components/McpDialog.svelte'
+  import PluginsDialog from './components/PluginsDialog.svelte'
   import Kite from './components/Kite.svelte'
   import Settings from './components/Settings.svelte'
   import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
@@ -545,6 +546,7 @@
           {/key}
           <Dialogs tab={active} />
           {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}
+          {#if active.plugins.open}<PluginsDialog tab={active} home={info.home ?? ''} />{/if}
           {#if active.restarting}
             <div class="restarting" role="status">
               <span class="line">

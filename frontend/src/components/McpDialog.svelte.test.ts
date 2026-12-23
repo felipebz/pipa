@@ -329,7 +329,7 @@ test('the add form has the oauth client for http and sse only, folded; the secre
   // A secret is a literal even when it looks like a variable's name.
   expect(secret.type).toBe('password')
   expect(sect.textContent).toContain('mcp.oauthSecretNote')
-  sect.querySelector<HTMLButtonElement>('.row .btn')!.click()
+  sect.querySelector<HTMLButtonElement>('.pick .btn')!.click()
   await settle()
   expect(secret.type).toBe('text')
   typeInto(field(sect, 'mcp.oauthCallbackPort'), '8765')
