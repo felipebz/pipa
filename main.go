@@ -66,6 +66,7 @@ func main() {
 		// WebKitGTK would only give the page the file URIs and then navigate
 		// to the dropped file.
 		EnableFileDrop: true,
+		KeyBindings:    pageKeys(),
 	})
 	// Closing the window ends every conversation: the UI confirms it when one
 	// is still working, then calls Quit.

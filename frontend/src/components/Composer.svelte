@@ -72,8 +72,8 @@
 
   // ^ model mentions: chips over the model names in the text, sent as their tokens.
   let chips = $state<ModelChip[]>(saved.chips)
-  /** the text the chips were placed in */
-  let chipsText = saved.text
+  /** the text the chips were placed in: they are drawn, and count, only while it is the text */
+  let chipsText = $state(saved.text)
 
   $effect(() => {
     tab.draft.saved = { text, chips }
@@ -86,6 +86,8 @@
     chipMemo.set(t, c)
     if (chipMemo.size > 200) chipMemo.delete(chipMemo.keys().next().value!)
   }
+  // The draft the composer starts from is one of them: undo brings it back whole after an Esc.
+  remember(saved.text, saved.chips)
 
   /** Replaces the draft, and the chips in it. */
   function setDraft(t: string, c: ModelChip[] = []) {

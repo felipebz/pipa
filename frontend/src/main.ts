@@ -7,9 +7,12 @@ import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
 import './style.css'
 import 'highlight.js/styles/github-dark.css'
+import { System } from '@wailsio/runtime'
 import App from './App.svelte'
 import { svc } from './lib/bridge'
 import { guardNavigation } from './lib/navigation'
+import { pageUndo } from './lib/undo'
 
 guardNavigation(window, (url) => void svc.OpenURL(url))
+pageUndo(window, System.IsLinux)
 mount(App, { target: document.getElementById('app')! })
