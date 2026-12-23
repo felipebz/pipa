@@ -2,7 +2,7 @@ import type { call as bridgeCall } from './bridge'
 import { errorText } from './bridge'
 import { duration } from './format'
 import { has, t } from './i18n.svelte'
-import { applyEvent, fromHistory, newTranscript } from './transcript'
+import { addNote, applyEvent, fromHistory, newTranscript } from './transcript'
 import { subagentsFromHistory } from './subagents'
 import type { Subagent } from './tab.svelte'
 
@@ -34,12 +34,23 @@ export function elapsed(s: Subagent): string {
   return duration((s.endedAt ?? Date.now()) - s.startedAt)
 }
 
+/** An instruction for one subagent: what is typed and not sent, and how its last send went. */
+export interface Steer {
+  text: string
+  /** on its way to the subagent */
+  busy: boolean
+  /** why omp refused the last one, '' when it did not */
+  error: string
+}
+
 /** The subagents a tab's agent started, live or rebuilt from a saved conversation. */
 export class Subagents {
   /** by id; each transcript is changed in place by its events */
   byId = $state<Record<string, Subagent>>({})
   /** the subagent the Subagents panel shows */
   selected = $state<string | null>(null)
+  /** the instruction being written to each subagent, by id: each has its own, kept with the tab */
+  steers = $state<Record<string, Steer>>({})
 
   constructor(private d: SubagentsDeps) {}
 
@@ -71,6 +82,41 @@ export class Subagents {
   /** Forgets them all: a reload, a restart or a new session. */
   clear() {
     this.byId = {}
+    this.steers = {}
+  }
+
+  private steer(id: string): Steer {
+    this.steers[id] ??= { text: '', busy: false, error: '' }
+    return this.steers[id]
+  }
+
+  /** What is typed for a subagent. */
+  typeSteer(id: string, text: string) {
+    this.steer(id).text = text
+  }
+
+  /** Drops what was typed for a subagent. */
+  dropSteer(id: string) {
+    delete this.steers[id]
+  }
+
+  /** Sends a subagent what is typed for it; refused, the text stays, with omp's reason. */
+  async sendSteer(id: string) {
+    const s = this.byId[id]
+    const steer = this.steer(id)
+    const text = steer.text.trim()
+    if (!s || !isRunning(s) || !text || steer.busy) return
+    steer.busy = true
+    steer.error = ''
+    try {
+      await this.d.call(this.d.id, 'steer_subagent', { subagentId: id, message: text })
+      addNote(s.transcript, 'info', t('subagents.steerSent', { text }))
+      steer.text = ''
+    } catch (e) {
+      steer.error = errorText(e)
+    } finally {
+      steer.busy = false
+    }
   }
 
   /** What a dead omp leaves behind: the ones still running were aborted. */

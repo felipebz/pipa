@@ -1,13 +1,11 @@
 <script lang="ts">
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
-  import { call, errorText } from '../lib/bridge'
   import { money, tokens } from '../lib/format'
   import MessageList from './MessageList.svelte'
   import SearchBar from './SearchBar.svelte'
   import { LazyList } from '../lib/lazy.svelte'
   import { Pin, follow } from '../lib/pin.svelte'
-  import { addNote } from '../lib/transcript'
   import { setContext } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { conversationFiles } from '../lib/open'
@@ -29,9 +27,9 @@
 
   const list = $derived(tab.subagents.list)
   const current = $derived<Subagent | undefined>(selected ? tab.subagents.byId[selected] : undefined)
-  let steer = $state('')
-  let busy = $state(false)
-  let error = $state('')
+  const running = $derived(!!current && isRunning(current))
+  // The instruction being written is this subagent's, in this tab: another one has its own.
+  const steer = $derived(current ? tab.subagents.steers[current.id] : undefined)
   let scroller = $state<HTMLDivElement>()
 
   // What the parent's task call asked for this subagent: its model, effort,
@@ -60,30 +58,6 @@
     void selected
     pin.pinned = true
   })
-
-  async function sendSteer() {
-    if (!current || !steer.trim()) return
-    busy = true
-    error = ''
-    try {
-      const text = steer.trim()
-      await call(tab.id, 'steer_subagent', { subagentId: current.id, message: text })
-      addNote(current.transcript, 'info', t('subagents.steerSent', { text }))
-      steer = ''
-    } catch (e) {
-      error = errorText(e)
-    } finally {
-      busy = false
-    }
-  }
-
-  async function cancel(id: string) {
-    try {
-      await call(tab.id, 'cancel_subagent', { subagentId: id })
-    } catch (e) {
-      error = errorText(e)
-    }
-  }
 </script>
 
 <aside class="panel" bind:this={panel}>
@@ -118,7 +92,7 @@
           </span>
         {/if}
         <span class="spacer"></span>
-        {#if isRunning(current)}<button class="btn danger" onclick={() => cancel(current.id)}>{t('subagents.cancel')}</button>{/if}
+        {#if running}<button class="btn danger" onclick={() => void tab.subagents.cancel([current.id])}>{t('subagents.cancel')}</button>{/if}
       </div>
       {#if taskText}
         <details class="assignment" open>
@@ -137,16 +111,28 @@
         </div>
         <SearchBar messages={shown} {lazy} root={scroller} claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
       </div>
-      {#if error}<div class="load-err small">{error}</div>{/if}
-      {#if isRunning(current)}
+      {#if steer?.error}<div class="load-err small" role="alert">{steer.error}</div>{/if}
+      <!-- One that ended with an instruction still typed keeps it on show: it was not sent. -->
+      {#if running || steer?.text}
         <div class="steer">
-          <input
-            bind:value={steer}
-            placeholder={t('subagents.steerPlaceholder')}
-            onkeydown={(e) => e.key === 'Enter' && sendSteer()}
-            disabled={busy}
-          />
-          <button class="btn" onclick={sendSteer} disabled={busy || !steer.trim()}>{t('subagents.send')}</button>
+          {#if !running}<div class="unsent small" role="status">{t('subagents.steerUnsent', { id: current.id })}</div>{/if}
+          <label class="to faint small ellipsis" for="subagent-steer">{t('subagents.steerTo', { id: current.id })}</label>
+          <div class="field">
+            <input
+              id="subagent-steer"
+              value={steer?.text ?? ''}
+              oninput={(e) => tab.subagents.typeSteer(current.id, e.currentTarget.value)}
+              placeholder={t('subagents.steerPlaceholder')}
+              onkeydown={(e) => e.key === 'Enter' && !e.isComposing && void tab.subagents.sendSteer(current.id)}
+              disabled={steer?.busy}
+              readonly={!running}
+            />
+            {#if running}
+              <button class="btn" onclick={() => void tab.subagents.sendSteer(current.id)} disabled={steer?.busy || !steer?.text.trim()}>{t('subagents.send')}</button>
+            {:else}
+              <button class="btn" onclick={() => tab.subagents.dropSteer(current.id)}>{t('subagents.steerDiscard')}</button>
+            {/if}
+          </div>
         </div>
       {/if}
     </div>
@@ -310,10 +296,18 @@
   }
   .steer {
     display: flex;
-    gap: 6px;
-    padding: 8px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px 8px;
     border-top: 1px solid var(--border-soft);
     flex: none;
+  }
+  .field {
+    display: flex;
+    gap: 6px;
+  }
+  .unsent {
+    color: var(--warn);
   }
   .steer input {
     flex: 1;
