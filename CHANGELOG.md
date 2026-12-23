@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.3.0](https://github.com/felipebz/pipa/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### Features
+
+* @ suggestions and links in replies reach the files of added folders ([d4b1ad4](https://github.com/felipebz/pipa/commit/d4b1ad405c0d3279da95874656f82e19a0eb3b69))
+* background jobs of a conversation, listed above the composer and cancellable ([a131e66](https://github.com/felipebz/pipa/commit/a131e6611408ece7c8faddee1d754ff1029ce193))
+* closing a tab or pipa, or changing the approval mode, warns of background jobs and ends them ([ef7b8e8](https://github.com/felipebz/pipa/commit/ef7b8e84272e867bc64a26ad39efa21337d1706c))
+* folders added to a conversation, beside its own in the header, to list, add and remove ([d1068f6](https://github.com/felipebz/pipa/commit/d1068f6f7dba28fb7901ba4f68746e991164929f))
+* loop mode in the composer's mode chip, with a limit, a condition and what is left of it ([badcfb5](https://github.com/felipebz/pipa/commit/badcfb511e9bb28e9a90538701b1b96d846d2111))
+* the changes panel lists the repositories of added folders, and the agent's edits outside git ([f38e81c](https://github.com/felipebz/pipa/commit/f38e81c199a23acc7fd8ad59df95cb94f1ad9fb3))
+* the composer becomes a shell for ! commands, shown with their output as one block ([8103efc](https://github.com/felipebz/pipa/commit/8103efc084c95c775df09ec2daee2e57ad98bf48))
+* the model of each omp role is set in the settings, and the default of new conversations from the model picker ([3d04800](https://github.com/felipebz/pipa/commit/3d048002f8bf63a0a1a7ba7813b38c2373c80a75))
+* the usage panel lists each saved reset omp names, to choose the one to spend ([04cf1cb](https://github.com/felipebz/pipa/commit/04cf1cb7f010bfdc21a7054e513a3c81c5b1a578))
+
+
+### Bug Fixes
+
+* a plan mode change omp refuses says why ([a02efc9](https://github.com/felipebz/pipa/commit/a02efc9e41b53e5c78add6f0508190d0ec44760b))
+* a running ! command is asked about and cancelled on close, holds restarts, and search finds it ([aaaa77e](https://github.com/felipebz/pipa/commit/aaaa77ef330943b9116fb88349c9f73435b3b2d5))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to f98c4d9 ([8ee4088](https://github.com/felipebz/pipa/commit/8ee4088b4b79372f97bf9f4476b2d3ffbe87b1dc))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to f98c4d9 ([c007e73](https://github.com/felipebz/pipa/commit/c007e73ec6859d8fedb5d3bee817b0e6a96dea92))
+* read /jobs as soon as a tool leaves a job running ([9c791ad](https://github.com/felipebz/pipa/commit/9c791ad1547f7e618d313cc2d9560a00cde17be1))
+* the summary of an account's saved resets is in the app's language ([9cc9c36](https://github.com/felipebz/pipa/commit/9cc9c36630519f4dfbd4941491c856c3620128e1))
+
 ## [0.2.0](https://github.com/felipebz/pipa/compare/v0.1.0...v0.2.0) (2026-12-21)
 
 

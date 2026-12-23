@@ -14,7 +14,7 @@
     !define INFO_PRODUCTNAME "pipa"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "0.2.0" ; x-release-please-version
+    !define INFO_PRODUCTVERSION "0.3.0" ; x-release-please-version
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "© 2026, felipebz"
