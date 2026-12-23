@@ -4,9 +4,9 @@
   import { onMount, tick, untrack } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
-  import { money, stamp, tokens } from '../lib/format'
+  import { money, tokens } from '../lib/format'
   import { motion } from '../lib/motion.svelte'
-  import { amountNote, byAccount, limitText, namedLimits, resetBlocked, resetGone, resetWhen, sameProvider, type ResetAccount, type ResetCredit, type UsageLimit } from '../lib/usage'
+  import { amountNote, byAccount, limitText, namedLimits, resetBlocked, resetExpiry, resetGone, resetSummary, resetWhen, sameProvider, type ResetAccount, type ResetCredit, type UsageLimit } from '../lib/usage'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -65,10 +65,7 @@
     const parts: string[] = []
     if (c.clears) parts.push(t('usage.clears', { limits: namedLimits(c.clears) }))
     if (c.left !== undefined) parts.push(t('usage.left', { n: c.left }))
-    if (c.expires) {
-      const ms = Date.parse(c.expires)
-      parts.push(t('usage.expires', { when: Number.isNaN(ms) ? c.expires : stamp(ms) }))
-    }
+    if (c.expires) parts.push(resetExpiry(c.expires))
     return parts.join(' · ')
   }
 
@@ -220,7 +217,7 @@
       {/if}
     </div>
     <!-- The account's summary repeats what its resets say; the account's own button is only for an omp that lists none. -->
-    {#if !saved.length}<div class="faint">{r.detail}</div>{/if}
+    {#if !saved.length}<div class="faint">{resetSummary(r)}</div>{/if}
     {#if !r.credits.length && confirming === r.target}{@render confirm(r.target, t('usage.spendConfirm', { account: r.label }))}{/if}
     {#each saved as c, j (j)}
       {@const target = `${r.target}:${c.id}`}

@@ -2,7 +2,7 @@
 // accounts and limits; the saved resets /usage reset lists; and the state
 // get_state gives while the account in use is past its limit.
 
-import { i18n, t } from './i18n.svelte'
+import { i18n, t, tn } from './i18n.svelte'
 import { stamp } from './format'
 
 /** One limit of one account, as a row of /usage. */
@@ -341,6 +341,23 @@ export function parseResetList(text: string): ResetAccount[] | null {
     }
   }
   return out
+}
+
+/** Until when a reset is kept, in local time; as omp gives it when it is not a date. */
+export function resetExpiry(expires: string): string {
+  const ms = Date.parse(expires)
+  return t('usage.expires', { when: Number.isNaN(ms) ? expires : stamp(ms) })
+}
+
+/** What omp says of an account's resets, in the app's language; its reasons stay in its words, as does a line not known here. */
+export function resetSummary(a: ResetAccount): string {
+  const failed = /^unavailable \((.+)\)$/.exec(a.detail)
+  if (failed) return t('usage.resetsFailed', { reason: failed[1] })
+  const known = /^\d+ saved, \d+ usable now(?:, expires (\S+))?(?: \((.+)\))?$/.exec(a.detail)
+  if (!known) return a.detail
+  const parts = a.saved ? [tn('usage.saved', a.saved), a.usable ? tn('usage.usable', a.usable) : t('usage.noneUsable')] : [t('usage.noneSaved')]
+  if (known[1]) parts.push(resetExpiry(known[1]))
+  return parts.join(', ') + (known[2] ? ` (${known[2]})` : '')
 }
 
 /** Why omp would refuse to spend this reset now, in its own words when it gives them; null when it can be spent. */

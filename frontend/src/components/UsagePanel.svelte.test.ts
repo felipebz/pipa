@@ -125,10 +125,10 @@ test('each reset omp lists has its own row, with its own button and confirmation
   // Why a reset cannot be spent, as omp says it.
   expect(clean(rows[1])).toContain('usage.clears(Claude 5h + Claude weekly) · usage.left(2) unavailable, Launch-2610-Fable is offered first')
   expect(clean(rows[2])).toContain('blocked by Claude weekly')
-  // The account's own button is left only where omp lists no resets, with omp's summary; the others' resets say it all.
+  // The account's own button is left only where omp lists no resets, with the account's summary; the others' resets say it all.
   expect([...document.querySelectorAll('button')].filter((b) => b.textContent === 'usage.spend')).toHaveLength(1)
-  expect(document.body.textContent).toContain('unavailable (network error)')
-  expect(document.body.textContent).not.toMatch(/\d+ saved, \d+ usable now/)
+  expect(document.body.textContent).toContain('usage.resetsFailed(network error)')
+  expect(document.body.textContent).not.toMatch(/usage\.(saved|usable)\b/)
 
   buttons(rows[0])[0].click()
   flushSync()
@@ -168,14 +168,14 @@ test('an account with only spent and expired resets keeps its summary, without a
   expect(tab.usage.data.resets![0].credits).toHaveLength(2)
   app = mountPanel(tab)
   await settle()
-  expect(text('.reset-row')).toEqual(['first@example.test usage.inUse 0 saved, 0 usable now'])
+  expect(text('.reset-row')).toEqual(['first@example.test usage.inUse usage.noneSaved'])
   expect(document.querySelector('.reset-row button')).toBeNull()
 
   // Next to one still saved they are left out, and the summary with them; a reason that only names them is another reason.
   tab.usage.data = { ...tab.usage.data!, resets: listed('1 saved, 0 usable now (cooldown)', 'a-1 “Full reset” · not usable now (redeemed) · 0 left', 'c-3 “Next reset” · not usable now (expired, a-1 is offered first)') }
   await settle()
   expect(text('.credit')).toEqual(['Next reset usage.spendYes expired, a-1 is offered first'])
-  expect(text('.reset-row')[0]).not.toContain('1 saved')
+  expect(text('.reset-row')[0]).not.toContain('usage.noneUsable')
 })
 
 test('limits omp has no name for are only in the tooltip and the confirmation, unless a reset clears nothing else', async () => {

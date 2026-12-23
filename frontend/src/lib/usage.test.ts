@@ -1,9 +1,10 @@
 import { describe, expect, test, vi } from 'vitest'
-import { amountNote, byAccount, limitText, parseResetList, parseUsageReport, resetBlocked, resetWhen, sameProvider, usageLimitOf } from './usage'
+import { amountNote, byAccount, limitText, parseResetList, parseUsageReport, resetBlocked, resetSummary, resetWhen, sameProvider, usageLimitOf } from './usage'
 import { usageText as fixture } from './__fixtures__/usage'
 
 vi.mock('./i18n.svelte', () => ({
   t: (key: string, p?: Record<string, unknown>) => (p ? `${key}(${Object.values(p).join(',')})` : key),
+  tn: (key: string, n: number) => `${key}(${n})`,
   i18n: { locale: 'en-GB' },
 }))
 
@@ -154,6 +155,15 @@ describe('/usage reset listing', () => {
     // omp gives no reason: the panel's own words.
     expect(resetBlocked({ ...codex, usable: 0 }, codex.credits[0])).toBe('usage.notUsable')
     expect(resetBlocked(claude, { ...claude.credits[0], next: false })).toBe('usage.notOffered')
+  })
+
+  test("an account's summary is in the app's words, with omp's reason; a line it does not know stays as it came", () => {
+    const [first, third, second] = parseResetList(fixture('usage-resets.txt'))!
+    expect(resetSummary(first)).toMatch(/^usage\.saved\(1\), usage\.usable\(1\), usage\.expires\((29|30) Dec.*\)$/)
+    expect(resetSummary(third)).toBe('usage.saved(2), usage.noneUsable (cooldown until 2026-12-19T08:00:00Z)')
+    expect(resetSummary(second)).toBe('usage.noneSaved')
+    expect(resetSummary(parseResetList(fixture('usage-resets-credits.txt'))![3])).toBe('usage.resetsFailed(network error)')
+    expect(resetSummary({ ...first, detail: '1 saved, 1 usable now, 2 more next week' })).toBe('1 saved, 1 usable now, 2 more next week')
   })
 
   test('is not read from anything else', () => {
