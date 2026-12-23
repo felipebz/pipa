@@ -14,20 +14,28 @@ import (
 // ErrSessionInUse reports a session another omp process has open.
 var ErrSessionInUse = errors.New("the conversation is open in another omp process")
 
-// DeleteSession removes a saved top-level session as omp's resume picker
+// DeleteSession takes away a saved top-level session as omp's resume picker
 // does: the .jsonl, its artifacts folder (subagent transcripts, tool output)
 // and the <name>.jsonl.<id>.bak copies an interrupted rewrite leaves, which
-// omp would otherwise list in its place. Unlike omp it keeps the session's
-// rows in history.db and stats.db, so its prompts stay in omp's prompt
-// history and its usage in the statistics.
-func DeleteSession(file string) error {
+// omp would otherwise list in its place. remove takes each of them: to the
+// trash, or for good (os.RemoveAll). Unlike omp it keeps the session's rows
+// in history.db and stats.db, so its prompts stay in omp's prompt history and
+// its usage in the statistics.
+func DeleteSession(file string, remove func(path string) error) error {
 	if err := CheckTopLevelSession(file); err != nil {
 		return err
 	}
-	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+	// What is gone already is left: the conversation is gone either way.
+	take := func(path string) error {
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return remove(path)
+	}
+	if err := take(file); err != nil {
 		return err
 	}
-	if err := os.RemoveAll(strings.TrimSuffix(file, ".jsonl")); err != nil {
+	if err := take(strings.TrimSuffix(file, ".jsonl")); err != nil {
 		return fmt.Errorf("session deleted, but not its artifacts folder: %w", err)
 	}
 	dir, base := filepath.Split(file)
@@ -38,9 +46,7 @@ func DeleteSession(file string) error {
 	var errs []error
 	for _, e := range entries {
 		if name := e.Name(); !e.IsDir() && strings.HasPrefix(name, base+".") && strings.HasSuffix(name, ".bak") {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				errs = append(errs, err)
-			}
+			errs = append(errs, take(filepath.Join(dir, name)))
 		}
 	}
 	return errors.Join(errs...)
@@ -106,7 +112,8 @@ func RenameSession(ctx context.Context, opts Options, file, title string) (strin
 	if !SameFile(state.SessionFile, file) {
 		tab.Close()
 		if state.SessionFile != "" && CheckTopLevelSession(state.SessionFile) == nil {
-			_ = DeleteSession(state.SessionFile)
+			// What omp made a moment ago, with nothing of the user's in it: for good.
+			_ = DeleteSession(state.SessionFile, os.RemoveAll)
 		}
 		return "", ErrSessionInUse
 	}

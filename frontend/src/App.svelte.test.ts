@@ -1808,3 +1808,79 @@ describe("the tool approval mode follows omp's config", () => {
     expect(modeChip()).toBe('approval.unknown')
   })
 })
+
+describe('deleting a saved conversation', () => {
+  const conv = (n: number, title: string, family?: string[]) => ({ file: `/s/p${n}.jsonl`, cwd: '/p', title, preview: '', modified: new Date(1e12 - n), profile: '', branches: (family?.length ?? 0) + 1, family })
+  const row = (title: string) => [...document.querySelectorAll<HTMLElement>('.side .group.scroll .item')].find((e) => e.textContent?.includes(title))!
+  const question = (title: string) => row(title).querySelector('.ask span')?.textContent?.trim()
+  const answers = (title: string) => [...row(title).querySelectorAll<HTMLButtonElement>('.ask button')]
+  const del = async (title: string) => {
+    row(title).dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }))
+    await settle()
+  }
+  let deleted: unknown[][] = []
+
+  beforeEach(() => {
+    deleted = []
+    go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
+    go.overrides.StartupFolders = async () => []
+    go.overrides.Sessions = async () => [conv(1, 'Parser'), conv(2, 'Docs', ['/s/p2-1.jsonl'])]
+    go.overrides.DeleteSessions = async (...args: unknown[]) => void deleted.push(args)
+  })
+
+  test('asks with the focus on Cancel, and moves it to the trash with its branches', async () => {
+    const asked: string[][] = []
+    go.overrides.SessionsTrashable = async (files: string[]) => (asked.push(files), true)
+    app = mount(App, { target: document.body })
+    await settle()
+    await del('Parser')
+    expect(question('Parser')).toBe('sidebar.trashOne')
+    expect(answers('Parser').map((b) => b.textContent)).toEqual(['sidebar.trash', 'sidebar.cancel'])
+    // Enter right after Delete lands on Cancel.
+    expect(document.activeElement).toBe(answers('Parser')[1])
+    answers('Parser')[1].click()
+    await settle()
+    expect(question('Parser')).toBeUndefined()
+    // Esc leaves too.
+    await del('Parser')
+    answers('Parser')[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    expect(question('Parser')).toBeUndefined()
+    expect(deleted).toEqual([])
+
+    await del('Docs')
+    expect(question('Docs')).toBe('sidebar.trashBranches {"n":2}')
+    expect(asked.at(-1)).toEqual(['/s/p2.jsonl', '/s/p2-1.jsonl'])
+    answers('Docs')[0].click()
+    await settle()
+    expect(deleted).toEqual([[['/s/p2.jsonl', '/s/p2-1.jsonl'], false]])
+  })
+
+  test('where the system has no trash, it says the conversation goes for good before it asks', async () => {
+    go.overrides.SessionsTrashable = async () => false
+    app = mount(App, { target: document.body })
+    await settle()
+    await del('Parser')
+    expect(question('Parser')).toBe('sidebar.deleteOne')
+    expect(answers('Parser').map((b) => b.textContent)).toEqual(['sidebar.delete', 'sidebar.cancel'])
+    expect(document.activeElement).toBe(answers('Parser')[1])
+    answers('Parser')[0].click()
+    await settle()
+    expect(deleted).toEqual([[['/s/p1.jsonl'], true]])
+  })
+
+  test('until the system says where it goes there is nothing to confirm; one that cannot say is asked for the trash', async () => {
+    const said = Promise.withResolvers<boolean>()
+    go.overrides.SessionsTrashable = () => said.promise
+    app = mount(App, { target: document.body })
+    await settle()
+    await del('Parser')
+    expect(answers('Parser')[0].disabled).toBe(true)
+    said.reject(new Error('no answer'))
+    await settle()
+    expect(question('Parser')).toBe('sidebar.trashOne')
+    answers('Parser')[0].click()
+    await settle()
+    expect(deleted).toEqual([[['/s/p1.jsonl'], false]])
+  })
+})

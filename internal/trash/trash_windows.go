@@ -58,3 +58,18 @@ func Move(path string) error {
 	}
 	return nil
 }
+
+// Available reports whether path can go to the Recycle Bin: only a fixed
+// drive has one. On a network share or a removable drive Windows deletes for
+// good, without saying so.
+func Available(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	root, err := windows.UTF16PtrFromString(filepath.VolumeName(abs) + `\`)
+	if err != nil {
+		return false
+	}
+	return windows.GetDriveType(root) == windows.DRIVE_FIXED
+}

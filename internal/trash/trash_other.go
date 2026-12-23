@@ -24,3 +24,13 @@ func Move(path string) error {
 	}
 	return os.Rename(path, dest)
 }
+
+// Available reports whether path can go to the trash: the home folder has one.
+func Available(string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	st, err := os.Stat(filepath.Join(home, ".Trash"))
+	return err == nil && st.IsDir()
+}

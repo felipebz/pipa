@@ -114,7 +114,7 @@ func TestDeletingAConversationDropsItsApproval(t *testing.T) {
 	s := &OmpService{state: &persisted{path: filepath.Join(home, "state.json")}}
 	a := session(t, dir, "a.jsonl")
 	s.state.setSessionApproval(a, "write")
-	if err := s.DeleteSessions([]string{a}); err != nil {
+	if err := s.DeleteSessions([]string{a}, true); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.state.SessionApprovals) != 0 {

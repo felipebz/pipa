@@ -536,9 +536,12 @@ const en = {
   'sidebar.rename': 'Rename',
   'sidebar.renameKey': 'Rename (F2)',
   'sidebar.deleteKey': 'Delete (Del)',
-  'sidebar.deleteOne': 'Delete this conversation?',
-  'sidebar.deleteBranches': 'Delete all {n} branches of this conversation?',
-  'sidebar.delete': 'Delete',
+  'sidebar.trashOne': 'Move this conversation to the trash?',
+  'sidebar.trashBranches': 'Move all {n} branches of this conversation to the trash?',
+  'sidebar.trash': 'Move',
+  'sidebar.deleteOne': 'There is no trash here. Delete this conversation for good?',
+  'sidebar.deleteBranches': 'There is no trash here. Delete all {n} branches of this conversation for good?',
+  'sidebar.delete': 'Delete for good',
   'sidebar.cancel': 'Cancel',
 
   // omp profiles

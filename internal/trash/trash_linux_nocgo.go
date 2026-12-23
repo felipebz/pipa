@@ -18,3 +18,11 @@ func Move(path string) error {
 	}
 	return nil
 }
+
+// Available reports whether path can go to the trash: GIO finds none for a
+// file on a volume without a trash folder of its own (a network share, a
+// volume the user cannot write a .Trash to), where deleting is for good.
+func Available(path string) bool {
+	out, err := exec.Command("gio", "info", "-a", "access::can-trash", "--", path).Output()
+	return err == nil && strings.Contains(string(out), "access::can-trash: TRUE")
+}

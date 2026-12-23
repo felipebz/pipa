@@ -131,7 +131,7 @@ func TestDeleteSessionRefusesALinkedProjectFolder(t *testing.T) {
 	if _, ok := ProfileOf(session); ok {
 		t.Error("a session through the link is in a profile")
 	}
-	if err := DeleteSession(session); err == nil {
+	if err := DeleteSession(session, os.RemoveAll); err == nil {
 		t.Error("deleted")
 	}
 	if _, err := os.Stat(keep); err != nil {

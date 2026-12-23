@@ -36,6 +36,7 @@
     onOpenSession,
     onRenameTab,
     onRenameSession,
+    canTrash,
     onDeleteSession,
     onOpenResult,
     listError,
@@ -60,7 +61,10 @@
     onOpenSession: (s: any) => void
     onRenameTab: (t: TabState, title: string) => Promise<void>
     onRenameSession: (s: any, title: string) => Promise<void>
-    onDeleteSession: (s: any) => Promise<void>
+    /** whether deleting a conversation moves it to the trash; false where there is none and it goes for good */
+    canTrash: (s: any) => Promise<boolean>
+    /** permanent: the user was told there is no trash for it */
+    onDeleteSession: (s: any, permanent: boolean) => Promise<void>
     /** opens a conversation found in the search at one of its messages */
     onOpenResult: (s: SessionSummary, hit: SearchHit, query: string) => void
     /** the conversations could not be read again: why; the list is the last one read */
@@ -119,13 +123,20 @@
     if (e.target !== e.currentTarget) return
     if (pressed(e)) onOpenSession(s)
     else if (e.key === 'F2') startRename(s.file, s.title || s.preview)
-    else if (e.key === 'Delete') askDelete(s.file)
+    else if (e.key === 'Delete') askDelete(s)
   }
 
-  function askDelete(file: string) {
+  /** where the conversation asked about goes: the trash, or nowhere it comes back from; null until the system says */
+  let toTrash = $state<boolean | null>(null)
+
+  function askDelete(s: any) {
     editing = null
     failure = null
-    confirming = file
+    confirming = s.file
+    toTrash = null
+    // A system that cannot say is asked for the trash: failing there loses nothing.
+    const told = (ok: boolean) => confirming === s.file && (toTrash = ok)
+    canTrash(s).then(told, () => told(true))
   }
 
   function focusSelect(el: HTMLInputElement) {
@@ -307,19 +318,27 @@
             {/if}
           </div>
           {#if confirming === s.file}
-            <div class="sub ask">
-              <span>{s.branches > 1 ? tr('sidebar.deleteBranches', { n: s.branches }) : tr('sidebar.deleteOne')}</span>
+            <!-- The focus starts on Cancel: Enter after Delete takes nothing away. -->
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div class="sub ask" onkeydown={(e) => e.key === 'Escape' && (confirming = null)}>
+              <span>
+                {#if toTrash === false}
+                  {s.branches > 1 ? tr('sidebar.deleteBranches', { n: s.branches }) : tr('sidebar.deleteOne')}
+                {:else}
+                  {s.branches > 1 ? tr('sidebar.trashBranches', { n: s.branches }) : tr('sidebar.trashOne')}
+                {/if}
+              </span>
               <button
                 class="danger"
-                use:focusButton
+                disabled={toTrash === null}
                 onclick={(e) => {
                   e.stopPropagation()
                   confirming = null
-                  void run(s.file, () => onDeleteSession(s))
-                }}
-                onkeydown={(e) => e.key === 'Escape' && (confirming = null)}>{tr('sidebar.delete')}</button
+                  void run(s.file, () => onDeleteSession(s, toTrash === false))
+                }}>{toTrash === false ? tr('sidebar.delete') : tr('sidebar.trash')}</button
               >
               <button
+                use:focusButton
                 onclick={(e) => {
                   e.stopPropagation()
                   confirming = null
@@ -346,7 +365,7 @@
         {:else if editing !== s.file && confirming !== s.file}
           <span class="actions">
             <button class="x" onclick={(e) => { e.stopPropagation(); startRename(s.file, label) }} title={tr('sidebar.renameKey')} aria-label={tr('sidebar.renameKey')}><Icon name="edit" size={12} /></button>
-            <button class="x" onclick={(e) => { e.stopPropagation(); askDelete(s.file) }} title={tr('sidebar.deleteKey')} aria-label={tr('sidebar.deleteKey')}><Icon name="trash" size={12} /></button>
+            <button class="x" onclick={(e) => { e.stopPropagation(); askDelete(s) }} title={tr('sidebar.deleteKey')} aria-label={tr('sidebar.deleteKey')}><Icon name="trash" size={12} /></button>
           </span>
         {/if}
       </div>
@@ -644,15 +663,18 @@
     outline: none;
     user-select: text;
   }
+  /* The question on its own line, the answers under it: the sidebar is narrow. */
   .ask {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 6px;
     margin-top: 3px;
     color: var(--text-dim);
+    white-space: normal;
   }
   .ask span {
-    flex: 1;
+    flex: 1 1 100%;
     min-width: 0;
   }
   .ask button {

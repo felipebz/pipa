@@ -45,8 +45,14 @@ export class Lists {
   }
 
   // A row stands for its family: the branches folded into it go too.
-  async deleteSession(s: any) {
-    await svc.DeleteSessions([s.file, ...(s.family ?? [])])
+  /** Whether deleting a row moves it to the trash; false where the system has none and it goes for good. */
+  canTrash(s: any): Promise<boolean> {
+    return svc.SessionsTrashable([s.file, ...(s.family ?? [])])
+  }
+
+  /** Takes a row away: to the trash, or for good when the user was told there is none. */
+  async deleteSession(s: any, permanent: boolean) {
+    await svc.DeleteSessions([s.file, ...(s.family ?? [])], permanent)
     await this.refresh()
   }
 }

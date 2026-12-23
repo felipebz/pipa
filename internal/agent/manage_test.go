@@ -28,7 +28,7 @@ func sessionWithArtifacts(t *testing.T, home string) string {
 func TestDeleteSessionRemovesArtifactsAndBackups(t *testing.T) {
 	home := fakeHome(t)
 	file := sessionWithArtifacts(t, home)
-	if err := DeleteSession(file); err != nil {
+	if err := DeleteSession(file, os.RemoveAll); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Dir(file)
@@ -41,8 +41,55 @@ func TestDeleteSessionRemovesArtifactsAndBackups(t *testing.T) {
 		t.Fatalf("left in the folder: %q", left)
 	}
 	// Deleting again is not an error: the conversation is gone either way.
-	if err := DeleteSession(file); err != nil {
+	if err := DeleteSession(file, os.RemoveAll); err != nil {
 		t.Fatalf("second delete: %v", err)
+	}
+}
+
+// The session goes where remove takes it (the trash): its file first, then
+// its artifacts folder and its backups, each one whole and nothing deleted
+// here. One that remove refuses stays as it was, with all it has.
+func TestDeleteSessionHandsEachPartToRemove(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	dir := filepath.Dir(file)
+	names := func() string {
+		entries, _ := os.ReadDir(dir)
+		var out []string
+		for _, e := range entries {
+			out = append(out, e.Name())
+		}
+		return strings.Join(out, ",")
+	}
+	all := names()
+
+	refused := errors.New("no trash here")
+	var asked []string
+	err := DeleteSession(file, func(path string) error {
+		asked = append(asked, filepath.Base(path))
+		return refused
+	})
+	if !errors.Is(err, refused) || strings.Join(asked, ",") != "s1.jsonl" || names() != all {
+		t.Fatalf("refused: %v, asked for %q, left %q", err, asked, names())
+	}
+
+	trashed := t.TempDir()
+	asked = nil
+	err = DeleteSession(file, func(path string) error {
+		asked = append(asked, filepath.Base(path))
+		return os.Rename(path, filepath.Join(trashed, filepath.Base(path)))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(asked, ","); got != "s1.jsonl,s1,s1.jsonl.123.bak,s1.jsonl.456.bak" {
+		t.Errorf("handed to remove: %q", got)
+	}
+	if names() != "s10.jsonl" {
+		t.Errorf("left in the folder: %q", names())
+	}
+	if _, err := os.Stat(filepath.Join(trashed, "s1", "Sub.jsonl")); err != nil {
+		t.Errorf("the artifacts folder did not go whole: %v", err)
 	}
 }
 
@@ -58,7 +105,7 @@ func TestDeleteSessionRefusesOtherFiles(t *testing.T) {
 		strings.TrimSuffix(file, ".jsonl"),                       // the artifacts folder
 		"s1.jsonl",                                               // relative
 	} {
-		if err := DeleteSession(f); err == nil {
+		if err := DeleteSession(f, os.RemoveAll); err == nil {
 			t.Errorf("deleted %s", f)
 		}
 	}
@@ -84,7 +131,7 @@ func TestDeleteSessionRefusesNamesThatCollapseToAFolder(t *testing.T) {
 			if exists {
 				writeSession(t, agentDir, "-proj", name, "x", filepath.Join(home, "proj"), "x", time.Now())
 			}
-			if err := DeleteSession(crafted); err == nil {
+			if err := DeleteSession(crafted, os.RemoveAll); err == nil {
 				t.Errorf("deleted %s (existing: %v)", name, exists)
 			}
 			for _, f := range []string{file, other, filepath.Join(filepath.Dir(file), "s1", "Sub.jsonl")} {

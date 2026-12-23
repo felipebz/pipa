@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/felipebz/pipa/internal/agent"
+	"github.com/felipebz/pipa/internal/trash"
 )
 
 // RecentProject is a recently opened folder and the profile last used there.
@@ -41,17 +42,29 @@ func (s *OmpService) RenameSession(file, title string) (string, error) {
 	return agent.RenameSession(ctx, agent.Options{Executable: s.ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS"))}, file, title)
 }
 
-// DeleteSessions deletes saved conversations: each file with its artifacts.
-// It deletes none when a tab has one of them open.
-func (s *OmpService) DeleteSessions(files []string) error {
+// SessionsTrashable reports whether deleting these conversations moves them
+// all to the trash, where they can be taken back from: false when the system
+// has no trash where one of them is, and deleting it is for good.
+func (s *OmpService) SessionsTrashable(files []string) bool {
+	return !slices.ContainsFunc(files, func(f string) bool { return !trash.Available(f) })
+}
+
+// DeleteSessions takes saved conversations away, each file with its
+// artifacts: to the trash, or for good when permanent says the user was told
+// there is no trash for them. It takes none when a tab has one of them open.
+func (s *OmpService) DeleteSessions(files []string, permanent bool) error {
 	for _, f := range files {
 		if s.tabWithSession(f) != nil {
 			return fmt.Errorf("the conversation is open in a tab: %s", f)
 		}
 	}
+	remove := trash.Move
+	if permanent {
+		remove = os.RemoveAll
+	}
 	var errs []error
 	for _, f := range files {
-		err := agent.DeleteSession(f)
+		err := agent.DeleteSession(f, remove)
 		if err == nil {
 			s.state.setSessionApproval(f, "")
 		}

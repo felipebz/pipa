@@ -488,7 +488,8 @@
     onOpenSession={(s) => workspace.open(s.cwd, s.file, s.profile)}
     onRenameTab={renameTab}
     onRenameSession={(s, title) => lists.renameSession(s, title)}
-    onDeleteSession={(s) => lists.deleteSession(s)}
+    canTrash={(s) => lists.canTrash(s)}
+    onDeleteSession={(s, permanent) => lists.deleteSession(s, permanent)}
     onOpenResult={openResult}
     listError={lists.error}
     onRetryList={() => lists.refresh()}

@@ -524,9 +524,12 @@ const ptBR: Record<Key, string> = {
   'sidebar.rename': 'Renomear',
   'sidebar.renameKey': 'Renomear (F2)',
   'sidebar.deleteKey': 'Remover (Del)',
-  'sidebar.deleteOne': 'Remover esta conversa?',
-  'sidebar.deleteBranches': 'Remover as {n} ramificações desta conversa?',
-  'sidebar.delete': 'Remover',
+  'sidebar.trashOne': 'Mover esta conversa para a lixeira?',
+  'sidebar.trashBranches': 'Mover as {n} ramificações desta conversa para a lixeira?',
+  'sidebar.trash': 'Mover',
+  'sidebar.deleteOne': 'Aqui não há lixeira. Remover esta conversa para sempre?',
+  'sidebar.deleteBranches': 'Aqui não há lixeira. Remover para sempre as {n} ramificações desta conversa?',
+  'sidebar.delete': 'Remover para sempre',
   'sidebar.cancel': 'Cancelar',
 
   // Perfis do omp
