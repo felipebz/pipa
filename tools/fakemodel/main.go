@@ -32,6 +32,9 @@
 //   - an active goal (omp offers the `goal` tool): a step (a `bash` echo) for
 //     each of omp's hidden continuations, then a `goal` call completing it at
 //     the Nth ("N rounds" in the objective, else 3); "slowly" in it slows them
+//   - omp's /guided-goal: two questions, one per answer, then a `goal` call
+//     that sets an objective in Markdown, in the sections omp asks for, done
+//     in 2 rounds, or slowly in 6 with "slowly" in the idea
 //   - a /btw side question: the question back, with an <inject> block when
 //     omp asks for a prompt for the main conversation
 //   - "... jitter to the backoff ..." in the project of tools/readme-scene:
@@ -368,6 +371,72 @@ var (
 	roundsRe    = regexp.MustCompile(`(\d+) rounds?`)
 )
 
+// guidedQuestions are asked, one per reply, before a /guided-goal's goal is set.
+var guidedQuestions = []string{
+	"What should be **true** when this is done, and which command checks it?",
+	"Which files may I change, and after how many attempts should I stop?",
+}
+
+const guidedObjective = `## Objective
+
+Make the parser accept **trailing commas** in ` + "`lists`" + ` and maps, without changing what it answers for the input it takes today, in 2 rounds.
+
+## Success criteria
+
+- ` + "`go test ./parser`" + ` exits 0
+- The new cases are in ` + "`parser_test.go`" + `
+
+## Verification
+
+1. Run ` + "`go test ./parser`" + `
+2. Read its output
+
+## Boundaries
+
+Only files in ` + "`parser/`" + `.
+
+## Stop conditions
+
+Stop after 5 attempts, or when the grammar has to change.`
+
+// guidedReply interviews the user for omp's /guided-goal, then sets the goal.
+// ok is false outside an interview.
+func guidedReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	start := -1
+	for i, m := range req.Messages {
+		if m.Role != "assistant" && m.Role != "tool" && strings.Contains(contentText(m.Content), "`/guided-goal`: goal mode") {
+			start = i
+		}
+	}
+	if start < 0 {
+		return reply{}, false
+	}
+	asked := 0
+	for i := start + 1; i < len(req.Messages); i++ {
+		m := req.Messages[i]
+		for _, c := range m.ToolCalls {
+			if c.Function.Name == "goal" {
+				// Set: the answer to that call, then what goalReply does with a goal.
+				return reply{text: "The objective is set. I start on it now."}, i == len(req.Messages)-2
+			}
+		}
+		if m.Role == "assistant" {
+			asked++
+		}
+	}
+	if asked < len(guidedQuestions) {
+		return reply{text: guidedQuestions[asked]}, true
+	}
+	if !offered["goal"] {
+		return reply{}, false
+	}
+	objective := guidedObjective
+	if strings.Contains(strings.ToLower(contentText(req.Messages[start].Content)), "slowly") {
+		objective = strings.Replace(objective, "in 2 rounds", "slowly in 6 rounds", 1)
+	}
+	return reply{tool: "goal", args: map[string]any{"op": "create", "objective": objective}}, true
+}
+
 // goalReply works on an active goal, once the goal tool is offered. For each
 // of omp's hidden continuations it runs a step, a `bash` call echoing it (omp
 // stops continuing a goal whose turn made no new tool call), then says the
@@ -528,6 +597,9 @@ func script(req chatRequest) reply {
 		return rep
 	}
 	if rep, ok := planReply(req, offered); ok {
+		return rep
+	}
+	if rep, ok := guidedReply(req, offered); ok {
 		return rep
 	}
 	if rep, ok := goalReply(req, offered); ok {

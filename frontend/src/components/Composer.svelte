@@ -3,6 +3,7 @@
   import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
+  import { typedPrompt } from '../lib/guidedGoal'
   import { argumentHint, codeParts, completion, findCommand, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import { keywordRanges, type MagicKeyword } from '../lib/magicKeywords'
   import { keywordsOn } from '../lib/magicSettings.svelte'
@@ -622,12 +623,13 @@
   <JobsPanel {tab} />
   {#if !waiting && (tab.queue.steering.length || tab.queue.followUp.length)}
     <div class="queue">
+      <!-- omp queues what it made of a command: it shows as typed, and is taken back as omp has it. -->
       {#each tab.queue.steering as q, i (i + q)}
-        <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {q}
+        <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {typedPrompt(q)}
           <button onclick={() => tab.removeQueued(q, 'steering')} title={t('composer.removeQueued')} aria-label={t('composer.removeQueued')}>✕</button></span>
       {/each}
       {#each tab.queue.followUp as q, i (i + q)}
-        <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {q}
+        <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {typedPrompt(q)}
           {#if tab.busy}
             <button class="now" onclick={() => tab.promoteQueued(q)} title={t('composer.sendNow')} aria-label={t('composer.sendNow')}>↑</button>
           {/if}

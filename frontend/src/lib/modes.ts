@@ -31,20 +31,24 @@ export interface ComposerMode {
   actions: ModeAction[]
 }
 
-/** What a mode asks of the menu: the forms that set the objective and the loop; and the time, for a loop that ends by the clock. */
+/** What a mode asks of the menu: the forms that set the objective, or what the agent asks about it, and the loop; and the time, for a loop that ends by the clock. */
 export interface ModeMenu {
   openGoal: () => void
+  openGuidedGoal: () => void
   openLoop: () => void
   now: number
 }
 
-/** The modes, in the menu's order; the loop only where omp has it. */
+/** The modes, in the menu's order; the loop, and an objective set by questions, only where omp has them. */
 export function composerModes(tab: TabState, menu: ModeMenu): ComposerMode[] {
   const goal = tab.goal?.goal
   const loop = tab.loop
   const left = loop ? loopLeft(loop, menu.now) : ''
   const goalActions: ModeAction[] = !goal
-    ? [{ id: 'set', label: t('modes.goalSet'), run: menu.openGoal }]
+    ? [
+        { id: 'set', label: t('modes.goalSet'), run: menu.openGoal },
+        ...(tab.guidedGoalOffered ? [{ id: 'guided', label: t('modes.goalGuided'), hint: t('goal.guidedExplain'), run: menu.openGuidedGoal }] : []),
+      ]
     : [
         ...(goal.status === 'active' ? [{ id: 'pause', label: t('goal.pause'), hint: t('goal.pauseHint'), run: () => void tab.goalCommand({ op: 'pause' }) }] : []),
         ...(goal.status === 'paused' ? [{ id: 'resume', label: t('goal.resume'), hint: t('goal.resumeHint'), run: () => void tab.goalCommand({ op: 'resume' }) }] : []),

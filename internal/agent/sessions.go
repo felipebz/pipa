@@ -112,9 +112,10 @@ func label(s SessionSummary) string {
 }
 
 // SessionTitle is what the conversation in the file is called in the list: the
-// title omp saved, or else its first message. "" when the file has neither yet.
+// title omp saved, or else its first message. "" when the file has neither yet,
+// or only a /guided-goal without an idea, which the user's first answer names.
 func SessionTitle(file string) string {
-	if s, ok := readSummary(file); ok {
+	if s, ok := readSummary(file); ok && label(s) != guidedGoal {
 		return label(s)
 	}
 	return ""
@@ -196,11 +197,12 @@ func readSummary(path string) (SessionSummary, bool) {
 				s.Preview = firstLine(contentText(rec.Content), 140)
 			}
 		case "message":
-			if s.Preview == "" && rec.Message != nil && rec.Message.Role == "user" {
-				s.Preview = firstLine(MentionNames(previewHead(contentText(rec.Message.Content)), rec.Message.RichText), 140)
+			// A /guided-goal without an idea says nothing of the conversation: the answer to its first question does.
+			if (s.Preview == "" || s.Preview == guidedGoal) && rec.Message != nil && rec.Message.Role == "user" {
+				s.Preview = firstLine(MentionNames(previewHead(TypedPrompt(contentText(rec.Message.Content))), rec.Message.RichText), 140)
 			}
 		}
-		if s.ID != "" && s.Preview != "" {
+		if s.ID != "" && s.Preview != "" && s.Preview != guidedGoal {
 			break
 		}
 	}

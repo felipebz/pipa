@@ -16,6 +16,8 @@
 
   let open = $state(false)
   let goalOpen = $state(false)
+  /** the objective's form is for the agent to ask about it, not to set it */
+  let guided = $state(false)
   /** the loop's line shows its form */
   let loopForm = $state(false)
   /** the action that asks again before it runs, by mode and action */
@@ -36,7 +38,12 @@
     loopForm = true
   }
 
-  const modes = $derived(composerModes(tab, { openGoal: () => (goalOpen = true), openLoop, now }))
+  function openGoal(asks: boolean) {
+    guided = asks
+    goalOpen = true
+  }
+
+  const modes = $derived(composerModes(tab, { openGoal: () => openGoal(false), openGuidedGoal: () => openGoal(true), openLoop, now }))
   const active = $derived(modes.filter((m) => m.active))
 
   function close() {
@@ -105,7 +112,7 @@
       {/each}
     </div>
   {/if}
-  <GoalSetter {tab} bind:open={goalOpen} />
+  <GoalSetter {tab} {guided} bind:open={goalOpen} />
 </div>
 
 <style>

@@ -93,6 +93,20 @@ func TestTrimEntriesBtwInject(t *testing.T) {
 	}
 }
 
+// The tree shows a /guided-goal as it was typed, not the instructions omp made of it.
+func TestTrimEntriesGuidedGoal(t *testing.T) {
+	raw := json.RawMessage("{\"leafId\":\"u1\",\"entries\":[" +
+		"{\"type\":\"message\",\"id\":\"u1\",\"parentId\":null,\"timestamp\":\"2026-01-01T00:00:01.000Z\",\"message\":{\"role\":\"user\",\"timestamp\":1,\"content\":[{\"type\":\"text\",\"text\":" +
+		"\"`/guided-goal`: goal mode.\\n\\n<rough-goal>\\nFix it\\n</rough-goal>\\n\\nInterview the user, then call `goal` with `op: \\\"create\\\"`.\"}]}}]}")
+	got, err := trimEntries(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Entries) != 1 || got.Entries[0].Text != "/guided-goal Fix it" {
+		t.Errorf("got %+v", got.Entries)
+	}
+}
+
 // fakeEntries stands for get_entries: omp's entries, which may run past the
 // file's, and the leaf. It records each since it is asked.
 type fakeEntries struct {

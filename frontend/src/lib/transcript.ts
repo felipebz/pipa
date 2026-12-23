@@ -3,6 +3,7 @@
 
 import { registeredMentions, type ModelMention } from './modelMentions'
 import { noticeKeyword } from './magicKeywords'
+import { typedPrompt } from './guidedGoal'
 import { advisorNotes, type AdvisorNote } from './advisor'
 import { finishedJobs, type FinishedJob } from './jobs'
 import type { GoalMark } from './goal'
@@ -149,11 +150,30 @@ function cloneContent(content: any): any {
   return content ?? []
 }
 
+/** A prompt's content, its text as the user typed it. */
+function promptContent(content: any): any {
+  if (typeof content === 'string') return typedPrompt(content)
+  const blocks = cloneContent(content)
+  for (const b of blocks) if (b?.type === 'text' && typeof b.text === 'string') b.text = typedPrompt(b.text)
+  return blocks
+}
+
+/** The /guided-goal typed in omp's terminal, which records its instructions as a hidden message of its own; undefined for any other. */
+function hiddenCommand(m: any): string | undefined {
+  if (m?.role !== 'developer') return undefined
+  const text = typeof m.content === 'string' ? m.content : m.content?.[0]?.text
+  if (typeof text !== 'string') return undefined
+  const typed = typedPrompt(text)
+  return typed === text ? undefined : typed
+}
+
 function fromMessage(key: string, m: any, streaming: boolean): Msg {
+  const hidden = hiddenCommand(m)
+  if (hidden) return { key, role: 'command', command: hidden, content: '', streaming: false, timestamp: m.timestamp }
   return {
     key,
     role: m?.role ?? 'unknown',
-    content: cloneContent(m?.content),
+    content: m?.role === 'user' ? promptContent(m.content) : cloneContent(m?.content),
     streaming,
     model: m?.model,
     provider: m?.provider,

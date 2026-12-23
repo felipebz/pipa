@@ -352,7 +352,7 @@ func summarize(raw []byte) (EntrySummary, bool) {
 		var text string
 		text, s.Images = contentText(c.Message.Content)
 		if m.Role == "user" {
-			text = agent.MentionNames(text, m.RichText)
+			text = agent.MentionNames(agent.TypedPrompt(text), m.RichText)
 		}
 		s.Text = clip(text)
 	case "branch_summary", "compaction":

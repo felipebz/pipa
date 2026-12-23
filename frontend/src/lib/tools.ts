@@ -1,4 +1,5 @@
 import { contentText, truncate } from './format'
+import { goalLine } from './context'
 import { highlight, highlightLines } from './markdown'
 import type { ToolRun } from './transcript'
 import { has, t, tn } from './i18n.svelte'
@@ -114,6 +115,9 @@ export function toolSummary(name: string, args: any, status?: string): string {
     }
     case 'ask':
       return status === 'running' || status === 'pending' ? t('tool.askWaiting') : t('tool.askAnswered')
+    case 'goal':
+      if (typeof args.objective === 'string') return truncate(goalLine(args.objective).replace(/\s+/g, ' '), 120)
+      break
   }
   const first = Object.values(args).find((v) => typeof v === 'string') as string | undefined
   return first ? truncate(first.replace(/\s+/g, ' '), 120) : ''

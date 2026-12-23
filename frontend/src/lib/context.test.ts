@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { commandLine, markText, modesOf, parseContextReport } from './context'
+import { commandLine, goalLine, markText, modesOf, parseContextReport } from './context'
 import { frames } from './__fixtures__/recordings'
 import { markOf } from './transcript'
 
@@ -30,6 +30,26 @@ describe('dividers', () => {
     expect(markText({ ...goal, status: 'budget-limited', tokenBudget: 40_000, timeUsedSeconds: 0 })).toBe('goal.mark.budget-limited(Ship the parser) · goal.tokens(42k / 40k)')
     // A long objective is cut.
     expect(markText({ ...goal, status: 'dropped', objective: 'x'.repeat(100) })).toMatch(/^goal\.mark\.dropped\(x{80}…\)/)
+    // One written as a document is told by its Objective section.
+    expect(markText({ ...goal, status: 'dropped', objective: '## Objective\nShip the **parser**\n\n## Boundaries\nparser/', timeUsedSeconds: 0 })).toBe('goal.mark.dropped(Ship the parser) · goal.tokens(42k)')
+  })
+})
+
+describe('goalLine', () => {
+  test('a document gives the text of its Objective section, wherever it is, without the markdown', () => {
+    expect(goalLine('## Objective\n\nAccept **trailing** commas\nin `lists`.\n\n- and maps\n\n## Success criteria\n- tests pass')).toBe('Accept trailing commas in lists. and maps')
+    expect(goalLine('## Context\nOld parser.\n\n### **Objective:**\nShip it\n## Boundaries\nparser/')).toBe('Ship it')
+    expect(goalLine('# Objective #\nShip it')).toBe('Ship it')
+  })
+
+  test('without that section, or with it empty, the first that says something', () => {
+    expect(goalLine('## Objetivo\nLançar a versão\n## Limites\nparser/')).toBe('Lançar a versão')
+    expect(goalLine('## Objective\n\n## Success criteria\n- tests pass')).toBe('tests pass')
+    expect(goalLine('# Ship it')).toBe('Ship it')
+  })
+
+  test('any other objective is itself, to the letter', () => {
+    for (const o of ['Ship it', 'Close #12 and **test**', 'Ship it\nthen rest', 'Run:\n```sh\n# build\nmake\n```', '#12 is open']) expect(goalLine(o)).toBe(o)
   })
 })
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { applyEvent, fromHistory, newTranscript, settle, type Msg, type ToolRun, type Transcript } from './transcript'
 import { frames, history, names, recording, type Line } from './__fixtures__/recordings'
+import { typedPrompt } from './guidedGoal'
 
 // What tools/fakemodel streams.
 const MARKDOWN =
@@ -231,7 +232,9 @@ describe('incremental streaming stays consistent', () => {
   test.each(names)('%s', (name) => {
     const events = frames(name)
     const end = new Map<string, unknown>()
-    for (const e of events) if (e.type === 'message_end' && e.messageId) end.set(e.messageId, e.message?.content)
+    // A prompt shows as it was typed, not as omp made it of a command.
+    const shown = (m: Line['message']) => (m?.role === 'user' && Array.isArray(m.content) ? m.content.map((b: Block) => (b.type === 'text' ? { ...b, text: typedPrompt(b.text ?? '') } : b)) : m?.content)
+    for (const e of events) if (e.type === 'message_end' && e.messageId) end.set(e.messageId, shown(e.message))
     const t = newTranscript()
     const ended = new Map<string, Set<number>>()
     events.forEach((e, n) => {

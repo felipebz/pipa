@@ -456,6 +456,18 @@ test('a follow-up message gets a send-now button only while the agent runs; stee
   expect(buttons[0].title).toBe('composer.sendNow')
 })
 
+test('a command omp queued as the prompt it made of it shows as it was typed, and is taken back as omp has it', async () => {
+  const prompt = '`/guided-goal`: goal mode.\n\n<rough-goal>\nFix it\n</rough-goal>\n\nInterview the user, then call `goal` with `op: "create"`.'
+  tab.queue = { steering: [], followUp: [prompt] }
+  await show()
+  const chip = document.querySelector<HTMLElement>('.qchip')!
+  expect(chip.textContent).toContain('/guided-goal Fix it')
+  expect(chip.textContent).not.toContain('Interview')
+  chip.querySelector<HTMLButtonElement>('button[title="composer.removeQueued"]')!.click()
+  await settle()
+  expect(omp.calls.find((c) => c.command === 'remove_queued_message')?.params).toEqual({ message: prompt, queue: 'followUp' })
+})
+
 // A text that starts with ! runs as a shell command, as in omp's TUI.
 const shells = () => omp.calls.filter((c) => c.command === 'bash').map((c) => c.params)
 

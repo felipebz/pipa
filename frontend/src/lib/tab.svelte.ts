@@ -22,8 +22,9 @@ import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { DirsState } from './dirs.svelte'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
+import { GUIDED_GOAL, guidedGoalCommand, typedPrompt } from './guidedGoal'
 import { loopCommand, loopFrom, type LoopForm, type LoopState } from './loop'
-import { modesOf } from './context'
+import { goalLine, modesOf } from './context'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { ApprovalModeState } from './approvalMode.svelte'
 import { approvalTarget, type ApprovalTarget } from './permission'
@@ -429,13 +430,16 @@ export class TabState {
     if (this.state?.sessionName) return this.state.sessionName
     // The list's own name, as long as the session is the same: after a compaction the conversation here no longer starts at its first message.
     if (this.fileTitle && this.fileTitleOf === this.state?.sessionFile) return truncate(this.fileTitle, 48)
-    const first = this.transcript.messages.find((m) => m.role === 'user' || isBtwInject(m))
-    if (first) return truncate(mentionText(contentText(first.content), first.mentions).split('\n')[0], 48)
+    // A /guided-goal without an idea says nothing of the conversation: the answer to its first question does.
+    const text = (m: Msg) => mentionText(contentText(m.content), m.mentions)
+    const messages = this.transcript.messages
+    const first = messages.find((m) => (m.role === 'user' && text(m) !== GUIDED_GOAL) || isBtwInject(m))
+    if (first) return truncate(text(first).split('\n')[0], 48)
     // A conversation that is all goal turns: its objective.
-    const mark = this.transcript.messages.find((m) => m.mark?.kind === 'goal')?.mark
+    const mark = messages.find((m) => m.mark?.kind === 'goal')?.mark
     const objective = this.goal?.goal.objective ?? (mark?.kind === 'goal' ? mark.objective : '')
-    if (objective) return truncate(objective.split('\n')[0], 48)
-    return t('tab.newConversation')
+    if (objective) return truncate(goalLine(objective).split('\n')[0], 48)
+    return messages.some((m) => m.role === 'user') ? GUIDED_GOAL : t('tab.newConversation')
   }
 
   /** The call an approval request is about; null when it is not one or the call is unknown. */
@@ -621,7 +625,7 @@ export class TabState {
       const r = (await call(this.id, 'navigate_tree', { entryId, summarize })) as any
       if (r?.cancelled) return null
       await this.reload()
-      return { editorText: r?.editorText }
+      return { editorText: r?.editorText && typedPrompt(r.editorText) }
     } catch (e) {
       this.toast('error', branchError(e))
       return null
@@ -871,6 +875,38 @@ export class TabState {
   async createGoal(objective: string, tokenBudget?: number): Promise<boolean> {
     if (this.goalBlock || !objective.trim()) return false
     return this.goalCommand({ op: 'create', objective: objective.trim(), ...(tokenBudget ? { token_budget: tokenBudget } : {}) })
+  }
+
+  /** omp has the interview that sets a goal: one without it would take /guided-goal as a prompt. */
+  get guidedGoalOffered(): boolean {
+    return !!modesOf(this.commands, 'guided-goal')
+  }
+
+  /**
+   * Has the agent ask what the goal needs, one question per reply, and set it
+   * at the end: from there on it is a conversation like any other. It starts
+   * at once, or after the reply in progress. False when omp refused, which a
+   * toast says.
+   */
+  async guideGoal(idea: string): Promise<boolean> {
+    if (this.goalBlock || this.goalBusy || !this.guidedGoalOffered) return false
+    const queued = this.busy
+    this.goalBusy = true
+    if (!queued) {
+      this.busy = true
+      this.tracker.sent()
+    }
+    try {
+      const refused = await this.outputs.refusal(promptParams(guidedGoalCommand(idea), [], queued ? 'followUp' : 'prompt'))
+      if (refused === null) return true
+      this.toast('error', t('goal.failed', { error: refused }))
+    } catch (e) {
+      this.toast('error', t('goal.failed', { error: errorText(e) }))
+    } finally {
+      this.goalBusy = false
+    }
+    void this.refresh()
+    return false
   }
 
   /**
@@ -1296,7 +1332,7 @@ export class TabState {
       const r = (await call(this.id, 'abort_and_restore_queue')) as RestoredQueue | null
       const back = [...(r?.steering ?? []), ...(r?.followUp ?? [])]
       this.draft.restore(
-        back.map((m) => m.text).filter((s): s is string => !!s),
+        back.map((m) => typedPrompt(m.text ?? '')).filter(Boolean),
         back.flatMap((m) => fromContent(m.images)),
         !!r?.imagesDropped,
       )

@@ -370,7 +370,7 @@ func (s *searcher) session(x SessionSummary, perSession int) SearchResult {
 			}
 			// A prompt is searched as pipa shows it, its model mentions as names.
 			if m.user {
-				m.text = lineMentionNames(line, m.text)
+				m.text = lineMentionNames(line, TypedPrompt(m.text))
 			}
 			// The anchor was maybe in the JSON around the text: look for it
 			// in the text before folding it.

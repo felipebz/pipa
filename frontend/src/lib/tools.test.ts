@@ -87,6 +87,13 @@ describe('evalCells', () => {
   })
 })
 
+describe('a goal call', () => {
+  it('heads the card with the objective in a line, else with what it does', () => {
+    expect(toolSummary('goal', { op: 'create', objective: '## Objective\nShip the **parser**\n\n## Boundaries\nparser/' })).toBe('Ship the parser')
+    expect(toolSummary('goal', { op: 'complete' })).toBe('complete')
+  })
+})
+
 describe('resultImages', () => {
   it('takes the images of a tool result, as omp sends a read of an image file', () => {
     const image = { type: 'image', mimeType: 'image/webp', data: 'UklGRg==' }

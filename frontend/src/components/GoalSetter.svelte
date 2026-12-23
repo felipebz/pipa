@@ -1,26 +1,32 @@
 <script lang="ts">
   // The objective's setter, opened from the composer's Mode chip: sets a goal
   // omp's agent then works toward on its own, with an optional token budget.
+  // Guided, it takes a rough idea, or nothing, and the agent asks for the rest
+  // in the conversation.
+  import { tick } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
 
-  let { tab, open = $bindable(false) }: { tab: TabState; open?: boolean } = $props()
+  let { tab, guided = false, open = $bindable(false) }: { tab: TabState; guided?: boolean; open?: boolean } = $props()
 
+  /** the objective, or the idea of one: what was typed for one form is there for the other */
   let objective = $state('')
   let budget = $state<number | null>(null)
 
+  const title = $derived(t(guided ? 'goal.guided' : 'goal.set'))
   const block = $derived(tab.goalBlock)
   const budgetOk = $derived(budget == null || (Number.isInteger(budget) && budget > 0))
-  const ready = $derived(!block && !tab.goalBusy && !!objective.trim() && budgetOk)
+  const ready = $derived(!block && !tab.goalBusy && (guided || (!!objective.trim() && budgetOk)))
 
   async function start() {
     if (!ready) return
-    if (await tab.createGoal(objective, budget ?? undefined)) {
-      open = false
-      objective = ''
-      budget = null
-    }
+    if (!(await (guided ? tab.guideGoal(objective) : tab.createGoal(objective, budget ?? undefined)))) return
+    open = false
+    objective = ''
+    budget = null
+    // The agent's questions are answered in the composer.
+    if (guided) void tick().then(() => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.focus())
   }
 
   function keys(e: KeyboardEvent) {
@@ -39,14 +45,16 @@
   {#if open && !block}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (open = false)}></div>
-    <div class="setter" role="dialog" aria-label={t('goal.set')} use:layer={{ close: () => (open = false) }}>
-      <div class="title">{t('goal.set')}</div>
-      <textarea rows="3" placeholder={t('goal.objectivePlaceholder')} bind:value={objective} onkeydown={keys} use:autofocus></textarea>
-      <label class="budget">
-        <span class="faint">{t('goal.budget')}</span>
-        <input type="number" min="1" step="1000" placeholder={t('goal.budgetPlaceholder')} bind:value={budget} onkeydown={keys} class:bad={!budgetOk} />
-      </label>
-      <div class="hint faint">{t('goal.setExplain')}</div>
+    <div class="setter" role="dialog" aria-label={title} use:layer={{ close: () => (open = false) }}>
+      <div class="title">{title}</div>
+      <textarea rows="3" placeholder={t(guided ? 'goal.ideaPlaceholder' : 'goal.objectivePlaceholder')} bind:value={objective} onkeydown={keys} use:autofocus></textarea>
+      {#if !guided}
+        <label class="budget">
+          <span class="faint">{t('goal.budget')}</span>
+          <input type="number" min="1" step="1000" placeholder={t('goal.budgetPlaceholder')} bind:value={budget} onkeydown={keys} class:bad={!budgetOk} />
+        </label>
+      {/if}
+      <div class="hint faint">{t(guided ? 'goal.guidedExplain' : 'goal.setExplain')}</div>
       <div class="actions">
         <button class="btn" onclick={() => (open = false)}>{t('goal.cancel')}</button>
         <button class="btn primary" disabled={!ready} onclick={start}>{t('goal.start')}</button>

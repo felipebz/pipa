@@ -1252,6 +1252,36 @@ describe('goal mode', () => {
     expect(tab.goal).toBeNull()
   })
 
+  test("/guided-goal: the questions and answers are the conversation, and omp's instructions for them never show, live or reopened", async () => {
+    const COMMAND = '/guided-goal Accept trailing commas in the parser:\n\n- in `lists`\n- in maps'
+    const live: string[] = []
+    for (const name of ['guided-goal', 'reopen-guided-goal']) {
+      const shown: string[] = []
+      const tab = await play(name, (t) => void shown.push(JSON.stringify([t.transcript.messages, t.queue, t.title])))
+      // omp did send them, in the prompt it recorded.
+      expect(JSON.stringify(recording(name))).toContain('interview in normal conversation')
+      expect(shown.some((s) => s.includes('interview in normal conversation'))).toBe(false)
+      expect(tab.transcript.messages.filter((m) => m.role === 'user').map((m) => contentText(m.content))).toEqual([COMMAND, 'go test ./parser passes', 'only parser/, stop after 5 attempts'])
+      expect(tab.title).toBe('/guided-goal Accept trailing commas in the parse…')
+      expect(tab.goal).toBeNull()
+      if (name === 'guided-goal') live.push(...goalMarks(tab).map((m) => m.split('\n')[0]))
+    }
+    // The agent set the goal at the end of the interview, and worked on it.
+    expect(live).toEqual(['set: ## Objective', 'complete: ## Objective'])
+  })
+
+  test('titles: a conversation of goal turns has its objective in a line; a /guided-goal without an idea, the first answer', () => {
+    const goal = { id: 'g1', objective: '## Objective\nShip the **parser**\n\n## Boundaries\nparser/', status: 'active', tokensUsed: 10, timeUsedSeconds: 1 }
+    const tab = new TabState('tab-1', '/work/proj', { goal: { enabled: true, mode: 'active', goal } })
+    expect(tab.title).toBe('Ship the parser')
+    const bare = new TabState('tab-2', '/work/proj', {})
+    const say = (text: string, timestamp: number) => bare.handle({ type: 'message_end', messageId: `m${timestamp}`, message: { role: 'user', content: [{ type: 'text', text }], timestamp } })
+    say('/guided-goal', 1)
+    expect(bare.title).toBe('/guided-goal')
+    say('Make CI green', 2)
+    expect(bare.title).toBe('Make CI green')
+  })
+
   test('a goal cannot be set over another, in plan mode, or while omp is down', async () => {
     const goal = { id: 'g1', objective: 'Ship it', status: 'paused', tokensUsed: 10, timeUsedSeconds: 1, createdAt: 1, updatedAt: 1 }
     const tab = new TabState('tab-1', '/work/proj', { goal: { enabled: false, mode: 'active', goal } })

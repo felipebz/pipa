@@ -3,6 +3,7 @@
 
 import { t } from './i18n.svelte'
 import { duration, tokens, truncate } from './format'
+import { markdownText } from './markdown'
 import type { Mark } from './transcript'
 
 /** A mode of a context command: one of its subcommands in get_available_commands. */
@@ -29,7 +30,7 @@ export function commandLine(name: string, mode?: string, focus?: string): string
 export function markText(m: Mark): string {
   if (m.kind === 'plan') return t(m.on ? 'plan.mark.on' : 'plan.mark.off')
   if (m.kind === 'goal') {
-    const head = t(`goal.mark.${m.status}`, { objective: truncate(m.objective, 80) })
+    const head = t(`goal.mark.${m.status}`, { objective: truncate(goalLine(m.objective), 80) })
     if (m.status === 'set') return m.tokenBudget ? `${head} · ${t('goal.budgetOf', { budget: tokens(m.tokenBudget) })}` : head
     const spent = [t('goal.tokens', { tokens: goalTokens(m) })]
     if (m.timeUsedSeconds) spent.push(duration(m.timeUsedSeconds * 1000))
@@ -39,6 +40,29 @@ export function markText(m: Mark): string {
   if (m.before != null && m.after != null) return `${label}: ${t('mark.tokens', { before: tokens(m.before), after: tokens(m.after) })}`
   if (m.freed) return `${label}: ${t('mark.freed', { freed: tokens(m.freed) })}`
   return label
+}
+
+const HEADING = /^ {0,3}#{1,6}[ \t]+(.*)$/
+
+/**
+ * An objective in a line, for where only one fits. One written as a document,
+ * as /guided-goal has the agent write it, gives the text of its "Objective"
+ * section (or the first section that has any), without the markdown; any other
+ * is the objective itself.
+ */
+export function goalLine(objective: string): string {
+  const lines = objective.trim().split(/\r?\n/)
+  const named = lines.findIndex((l) => /^\W*objective\W*$/i.test(HEADING.exec(l)?.[1] ?? ''))
+  if (named < 0 && !HEADING.test(lines[0])) return objective
+  const plain = (from: number, to: number) => markdownText(lines.slice(from, to).join('\n')).replace(/\s+/g, ' ').trim()
+  for (let i = Math.max(named, 0); i < lines.length; ) {
+    const next = lines.findIndex((l, j) => j > i && HEADING.test(l))
+    const text = plain(i + 1, next < 0 ? lines.length : next)
+    if (text) return text
+    if (next < 0) break
+    i = next
+  }
+  return plain(0, lines.length)
 }
 
 /** A goal's tokens used, of its budget when it has one: "12k" or "12k / 50k". */

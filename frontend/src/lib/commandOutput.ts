@@ -50,6 +50,23 @@ export class CommandOutputs {
     })
   }
 
+  /**
+   * Sends a command that omp makes a prompt of, or refuses: what it said then,
+   * or null when its turn is on the way. Throws when it cannot be sent.
+   */
+  async refusal(params: { message: string }): Promise<string | null> {
+    let take!: (text: string) => void
+    const said = new Promise<string>((resolve) => (take = resolve))
+    this.queue.push(take)
+    try {
+      const r = (await this.call(this.id, 'prompt', params)) as { agentInvoked?: boolean } | null
+      if (r?.agentInvoked === false) return await said
+      return null
+    } finally {
+      this.release(take)
+    }
+  }
+
   /** Stops waiting for a command's output: it took too long to end. */
   release(take: (text: string) => unknown) {
     const i = this.queue.indexOf(take)

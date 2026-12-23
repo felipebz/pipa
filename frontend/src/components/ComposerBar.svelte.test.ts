@@ -106,6 +106,48 @@ describe('the Mode chip', () => {
     expect(setPlanMode).not.toHaveBeenCalled()
   })
 
+  test('the objective by questions: beside "Set…" only where omp offers it, with the same blocks; its form takes an idea or nothing, and stays when omp refuses', async () => {
+    const { tab } = show({})
+    const guideGoal = vi.spyOn(tab, 'guideGoal').mockResolvedValue(false)
+    tab.handle({ type: 'available_commands_update', commands: [{ name: 'goal' }, { name: 'guided-goal' }] })
+    flushSync()
+    openMenu()
+    expect(actions('goal')).toEqual([['modes.goalSet', false], ['modes.goalGuided', false]])
+    action('goal', 'modes.goalGuided').click()
+    flushSync()
+    const setter = () => document.querySelector<HTMLElement>('.setter')
+    expect(setter()?.getAttribute('aria-label')).toBe('goal.guided')
+    expect(setter()?.querySelector('input')).toBeNull()
+    const start = () => setter()!.querySelector<HTMLButtonElement>('.primary')!
+    const settle = async () => {
+      for (let i = 0; i < 3; i++) await tick()
+      flushSync()
+    }
+    expect(start().disabled).toBe(false)
+    const area = setter()!.querySelector('textarea')!
+    area.value = 'Fix it:\n- a'
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+    start().click()
+    await settle()
+    expect(guideGoal).toHaveBeenLastCalledWith('Fix it:\n- a')
+    expect(setter()?.querySelector('textarea')?.value).toBe('Fix it:\n- a')
+    guideGoal.mockResolvedValue(true)
+    start().click()
+    await settle()
+    expect(setter()).toBeNull()
+
+    // In plan mode both wait, and with a goal neither is there.
+    tab.state = { planModeEnabled: true }
+    flushSync()
+    openMenu()
+    expect(actions('goal')).toEqual([['modes.goalSet', true], ['modes.goalGuided', true]])
+    tab.state = {}
+    tab.goal = { enabled: true, mode: 'active', goal: GOAL } as any
+    flushSync()
+    expect(actions('goal')).toEqual([['goal.pause', false], ['goal.drop', false]])
+  })
+
   test('Plan waits during a reply, saying why', () => {
     const { tab } = show({})
     tab.busy = true
