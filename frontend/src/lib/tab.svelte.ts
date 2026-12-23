@@ -394,6 +394,7 @@ export class TabState {
       id,
       call,
       toast: (level, text) => this.toast(level, text),
+      note: (text) => addNote(this.transcript, 'info', text),
       profile: () => this.profile,
       locked: () => this.working || this.shellRunning || this.blocked,
       endJobs: () => this.jobs.endAll(),
@@ -1231,6 +1232,8 @@ export class TabState {
   async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []): Promise<boolean> {
     const slash = text.trimStart().startsWith('/') ? { text: text.trim(), key: null as string | null } : null
     if (slash) this.slashSent.push(slash)
+    // The mode the agent's tools are approved in may have changed outside pipa: read beside the send, never ahead of it.
+    void this.approval.load()
     try {
       if (mode === 'prompt' && this.busy) mode = 'steer'
       if (mode === 'prompt') {

@@ -292,10 +292,13 @@ func (s *OmpService) RestartTab(id string) error {
 // its profile's.
 type ApprovalInfo struct {
 	// Profile is tools.approvalMode in the tab's profile, under its project's
-	// config; "" when omp could not say (an omp without the setting).
+	// config; "" when omp could not say, which Error then explains.
 	Profile string `json:"profile"`
 	// Own is the mode the tab runs with over Profile, "" for none.
 	Own string `json:"own"`
+	// Error is why Profile could not be read, "" when it was: the mode of a
+	// tab without one of its own is then unknown, not the one read before.
+	Error string `json:"error"`
 }
 
 // ApprovalMode reads a tab's approval mode from omp's config.
@@ -307,12 +310,15 @@ func (s *OmpService) ApprovalMode(id string) (ApprovalInfo, error) {
 	return approvalInfo(tab), nil
 }
 
-// approvalInfo reads tab's mode; an omp that cannot say leaves Profile "".
+// approvalInfo reads tab's mode; an omp that cannot say leaves Profile "",
+// with why in Error.
 func approvalInfo(tab *agent.Tab) ApprovalInfo {
 	info := ApprovalInfo{Own: tab.ApprovalMode()}
-	if mode, err := tab.ProfileApprovalMode(context.Background()); err == nil {
-		info.Profile = mode
+	mode, err := tab.ProfileApprovalMode(context.Background())
+	if err != nil {
+		info.Error = err.Error()
 	}
+	info.Profile = mode
 	return info
 }
 

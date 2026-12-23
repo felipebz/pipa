@@ -1711,3 +1711,100 @@ test('a tab whose jobs run on is marked in the sidebar; closed, they are cancell
     vi.useRealTimers()
   }
 })
+
+describe("the tool approval mode follows omp's config", () => {
+  // Two tabs of the "work" profile and one of the default: the first is on show, the others start when shown.
+  const TABS = {
+    tabs: [
+      { cwd: '/a', profile: 'work', session: '/s/a.jsonl', title: 'Alpha' },
+      { cwd: '/b', profile: 'work', session: '/s/b.jsonl', title: 'Beta' },
+      { cwd: '/c', profile: '', session: '/s/c.jsonl', title: 'Gamma' },
+      { cwd: '/d', profile: 'work', session: '/s/d.jsonl', title: 'Delta' },
+    ],
+    active: 0,
+    dropped: [],
+  }
+  /** the tabs whose mode was read, in order, and the mode omp's config has */
+  let reads: string[] = []
+  let mode = 'yolo'
+  const show = async (n: number) => {
+    ;(document.querySelectorAll('.side .item')[n] as HTMLElement).click()
+    await settle()
+  }
+  const modeChip = () => document.querySelector('.head .wrap > .chip')?.textContent?.trim()
+
+  beforeEach(() => {
+    reads = []
+    mode = 'yolo'
+    go.overrides.RestoreTabs = async () => TABS
+    go.overrides.StartupFolders = async () => []
+    go.overrides.ApprovalMode = async (id: string) => (reads.push(id), { profile: mode, own: '', error: '' })
+  })
+
+  test('a write in Settings > omp makes each started tab of the profile read it again, and say the change', async () => {
+    go.overrides.OmpConfig = async (_tab: string, _profile: string, scope: string) => ({
+      scope,
+      entries: [{ id: 'tools.approvalMode', type: 'enum', description: '', value: mode, hasValue: true, redacted: false, options: ['always-ask', 'yolo'], set: false, layer: null }],
+    })
+    go.overrides.SetOmpConfig = async (_profile: string, _key: string, value: string) => void (mode = value)
+    app = mount(App, { target: document.body })
+    await settle()
+    await show(1)
+    await show(2)
+    await show(0)
+    expect(modeChip()).toBe('approval.mode.yolo')
+
+    reads = []
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+    await settle()
+    ;([...document.querySelectorAll('.sections .section')].find((b) => b.textContent?.trim() === 'settings.omp') as HTMLElement).click()
+    await settle()
+    const select = document.getElementById('omp-tools.approvalMode') as HTMLSelectElement
+    select.value = 'always-ask'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+    // Alpha and Beta: not Gamma, of another profile, nor Delta, which has no omp yet.
+    expect([...reads].sort()).toEqual(['tab-1', 'tab-2'])
+    expect(modeChip()).toBe('approval.mode.always-ask')
+    expect(document.querySelector('.center')?.textContent).toContain('approval.changedConfig {"from":"approval.mode.yolo","to":"approval.mode.always-ask"}')
+    // The settings are the app's, not the test's: closed for the next one.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', ctrlKey: true }))
+    await settle()
+  })
+
+  test('changed out of pipa, the tab on show reads it when the window is back, and each tab as it shows', async () => {
+    let focused = false
+    go.overrides.WindowFocused = async () => focused
+    app = mount(App, { target: document.body })
+    await settle()
+    await show(1)
+    await show(0)
+    reads = []
+    mode = 'write'
+    focused = true
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+    expect(reads).toEqual(['tab-1'])
+    expect(modeChip()).toBe('approval.mode.write')
+    await show(1)
+    expect(reads).toEqual(['tab-1', 'tab-2'])
+    expect(modeChip()).toBe('approval.mode.write')
+    expect(document.querySelector('.center')?.textContent).toContain('approval.changedConfig')
+  })
+
+  test('a mode that cannot be read is said in the chip, not the one read before', async () => {
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(modeChip()).toBe('approval.mode.yolo')
+    go.overrides.ApprovalMode = async () => ({ profile: '', own: '', error: 'omp config get: Settings config is invalid' })
+    go.prompts.length = 0
+    const ta = document.querySelector('textarea[data-composer]') as HTMLTextAreaElement
+    ta.value = 'go on'
+    ta.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await settle()
+    // Sending the message read it again.
+    expect(go.prompts.map((p) => p.message)).toEqual(['go on'])
+    expect(modeChip()).toBe('approval.unknown')
+  })
+})

@@ -16,7 +16,7 @@ import { effectiveMode, type Approval, type ApprovalMode } from '../lib/approval
 
 /** The tab as the menu reads it: a field it starts reading fails the check here. Its getters are plain fields the tests set. */
 type MenuTab = { -readonly [K in 'profile' | 'working' | 'shellRunning' | 'blocked']: TabState[K] } & {
-  approval: Pick<ApprovalModeState, 'info' | 'mode' | 'setTab' | 'setProfile' | 'forget'>
+  approval: Pick<ApprovalModeState, 'info' | 'mode' | 'error' | 'load' | 'setTab' | 'setProfile' | 'forget'>
   jobs: { running: number } & Pick<JobsState, 'check'>
 }
 
@@ -29,6 +29,8 @@ function fakeTab(info: Approval, working = false, profile = '') {
     blocked: false,
     approval: {
       info,
+      error: '',
+      load: vi.fn(async () => {}),
       get mode() {
         return effectiveMode(this.info)
       },
@@ -89,6 +91,26 @@ describe('approval chip', () => {
     flushSync()
     expect(ui.chip()!.textContent).toContain('approval.mode.always-ask')
     expect(ui.chip()!.textContent).toContain('approval.own')
+  })
+
+  test('a mode that could not be read is said, never the one read before; a tab with its own mode still shows it', () => {
+    const tab = fakeTab({ profile: 'yolo', own: null })
+    const ui = show(tab)
+    tab.approval.info = { profile: null, own: null }
+    tab.approval.error = 'omp config get: Settings config is invalid'
+    flushSync()
+    expect(ui.chip()!.textContent).toContain('approval.unknown')
+    expect(ui.chip()!.textContent).not.toContain('approval.mode.yolo')
+    expect(ui.chip()!.classList.contains('unknown')).toBe(true)
+    ui.click(ui.chip())
+    expect(document.querySelector('.menu [role="alert"]')!.textContent).toContain('Settings config is invalid')
+    ui.click(ui.button('approval.retry'))
+    expect(tab.approval.load).toHaveBeenCalled()
+    // Its own mode is what the tab runs with, whatever the config says.
+    tab.approval.info = { profile: null, own: 'write' }
+    flushSync()
+    expect(ui.chip()!.textContent).toContain('approval.mode.write')
+    expect(ui.chip()!.classList.contains('unknown')).toBe(false)
   })
 })
 

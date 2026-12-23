@@ -2,6 +2,7 @@
   // omp's own settings, as omp lists them: no key, type or choice is known here.
   // Each key's control comes from its type; writing is `omp config set` (omp
   // refuses with its own words, shown at the key) and the list is read again.
+  // A running omp follows what is written: the tabs are told (onConfigWritten).
   import { onMount } from 'svelte'
   import { svc, errorText } from '../../lib/bridge'
   import { t, tn } from '../../lib/i18n.svelte'
@@ -9,7 +10,7 @@
   import type { ConfigEntry } from '../../../bindings/github.com/felipebz/pipa/internal/agent'
   import type { SectionProps } from './sections'
 
-  let { profile, tabId = '', onSection }: SectionProps = $props()
+  let { profile, tabId = '', onSection, onConfigWritten }: SectionProps = $props()
 
   type Scope = 'user' | 'project'
   let scope = $state<Scope>('user')
@@ -67,6 +68,7 @@
     problems = clear(problems, e.id)
     try {
       await svc.SetOmpConfig(profile, e.id, arg)
+      onConfigWritten?.()
       drafts = clear(drafts, e.id)
       editing = { ...editing, [e.id]: false }
       await load()
@@ -84,6 +86,7 @@
     problems = clear(problems, e.id)
     try {
       await svc.ResetOmpConfig(profile, e.id)
+      onConfigWritten?.()
       drafts = clear(drafts, e.id)
       await load()
     } catch (err) {

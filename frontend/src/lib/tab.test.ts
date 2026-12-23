@@ -1425,17 +1425,101 @@ describe('tool approval', () => {
     expect(await tab.approval.setProfile('write')).toBe(true)
     expect(tab.approval.info.profile).toBe('write')
     expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['info', 'approval.profileSavedNone']])
-    vi.mocked(svc.SetProfileApprovalMode).mockResolvedValueOnce({ profile: 'always-ask', own: '' })
+    vi.mocked(svc.SetProfileApprovalMode).mockResolvedValueOnce({ profile: 'always-ask', own: '', error: '' })
     await tab.approval.setProfile('write')
     expect(tab.approval.info.profile).toBe('always-ask')
     expect(tab.toasts.at(-1)).toMatchObject({ level: 'warning', text: 'approval.projectOverrides' })
   })
 
-  test('an omp that cannot say hides the mode', async () => {
+  test('an omp that has not said hides the mode', async () => {
     const tab = new TabState('tab-1', '/work/proj', {})
-    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: '', own: '' })
+    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: '', own: '', error: '' })
     await tab.approval.load()
     expect(tab.approval.mode).toBeNull()
+    expect(tab.approval.error).toBe('')
+  })
+
+  const info = (m: { role: string }) => m.role === 'info'
+
+  test('a mode the config changed under an open tab is said in the conversation; a tab with its own mode keeps it', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    await tab.approval.load()
+    expect(tab.transcript.messages).toEqual([])
+    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: 'always-ask', own: '', error: '' }).mockResolvedValueOnce({ profile: 'always-ask', own: '', error: '' })
+    await tab.approval.load()
+    expect(tab.approval.mode).toBe('always-ask')
+    expect(tab.transcript.messages.map((m) => [m.role, m.content])).toEqual([['info', 'approval.changedConfig']])
+    // Read again with nothing new: nothing more to say.
+    await tab.approval.load()
+    expect(tab.transcript.messages).toHaveLength(1)
+    // Making it the profile's default from this tab changes its mode too.
+    await tab.approval.setProfile('write')
+    expect(tab.transcript.messages.map((m) => m.content)).toEqual(['approval.changedConfig', 'approval.changedConfig'])
+
+    const own = new TabState('tab-2', '/work/proj', {})
+    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: 'yolo', own: 'write', error: '' }).mockResolvedValueOnce({ profile: 'always-ask', own: 'write', error: '' })
+    await own.approval.load()
+    await own.approval.load()
+    expect(own.approval.info).toEqual({ profile: 'always-ask', own: 'write' })
+    expect(own.approval.mode).toBe('write')
+    expect(own.transcript.messages).toEqual([])
+  })
+
+  test("going back to the profile's mode says only that, unless the profile's changed meanwhile", async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = (command) => (command === 'get_messages' ? [] : undefined)
+    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: 'yolo', own: 'write', error: '' })
+    await tab.approval.load()
+    await tab.approval.setTab('')
+    tab.onRestarting(1, 3, '')
+    await tab.onRestarted({}, false)
+    await vi.waitFor(() => expect(tab.approval.mode).toBe('yolo'))
+    expect(tab.transcript.messages.filter(info).map((m) => m.content)).toEqual(['approval.backToProfile'])
+  })
+
+  test('a read that fails leaves the mode unknown, not the one read before; a tab with its own mode still runs with it', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    await tab.approval.load()
+    expect(tab.approval.mode).toBe('yolo')
+    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: '', own: '', error: 'omp config get: Settings config is invalid' })
+    await tab.approval.load()
+    expect([tab.approval.mode, tab.approval.error]).toEqual([null, 'omp config get: Settings config is invalid'])
+    // The Go side not answering is the same.
+    vi.mocked(svc.ApprovalMode).mockRejectedValueOnce(new Error('timed out'))
+    await tab.approval.load()
+    expect([tab.approval.mode, tab.approval.error]).toEqual([null, 'timed out'])
+    // Readable again as it was: nothing changed, nothing to say.
+    await tab.approval.load()
+    expect([tab.approval.mode, tab.approval.error]).toEqual(['yolo', ''])
+    expect(tab.transcript.messages).toEqual([])
+    // Readable again as another mode: it changed while it could not be read.
+    vi.mocked(svc.ApprovalMode).mockRejectedValueOnce(new Error('timed out')).mockResolvedValueOnce({ profile: 'write', own: '', error: '' })
+    await tab.approval.load()
+    await tab.approval.load()
+    expect(tab.transcript.messages.map((m) => m.content)).toEqual(['approval.changedConfig'])
+
+    const own = new TabState('tab-2', '/work/proj', {})
+    vi.mocked(svc.ApprovalMode).mockResolvedValueOnce({ profile: '', own: 'write', error: 'boom' }).mockRejectedValueOnce(new Error('timed out'))
+    await own.approval.load()
+    expect([own.approval.mode, own.approval.error]).toEqual(['write', 'boom'])
+    await own.approval.load()
+    expect([own.approval.mode, own.approval.error]).toEqual(['write', 'timed out'])
+  })
+
+  test('sending a message reads the mode again without waiting for it; a read that answers after a later one is dropped', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    replayer.next = () => undefined
+    const slow = Promise.withResolvers<{ profile: string; own: string; error: string }>()
+    vi.mocked(svc.ApprovalMode).mockReturnValueOnce(slow.promise as ReturnType<typeof svc.ApprovalMode>).mockResolvedValueOnce({ profile: 'write', own: '', error: '' })
+    expect(await tab.send('hello')).toBe(true)
+    expect(svc.ApprovalMode).toHaveBeenCalledTimes(1)
+    expect(tab.approval.mode).toBeNull()
+    await tab.approval.load()
+    expect(tab.approval.mode).toBe('write')
+    slow.resolve({ profile: 'yolo', own: '', error: '' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(tab.approval.mode).toBe('write')
+    expect(tab.transcript.messages.filter(info)).toEqual([])
   })
 })
 

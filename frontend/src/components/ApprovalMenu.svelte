@@ -60,24 +60,38 @@
 
 <svelte:window onpointerdown={outside} />
 
-{#if mode}
+<!-- Hidden until the mode is read; one that could not be read says so, never the mode read before. -->
+{#if mode || tab.approval.error}
   <div class="wrap" bind:this={root}>
     <button
       class="chip"
       class:on={open}
       class:yolo={mode === 'yolo'}
+      class:unknown={!mode}
       aria-haspopup="true"
       aria-expanded={open}
-      title={mode === 'yolo' ? t('approval.yoloHint') : tab.approval.info.own ? t('approval.ownHint', { mode: t(`approval.mode.${mode}`) }) : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
+      title={!mode
+        ? t('approval.unknownHint')
+        : mode === 'yolo'
+          ? t('approval.yoloHint')
+          : tab.approval.info.own
+            ? t('approval.ownHint', { mode: t(`approval.mode.${mode}`) })
+            : t('approval.hint', { mode: t(`approval.mode.${mode}`) })}
       onclick={toggle}
     >
-      <Icon name={mode === 'yolo' ? 'alert' : 'shield'} size={13} />
-      {t(`approval.mode.${mode}`)}
+      <Icon name={!mode || mode === 'yolo' ? 'alert' : 'shield'} size={13} />
+      {mode ? t(`approval.mode.${mode}`) : t('approval.unknown')}
       {#if tab.approval.info.own}<span class="own">{t('approval.own')}</span>{/if}
     </button>
     {#if open}
       <div class="menu" role="dialog" aria-label={t('approval.title')} tabindex="-1" use:layer={{ close: () => (open = false) }} use:focusOnMount>
         <div class="label faint">{t('approval.title')}</div>
+        {#if tab.approval.error}
+          <div class="problem" role="alert">
+            <div class="why selectable">{t('approval.unreadable', { error: tab.approval.error })}</div>
+            <button class="btn" onclick={() => void tab.approval.load()}>{t('approval.retry')}</button>
+          </div>
+        {/if}
         {#each APPROVAL_MODES as m (m)}
           <!-- Only the chosen mode explains itself; the others on hover. -->
           <button
@@ -140,7 +154,8 @@
     align-items: center;
     gap: 5px;
   }
-  .chip.yolo {
+  .chip.yolo,
+  .chip.unknown {
     color: var(--warn);
     border-color: color-mix(in srgb, var(--warn) 55%, transparent);
     background: color-mix(in srgb, var(--warn) 12%, transparent);
@@ -151,6 +166,22 @@
     border-radius: var(--radius);
     background: var(--hover-bg);
     color: var(--text);
+  }
+  /* omp's own words on why the mode could not be read, which may be many lines. */
+  .problem {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0 14px 8px;
+    font-size: var(--fs-sm);
+  }
+  .why {
+    max-height: 7em;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--err);
   }
   .menu:focus {
     outline: none;

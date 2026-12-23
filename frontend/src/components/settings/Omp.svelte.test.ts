@@ -55,7 +55,7 @@ async function settle() {
   }
   flushSync()
 }
-async function show(props: { tabId?: string; profile?: string } = {}) {
+async function show(props: { tabId?: string; profile?: string; onConfigWritten?: () => void } = {}) {
   app = mount(Omp, { target: document.body, props: { info: {}, profile: 'work', tabId: 'tab-1', ...props } })
   await settle()
   // The groups start folded; a search opens them.
@@ -233,6 +233,25 @@ test('a key the layer sets can go back to the default; one it does not set has n
   await settle()
   expect(go.svc.ResetOmpConfig).toHaveBeenCalledWith('work', 'ui.mode')
   expect(go.svc.OmpConfig).toHaveBeenCalledTimes(2)
+})
+
+test('a write and a reset tell the tabs, whose omp follows the config; a write omp refuses does not', async () => {
+  const written = vi.fn()
+  await show({ onConfigWritten: written })
+  const choose = async (value: string) => {
+    field('ui.mode').value = value
+    field('ui.mode').dispatchEvent(new Event('change', { bubbles: true }))
+    await settle()
+  }
+  go.state.refuse = 'Invalid value'
+  await choose('b')
+  expect(written).not.toHaveBeenCalled()
+  go.state.refuse = ''
+  await choose('c')
+  expect(written).toHaveBeenCalledTimes(1)
+  ;[...field('ui.mode').closest('.row')!.querySelectorAll('button')].find((b) => b.textContent === 'omp.reset')!.click()
+  await settle()
+  expect(written).toHaveBeenCalledTimes(2)
 })
 
 test('the project scope is read from the tab\'s folder and cannot be edited; without a tab it cannot be chosen', async () => {

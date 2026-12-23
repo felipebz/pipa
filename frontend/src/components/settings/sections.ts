@@ -21,6 +21,8 @@ export interface SectionProps {
   onUsage?: (provider: { id: string; name: string }) => void
   /** the omp executable changed: the app checks it again */
   onOmpChanged?: () => void
+  /** omp's config of the profile was written: its tabs read again what they show of it */
+  onConfigWritten?: () => void
   /** goes to another section of the dialog */
   onSection?: (id: string) => void
 }

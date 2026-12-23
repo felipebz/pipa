@@ -287,14 +287,21 @@
   async function refreshFocus() {
     const was = focused
     focused = await svc.WindowFocused()
-    // Back from an editor or a terminal: the files may have changed there.
-    if (focused && !was) active?.changes.refresh()
+    // Back from an editor or a terminal: the files may have changed there, and omp's config with them.
+    if (focused && !was) lookAgain()
   }
 
-  // The tab on show reads its changes when it shows.
+  /** What the tab on show reads again when it may have changed out of pipa: its changes, and its tool approval mode. */
+  function lookAgain(wait?: number) {
+    if (!active) return
+    active.changes.refresh(wait)
+    if (!active.dormant) void active.approval.load()
+  }
+
+  // The tab on show reads them when it shows.
   $effect(() => {
     workspace.activeId
-    untrack(() => active?.changes.refresh(0))
+    untrack(() => lookAgain(0))
   })
 
   async function attend(tab: TabState, e: AttentionEvent) {
@@ -536,7 +543,7 @@
         multiProfile={lists.multiProfile}
         {sidebarButton}
         onOpenTree={() => (treeOpen = true)}
-        onProfileChanged={() => workspace.tabs.filter((x) => x !== active && x.profile === active.profile).forEach((x) => x.approval.load())}
+        onProfileChanged={() => workspace.readApproval(active.profile, active)}
       />
       <div class="body">
         <div class="center">
@@ -662,6 +669,7 @@
         tabId={active && !active.dormant ? active.id : ''}
         onUsage={active && !active.dormant && active.usage.available() ? showUsage : undefined}
         onOmpChanged={() => void retryOmp()}
+        onConfigWritten={() => workspace.readApproval(active?.profile ?? '')}
         onClose={closeSettings}
       />
     {/if}

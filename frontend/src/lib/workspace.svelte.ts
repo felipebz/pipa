@@ -80,6 +80,15 @@ export class Workspace {
     return this.tabs.find((t) => t.id === id)
   }
 
+  /**
+   * The tool approval mode of a profile may have changed (its config was
+   * written): each started tab of it reads its own again, but for one that
+   * already did.
+   */
+  readApproval(profile: string, but?: TabState) {
+    for (const t of this.tabs) if (t.profile === profile && t !== but && !t.dormant) void t.approval.load()
+  }
+
   /** A tab's frames; held for a tab still opening. */
   route(id: string, frames: any[]) {
     const tab = this.find(id)
