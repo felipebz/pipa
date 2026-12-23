@@ -29,9 +29,20 @@ const go = vi.hoisted(() => {
       calls.push(['SetHideThinking', [profile, on]])
       hidden[profile] = on
     },
+    // omp's thinkingTitles, by profile; the "old" profile stands for an omp without it.
+    ThinkingTitles: async (profile: string) => {
+      if (profile === 'old') throw 'Error: Unknown setting: thinkingTitles'
+      return titles[profile] ?? false
+    },
+    SetThinkingTitles: async (profile: string, on: boolean) => {
+      calls.push(['SetThinkingTitles', [profile, on]])
+      if (profile === 'locked') throw 'Error: config.yml: permission denied'
+      titles[profile] = on
+    },
   }
   const thinkingReads: string[] = []
   const hidden: Record<string, boolean> = {}
+  const titles: Record<string, boolean> = {}
   return { calls, svc, thinkingReads, reset: () => (prefs = initial()) }
 })
 vi.mock('../lib/bridge', () => ({ svc: go.svc, errorText: String }))
@@ -145,6 +156,33 @@ test('hiding the reasoning reads and writes omp’s hideThinkingBlock in the pro
   // The tabs of that profile follow at once.
   expect(thinkingHidden('work')).toBe(true)
   expect(thinkingHidden('')).toBe(false)
+})
+
+test('short titles of the reasoning are omp’s thinkingTitles, in the profile of the tab on show', async () => {
+  const open = async (profile: string) => {
+    unmount(cmp!)
+    cmp = mount(Settings, { target: document.body, props: { info: INFO, profile, onClose: () => {} } })
+    await settle()
+    return box('set-thinking-titles')
+  }
+  const error = () => box('set-thinking-titles').closest('.row')!.querySelector('.error')?.textContent
+  toggle(await open('work'))
+  await settle()
+  expect(go.calls).toEqual([['SetThinkingTitles', ['work', true]]])
+  expect(error()).toBeUndefined()
+  expect((await open('work')).checked).toBe(true)
+  expect((await open('')).checked).toBe(false)
+
+  // omp refuses to write it: its words, and the box as it was.
+  toggle(await open('locked'))
+  await settle()
+  expect(error()).toBe('Error: config.yml: permission denied')
+  expect(box('set-thinking-titles').checked).toBe(false)
+  expect(box('set-hide-thinking').closest('.row')!.querySelector('.error')).toBeNull()
+
+  // An omp without the setting says so, and there is nothing to switch.
+  expect((await open('old')).disabled).toBe(true)
+  expect(error()).toBe('Error: Unknown setting: thinkingTitles')
 })
 
 test('the language changes the interface at once', async () => {

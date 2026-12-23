@@ -389,6 +389,8 @@ const en = {
   'settings.codeSizeHint': 'Code, diffs and tool output, on top of the interface size',
   'settings.hideThinking': 'Hide reasoning in replies',
   'settings.hideThinkingHint': 'omp\'s hideThinkingBlock, as Ctrl+T in its TUI: in every tab of this profile. omp still keeps the reasoning.',
+  'settings.thinkingTitles': 'Show short titles instead of the reasoning summary',
+  'settings.thinkingTitlesHint': 'omp\'s thinkingTitles: the model says what it is working on in short titles, and the summary of its reasoning no longer comes. Only for Claude models, 4 and later, on the Anthropic API; others keep the summary. In every tab of this profile, from its next reply on. In beta: Anthropic rejects HIPAA-enabled organizations.',
   'settings.editor': 'Editor',
   'settings.editorHint': 'Where files open from the conversation, at their line. Ctrl+click shows the file in its folder instead.',
   'settings.editorAutoFound': 'Automatic ({name})',

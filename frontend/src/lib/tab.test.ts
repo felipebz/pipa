@@ -765,6 +765,25 @@ test('reopen loads the saved transcript', async () => {
   expect(Object.values(tab.transcript.tools).map((r) => `${r.name}:${r.status}`)).toEqual(['write:done', 'edit:done'])
 })
 
+// Recorded with omp's thinkingTitles on and Claude, on Anthropic's own endpoint
+// (omp 19.8.10 loses the titles field on any other), answered by a fake.
+test("omp's thinking titles arrive in parts, marked as titles all along, live and reopened", async () => {
+  type Thinking = { type: string; thinking?: string; titles?: boolean }
+  const thinking = (tab: TabState) => tab.transcript.messages.flatMap((m) => (m.role === 'assistant' ? (m.content as Thinking[]) : [])).filter((b) => b?.type === 'thinking')
+  const parts: string[] = []
+  for (const name of ['thinking-titles', 'reopen-thinking-titles']) {
+    const tab = await play(name, (t) => {
+      for (const b of thinking(t)) {
+        if (!b.thinking) continue
+        expect(b.titles, `${name}: ${b.thinking}`).toBe(true)
+        if (name === 'thinking-titles' && parts.at(-1) !== b.thinking) parts.push(b.thinking)
+      }
+    })
+    expect(thinking(tab), name).toMatchObject([{ thinking: 'Reading the parser\nComparing the two branches\nPlanning the change\n', titles: true }])
+  }
+  expect(parts).toContain('Reading the parser\nComparing the ')
+})
+
 test("a prompt's magic keywords are the ones omp sent a notice for ahead of it, live and reopened", async () => {
   // jevify is off in the recording's config; the last prompt's word is a file name.
   for (const name of ['magic-keywords', 'reopen-magic-keywords']) {

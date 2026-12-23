@@ -76,7 +76,9 @@
   }
 
   // Thinking starts folded; a click opens or folds it for good. Folded while
-  // it streams, its summary follows the last line of it.
+  // it streams, its summary follows the last line of it. With omp's
+  // thinkingTitles a block has short titles of the work, one per line, which
+  // its titles field says: the last one stays in the summary once it ended.
   const profileOf = getContext<(() => string) | undefined>(thinkingProfile)
   const hideThinking = $derived(thinkingHidden(profileOf?.() ?? ''))
   function toggledThinking(): Map<string, boolean> {
@@ -104,6 +106,8 @@
     const lines = text.trimEnd().split('\n')
     return (lines.at(-1) ?? '').trim()
   }
+  /** the titles of a thinking that came as titles */
+  const linesOf = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
   // A long command output starts folded; "show all" holds for the conversation.
   let outputShown = $state(untrack(() => outputsShown.get(transcript)?.has(msg.key) ?? false))
@@ -218,14 +222,24 @@
   <div class="assistant">
     {#each blocks as b, i (i)}
       {#if b?.type === 'thinking' && b.thinking && hideThinking}
-        {#if liveBlock(i)}<div class="thinking hidden-think">{t('message.thinkingLive')}</div>{/if}
+        {#if liveBlock(i)}
+          <div class="thinking hidden-think">
+            {#if b.titles === true && lastLine(b.thinking)}<span class="line">{lastLine(b.thinking)}</span>{:else}{t('message.thinkingLive')}{/if}
+          </div>
+        {/if}
       {:else if b?.type === 'thinking' && b.thinking}
         <details class="thinking" open={thinkingOpen[i] ?? false}>
           <summary onclick={(e) => toggleThinking(e, i)}>
             <span class="what">{liveBlock(i) ? t('message.thinkingLive') : t('message.thinking')}</span>
-            {#if liveBlock(i) && !thinkingOpen[i]}<span class="line">{lastLine(b.thinking)}</span>{/if}
+            {#if (liveBlock(i) || b.titles === true) && !thinkingOpen[i]}<span class="line">{lastLine(b.thinking)}</span>{/if}
           </summary>
-          <div class="think-body selectable">{b.thinking}</div>
+          {#if b.titles === true}
+            <ul class="think-body titles selectable">
+              {#each linesOf(b.thinking) as title, n (n)}<li>{title}</li>{/each}
+            </ul>
+          {:else}
+            <div class="think-body selectable">{b.thinking}</div>
+          {/if}
         </details>
       {:else if b?.type === 'text' && b.text}
         <Markdown text={b.text} />
@@ -562,6 +576,13 @@
     font: var(--fs-xs) var(--mono);
     color: var(--text-faint);
   }
+  .hidden-think {
+    display: flex;
+    min-width: 0;
+  }
+  .hidden-think .line {
+    margin-left: 0;
+  }
   .thinking summary {
     display: flex;
     min-width: 0;
@@ -579,7 +600,7 @@
   .what {
     flex: none;
   }
-  /* The last line of a thinking on its way, on the summary's one line. */
+  /* The last line of a thinking on its way, or its last title, on one line. */
   .line {
     flex: 1;
     min-width: 0;
@@ -599,6 +620,10 @@
     border-left: 1px solid var(--border);
     padding: 2px 0 2px 10px;
     margin-top: 4px;
+  }
+  .titles {
+    margin-bottom: 0;
+    list-style: none;
   }
   .meta {
     display: flex;

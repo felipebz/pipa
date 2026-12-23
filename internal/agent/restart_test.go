@@ -278,7 +278,7 @@ func (f *fakeLogins) answer(send func(string), id, value string, cancelled bool)
 }
 
 // fakeConfig answers omp config get and set for tools.approvalMode, and for
-// update.auto and hideThinkingBlock (fakeBoolSetting); and config list --json,
+// update.auto, hideThinkingBlock and thinkingTitles (fakeBoolSetting); and config list --json,
 // with jevify off and, in the "work" profile, every magic keyword off. The
 // mode in PIPA_FAKE_PROJECT_MODE stands for a project config over the
 // profile's; PIPA_FAKE_OLD_OMP fails as an omp without the settings would.
@@ -323,7 +323,7 @@ func fakeConfig(dir string, args []string) int {
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && key == "modelRoles" {
 		return fakeModelRoles(dir, profile, args)
 	}
-	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == "hideThinkingBlock") {
+	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == hideThinkingKey || key == thinkingTitlesKey) {
 		return fakeBoolSetting(dir, profile, key, args)
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") != "" || key != "tools.approvalMode" {

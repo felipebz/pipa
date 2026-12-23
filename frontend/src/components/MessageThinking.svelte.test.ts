@@ -29,9 +29,12 @@ afterEach(() => {
 
 const transcript = newTranscript()
 
-/** A reply on its way that is thinking, in profile; think() adds to the thinking as deltas do. */
-function reply(key: string, profile = '') {
-  const msg = $state<Msg>({ key, role: 'assistant', streaming: true, content: [{ type: 'thinking', thinking: 'Reading the parser.' }] })
+/**
+ * A reply on its way that is thinking, in profile; think() adds to the
+ * thinking as deltas do. With titles, it thinks in omp's short titles.
+ */
+function reply(key: string, profile = '', { titles, thinking = 'Reading the parser.' }: { titles?: boolean; thinking?: string } = {}) {
+  const msg = $state<Msg>({ key, role: 'assistant', streaming: true, content: [{ type: 'thinking', thinking, ...(titles && { titles }) }] })
   app = mount(Message, { target: document.body, props: { msg, transcript }, context: new Map([[thinkingProfile, () => profile]]) })
   flushSync()
   return {
@@ -97,6 +100,51 @@ describe('a thinking block', () => {
   })
 })
 
+const line = () => summary().querySelector('.line')?.textContent
+const titles = () => [...details()!.querySelectorAll('.think-body li')].map((li) => li.textContent)
+/** How many times text is on show; a folded block shows its summary only. */
+const shown = (text: string) => {
+  const from = [...document.querySelectorAll('.hidden-think, details.thinking > summary, details.thinking[open] > .think-body')]
+  return from.map((e) => e.textContent).join('\n').split(text).length - 1
+}
+
+describe('a thinking block of titles', () => {
+  test('folded, it follows the current title, and keeps the last one once it ended', () => {
+    const r = reply('n1', '', { titles: true, thinking: 'Reading the' })
+    expect(line()).toBe('Reading the')
+    r.think(' parser\n')
+    expect(line()).toBe('Reading the parser')
+    r.think('Comparing the branches\n')
+    expect(line()).toBe('Comparing the branches')
+    expect(shown('Comparing the branches')).toBe(1)
+    r.answer('Done.')
+    r.end()
+    expect(summary().querySelector('.what')?.textContent).toBe('message.thinking')
+    expect(line()).toBe('Comparing the branches')
+  })
+
+  test('open, it lists the titles, each on show once, live and after', () => {
+    const r = reply('n2', '', { titles: true, thinking: 'Reading the parser\n' })
+    click()
+    r.think('Comparing the branches\n')
+    expect(titles()).toEqual(['Reading the parser', 'Comparing the branches'])
+    expect(line()).toBeUndefined()
+    expect(shown('Comparing the branches')).toBe(1)
+    r.end()
+    expect(titles()).toEqual(['Reading the parser', 'Comparing the branches'])
+    expect(shown('Comparing the branches')).toBe(1)
+  })
+
+  test('a summary of short lines is not taken for titles', () => {
+    const r = reply('n3', '', { thinking: 'Reading the parser\nComparing the branches\n' })
+    r.end()
+    expect(line()).toBeUndefined()
+    click()
+    expect(titles()).toEqual([])
+    expect(details()!.querySelector('.think-body')?.textContent).toBe('Reading the parser\nComparing the branches\n')
+  })
+})
+
 describe("with omp's hideThinkingBlock on", () => {
   test('no thinking shows: a line says it thinks while it does, nothing once it ended, and search skips it', async () => {
     const r = reply('t4', 'quiet')
@@ -104,7 +152,7 @@ describe("with omp's hideThinkingBlock on", () => {
     expect(details()).toBeNull()
     expect(document.body.textContent).not.toContain('Reading the parser.')
     const live = document.querySelector('.hidden-think')
-    expect(live?.textContent).toBe('message.thinkingLive')
+    expect(live?.textContent?.trim()).toBe('message.thinkingLive')
     expect(rangesIn(document.body, 'thinkingLive')).toEqual([])
     r.answer('Done.')
     expect(document.querySelector('.hidden-think')).toBeNull()
@@ -114,5 +162,18 @@ describe("with omp's hideThinkingBlock on", () => {
     reply('t5', 'work')
     await settle()
     expect(details()).not.toBeNull()
+  })
+
+  test('titles: the current one in place of the line that it thinks, nothing once it ended', async () => {
+    const r = reply('t6', 'quiet', { titles: true, thinking: 'Reading the parser\n' })
+    await settle()
+    const live = () => document.querySelector('.hidden-think')
+    expect(details()).toBeNull()
+    expect(live()?.textContent?.trim()).toBe('Reading the parser')
+    r.think('Comparing the branches\n')
+    expect(live()?.textContent?.trim()).toBe('Comparing the branches')
+    r.end()
+    expect(live()).toBeNull()
+    expect(document.body.textContent).not.toContain('Comparing the branches')
   })
 })

@@ -377,6 +377,8 @@ const ptBR: Record<Key, string> = {
   'settings.codeSizeHint': 'Código, diffs e saídas de ferramentas, sobre o tamanho da interface',
   'settings.hideThinking': 'Esconder o raciocínio nas respostas',
   'settings.hideThinkingHint': 'O hideThinkingBlock do omp, como o Ctrl+T no TUI: vale para todas as abas deste perfil. O omp continua guardando o raciocínio.',
+  'settings.thinkingTitles': 'Mostrar títulos curtos no lugar do resumo do raciocínio',
+  'settings.thinkingTitlesHint': 'O thinkingTitles do omp: o modelo diz em títulos curtos no que está trabalhando, e o resumo do raciocínio deixa de vir. Só nos modelos Claude, do 4 em diante, pela API da Anthropic; os outros continuam com o resumo. Vale para todas as abas deste perfil a partir da próxima resposta. Em beta: a Anthropic recusa organizações com HIPAA.',
   'settings.editor': 'Editor',
   'settings.editorHint': 'Onde os arquivos da conversa abrem, na linha certa. Ctrl+clique mostra o arquivo na pasta.',
   'settings.editorAutoFound': 'Automático ({name})',
