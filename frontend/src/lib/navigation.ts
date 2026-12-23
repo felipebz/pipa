@@ -3,11 +3,12 @@
  * (one in an `ask` form, which is the model's HTML) would load its page in
  * pipa's own window, in place of the app: an http or https one opens in the
  * browser instead, any other does nothing. A link to a place in the page
- * stays as it is.
+ * stays as it is. The middle button opens as the main one does; a click of
+ * any other button (the right one, for the menu) opens nothing.
  */
 export function guardNavigation(win: Window, open: (url: string) => void) {
   const onClick = (e: MouseEvent) => {
-    if (e.defaultPrevented) return
+    if (e.defaultPrevented || (e.type === 'auxclick' && e.button !== 1)) return
     const a = e.target instanceof Element ? e.target.closest('a[href]') : null
     if (!a) return
     let url: URL
