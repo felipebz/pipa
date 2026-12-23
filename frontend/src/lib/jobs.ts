@@ -17,8 +17,11 @@ export type JobRow =
     }
   | { kind: 'agent'; indent: number; id: string }
 
-/** /jobs, read: its rows and how many run; or its text as it came, without jobs or when it is not the list pipa knows. */
-export type JobsReport = { running: number; rows: JobRow[] } | { text: string }
+/** The jobs /jobs lists, and how many of them run. */
+export type JobsList = { running: number; rows: JobRow[] }
+
+/** /jobs, read: its list; or its text as it came, without jobs or when it is not the list pipa knows. */
+export type JobsReport = JobsList | { text: string }
 
 // What omp draws before a nested row: the lines of the levels above, then its branch.
 const GUIDE = String.raw`(?:[│| ]*[├└|'\`+][─-]+ )?`
@@ -59,6 +62,27 @@ export function parseJobs(text: string): JobsReport {
     last.label = last.label ? `${last.label}\n${label}` : label
   }
   return rows.some((r) => r.kind === 'job') ? { running: Number(m[1]), rows } : raw
+}
+
+/**
+ * The list without the jobs that run the subagents `known` names, which show
+ * on their own. What one of them left running stays, under its name.
+ */
+export function withoutSubagents(list: JobsList, known: (id: string) => boolean): JobsList {
+  const rows: JobRow[] = []
+  let running = list.running
+  // From the end: a row above keeps its place as a name only when something under it stayed.
+  for (const row of list.rows.toReversed()) {
+    const id = row.kind === 'agent' ? row.id : row.agent || row.id
+    if (row.kind === 'job' && !(row.type === 'task' && known(id))) {
+      rows.push(row)
+      continue
+    }
+    if (row.kind === 'job' && row.status === 'running') running--
+    const under = rows.at(-1)
+    if (under && under.indent > row.indent) rows.push({ kind: 'agent', indent: row.indent, id })
+  }
+  return { running, rows: rows.reverse() }
 }
 
 /** The custom message omp gives the agent the results of finished jobs with. */

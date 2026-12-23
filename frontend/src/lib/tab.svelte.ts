@@ -310,6 +310,7 @@ export class TabState {
       closed: () => this.blocked || !!this.dormant,
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
+      agents: () => this.subagents,
     })
     this.dirs = new DirsState({
       outputs: this.outputs,

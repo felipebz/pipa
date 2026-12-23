@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { call, svc, type SavedTab } from './bridge'
-import { finishedJobs, parseJobs, resultOf } from './jobs'
+import { finishedJobs, parseJobs, resultOf, withoutSubagents } from './jobs'
 import { searchText } from './search'
 import { TabState, reloadFreeTabs } from './tab.svelte'
 import { applyEvent, fromHistory, newTranscript, settle, type Transcript } from './transcript'
@@ -57,6 +57,25 @@ describe('/jobs', () => {
     expect(rows[2].indent).toBeGreaterThan(rows[1].indent)
     expect(rows[3].indent).toBe(rows[1].indent)
     expect(rows[4].indent).toBe(0)
+  })
+
+  test('without the subagents, what each left running stays under its name; the tree around it holds', () => {
+    const r = parseJobs(
+      listing(4, '[Map] task (running) — 4s Agent\n│ look\n├─ Old\n│  └─ [Deep] task (running) — 4s\n└─ [sh-2] bash (running) — 4s\n     cmd two\n[Done] task (completed) — 9s\n[Other] task (running) — 4s\n[sh-4] bash (failed) — 4s\n  cmd four'),
+    )
+    if (!('rows' in r)) throw new Error('not read')
+    const left = withoutSubagents(r, (id) => ['Agent', 'Deep', 'Done'].includes(id))
+    expect(left.running).toBe(2)
+    expect(left.rows.map((x) => [x.kind, x.id])).toEqual([
+      ['agent', 'Agent'],
+      ['job', 'sh-2'],
+      ['job', 'Other'],
+      ['job', 'sh-4'],
+    ])
+    expect(withoutSubagents(r, () => false).rows).toHaveLength(7)
+    // The list read is not changed.
+    expect(r).toMatchObject({ running: 4 })
+    expect(r.rows).toHaveLength(7)
   })
 
   test('no jobs, or an output it does not know, stays as omp wrote it', () => {

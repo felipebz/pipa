@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { history } from './__fixtures__/recordings'
-import { subagentRun, subagentsFromHistory } from './subagents'
+import { activity, subagentRun, subagentsFromHistory } from './subagents'
 
 test('background tasks take their final status from the async-result message', () => {
   const list = subagentsFromHistory(history('reopen-subagents'))
@@ -75,4 +75,19 @@ describe('what a subagent runs with', () => {
     expect(subagentRun(undefined, { model: 'p/a', isolated: false }, none)).toMatchObject({ model: 'p/a', thinking: undefined })
     expect(subagentRun(undefined, undefined, none)).toMatchObject({ model: undefined, isolated: false })
   })
+})
+
+test('what a subagent is at: its own words, the call that runs, then the newest it did', () => {
+  // Newest first, as omp keeps them.
+  const recent = { recentTools: [{ tool: 'edit', args: 'b.go' }, { tool: 'read', args: 'a.go' }], recentOutput: ['the last line', 'the first line'] }
+  const running = (progress: Record<string, unknown>) => activity({ status: 'running', progress, description: 'Look around' })
+  expect(running({ ...recent, stage: 'checking the tests', currentToolIntent: 'run them', currentTool: 'bash', currentToolArgs: 'go test' })).toBe('checking the tests')
+  expect(running({ ...recent, currentToolIntent: 'run them', currentTool: 'bash', currentToolArgs: 'go test' })).toBe('run them')
+  expect(running({ ...recent, currentTool: 'bash', currentToolArgs: 'go test' })).toBe('bash go test')
+  expect(running(recent)).toBe('edit b.go')
+  expect(running({ recentTools: [], recentOutput: ['|', '```go', '##', ...recent.recentOutput] })).toBe('the last line')
+  expect(running({})).toBe('Look around')
+  // Ended, what it was about to do says nothing.
+  expect(activity({ status: 'completed', progress: { ...recent, stage: 'checking the tests', lastIntent: 'run them' } })).toBe('edit b.go')
+  expect(activity({ status: 'started', task: 'Do it' })).toBe('Do it')
 })

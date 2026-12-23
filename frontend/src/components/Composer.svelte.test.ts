@@ -236,7 +236,7 @@ test('a pending request: nothing looks busy, the plan folds, the composer keeps 
   expect(document.querySelector('.box.busy')).not.toBeNull()
   expect(document.querySelector('.box .bar')).not.toBeNull()
   expect(document.querySelector('.thumbs')).not.toBeNull()
-  expect(document.querySelector('.subs')?.textContent).toContain('composer.subagentsRunning {"n":1}')
+  expect(document.querySelector('.subs .now')?.textContent).toBe('Scout')
   expect(ta.value).toBe('one\ntwo\nthree\nfour\nfive')
 })
 

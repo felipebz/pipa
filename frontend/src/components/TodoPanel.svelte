@@ -6,12 +6,13 @@
   import { t } from '../lib/i18n.svelte'
   import { closed, current, progress, taskCount, withContent, withStatus, type TodoStatus } from '../lib/todos'
   import { motion } from '../lib/motion.svelte'
+  import FoldBox from './FoldBox.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
   const shown = $derived(!tab.todoHidden && taskCount(tab.todos) > 0)
   const counts = $derived(progress(tab.todos))
-  const now = $derived(current(tab.todos))
+  const task = $derived(current(tab.todos)?.task)
   const done = $derived(closed(tab.todos))
   /** Edits race the agent's own todo calls: only while it is stopped. */
   const editable = $derived(!tab.working && !tab.blocked)
@@ -68,105 +69,48 @@
 </script>
 
 {#if shown}
-  <div class="todos" class:open={!folded}>
-    <button
-      class="bar"
-      aria-expanded={!folded}
-      title={folded ? t('todo.expand') : t('todo.collapse')}
-      onclick={toggle}
-    >
-      <span class="chev" class:open={!folded}>›</span>
-      <span class="label">{t('todo.title')}</span>
-      <span class="count mono">{counts.done}/{counts.total}</span>
-      {#if now}
+  <FoldBox name="todos" label={t('todo.title')} count="{counts.done}/{counts.total}" open={!folded} hint={folded ? t('todo.expand') : t('todo.collapse')} onToggle={toggle}>
+    {#snippet now()}
+      {#if task}
         <span class="mark in_progress" class:loop={tab.phase === 'running' && !motion.reduced} role="img" aria-label={t('todo.status.in_progress')} title={t('todo.status.in_progress')}></span>
-        <span class="now ellipsis">{now.task.content}</span>
+        <span class="now ellipsis">{task.content}</span>
       {:else if done}
         <span class="now faint">{t('todo.allDone')}</span>
       {/if}
-    </button>
-    {#if !folded}
-      <div class="list">
-        {#each tab.todos as phase, pi (pi)}
-          {#if phase.tasks.length}
-            {#if tab.todos.length > 1 || phase.name}<div class="phase">{phase.name}</div>{/if}
-            {#each phase.tasks as task, ti (ti)}
-              <div class="task {task.status}">
-                <span class="mark {task.status}" class:loop={task.status === 'in_progress' && tab.phase === 'running' && !motion.reduced} role="img" aria-label={t(`todo.status.${task.status}`)} title={t(`todo.status.${task.status}`)}></span>
-                {#if editing === `${pi}/${ti}`}
-                  <input class="edit" bind:value={draft} use:focus onkeydown={(e) => keys(e, pi, ti)} onblur={() => saveEdit(pi, ti)} />
+    {/snippet}
+    {#each tab.todos as phase, pi (pi)}
+      {#if phase.tasks.length}
+        {#if tab.todos.length > 1 || phase.name}<div class="phase">{phase.name}</div>{/if}
+        {#each phase.tasks as task, ti (ti)}
+          <div class="task {task.status}">
+            <span class="mark {task.status}" class:loop={task.status === 'in_progress' && tab.phase === 'running' && !motion.reduced} role="img" aria-label={t(`todo.status.${task.status}`)} title={t(`todo.status.${task.status}`)}></span>
+            {#if editing === `${pi}/${ti}`}
+              <input class="edit" bind:value={draft} use:focus onkeydown={(e) => keys(e, pi, ti)} onblur={() => saveEdit(pi, ti)} />
+            {:else}
+              <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+              <span class="text selectable" class:editable ondblclick={() => startEdit(pi, ti, task.content)}>{task.content}</span>
+            {/if}
+            {#if editable && editing !== `${pi}/${ti}`}
+              <span class="acts">
+                {#if task.status === 'completed' || task.status === 'abandoned'}
+                  <button onclick={() => setStatus(pi, ti, 'pending')} title={t('todo.reopen')} aria-label={t('todo.reopen')}>↺</button>
                 {:else}
-                  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-                  <span class="text selectable" class:editable ondblclick={() => startEdit(pi, ti, task.content)}>{task.content}</span>
+                  <button onclick={() => setStatus(pi, ti, 'completed')} title={t('todo.markDone')} aria-label={t('todo.markDone')}>✓</button>
+                  <button onclick={() => setStatus(pi, ti, 'abandoned')} title={t('todo.abandon')} aria-label={t('todo.abandon')}>✕</button>
                 {/if}
-                {#if editable && editing !== `${pi}/${ti}`}
-                  <span class="acts">
-                    {#if task.status === 'completed' || task.status === 'abandoned'}
-                      <button onclick={() => setStatus(pi, ti, 'pending')} title={t('todo.reopen')} aria-label={t('todo.reopen')}>↺</button>
-                    {:else}
-                      <button onclick={() => setStatus(pi, ti, 'completed')} title={t('todo.markDone')} aria-label={t('todo.markDone')}>✓</button>
-                      <button onclick={() => setStatus(pi, ti, 'abandoned')} title={t('todo.abandon')} aria-label={t('todo.abandon')}>✕</button>
-                    {/if}
-                    <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')} aria-label={t('todo.edit')}>✎</button>
-                  </span>
-                {/if}
-              </div>
-            {/each}
-          {/if}
+                <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')} aria-label={t('todo.edit')}>✎</button>
+              </span>
+            {/if}
+          </div>
         {/each}
-      </div>
-    {/if}
-  </div>
+      {/if}
+    {/each}
+  </FoldBox>
 {/if}
 
 <style>
-  .todos {
-    margin-bottom: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-elev);
-    font-size: var(--fs-sm);
-  }
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 10px;
-    text-align: left;
-    color: var(--text-dim);
-  }
-  .bar:hover {
-    color: var(--text);
-  }
-  .chev {
-    display: inline-block;
-    width: 10px;
-    color: var(--text-faint);
-    transition: transform 0.12s;
-  }
-  .chev.open {
-    transform: rotate(90deg);
-  }
-  .label {
-    font-size: var(--fs-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-faint);
-  }
-  .count {
-    color: var(--text);
-  }
   .now {
-    min-width: 0;
-    flex: 1;
     color: var(--text);
-  }
-  .list {
-    max-height: 38vh;
-    overflow-y: auto;
-    padding: 2px 10px 8px 28px;
-    border-top: 1px solid var(--border-soft);
   }
   .phase {
     margin: 8px 0 2px;

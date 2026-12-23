@@ -2,7 +2,7 @@
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { call, errorText } from '../lib/bridge'
-  import { duration, money, tokens } from '../lib/format'
+  import { money, tokens } from '../lib/format'
   import MessageList from './MessageList.svelte'
   import SearchBar from './SearchBar.svelte'
   import { LazyList } from '../lib/lazy.svelte'
@@ -12,7 +12,8 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { conversationFiles } from '../lib/open'
   import { approvalWaits, taskItems, type ApprovalWaits } from '../lib/permission'
-  import { subagentRun } from '../lib/subagents'
+  import { activity, subagentRun } from '../lib/subagents'
+  import { elapsed, isRunning, statusLabel } from '../lib/subagents.svelte'
   import Markdown from './Markdown.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
   import { thinkingProfile } from '../lib/thinking.svelte'
@@ -32,42 +33,6 @@
   let busy = $state(false)
   let error = $state('')
   let scroller = $state<HTMLDivElement>()
-
-  function running(s: Subagent) {
-    return s.status === 'started' || s.status === 'running'
-  }
-
-  function elapsed(s: Subagent) {
-    if (s.progress?.durationMs != null) return duration(s.progress.durationMs)
-    if (s.fromHistory) return ''
-    return duration((s.endedAt ?? Date.now()) - s.startedAt)
-  }
-
-  function statusLabel(s: Subagent) {
-    switch (s.status) {
-      case 'started':
-      case 'running':
-        return t('subagents.running')
-      case 'completed':
-        return t('subagents.completed')
-      case 'failed':
-        return t('subagents.failed')
-      case 'aborted':
-        return t('subagents.aborted')
-    }
-    return s.status
-  }
-
-  function lastActivity(s: Subagent): string {
-    const tools = s.progress?.recentTools
-    if (Array.isArray(tools) && tools.length) {
-      const t = tools[tools.length - 1]
-      return typeof t === 'string' ? t : [t.tool ?? t.name, t.args ?? t.summary ?? ''].filter(Boolean).join(' ')
-    }
-    const out = s.progress?.recentOutput
-    if (Array.isArray(out) && out.length) return String(out[out.length - 1])
-    return s.description ?? s.assignment ?? s.task ?? ''
-  }
 
   // What the parent's task call asked for this subagent: its model, effort,
   // isolation and task text, for subagents whose progress does not say.
@@ -127,7 +92,7 @@
       <button class="btn ghost back" onclick={() => (selected = null)} title={t('subagents.all')} aria-label={t('subagents.all')}>‹</button>
       <StatusDot state={runState(current.status)} />
       <span class="ttl ellipsis">{current.id}</span>
-      <span class="faint small">{statusLabel(current)}</span>
+      <span class="faint small">{statusLabel(current.status)}</span>
     {:else}
       <span class="ttl">{t('app.subagents')}</span>
       {#if tab.subagents.running}<span class="badge">{t('subagents.runningCount', { n: tab.subagents.running })}</span>{/if}
@@ -153,7 +118,7 @@
           </span>
         {/if}
         <span class="spacer"></span>
-        {#if running(current)}<button class="btn danger" onclick={() => cancel(current.id)}>{t('subagents.cancel')}</button>{/if}
+        {#if isRunning(current)}<button class="btn danger" onclick={() => cancel(current.id)}>{t('subagents.cancel')}</button>{/if}
       </div>
       {#if taskText}
         <details class="assignment" open>
@@ -166,14 +131,14 @@
           <div>
             <MessageList messages={shown} transcript={current.transcript} {lazy} root={scroller} />
             {#if current.transcript.messages.length === 0}
-              <div class="faint small pad">{running(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
+              <div class="faint small pad">{isRunning(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
             {/if}
           </div>
         </div>
         <SearchBar messages={shown} {lazy} root={scroller} claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
       </div>
       {#if error}<div class="load-err small">{error}</div>{/if}
-      {#if running(current)}
+      {#if isRunning(current)}
         <div class="steer">
           <input
             bind:value={steer}
@@ -201,7 +166,7 @@
             <span class="spacer"></span>
             <span class="faint small">{elapsed(s)}</span>
           </div>
-          <div class="row2 dim ellipsis">{lastActivity(s)}</div>
+          <div class="row2 dim ellipsis">{activity(s)}</div>
         </button>
       {/each}
     </div>

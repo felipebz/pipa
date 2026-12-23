@@ -149,3 +149,20 @@ export function subagentRun(progress: unknown, spawn: { model?: string; effort?:
     contextWindow: num(p.contextWindow),
   }
 }
+
+/**
+ * What a subagent is at, in its own words when it gives them; once it ended,
+ * the last it did. omp lists its recent tools and output newest first.
+ */
+export function activity(s: { status: string; progress?: unknown; description?: string; assignment?: string; task?: string }): string {
+  const p = isRec(s.progress) ? s.progress : {}
+  const call = (tool: unknown, args: unknown) => [str(tool), str(args)].filter(Boolean).join(' ')
+  if (s.status === 'started' || s.status === 'running') {
+    const now = str(p.stage) || str(p.currentToolIntent) || call(p.currentTool, p.currentToolArgs) || str(p.lastIntent)
+    if (now) return now
+  }
+  const last = recs(p.recentTools)[0]
+  // A line of words: a reply being written is Markdown, whose newest line may be a rule, a fence or a lone "|".
+  const said = Array.isArray(p.recentOutput) ? p.recentOutput.map(str).find((l) => l && /\p{L}{2}/u.test(l) && !l.startsWith('```')) : undefined
+  return (last && call(last.tool, last.args)) || said || s.description || s.assignment || s.task || ''
+}

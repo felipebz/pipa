@@ -1,7 +1,7 @@
 import type { CommandOutputs } from './commandOutput'
 import { modesOf } from './context'
 import { has, t } from './i18n.svelte'
-import { parseJobs, type JobsReport } from './jobs'
+import { parseJobs, withoutSubagents, type JobsList, type JobsReport } from './jobs'
 import { within } from './within'
 
 /** How often /jobs is read again with the panel closed, while jobs run: omp has no event for one. */
@@ -28,6 +28,8 @@ export type JobsDeps = {
   /** the commands omp offers */
   commands: () => Parameters<typeof modesOf>[0]
   toast: (level: string, text: string) => void
+  /** the tab's subagents: one in the background is a job of omp's too */
+  agents: () => { readonly running: number; has: (id: string) => boolean }
 }
 
 /**
@@ -70,6 +72,20 @@ export class JobsState {
   /** How many jobs run, once /jobs was read. */
   get running(): number {
     return this.report && 'rows' in this.report ? this.report.running : 0
+  }
+
+  /** The list without the subagents' own jobs, which have a box of their own; null when /jobs gave no list. */
+  readonly others: JobsList | null = $derived.by(() => (this.report && 'rows' in this.report ? withoutSubagents(this.report, (id) => this.d.agents().has(id)) : null))
+
+  /** Nothing but subagents runs, as far as the last reading says. */
+  get onlyAgents(): boolean {
+    if (this.others?.running) return false
+    return this.d.agents().running > 0 || this.running > 0
+  }
+
+  /** The running ones of the list this session can cancel: what a subagent runs is its own. */
+  get cancellable(): string[] {
+    return this.others?.rows.flatMap((r) => (r.kind === 'job' && r.status === 'running' && !r.indent ? [r.id] : [])) ?? []
   }
 
   /** The agent goes on, or is done: a list without jobs running is out of date, the others are read again. */
@@ -129,19 +145,26 @@ export class JobsState {
     if (this.running && !this.opened) this.timer = setTimeout(() => void this.load(), FOLDED_POLL_MS)
   }
 
-  /** Cancels a running job, or "all" of them, says what omp answered and reads the list again. */
-  async kill(target: string) {
-    if (this.d.closed() || this.killing) return
-    this.killing = target
+  /** Cancels running jobs, or "all" of them, says what omp answered and reads the list again. */
+  async kill(...targets: string[]) {
+    if (this.d.closed() || this.killing || !targets.length) return
+    this.killing = targets.length > 1 ? 'all' : targets[0]
     try {
-      const text = await this.d.outputs.text(`/jobs kill ${target}`)
-      if (text) this.d.toast('info', text)
+      for (const target of targets) {
+        const text = await this.d.outputs.text(`/jobs kill ${target}`)
+        if (text) this.d.toast('info', text)
+      }
       // A read sent before the cancel still has the job running.
       await this.reading
       await this.load()
     } finally {
       this.killing = ''
     }
+  }
+
+  /** Cancels every job of the list; one by one while subagents run, whom omp's "all" would stop too. */
+  killAll(): Promise<void> {
+    return this.d.agents().running ? this.kill(...this.cancellable) : this.kill('all')
   }
 
   /** How many jobs run, asked of omp when no fresh reading says: for whoever is about to end it. */

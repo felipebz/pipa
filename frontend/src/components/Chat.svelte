@@ -24,6 +24,14 @@
   const pin = new Pin()
   pin.pinned = untrack(() => tab.view.following)
   const lazy = new LazyList()
+  // The subagents a run waits for are jobs of omp's too: while any runs, it waits for them.
+  const waitingFor = $derived.by(() => {
+    const { jobs, subagents } = tab
+    if (jobs.waiting && subagents.running) return tn('subagents.waiting', subagents.running)
+    // The last of them just ended: the agent is about to go on.
+    if (!jobs.waiting || jobs.onlyAgents) return t('chat.working')
+    return jobs.others?.running ? tn('jobs.waitingCount', jobs.others.running) : t('jobs.waiting')
+  })
 
   function onKey(e: KeyboardEvent) {
     // Typing while the transcript has focus (after a click to select or scroll) writes in the
@@ -114,7 +122,7 @@
       {#if tab.autoRetry}
         <div class="working"><Tail /><RetryNote {tab} /></div>
       {:else}
-        <div class="working"><Tail /><span class="dim">{tab.activity || (tab.jobs.waiting ? (tab.jobs.running ? tn('jobs.waitingCount', tab.jobs.running) : t('jobs.waiting')) : t('chat.working'))}</span></div>
+        <div class="working"><Tail /><span class="dim">{tab.activity || waitingFor}</span></div>
       {/if}
     {/if}
   </div>

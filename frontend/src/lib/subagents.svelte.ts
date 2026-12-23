@@ -1,6 +1,7 @@
 import type { call as bridgeCall } from './bridge'
 import { errorText } from './bridge'
-import { t } from './i18n.svelte'
+import { duration } from './format'
+import { has, t } from './i18n.svelte'
 import { applyEvent, fromHistory, newTranscript } from './transcript'
 import { subagentsFromHistory } from './subagents'
 import type { Subagent } from './tab.svelte'
@@ -18,7 +19,20 @@ export type SubagentsDeps = {
   transcriptOf: (sessionFile: string, id: string) => Promise<unknown>
 }
 
-const isRunning = (s: Subagent) => s.status === 'started' || s.status === 'running'
+export const isRunning = (s: Subagent) => s.status === 'started' || s.status === 'running'
+
+/** A subagent's status in words; one pipa does not know, as omp says it. */
+export function statusLabel(status: string): string {
+  const key = `subagents.${status === 'started' ? 'running' : status}`
+  return has(key) ? t(key) : status
+}
+
+/** How long a subagent has run, or ran; "" when a saved conversation does not say. */
+export function elapsed(s: Subagent): string {
+  if (s.progress?.durationMs != null) return duration(s.progress.durationMs)
+  if (s.fromHistory) return ''
+  return duration((s.endedAt ?? Date.now()) - s.startedAt)
+}
 
 /** The subagents a tab's agent started, live or rebuilt from a saved conversation. */
 export class Subagents {
@@ -36,6 +50,17 @@ export class Subagents {
 
   get running(): number {
     return Object.values(this.byId).filter(isRunning).length
+  }
+
+  has(id: string): boolean {
+    return !!this.byId[id]
+  }
+
+  /** The ones running and those that ended since the first of them started, in the order they started. */
+  get batch(): Subagent[] {
+    const all = Object.values(this.byId)
+    const since = Math.min(...all.filter(isRunning).map((s) => s.startedAt))
+    return all.filter((s) => isRunning(s) || (s.endedAt ?? 0) >= since).sort((a, b) => a.startedAt - b.startedAt || a.index - b.index)
   }
 
   /** Subagents run with nobody to stop them: after an abort, or while the agent waits for them. */
@@ -82,6 +107,11 @@ export class Subagents {
 
   upsert(p: any) {
     const prev = this.byId[p.id]
+    // Woken by a message after it ended: it runs anew from now.
+    if (prev && !isRunning(prev) && (p.status === 'started' || p.status === 'running')) {
+      prev.startedAt = Date.now()
+      prev.endedAt = undefined
+    }
     const s: Subagent = prev ?? {
       id: p.id,
       agent: p.agent,
@@ -141,11 +171,8 @@ export class Subagents {
     }
   }
 
-  /** Cancels every running subagent; reports the ones that could not be cancelled. */
-  async cancel() {
-    const ids = Object.values(this.byId)
-      .filter(isRunning)
-      .map((s) => s.id)
+  /** Cancels these subagents, or every running one; reports the ones that could not be cancelled. */
+  async cancel(ids = Object.values(this.byId).filter(isRunning).map((s) => s.id)) {
     const results = await Promise.allSettled(ids.map((id) => this.d.call(this.d.id, 'cancel_subagent', { subagentId: id })))
     const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${ids[i]}: ${errorText(r.reason)}`] : []))
     if (failed.length) this.d.toast('error', t('tab.cancelSubagentsFailed', { errors: failed.join('; ') }))

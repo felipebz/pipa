@@ -26,10 +26,10 @@
   import { shellInput, shellMode, withExcluded } from '../lib/shellInput'
   import { shortPath } from '../lib/paths'
   import Icon from './Icon.svelte'
-  import Kite from './Kite.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
   import Suggestions from './Suggestions.svelte'
   import TodoPanel from './TodoPanel.svelte'
+  import RunningSubagents from './RunningSubagents.svelte'
   import JobsPanel from './JobsPanel.svelte'
   import GoalBar from './GoalBar.svelte'
   import ExtensionWidgets from './ExtensionWidgets.svelte'
@@ -39,7 +39,7 @@
   import { tick, untrack } from 'svelte'
   import { prefs } from '../lib/prefs.svelte'
 
-  let { tab, home = '' }: { tab: TabState; home?: string } = $props()
+  let { tab, home = '', onOpenSubagent = () => {} }: { tab: TabState; home?: string; onOpenSubagent?: (id: string) => void } = $props()
 
   // Each tab gets its own composer (keyed in App), which starts from the tab's
   // draft and its sent messages.
@@ -618,6 +618,7 @@
 <div class="wrap">
   <GoalBar {tab} />
   <TodoPanel {tab} />
+  <RunningSubagents {tab} onOpen={onOpenSubagent} />
   <JobsPanel {tab} />
   {#if !waiting && (tab.queue.steering.length || tab.queue.followUp.length)}
     <div class="queue">
@@ -632,16 +633,6 @@
           {/if}
           <button onclick={() => tab.removeQueued(q, 'followUp')} title={t('composer.removeQueued')} aria-label={t('composer.removeQueued')}>✕</button></span>
       {/each}
-    </div>
-  {/if}
-
-  {#if !waiting && tab.subagents.running}
-    <div class="subs">
-      <Kite size={10} flying={tab.phase === 'running'} />
-      <span class="dim">{t('composer.subagentsRunning', { n: tab.subagents.running })}</span>
-      {#if tab.subagents.canCancel}
-        <button class="btn danger" onclick={() => tab.subagents.cancel()}>{t('composer.cancelSubagents', { n: tab.subagents.running })}</button>
-      {/if}
     </div>
   {/if}
 
@@ -785,17 +776,6 @@
   .qchip button {
     color: var(--text-faint);
     padding: 0 4px;
-  }
-  .subs {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
-    font-size: var(--fs-sm);
-  }
-  .subs .btn {
-    height: 24px;
-    font-size: var(--fs-sm);
   }
   .box {
     position: relative;
