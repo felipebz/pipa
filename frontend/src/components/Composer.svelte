@@ -610,6 +610,12 @@
   // A pending request takes the height: the composer keeps one line, its draft (text,
   // caret, images) untouched, and says what it holds; all of it comes back once answered.
   const waiting = $derived(tab.ui.length > 0)
+  const queued = $derived(tab.queue.steering.length + tab.queue.followUp.length)
+  // A pending request needs the room: the queue folds to its count in the composer's line, unless opened.
+  let openDuringRequest = $state(false)
+  $effect(() => {
+    if (!waiting) openDuringRequest = false
+  })
   /** the loop takes the next message as the one it repeats: it has none yet, or is paused */
   const loopNext = $derived(tab.loop && tab.loop.state !== 'running' ? tab.loop.state : null)
   const draftLines = $derived(text ? text.split('\n').length : 0)
@@ -623,7 +629,7 @@
   <TodoPanel {tab} />
   <RunningSubagents {tab} onOpen={onOpenSubagent} />
   <JobsPanel {tab} />
-  {#if !waiting && (tab.queue.steering.length || tab.queue.followUp.length)}
+  {#if queued && (!waiting || openDuringRequest)}
     <div class="queue">
       <!-- omp queues what it made of a command: it shows as typed, and is taken back as omp has it. -->
       {#each tab.queue.steering as q, i (i + q)}
@@ -732,6 +738,20 @@
           .join(' · ')}</span
       >
     {/if}
+    {#if waiting && queued}
+      <button class="btn queued" aria-expanded={openDuringRequest} onclick={() => (openDuringRequest = !openDuringRequest)}>{tn('composer.queuedCount', queued)}</button>
+    {/if}
+    {#if waiting && tab.busy}
+      <!-- Stops the reply and never answers the request, as its text says. It goes away with the reply: the focus goes to the composer. -->
+      <button
+        class="btn stop"
+        onclick={() => {
+          ta.focus()
+          void tab.abort()
+        }}
+        title={t('composer.stopHint')}>{t('composer.stopReply')}</button
+      >
+    {/if}
     {#if !waiting && magicFound.length}
       <div class="magic-note" title={t('magic.onSend')}>
         {#each magicFound as k (k.id)}<span><span class="magic kw-{k.id}">{k.word}</span> {t(k.hint)}</span>{/each}
@@ -828,14 +848,22 @@
   .input {
     position: relative;
   }
-  /* While a request waits: one line, the draft's note beside it. */
+  /* While a request waits: one line, the draft's note and what the reply still takes beside it. */
   .box.waiting {
     display: flex;
     align-items: center;
   }
+  /* The draft's note gives way first: there is always room to type. */
   .box.waiting .input {
     flex: 1;
-    min-width: 0;
+    min-width: calc(140px * var(--ui-scale));
+  }
+  .box.waiting .btn {
+    flex: none;
+    margin-right: 6px;
+  }
+  .queued {
+    font-size: var(--fs-sm);
   }
   .box.waiting textarea {
     height: calc(var(--fs-prose) * 1.55 + 16px) !important;
@@ -843,7 +871,8 @@
     overflow: hidden;
   }
   .draft {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 45%;
     padding: 0 12px;
     font-size: var(--fs-xs);

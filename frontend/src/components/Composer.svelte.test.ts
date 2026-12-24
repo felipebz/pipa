@@ -4,7 +4,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
   t: (key: string, params?: Record<string, unknown>) => (params ? `${key} ${JSON.stringify(params)}` : key),
-  tn: (key: string) => key,
+  tn: (key: string, n: number) => `${key} ${n}`,
   has: () => false,
   i18n: { locale: 'en' },
 }))
@@ -224,7 +224,7 @@ test('a pending request: nothing looks busy, the plan folds, the composer keeps 
   expect(document.querySelector('.box .bar')).toBeNull()
   expect(document.querySelector('.thumbs')).toBeNull()
   expect(document.querySelector('.subs')).toBeNull()
-  expect(document.querySelector('.draft')?.textContent).toBe('composer.draftKept · composer.draftLines · composer.draftImages')
+  expect(document.querySelector('.draft')?.textContent).toBe('composer.draftKept · composer.draftLines 5 · composer.draftImages 1')
   // The same textarea, its text and caret as they were.
   expect(document.querySelector('textarea')).toBe(ta)
   expect(ta.value).toBe('one\ntwo\nthree\nfour\nfive')
@@ -238,6 +238,61 @@ test('a pending request: nothing looks busy, the plan folds, the composer keeps 
   expect(document.querySelector('.thumbs')).not.toBeNull()
   expect(document.querySelector('.subs .now')?.textContent).toBe('Scout')
   expect(ta.value).toBe('one\ntwo\nthree\nfour\nfive')
+})
+
+const inBox = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.box button')].find((b) => b.textContent === text) ?? null
+const qchips = () => document.querySelectorAll('.qchip').length
+const ask = (id: string) => {
+  tab.handle({ type: 'extension_ui_request', id, method: 'input', title: 'Which branch?' })
+  flushSync()
+}
+
+test('while a request waits, the queue is a count that opens and folds it; each request finds it folded', async () => {
+  tab.queue = { steering: ['now one'], followUp: ['later one'] }
+  await show()
+  // Outside a request the queue shows, with no count.
+  expect(qchips()).toBe(2)
+  expect(inBox('composer.queuedCount 2')).toBeNull()
+
+  ask('ui-1')
+  expect(qchips()).toBe(0)
+  const count = inBox('composer.queuedCount 2')!
+  expect(count.getAttribute('aria-expanded')).toBe('false')
+  count.click()
+  flushSync()
+  expect(count.getAttribute('aria-expanded')).toBe('true')
+  expect(qchips()).toBe(2)
+  count.click()
+  flushSync()
+  expect(qchips()).toBe(0)
+
+  // Left open when the request ends, it is folded again at the next one.
+  count.click()
+  tab.ui = []
+  flushSync()
+  expect(qchips()).toBe(2)
+  expect(inBox('composer.queuedCount 2')).toBeNull()
+  ask('ui-2')
+  expect(qchips()).toBe(0)
+  expect(inBox('composer.queuedCount 2')!.getAttribute('aria-expanded')).toBe('false')
+
+  tab.handle({ type: 'queue_update', steering: [], followUp: [] })
+  flushSync()
+  expect(inBox('composer.queuedCount 0')).toBeNull()
+  expect(document.querySelector('.box [aria-expanded]')).toBeNull()
+})
+
+test('while a request waits on a running reply, Stop reply stops it; there is none when nothing runs', async () => {
+  await show()
+  ask('ui-1')
+  expect(inBox('composer.stopReply')).toBeNull()
+  tab.handle({ type: 'agent_start' })
+  flushSync()
+  const stop = inBox('composer.stopReply')!
+  expect(stop.title).toBe('composer.stopHint')
+  stop.click()
+  await settle()
+  expect(omp.calls.map((c) => c.command)).toContain('abort_and_restore_queue')
 })
 
 test('the / list keeps the command chosen with the arrows in view, its description on a line of its own', async () => {

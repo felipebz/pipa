@@ -16,13 +16,18 @@ const go = vi.hoisted(() => {
   const emit = { frames: (_tab: string, _frames: unknown[]) => {} }
   /** the answers given to omp's requests */
   const answers: unknown[] = []
-  return { overrides, svc, emit, answers }
+  /** the commands sent to omp */
+  const commands: string[] = []
+  return { overrides, svc, emit, answers, commands }
 })
 vi.mock('./lib/bridge', () => {
   const off = () => () => {}
   return {
     svc: go.svc,
-    call: async (_tab: string, command: string) => (command === 'get_state' ? { sessionFile: '/s/a.jsonl' } : null),
+    call: async (_tab: string, command: string) => {
+      go.commands.push(command)
+      return command === 'get_state' ? { sessionFile: '/s/a.jsonl' } : null
+    },
     respond: async (_tab: string, response: unknown) => void go.answers.push(response),
     onFrames: (fn: (tab: string, frames: unknown[]) => void) => {
       go.emit.frames = fn
@@ -79,6 +84,7 @@ const CASES: Case[] = [
 let app: Record<string, unknown> | null = null
 beforeEach(() => {
   go.answers.length = 0
+  go.commands.length = 0
   for (const k of Object.keys(go.overrides)) delete go.overrides[k]
   go.overrides.Info = async () => ({ locale: 'en' })
   go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/work/proj', profile: '', session: '/s/a.jsonl', title: 'Cluster' }], active: 0, dropped: [] })
@@ -257,5 +263,80 @@ describe('a request opened over the conversation holds the focus', () => {
     expect(composer.closest('[inert]'), 'the composer is back').toBeNull()
     expect(composer.value).toBe('one\ntwo\nthree\nfour\nfive')
     expect(go.answers).toEqual([])
+  })
+})
+
+describe('a request while the reply runs, with two messages queued', () => {
+  const RUNNING = [{ type: 'agent_start' }, { type: 'queue_update', steering: ['check the staging cluster too'], followUp: ['then summarize what changed'] }]
+  const composerButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.box button')].find((b) => b.textContent?.includes(text)) ?? null
+  const dialogHeight = () => document.querySelector('.dialog')!.getBoundingClientRect().height
+  /** The request's answers are on screen, or the button that opens it is. */
+  const reachable = (c: Case) => buttons(c.answers).every(onScreen) || onScreen(document.querySelector('.review-btn'))
+
+  describe.each([
+    [720, 480, 100],
+    [720, 480, 125],
+    // Room for the request itself at 125 percent: at 720x480 only its button fits.
+    [965, 625, 125],
+  ])('at %ix%i, %i percent', (w, h, scale) => {
+    test.each(CASES)('$name: the count and Stop reply show in the one line, and the request keeps all its room', async (c) => {
+      await open(w, h, scale, true, c)
+      const height = dialogHeight()
+      const line = document.querySelector('.box')!.getBoundingClientRect().height
+      const review = onScreen(document.querySelector('.review-btn'))
+      unmount(app!)
+      document.body.innerHTML = ''
+
+      await open(w, h, scale, true, { ...c, frames: [...RUNNING, ...c.frames] })
+      expect(onScreen(composerButton('2 queued')), 'the count').toBe(true)
+      expect(onScreen(composerButton('Stop reply')), 'Stop reply').toBe(true)
+      expect(document.querySelector('.qchip'), 'the queue starts folded').toBeNull()
+      expect(dialogHeight(), "the request's height").toBe(height)
+      expect(document.querySelector('.box')!.getBoundingClientRect().height, "the composer's line").toBe(line)
+      expect(onScreen(document.querySelector('.review-btn'))).toBe(review)
+      expect(reachable(c)).toBe(true)
+      // Room to type in, and nothing pushed out of the line.
+      const ta = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+      expect(ta.getBoundingClientRect().width, "the textarea's width").toBeGreaterThanOrEqual(1.4 * scale)
+      const box = document.querySelector<HTMLElement>('.box')!
+      expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth)
+    })
+
+    test('pressing the count shows the queued messages with their remove buttons; pressing again hides them and gives the request its room back', async () => {
+      await open(w, h, scale, true, { ...CASES[0], frames: [...RUNNING, ...CASES[0].frames] })
+      const height = dialogHeight()
+      const review = onScreen(document.querySelector('.review-btn'))
+      const count = composerButton('2 queued')!
+      expect(count.getAttribute('aria-expanded')).toBe('false')
+      await userEvent.click(count)
+      await settle()
+      expect(count.getAttribute('aria-expanded')).toBe('true')
+      const chips = [...document.querySelectorAll('.qchip')]
+      expect(chips.map((q) => q.textContent)).toEqual([expect.stringContaining('check the staging cluster too'), expect.stringContaining('then summarize what changed')])
+      for (const q of chips) expect(onScreen(q.querySelector('button[aria-label="Remove from the queue"]')), 'remove button').toBe(true)
+      expect(reachable(CASES[0])).toBe(true)
+      await userEvent.click(count)
+      await settle()
+      expect(count.getAttribute('aria-expanded')).toBe('false')
+      expect(document.querySelector('.qchip')).toBeNull()
+      expect(reachable(CASES[0])).toBe(true)
+      expect(onScreen(document.querySelector('.review-btn')), 'the button that stands in for the request').toBe(review)
+      expect(dialogHeight(), "the request's height").toBe(height)
+      expect(go.answers).toEqual([])
+    })
+
+    test.each(['click', 'Enter'])('Stop reply by %s stops the reply, gives no answer to the request and leaves the focus in the composer', async (how) => {
+      await open(w, h, scale, false, { ...CASES[0], frames: [...RUNNING, ...CASES[0].frames] })
+      const stop = composerButton('Stop reply')!
+      if (how === 'click') await userEvent.click(stop)
+      else {
+        stop.focus()
+        await userEvent.keyboard('{Enter}')
+      }
+      await settle()
+      expect(go.commands).toContain('abort_and_restore_queue')
+      expect(go.answers).toEqual([])
+      expect(document.activeElement).toBe(document.querySelector('textarea[data-composer]'))
+    })
   })
 })

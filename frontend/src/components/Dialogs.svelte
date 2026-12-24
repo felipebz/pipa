@@ -438,6 +438,10 @@
     ro.observe(el)
     ro.observe(b)
     if (el.parentElement) ro.observe(el.parentElement)
+    // The history gives up its height for the request: when it gets some back (the plan or the
+    // queue above the composer folds again), the request may fit once more.
+    const history = el.parentElement?.querySelector('.scroller')
+    if (history) ro.observe(history)
     return () => ro.disconnect()
   })
   $effect(() => {
