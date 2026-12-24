@@ -280,10 +280,12 @@ kbd {
 }
 
 /* What only animates while something runs, and never with reduced motion: components
-   add it through motion.svelte.ts. Its keyframe, shared. */
+   add it through motion.svelte.ts. Its keyframe, shared, for a mark in --running.
+   Whatever loops moves in steps of 100 ms and animates no opacity or transform: WebKitGTK
+   draws those again at the screen's rate, whatever the timing, at a high cost to the GPU. */
 @keyframes pulse {
   50% {
-    opacity: 0.35;
+    background-color: color-mix(in srgb, var(--running) 35%, transparent);
   }
 }
 

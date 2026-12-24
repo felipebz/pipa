@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -5 26 34">
+  <!-- Kite.svelte's drawing, with room around it to sway. Every timing here is in steps of 100 ms. -->
+  <style>
+    /* Pivots on the bridle, where the line would hold it. Uneven steps read as gusts of wind. */
+    .kite {
+      transform-origin: 8px 7.2px;
+      animation: sway 2.2s infinite;
+    }
+    .tail {
+      transform-origin: 7.7px 14.8px;
+      animation: flutter 0.4s steps(4) infinite alternate;
+    }
+    @keyframes sway {
+      0% {
+        transform: translate(0, 0) rotate(-16deg);
+        animation-timing-function: steps(5);
+      }
+      22.727% {
+        transform: translate(1.6px, -2.4px) rotate(6deg);
+        animation-timing-function: steps(4);
+      }
+      40.909% {
+        transform: translate(2.2px, -1px) rotate(20deg);
+        animation-timing-function: steps(3);
+      }
+      54.545% {
+        transform: translate(0.6px, -3.8px) rotate(2deg);
+        animation-timing-function: steps(5);
+      }
+      77.273% {
+        transform: translate(-1.6px, -1.4px) rotate(-22deg);
+        animation-timing-function: steps(5);
+      }
+      100% {
+        transform: translate(0, 0) rotate(-16deg);
+      }
+    }
+    @keyframes flutter {
+      from {
+        transform: skewX(-28deg) scaleY(0.92);
+      }
+      to {
+        transform: skewX(28deg) scaleY(1.06);
+      }
+    }
+  </style>
+  <g class="kite">
+    <g transform="rotate(-14 8 12)">
+      <g class="tail">
+        <path fill="#27968b" d="M8.26 14.82 C8.09 16.56 6.13 18.32 6.36 19.15 L5.1 18.22 C4.78 17.22 7.02 16.53 7.79 14.82 Z" />
+        <path fill="#27968b" d="M8.52 19.96 C8.92 21.5 6.41 22.32 5.56 23.72 L6.77 23.33 L7.18 24.04 C7.69 22.78 10.34 21.9 10.04 20.72 Z" />
+        <path fill="#3fb8a9" d="M5.11 17.86 C5.44 17.06 9.94 19.26 10.05 20.78 Q10.11 21.1 9.74 21.57 C9.27 20.67 4.65 19.72 5.11 17.86 Z" />
+      </g>
+      <path fill="#ff7a3d" d="M8 0.5 L14.5 6.5 L8 15.5 L1.5 6.5 Z" />
+      <path fill="#e0612a" d="M8 0.5 L14.5 6.5 L8 15.5 Z" />
+    </g>
+  </g>
+</svg>

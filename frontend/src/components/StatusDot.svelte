@@ -53,7 +53,7 @@
     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
   }
   .loop {
-    animation: pulse 1.2s ease-in-out infinite;
+    animation: pulse 1.2s steps(6) infinite;
   }
   .needsYou {
     background: var(--needs-you);

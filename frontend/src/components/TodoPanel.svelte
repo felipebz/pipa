@@ -173,7 +173,7 @@
     transform: rotate(45deg);
   }
   .mark.in_progress.loop::before {
-    animation: pulse 1.2s ease-in-out infinite;
+    animation: pulse 1.2s steps(6) infinite;
   }
   .mark.completed::before {
     content: '✓';

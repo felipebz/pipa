@@ -19,8 +19,9 @@
     stroke-linecap: round;
     stroke-dasharray: 7 5;
   }
+  /* In steps of 100 ms, as everything that loops (see pulse in style.css). */
   .loop path {
-    animation: drift 0.9s linear infinite;
+    animation: drift 0.9s steps(9) infinite;
   }
   @keyframes drift {
     to {
