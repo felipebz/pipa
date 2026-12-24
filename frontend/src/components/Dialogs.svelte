@@ -820,6 +820,9 @@
     user-select: text;
     margin-top: 4px;
   }
+  .field:focus {
+    border-color: var(--focus-ring);
+  }
   .actions {
     display: flex;
     justify-content: flex-end;
@@ -873,6 +876,14 @@
     padding: 5px 8px;
     outline: none;
     width: 100%;
+  }
+  .form :global(input[type='text']:focus),
+  .form :global(input[type='number']:focus),
+  .form :global(input[type='email']:focus),
+  .form :global(input[type='url']:focus),
+  .form :global(textarea:focus),
+  .form :global(select:focus) {
+    border-color: var(--focus-ring);
   }
   .form :global(input.other) {
     margin-top: 4px;

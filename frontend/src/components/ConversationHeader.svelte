@@ -12,6 +12,7 @@
   import { prefs, setPrefs } from '../lib/prefs.svelte'
   import { limitText } from '../lib/usage'
   import { layer } from '../lib/layers'
+  import { focusSideQuestion } from '../lib/focus'
   import { menuKeys } from '../lib/menuKeys'
   import { shed } from '../lib/fit'
   import StatusDot from './StatusDot.svelte'
@@ -99,7 +100,7 @@
     btw: {
       label: t('btw.chip'),
       hint: t('btw.hint'),
-      run: () => room.togglePanel('btw'),
+      run: () => (room.togglePanel('btw'), focusSideQuestion()),
       on: panelOn('btw'),
       counted: true,
       count: tab.btwRunning ? { n: '…', kind: 'count', pulse: false } : null,

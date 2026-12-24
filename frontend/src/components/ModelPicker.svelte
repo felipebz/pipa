@@ -5,6 +5,7 @@
   import { call, errorText, svc } from '../lib/bridge'
   import { openSettings } from '../lib/settings.svelte'
   import { layer } from '../lib/layers'
+  import { focusComposer } from '../lib/focus'
   import { lacksModel } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
   import { money } from '../lib/format'
@@ -50,17 +51,23 @@
     void load(query)
   })
 
+  /** A model is chosen: the picker closes and the composer is next. */
+  function chosen() {
+    onClose()
+    focusComposer()
+  }
+
   async function pick(row: ModelRow) {
     if (target === 'advisor') {
       // Kept open on a refusal (omp's answer is a toast), to pick another.
-      if (await tab.advisor.chooseModel(selectorOf(row))) onClose()
+      if (await tab.advisor.chooseModel(selectorOf(row))) chosen()
       return
     }
     const params: Record<string, any> = { provider: row.provider, modelId: row.id }
     if (row.role) params.role = row.role
     if (row.thinkingLevel) params.thinkingLevel = row.thinkingLevel
     await tab.command('set_model', params)
-    onClose()
+    chosen()
   }
 
   // A pick changes this conversation alone. When its model is not the one new
@@ -109,7 +116,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<div class="picker" use:layer={{ close: onClose }}>
+<div class="picker" role="dialog" aria-label={t('composer.modelHint')} tabindex="-1" use:layer={{ close: onClose }}>
   {#if target === 'advisor'}
     <div class="pick-head">
       <button class="link" onclick={() => (target = 'chat')}>‹ {t('advisor.pickBack')}</button>

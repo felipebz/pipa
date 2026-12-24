@@ -343,6 +343,10 @@
     font: inherit;
     font-size: var(--fs-sm);
   }
+  /* The field has no edge of its own: the bar's says it has the focus. */
+  .search:has(input:focus) {
+    border-color: var(--focus-ring);
+  }
   .count {
     /* fixed, so the bar does not change width (and move the field) as the count changes */
     width: 96px;

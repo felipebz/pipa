@@ -190,6 +190,10 @@ select {
   outline: 1.5px solid var(--focus-ring);
   outline-offset: 1px;
 }
+/* A side panel takes the focus as a whole when the control that had it goes away: the ring inside its edge. */
+aside:focus-visible {
+  outline-offset: -2px;
+}
 
 kbd {
   font: var(--fs-xs) var(--mono);
@@ -227,6 +231,11 @@ kbd {
 }
 .btn.primary:hover {
   filter: brightness(1.08);
+}
+/* The cut corners clip what is drawn outside, and the usual ring is the button's own colour: it goes inside, in the text's. */
+.btn.primary:focus-visible {
+  outline: 2px solid var(--primary-fg);
+  outline-offset: -4px;
 }
 .btn.danger {
   color: var(--err);

@@ -6,6 +6,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
+  import { focusComposer } from '../lib/focus'
   import { menuKeys } from '../lib/menuKeys'
   import { composerModes, type ModeAction } from '../lib/modes'
   import GoalSetter from './GoalSetter.svelte'
@@ -57,7 +58,7 @@
     loopForm = false
     if (!started) return
     close()
-    void tick().then(() => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.focus())
+    void tick().then(focusComposer)
   }
 
   function run(modeId: string, a: ModeAction) {
@@ -68,6 +69,8 @@
     }
     close()
     a.run()
+    // A form that opens (the objective's, the loop's) takes the focus itself.
+    if (!open && !goalOpen) focusComposer()
   }
 </script>
 

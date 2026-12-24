@@ -1,12 +1,14 @@
 <script lang="ts">
   // The tab's tool approval mode in the header, and the menu that changes it:
   // for this tab only (omp restarts with its own mode) or as the profile's default.
+  import { tick } from 'svelte'
   import { t } from '../lib/i18n.svelte'
   import { APPROVAL_MODES, type ApprovalMode } from '../lib/approval'
   import type { TabState } from '../lib/tab.svelte'
   import Icon from './Icon.svelte'
   import EndJobs from './EndJobs.svelte'
   import { layer } from '../lib/layers'
+  import { focusComposer } from '../lib/focus'
 
   let { tab, onProfileChanged }: { tab: TabState; onProfileChanged: () => void } = $props()
   let open = $state(false)
@@ -30,13 +32,19 @@
   async function thisTab(m: ApprovalMode | '') {
     open = false
     if (await tab.jobs.check()) ending = m
-    else await tab.approval.setTab(m)
+    else {
+      focusComposer()
+      await tab.approval.setTab(m)
+    }
   }
 
   function endJobsAndSet() {
     const m = ending
     ending = null
-    if (m !== null) void tab.approval.setTab(m)
+    if (m === null) return
+    void tab.approval.setTab(m)
+    // The page takes no focus until the question leaves it.
+    void tick().then(focusComposer)
   }
 
   async function profileDefault(m: ApprovalMode) {
@@ -45,6 +53,7 @@
     saving = false
     if (ok) {
       open = false
+      focusComposer()
       onProfileChanged()
     }
   }
@@ -133,7 +142,7 @@
         {/if}
         {#if mode === 'always-ask-cached'}
           <div class="extra">
-            <button class="btn ghost" title={t('approval.forgetHint')} onclick={() => ((open = false), tab.approval.forget())}>{t('approval.forget')}</button>
+            <button class="btn ghost" title={t('approval.forgetHint')} onclick={() => ((open = false), focusComposer(), tab.approval.forget())}>{t('approval.forget')}</button>
           </div>
         {/if}
       </div>

@@ -69,22 +69,36 @@ if (typeof window !== 'undefined') {
     },
     true,
   )
+  // Past its last control the page has nowhere to send Tab: the focus would leave it, and in
+  // WebKitGTK the keyboard with it until a click. It goes round the window instead.
+  window.addEventListener('keydown', (e) => {
+    if (!e.defaultPrevented && !e.isComposing) cycleFocus(e, document.body)
+  })
+}
+
+/** What Tab stops at inside root, in the order of the page. */
+function tabStops(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')].filter(
+    (el) => !el.matches(':disabled') && el.tabIndex >= 0 && !el.closest('[inert]') && el.checkVisibility({ visibilityProperty: true }),
+  )
 }
 
 /**
- * Tab and Shift+Tab go round inside root, for a modal layer: nothing behind
- * it can take the focus. From root itself (focused, not one of its controls)
- * Tab goes to the first control, Shift+Tab to the last.
+ * Tab and Shift+Tab go round inside root: for a modal layer, so that nothing
+ * behind it can take the focus, and for the window. Only the ends are taken
+ * from the browser: Tab with no control further on goes to the first one,
+ * Shift+Tab with none before goes to the last, and so does either from
+ * outside root.
  */
 export function cycleFocus(e: KeyboardEvent, root: HTMLElement) {
-  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return
-  const all = [...root.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(
-    (el) => !el.hasAttribute('disabled') && el.tabIndex >= 0 && !el.closest('[inert], [hidden]'),
-  )
+  // WebKitGTK names Shift+Tab by its key's place only: X11's ISO_Left_Tab is no key it knows.
+  const tab = e.key === 'Tab' || (e.key === 'Unidentified' && e.code === 'Tab')
+  if (!tab || e.ctrlKey || e.altKey || e.metaKey) return
+  const all = tabStops(root)
   if (!all.length) return e.preventDefault()
-  const at = all.indexOf(document.activeElement as HTMLElement)
-  const next = e.shiftKey ? (at <= 0 ? all.length - 1 : -1) : at === all.length - 1 || at < 0 ? 0 : -1
-  if (next < 0) return
+  const at = document.activeElement
+  const onward = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING
+  if (at && root.contains(at) && all.some((el) => el !== at && at.compareDocumentPosition(el) & onward)) return
   e.preventDefault()
-  all[next].focus()
+  all[e.shiftKey ? all.length - 1 : 0].focus()
 }

@@ -10,9 +10,11 @@ import 'highlight.js/styles/github-dark.css'
 import { System } from '@wailsio/runtime'
 import App from './App.svelte'
 import { svc } from './lib/bridge'
+import { guardFocus } from './lib/focus'
 import { guardNavigation } from './lib/navigation'
 import { pageUndo } from './lib/undo'
 
 guardNavigation(window, (url) => void svc.OpenURL(url))
 pageUndo(window, System.IsLinux)
+guardFocus(window)
 mount(App, { target: document.getElementById('app')! })

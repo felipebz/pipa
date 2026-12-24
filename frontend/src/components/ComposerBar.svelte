@@ -6,6 +6,7 @@
   import { call } from '../lib/bridge'
   import { money, tokens } from '../lib/format'
   import { layer } from '../lib/layers'
+  import { focusComposer } from '../lib/focus'
   import { menuKeys } from '../lib/menuKeys'
   import { advisorProblem, advisorTrouble } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
@@ -53,6 +54,7 @@
 
   async function setThinking(level: string) {
     showThinking = false
+    focusComposer()
     await tab.command('set_thinking_level', { level })
   }
 
@@ -186,7 +188,7 @@
   {/if}
   {#if cost}<span class="faint cost">{money(cost)}</span>{/if}
   {#if tab.busy}
-    <button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>
+    <button class="btn stop" onclick={() => (focusComposer(), tab.abort())} title={t('composer.stopHint')}>{t('composer.stop')}</button>
   {:else}
     <button class="btn primary send" onclick={() => onSubmit()} disabled={tab.blocked || !canSend} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
   {/if}

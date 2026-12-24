@@ -7,6 +7,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
+  import { focusComposer } from '../lib/focus'
 
   let { tab, guided = false, open = $bindable(false) }: { tab: TabState; guided?: boolean; open?: boolean } = $props()
 
@@ -25,8 +26,8 @@
     open = false
     objective = ''
     budget = null
-    // The agent's questions are answered in the composer.
-    if (guided) void tick().then(() => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.focus())
+    // The conversation goes on in the composer, the agent's questions too.
+    void tick().then(focusComposer)
   }
 
   function keys(e: KeyboardEvent) {
@@ -36,8 +37,9 @@
     }
   }
 
+  // Once the form is a layer: Esc and Cancel then give the focus back to the Mode chip.
   function autofocus(el: HTMLTextAreaElement) {
-    el.focus()
+    void tick().then(() => el.focus())
   }
 </script>
 
@@ -103,8 +105,9 @@
     border-radius: var(--radius);
     resize: vertical;
   }
+  /* A field marked wrong keeps its red edge: it has the usual ring around it instead. */
   textarea:focus,
-  input:focus {
+  input:not(.bad):focus {
     outline: none;
     border-color: var(--focus-ring);
   }

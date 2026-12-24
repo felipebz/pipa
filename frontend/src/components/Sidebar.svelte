@@ -634,7 +634,6 @@
     padding: 4px 8px;
     text-overflow: ellipsis;
     cursor: pointer;
-    outline: none;
   }
   .pf:hover,
   .pf:focus-visible,
@@ -734,6 +733,9 @@
     font-size: var(--fs-sm);
     user-select: text;
     flex: none;
+  }
+  .filter:focus {
+    border-color: var(--focus-ring);
   }
   .none {
     padding: 8px;

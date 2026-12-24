@@ -82,7 +82,8 @@
     border: 1px solid var(--field-border);
     border-radius: var(--radius);
   }
-  input:focus {
+  /* A field marked wrong keeps its red edge: it has the usual ring around it instead. */
+  input:not(.bad):focus {
     outline: none;
     border-color: var(--focus-ring);
   }

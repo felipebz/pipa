@@ -103,6 +103,9 @@
     padding: 10px 12px;
     outline: none;
   }
+  input:focus {
+    border-bottom-color: var(--focus-ring);
+  }
   .list {
     max-height: var(--model-list-height, 340px);
     overflow-y: auto;

@@ -51,6 +51,7 @@
   import Icon from './components/Icon.svelte'
   import ConversationHeader from './components/ConversationHeader.svelte'
   import { layer, layerOpen, openModal } from './lib/layers'
+  import { focusSideQuestion } from './lib/focus'
   import { noModel } from './lib/noModel'
   import { loginTerm } from './lib/loginTerm.svelte'
   import LoginDialog from './components/LoginDialog.svelte'
@@ -417,6 +418,7 @@
     const want = active?.sideRequest
     if (!want) return
     room.openPanel(want)
+    if (want === 'btw') focusSideQuestion()
     active!.sideRequest = null
   })
 

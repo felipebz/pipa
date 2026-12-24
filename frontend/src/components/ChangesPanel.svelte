@@ -259,7 +259,7 @@
   const hint = (tight: boolean, label: string, text: string) => (tight ? (text ? `${label}. ${text}` : label) : text)
 </script>
 
-<aside class="panel" class:wide={!!current}>
+<aside class="panel" class:wide={!!current} tabindex="-1">
   <div class="side">
     <header use:fit={(v) => (sideTight = v)}>
       <span class="ttl">{t('changes.title')}</span>

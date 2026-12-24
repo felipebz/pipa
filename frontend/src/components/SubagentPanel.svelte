@@ -60,7 +60,7 @@
   })
 </script>
 
-<aside class="panel" bind:this={panel}>
+<aside class="panel" tabindex="-1" bind:this={panel}>
   <header>
     {#if current}
       <button class="btn ghost back" onclick={() => (selected = null)} title={t('subagents.all')} aria-label={t('subagents.all')}>‹</button>
@@ -318,6 +318,9 @@
     padding: 0 8px;
     outline: none;
     user-select: text;
+  }
+  .steer input:focus {
+    border-color: var(--focus-ring);
   }
   .load-err {
     color: var(--err);

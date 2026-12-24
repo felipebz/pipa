@@ -67,7 +67,7 @@
   }
 </script>
 
-<aside class="panel">
+<aside class="panel" tabindex="-1">
   <header>
     {#if topic}
       <button class="btn ghost back" onclick={() => (selected = null)} title={t('btw.topics')} aria-label={t('btw.topics')}>‹</button>
@@ -132,11 +132,14 @@
   {/if}
 
   <div class="ask">
+    <!-- Read-only while a question runs: the field keeps the focus, and takes it as the panel opens. -->
     <textarea
+      data-btw
       rows="2"
       bind:value={question}
       onkeydown={keys}
-      disabled={!!running || tab.blocked}
+      readonly={!!running}
+      disabled={tab.blocked}
       placeholder={topic ? t('btw.followUpPlaceholder') : t('btw.placeholder')}
     ></textarea>
     <div class="arow">

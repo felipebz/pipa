@@ -82,7 +82,7 @@
   const level = (f: number | undefined) => (f === undefined ? '' : f >= 1 ? 'full' : f >= 0.8 ? 'high' : '')
 </script>
 
-<aside class="panel">
+<aside class="panel" tabindex="-1">
   <header>
     <span class="ttl">{t('usage.title')}</span>
     {#if report?.kind === 'providers' && report.age}<span class="faint small">{t('usage.fetched', { age: report.age })}</span>{/if}
