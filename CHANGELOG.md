@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.4.0](https://github.com/felipebz/pipa/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* a screen for omp's plugins: what is installed, the catalog and the marketplaces, beside the MCP servers ([40b80c9](https://github.com/felipebz/pipa/commit/40b80c92a8af06876327e9c2d2ac739db0d65fa6))
+* deleted conversations go to the trash ([69117d4](https://github.com/felipebz/pipa/commit/69117d439b755d86086eb960584785c9a9f6382b))
+* running subagents in a box like the plan's above the composer, no longer listed as jobs too ([50df20a](https://github.com/felipebz/pipa/commit/50df20ab3d1db6cc0ed888bd95b31289305625ff))
+* set an objective with questions (/guided-goal) from the Mode chip, and objectives in Markdown told in a line ([bf1bc2a](https://github.com/felipebz/pipa/commit/bf1bc2aa41053e5154ea8ae3222c12f272a87779))
+* short titles of the reasoning in place of its summary, with omp's thinkingTitles ([b228b27](https://github.com/felipebz/pipa/commit/b228b276a2accb956de698a6a0657ea22a0ac97d))
+* side questions follow omp's btw.inject setting ([239f5f4](https://github.com/felipebz/pipa/commit/239f5f4ffb239aee5fd20a52ef3d9ab8a7862496))
+
+
+### Bug Fixes
+
+* a message sent with the conversation scrolled up brings it to the end ([666c376](https://github.com/felipebz/pipa/commit/666c3767c04a32fc1bbdf63b3575a044ea2899c8))
+* a message typed for a subagent stays with that subagent ([8ad0042](https://github.com/felipebz/pipa/commit/8ad0042a6f59a179de26dc5c099bada6478ed19d))
+* a stopped reply always says so, and the keyboard reaches its actions and the plan's ([b9fc0cb](https://github.com/felipebz/pipa/commit/b9fc0cbc03a9eae73334b1ca6a5bc9de504f7dce))
+* a subagent's time counts while it runs, and its call's card ends with the last of them ([0f0559e](https://github.com/felipebz/pipa/commit/0f0559ef0bb6c30ea9c758910c29588cac5ed7f6))
+* a web page the agent read opens in the browser, not the editor ([af6c765](https://github.com/felipebz/pipa/commit/af6c7653dd9d435343b847804c965d9e677713f2))
+* Ctrl+Z undoes one step on Linux, so a draft cleared with Esc comes back ([9c9e899](https://github.com/felipebz/pipa/commit/9c9e899a5dd972c55fecb0d586607bed489076c8))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to 36a02a9 ([dd8db00](https://github.com/felipebz/pipa/commit/dd8db00149b0086aa19148d615cf63ac0f8e2ed4))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to 36a02a9 ([63935d8](https://github.com/felipebz/pipa/commit/63935d890be90b9fdf1d7b659884cc64bd7f1580))
+* **deps:** update wails to v3.2.0 ([38bb3c0](https://github.com/felipebz/pipa/commit/38bb3c0df0b4d72c31d72c298d5056eea39ca962))
+* images attached from files are no longer blocked ([7af02dd](https://github.com/felipebz/pipa/commit/7af02dd883d611803e25c33b67f604405599b962))
+* many open tabs scroll in the sidebar, so the search and the footer stay in the window ([7be94ee](https://github.com/felipebz/pipa/commit/7be94eeb4c66735a5004db4a7c49ab41dcf69f78))
+* number keys no longer enable tool calls written as text ([7bf56e3](https://github.com/felipebz/pipa/commit/7bf56e39dabc1fee81388348e9e2408ffad4cbf1))
+* number keys no longer grant permanent approvals ([587f5e7](https://github.com/felipebz/pipa/commit/587f5e79bd0cc6a065779d385a201fef92d3e269))
+* omp's errors show the line that says why first ([178a884](https://github.com/felipebz/pipa/commit/178a884aa9105918bffaf663ac332fcc2cb033d0))
+* right-clicking a link no longer opens it ([9f34200](https://github.com/felipebz/pipa/commit/9f3420081a35b69ddc8bfd087e066499956a5429))
+* the approval chip follows omp's mode when it changes outside its menu ([2e269e3](https://github.com/felipebz/pipa/commit/2e269e3c516319b7ab76d62f682065552b772104))
+* the keyboard focus goes back to the composer, shows on every control and never leaves the window ([0e132a9](https://github.com/felipebz/pipa/commit/0e132a93204edf249fcde3d2e187ec37f0fda56f))
+* the queue and Stop stay at hand while a request waits ([140ee60](https://github.com/felipebz/pipa/commit/140ee60c6855e57524a8555c49706eeeac20e5cf))
+* the tree opens on the conversation's current point ([3c1020c](https://github.com/felipebz/pipa/commit/3c1020cb0e4980ec3ec00a673151056a65859197))
+* the window fits the screen on Linux ([7eda14c](https://github.com/felipebz/pipa/commit/7eda14c2f77861d11170f0bbd14b0160950ddd27))
+
 ## [0.3.0](https://github.com/felipebz/pipa/compare/v0.2.0...v0.3.0) (2026-12-23)
 
 
