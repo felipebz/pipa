@@ -180,10 +180,10 @@ export function webPage(address: string): string | undefined {
   return m ? `${m[1].toLowerCase()}://${m[2]}${withoutSelector(m[3])}` : undefined
 }
 
-/** The first line a read's selector starts at (`a.cs:50-60` reads from 50); 1 without one or for the last lines (`:-60`). */
-export function selectorLine(path: string): number {
+/** The first line a read's selector starts at (`a.cs:50-60` reads from 50); undefined without one or for the last lines (`:-60`). */
+export function selectorLine(path: string): number | undefined {
   const m = /:(\d+)[-+,\d]*(?::raw)?$/.exec(path)
-  return m ? Number(m[1]) : 1
+  return m ? Number(m[1]) : undefined
 }
 
 /**

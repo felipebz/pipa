@@ -32,7 +32,8 @@ type editorPreset struct {
 	id, name string
 	// commands are tried in order; the first one in PATH runs.
 	commands []string
-	args     func(file string, line, col int) []string
+	// at is the arguments that open file at a line and column.
+	at func(file string, line, col int) []string
 }
 
 func fileLineCol(file string, line, col int) string {
@@ -70,13 +71,22 @@ func (p editorPreset) find(lookPath func(string) (string, error)) (string, error
 	return "", fmt.Errorf("%s: %s not found in PATH", p.name, strings.Join(p.commands, ", "))
 }
 
+// args opens file at line and col, or without a line (0) the file alone: one
+// already open then keeps its cursor where it is.
+func (p editorPreset) args(file string, line, col int) []string {
+	if line < 1 {
+		return []string{file}
+	}
+	return p.at(file, line, max(col, 1))
+}
+
 // errNoEditor: no editor is chosen and none is found; the file opens as a link does.
 var errNoEditor = errors.New("no editor")
 
-// editorCommand is the program and arguments that open file at line and col
-// with the chosen editor. file is never the program: it only fills arguments.
+// editorCommand is the program and arguments that open file at line and col (0
+// for none) with the chosen editor. file is never the program: it only fills
+// arguments. A custom command, which may name both, gets 1 for none.
 func editorCommand(choice EditorChoice, lookPath func(string) (string, error), file string, line, col int) (string, []string, error) {
-	line, col = max(line, 1), max(col, 1)
 	switch choice.Preset {
 	case "custom":
 		words, err := splitCommand(choice.Command)
@@ -93,7 +103,7 @@ func editorCommand(choice EditorChoice, lookPath func(string) (string, error), f
 		if err != nil {
 			return "", nil, err
 		}
-		r := strings.NewReplacer("{file}", file, "{line}", strconv.Itoa(line), "{col}", strconv.Itoa(col))
+		r := strings.NewReplacer("{file}", file, "{line}", strconv.Itoa(max(line, 1)), "{col}", strconv.Itoa(max(col, 1)))
 		args := make([]string, 0, len(words))
 		hasFile := false
 		for _, w := range words[1:] {
@@ -169,9 +179,9 @@ func regularFile(base, target string) (string, os.FileInfo, error) {
 	return path, info, err
 }
 
-// OpenInEditor opens a file at a line and column (1-based; 0 for the start)
-// in the editor chosen in the settings, run without a shell from base, the
-// tab's folder. Without an editor, the file opens as a link to it does.
+// OpenInEditor opens a file at a line and column (1-based; 0 for none) in the
+// editor chosen in the settings, run without a shell from base, the tab's
+// folder. Without an editor, the file opens as a link to it does.
 func (s *OmpService) OpenInEditor(base, target string, line, col int) error {
 	path, info, err := regularFile(base, target)
 	if err != nil {

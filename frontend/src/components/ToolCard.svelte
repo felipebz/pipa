@@ -85,19 +85,19 @@
   const valued = $derived(shownArgs.filter((a) => a.value !== ''))
   // Until omp applies an edit, its input shows what it will change.
   const diffLines = $derived(diff ?? (name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null))
-  // What a read, edit or write works on, and the line to open its file at:
-  // where the read starts, the edit's first change, the top of a written file.
+  // What a read, edit or write works on, and the line to open its file at, if
+  // known: where the read starts, the edit's first change.
   const named = $derived(
     name === 'read' && typeof args.path === 'string'
       ? { address: args.path, line: selectorLine(args.path) }
       : name === 'edit' && toolSummary('edit', args)
-        ? { address: toolSummary('edit', args), line: firstChange(diffLines) ?? 1 }
+        ? { address: toolSummary('edit', args), line: firstChange(diffLines) }
         : name === 'write' && typeof args.path === 'string'
-          ? { address: args.path, line: 1 }
+          ? { address: args.path, line: undefined }
           : null,
   )
   const target = $derived(named && targetOf(name, named.address, details))
-  function openAt(line: number, e: MouseEvent) {
+  function openAt(line: number | undefined, e: MouseEvent) {
     if (target && conversation) openTarget(conversation.cwd(), target, { line }, e, conversation.fail)
   }
   // The lines shown open too, but only those of a file on the disk.

@@ -160,10 +160,22 @@ test('when the editor fails, the failure shows and the file shows in its folder'
   click(el('.head .file-link'))
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w', 'b.go', 1, 0],
+    ['OpenInEditor', '/w', 'b.go', 0, 0],
     ['OpenPath', '/w', 'b.go'],
   ])
   expect(failures).toEqual(['editor.failed {"error":"code: not found"}'])
+})
+
+test.each([
+  ['a read of the whole file', run('read', { path: 'src/a.go' }, 'package a')],
+  ['a read of its last lines', run('read', { path: 'src/a.go:-60' }, 'package a')],
+  ['a write', run('write', { path: 'src/a.go', content: 'package a' }, 'ok')],
+  ['an edit that says no line', run('edit', { input: '@@:open src/a.go\n' }, 'ok')],
+])('%s opens the file with no line', async (_, call) => {
+  await show(ToolCard, { run: call })
+  click(el('.head .file-link'))
+  await settle()
+  expect(opened()).toEqual([['OpenInEditor', '/w', 'src/a.go', 0, 0]])
 })
 
 test('a page a read fetched opens in the browser, and its lines are no links', async () => {

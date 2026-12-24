@@ -39,9 +39,14 @@ func TestEditorPresets(t *testing.T) {
 			t.Errorf("%s: %s %q %v", c.preset, exe, args, err)
 		}
 	}
-	// No line or column: the start of the file.
-	if _, args, _ := editorCommand(EditorChoice{Preset: "vscode"}, all, "/a.go", 0, 0); !reflect.DeepEqual(args, []string{"-g", "/a.go:1:1"}) {
-		t.Errorf("no line: %q", args)
+	// Without a line, the file alone; without a column, the first one.
+	for _, p := range editorPresets {
+		if _, args, err := editorCommand(EditorChoice{Preset: p.id}, all, odd, 0, 0); err != nil || !reflect.DeepEqual(args, []string{odd}) {
+			t.Errorf("%s without a line: %q %v", p.id, args, err)
+		}
+	}
+	if _, args, _ := editorCommand(EditorChoice{Preset: "vscode"}, all, `C:\my src\a.go`, 12, 0); !reflect.DeepEqual(args, []string{"-g", `C:\my src\a.go:12:1`}) {
+		t.Errorf("no column: %q", args)
 	}
 	// Any JetBrains IDE in PATH.
 	if exe, _, err := editorCommand(EditorChoice{Preset: "jetbrains"}, inPath("goland"), "/a.go", 1, 1); exe != "/bin/goland" || err != nil {
@@ -83,6 +88,10 @@ func TestEditorCustom(t *testing.T) {
 		if err != nil || exe != c.exe || !reflect.DeepEqual(args, c.args) {
 			t.Errorf("%s: %s %q %v", c.command, exe, args, err)
 		}
+	}
+	// Without a line and column, both are 1.
+	if _, args, err := editorCommand(EditorChoice{Preset: "custom", Command: "hx {file}:{line}:{col}"}, path, odd, 0, 0); err != nil || !reflect.DeepEqual(args, []string{odd + ":1:1"}) {
+		t.Errorf("no line: %q %v", args, err)
 	}
 	for _, bad := range []string{"", "  ", "{file} --x", `hx "{file}`, "missing {file}"} {
 		if _, _, err := editorCommand(EditorChoice{Preset: "custom", Command: bad}, path, odd, 1, 1); err == nil {

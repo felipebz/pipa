@@ -271,8 +271,9 @@ describe('the line a file opens at', () => {
     expect(selectorLine('a.ts:50+150')).toBe(50)
     expect(selectorLine('a.ts:12')).toBe(12)
     expect(selectorLine('a.ts:2-4:raw')).toBe(2)
-    expect(selectorLine('a.ts:-60')).toBe(1)
-    expect(selectorLine('C:/src/a.ts')).toBe(1)
+    expect(selectorLine('a.ts:-60')).toBeUndefined()
+    expect(selectorLine('a.ts:raw')).toBeUndefined()
+    expect(selectorLine('C:/src/a.ts')).toBeUndefined()
   })
 
   it('takes a diff line to its place in the new file', () => {
