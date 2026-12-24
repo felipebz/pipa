@@ -31,7 +31,7 @@ import { mergeRepos, type ChangedFile, type ChangeList } from '../lib/changes'
 import { ChangeTracker } from '../lib/changes.svelte'
 import { newTranscript } from '../lib/transcript'
 
-const mountPanel = (tab: ChangesPanelTab) => mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+const mountPanel = (tab: ChangesPanelTab) => mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, listWidth: 220, diffWidth: 320, onClose: () => {} } })
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -406,7 +406,7 @@ describe('with folders added to the conversation', () => {
       '/home/me/app',
     )
   const show = (tab: ChangesPanelTab) => {
-    app = mount(ChangesPanel, { target: document.body, props: { tab: { ...tab, cwd: '/home/me/app' } as unknown as TabState, home: '/home/me', onClose: () => {} } })
+    app = mount(ChangesPanel, { target: document.body, props: { tab: { ...tab, cwd: '/home/me/app' } as unknown as TabState, home: '/home/me', listWidth: 220, diffWidth: 320, onClose: () => {} } })
     flushSync()
   }
   const names = () => [...document.querySelectorAll('.list .section')].map((s) => (s.querySelector('.sdir')?.textContent ?? '') + s.querySelector('.sname')?.textContent + ' ' + (s.querySelector('.branch')?.textContent ?? '') + ' ' + s.querySelector('.count')?.textContent)

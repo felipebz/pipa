@@ -22,6 +22,7 @@ vi.mock('../lib/bridge', () => ({
 import ChangesPanel from './ChangesPanel.svelte'
 import { setLocale, type Locale } from '../lib/i18n.svelte'
 import type { TabState } from '../lib/tab.svelte'
+import { SIZES } from '../lib/widths'
 import type { ChangedFile } from '../lib/changes'
 import { changesTab, type ChangesPanelTab } from '../lib/__fixtures__/changesTab'
 
@@ -31,7 +32,9 @@ const FILES = [OPEN, ...Array.from({ length: 11 }, (_, i) => `internal/service/h
 
 /** The panel with every file listed and OPEN open; `changes` sets where it came from. */
 const openTab = (changes: Partial<ChangesPanelTab['changes']>) =>
-  changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files: FILES }, shown: FILES, ...changes }, view: { changesFile: OPEN } })
+  changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files: FILES }, shown: FILES, ...changes }, changesFile: OPEN })
+/** The widths of its two parts in this window, until the user drags them. */
+const widths = () => ({ listWidth: SIZES.changes.usual(innerWidth), diffWidth: SIZES.diff.usual(innerWidth) })
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -69,7 +72,7 @@ describe.each([
       document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
       await page.viewport(w, h)
       const tab = $state(openTab({ toolWritten: new Map([[OPEN, 'go generate ./...']]) }))
-      app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+      app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, ...widths(), onClose: () => {} } })
       await settle()
       await new Promise((r) => setTimeout(r, 50))
       await settle()
@@ -106,7 +109,7 @@ describe.each([100, 125])('a narrow panel at %i percent', (scale) => {
       document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
       await page.viewport(720, 600)
       const tab = $state(openTab(marks))
-      app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
+      app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, ...widths(), onClose: () => {} } })
       await settle()
       await new Promise((r) => setTimeout(r, 50))
       await settle()
@@ -143,7 +146,7 @@ test.each([100, 125])("a repository's name and branch show whole beside the path
   const dir = '/home/me/projects/with/a/long/way/down/core'
   const lib = { ...file(`${dir}/src/x.go`), repo: dir }
   const status = { repo: true, root: '/home/me/app', branch: 'main', prefix: '', files: [file('a.go'), lib], repos: [{ dir, outside: true, root: dir, branch: 'dev', files: [file('src/x.go')] }] }
-  app = mount(ChangesPanel, { target: document.body, props: { tab: changesTab({ changes: { status, shown: status.files } }) as unknown as TabState, home: '/home/me', onClose: () => {} } })
+  app = mount(ChangesPanel, { target: document.body, props: { tab: changesTab({ changes: { status, shown: status.files } }) as unknown as TabState, home: '/home/me', ...widths(), onClose: () => {} } })
   await settle()
   const row = document.querySelectorAll('.section-row')[1]
   const cut = (sel: string) => row.querySelector(sel)!.scrollWidth > row.querySelector(sel)!.clientWidth

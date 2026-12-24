@@ -68,7 +68,6 @@ export interface TabView {
   search: { query: string; key?: string; index?: number; focused?: boolean } | null
   /** the last search request (tab.find) the bar opened for */
   findSeq: number
-  changesFile: string | null
   btwTopic: string | null
   composerFocused: boolean
 }
@@ -290,8 +289,10 @@ export class TabState {
   profile: string
   /** the side panel the tab shows, null for none */
   side = $state<SidePanel | null>(null)
+  /** the file whose diff is open in the changes panel */
+  changesFile = $state<string | null>(null)
   /** where the user was in this tab, kept while another one shows (memory only) */
-  view: TabView = { top: null, following: true, search: null, findSeq: 0, changesFile: null, btwTopic: null, composerFocused: true }
+  view: TabView = { top: null, following: true, search: null, findSeq: 0, btwTopic: null, composerFocused: true }
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
   dormant = $state.raw<SavedTab | null>(null)
 

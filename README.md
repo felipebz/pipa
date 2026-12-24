@@ -52,6 +52,7 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 | Ctrl+1..9 | Switch conversation |
 | Ctrl+B | Toggle sidebar |
 | Ctrl+J | Toggle subagent panel |
+| Drag the border of the sidebar or a side panel (or the arrows, Home and End while it has the focus) | Resize it; double-click or Enter puts the usual width back |
 | Ctrl+F | Find in the conversation (in the subagent panel when it has the focus); Enter / Shift+Enter for the next / previous match |
 | Enter / Shift+Enter | Send / new line |
 | Enter during a response | Steer the agent now |

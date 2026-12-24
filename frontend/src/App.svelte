@@ -45,6 +45,7 @@
   import McpDialog from './components/McpDialog.svelte'
   import PluginsDialog from './components/PluginsDialog.svelte'
   import Kite from './components/Kite.svelte'
+  import ResizeBorder from './components/ResizeBorder.svelte'
   import Settings from './components/Settings.svelte'
   import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
   import { accounts } from './lib/accounts.svelte'
@@ -369,6 +370,7 @@
   // Room: the conversation keeps its width; the side panel, then the sidebar, give way (lib/room).
   const room = new Room({
     side: () => (active && !active.dormant && !chooser ? active.side : null),
+    diff: () => active?.side === 'changes' && active.changesFile !== null,
     active: () => active,
     screen: () => [workspace.activeId, chooser],
   })
@@ -484,7 +486,7 @@
     onSelect={(id) => {
       workspace.activeId = id
       chooser = null
-      room.sidebarOverlay = false
+      room.closeSidebar()
     }}
     onClose={requestClose}
     onNew={newConversation}
@@ -510,10 +512,13 @@
   {#if room.sidebarShown}
     {#if !room.sidebarInline}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="side-scrim" onclick={() => (room.sidebarOverlay = false)}></div>
-      <span hidden {@attach layer(() => (room.sidebarOverlay = false))}></span>
+      <div class="side-scrim" onclick={() => room.closeSidebar()}></div>
+      <span hidden {@attach layer(() => room.closeSidebar())}></span>
     {/if}
-    <div class={['sidebar-slot', { over: !room.sidebarInline }]}>{@render sidebar()}</div>
+    <div class={['sidebar-slot', { over: !room.sidebarInline }]} style:width="{room.sidebarW}px">
+      {@render sidebar()}
+      <ResizeBorder {room} border="sidebar" grows="right" left="calc(100% - 1px)" label={t('app.sidebarWidth')} />
+    </div>
   {/if}
 
   <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
@@ -584,12 +589,16 @@
         </div>
         {#if room.panelShown}
           <!-- One element either way: going over the conversation keeps the panel's state (an open diff). -->
-          <div class={['side-slot', { over: !room.panelInline }]} bind:clientWidth={room.panelW}>
+          <div class={['side-slot', { over: !room.panelInline }]} style:width="{room.panelW}px">
+            <ResizeBorder {room} border="panel" grows="left" left="0" label={t('app.panelWidth')} />
+            {#if active.side === 'changes' && active.changesFile !== null}
+              <ResizeBorder {room} border="list" grows="right" left="{room.listW}px" label={t('app.listWidth')} />
+            {/if}
             {#if active.side === 'subagents'}
               <SubagentPanel tab={active} bind:selected={active.subagents.selected} onClose={() => (active.side = null)} />
             {:else if active.side === 'changes'}
               {#key active.id}
-                <ChangesPanel tab={active} home={info.home ?? ''} onClose={() => (active.side = null)} />
+                <ChangesPanel tab={active} home={info.home ?? ''} listWidth={room.listW} diffWidth={room.diffW} onClose={() => (active.side = null)} />
               {/key}
             {:else if active.side === 'btw'}
               {#key active.id}
@@ -718,6 +727,7 @@
     display: flex;
     flex: none;
     min-height: 0;
+    position: relative;
   }
   .sidebar-slot.over {
     position: absolute;
@@ -731,6 +741,7 @@
     display: flex;
     flex: none;
     min-height: 0;
+    position: relative;
   }
   /* A panel asked for with no room shows over the conversation. */
   .side-slot.over {

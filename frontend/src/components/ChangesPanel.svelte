@@ -10,9 +10,10 @@
   import { langForPath } from '../lib/markdown'
   import { fit, shed } from '../lib/fit'
   import { shortPath } from '../lib/paths'
+  import { keepPlace } from '../lib/place'
   import Icon from './Icon.svelte'
 
-  let { tab, home = '', onClose }: { tab: TabState; home?: string; onClose: () => void } = $props()
+  let { tab, home = '', listWidth, diffWidth, onClose }: { tab: TabState; home?: string; listWidth: number; diffWidth: number; onClose: () => void } = $props()
 
   /**
    * A row of the list: a file git reports, or, outside its repositories, one
@@ -115,9 +116,9 @@
   const toCopy = $derived(copyable.filter((r) => !r.repo || !apart.has(r.repo)))
 
   /** the file whose diff is open; the tab keeps it */
-  let selected = $state<string | null>(untrack(() => tab.view.changesFile))
+  let selected = $state<string | null>(untrack(() => tab.changesFile))
   $effect(() => {
-    tab.view.changesFile = selected
+    tab.changesFile = selected
   })
   const current = $derived(rows.find((r) => r.path === selected) ?? others.find((r) => r.path === selected))
   // The diff read last, with the file it is of: until the selected file's
@@ -125,6 +126,11 @@
   let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string; nested?: boolean; print?: string } | null>(null)
   const diff = $derived(loaded && loaded.path === selected ? loaded : null)
   const html = $derived(diff ? highlightDiff(diff.lines, langForPath(diff.path)) : [])
+  /** The diff in pieces that skip layout off screen: at once, one of thousands of lines takes 0.1 s, again at each step of a border dragged. */
+  const CHUNK = 100
+  const chunks = $derived(diff ? Array.from({ length: Math.ceil(diff.lines.length / CHUNK) }, (_, c) => diff.lines.slice(c * CHUNK, (c + 1) * CHUNK)) : [])
+  /** a guess of how many lines on screen a piece takes: about 50 characters fit in one */
+  const height = (lines: DiffLine[]) => lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.text.length / 50)), 0)
   let confirming = $state<string | null>(null)
   let reverting = $state(false)
   // Counts the times the diff is asked for again: a revert the file's change refused.
@@ -260,7 +266,7 @@
 </script>
 
 <aside class={['panel', { wide: !!current }]} tabindex="-1">
-  <div class="side">
+  <div class="side" style:width="{listWidth}px">
     <header {@attach fit((v) => (sideTight = v))}>
       <span class="ttl">{t('changes.title')}</span>
       {#if tab.changes.count}<span class="faint small">{tab.changes.count}</span>{/if}
@@ -398,7 +404,7 @@
   </div>
 
   {#if current}
-    <section class="view">
+    <section class="view" style:width="{diffWidth}px">
       {#key current.path}
         <header>
           <div
@@ -458,7 +464,7 @@
         </div>
       {/if}
       {#if failed?.path === current.path}<p class="note err small" role="alert">{failed.text}</p>{/if}
-      <div class="body">
+      <div class="body" {@attach keepPlace}>
         {#if !diff}
           <p class="empty faint loading">{t('changes.loading')}</p>
         {:else if diff.error}
@@ -474,13 +480,18 @@
         {:else}
           {#if diff.crlf}<p class="note faint small">{t('changes.crlf')}</p>{/if}
           <div class="diff mono">
-            {#each diff.lines as l, i (i)}
-              <div class={['dl', { a: l.kind === '+', d: l.kind === '-', h: l.kind === '@' }]}>
-                {#if l.num && current.status !== 'deleted' && newLineAt(diff.lines, i)}
-                  <button class="ln open" title={t('editor.openLine')} onclick={(e) => openInEditor(current.path, newLineAt(diff!.lines, i), e)}>{l.num}</button>
-                {:else}
-                  <span class="ln">{l.num}</span>
-                {/if}<span class="sg">{l.kind === ' ' || l.kind === '@' ? '' : l.kind}</span><span class="tx hljs">{@html html[i]}</span>
+            {#each chunks as lines, c (c)}
+              <div class="chunk" style:--rows={height(lines)}>
+                {#each lines as l, n (n)}
+                  {const i = $derived(c * CHUNK + n)}
+                  <div class={['dl', { a: l.kind === '+', d: l.kind === '-', h: l.kind === '@' }]}>
+                    {#if l.num && current.status !== 'deleted' && newLineAt(diff.lines, i)}
+                      <button class="ln open" title={t('editor.openLine')} onclick={(e) => openInEditor(current.path, newLineAt(diff!.lines, i), e)}>{l.num}</button>
+                    {:else}
+                      <span class="ln">{l.num}</span>
+                    {/if}<span class="sg">{l.kind === ' ' || l.kind === '@' ? '' : l.kind}</span><span class="tx hljs">{@html html[i]}</span>
+                  </div>
+                {/each}
               </div>
             {/each}
           </div>
@@ -499,7 +510,7 @@
     min-height: 0;
   }
   .side {
-    width: clamp(220px, 18vw, 300px);
+    flex: none;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -508,7 +519,7 @@
     border-right: 1px solid var(--border-soft);
   }
   .view {
-    width: clamp(320px, 34vw, 760px);
+    flex: none;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -860,6 +871,10 @@
     padding: 6px 0;
     font-size: var(--fs-sm);
     line-height: 1.55;
+  }
+  .chunk {
+    content-visibility: auto;
+    contain-intrinsic-size: auto calc(var(--rows) * 1.55em);
   }
   .dl {
     display: flex;

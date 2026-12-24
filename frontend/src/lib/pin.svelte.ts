@@ -1,4 +1,5 @@
 import type { Attachment } from 'svelte/attachments'
+import { Place } from './place'
 
 /** How close to the end the view must come to follow the conversation again. */
 export const PIN_GAP = 48
@@ -33,17 +34,22 @@ export class Pin {
 /**
  * Attachment: makes a scrolling element follow its end while pin is set: the user's
  * wheel, keys and scrollbar presses update pin, and any growth of the
- * element or of its content (its one child) scrolls back to the end.
+ * element or of its content (its one child) scrolls back to the end. While
+ * it is not, a change of width leaves the reader where they were (Place).
  */
 export function follow(pin: Pin): Attachment<HTMLElement> {
   return (node) => {
-    const stick = () => {
+    const place = new Place(node)
+    const resized = () => {
       if (pin.pinned) node.scrollTop = node.scrollHeight
+      place.resized(pin.pinned)
     }
-    const ro = new ResizeObserver(stick)
+    const ro = new ResizeObserver(resized)
     ro.observe(node)
     if (node.firstElementChild) ro.observe(node.firstElementChild)
-    const scroll = () => pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
+    const scroll = () => {
+      if (place.scrolled()) pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
+    }
     const wheel = (e: WheelEvent) => pin.wheel(e.deltaY)
     const key = (e: KeyboardEvent) => pin.key(e.key)
     const press = (e: PointerEvent) => pin.press(e.offsetX, node.clientWidth)

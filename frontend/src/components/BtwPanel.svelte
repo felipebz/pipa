@@ -7,6 +7,7 @@
   import { t, tn } from '../lib/i18n.svelte'
   import { relTime } from '../lib/format'
   import { injectParts, latestTurn, turnsOf, type BtwTurn } from '../lib/btw'
+  import { keepPlace } from '../lib/place'
   import Markdown from './Markdown.svelte'
   import Tail from './Tail.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
@@ -79,7 +80,7 @@
   </header>
 
   {#if topic}
-    <div class="turns" bind:this={scroller}>
+    <div class="turns" bind:this={scroller} {@attach keepPlace}>
       {#each turnsOf(topic) as turn, i (i)}
         {const parts = $derived(injectParts(turn.answer))}
         <div class="turn">
@@ -155,8 +156,8 @@
 
 <style>
   .panel {
-    width: clamp(300px, 27vw, 420px);
-    flex: none;
+    flex: 1;
+    min-width: 0;
     border-left: 1px solid var(--border-soft);
     background: var(--bg-elev);
     display: flex;

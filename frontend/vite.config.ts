@@ -73,6 +73,7 @@ export default defineConfig({
         test: {
           name: "layout",
           include: ["src/**/*.browser.test.ts"],
+          setupFiles: ["./src/test-setup.browser.ts"],
           browser: { enabled: true, headless: true, provider: playwright(), instances: [{ browser: LAYOUT_BROWSER }] },
         },
       },

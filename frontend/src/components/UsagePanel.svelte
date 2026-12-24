@@ -254,8 +254,8 @@
 
 <style>
   .panel {
-    width: clamp(300px, 27vw, 420px);
-    flex: none;
+    flex: 1;
+    min-width: 0;
     border-left: 1px solid var(--border-soft);
     background: var(--bg-elev);
     display: flex;

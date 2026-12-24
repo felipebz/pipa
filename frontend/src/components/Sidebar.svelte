@@ -255,7 +255,7 @@
   {/if}
 
   <div class="section row">
-    <span>{tr('sidebar.conversations')}</span>
+    <span class="ellipsis">{tr('sidebar.conversations')}</span>
     <span class="spacer"></span>
     <div class="seg" role="group" aria-label={tr('sidebar.scope')}>
       <button class={{ on: scope === 'folder' }} disabled={!folder} onclick={() => (scope = 'folder')} title={folder ? shortPath(folder, home) : tr('sidebar.openFolderToFilter')}>{tr('sidebar.folder')}</button>
@@ -425,8 +425,8 @@
 
 <style>
   .side {
-    width: 256px;
-    flex: none;
+    flex: 1;
+    min-width: 0;
     background: var(--bg-elev);
     border-right: 1px solid var(--border-soft);
     display: flex;
@@ -467,8 +467,10 @@
     align-items: center;
     padding-right: 12px;
   }
+  /* Whole, however narrow: the title beside it is cut instead. */
   .seg {
     display: flex;
+    flex: none;
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
     overflow: hidden;
