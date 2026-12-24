@@ -1,6 +1,7 @@
 <script lang="ts">
   // The whole session tree, as omp's /tree shows it: every branch, the active path
   // marked. Clicking a point moves there; a prompt comes back to the composer.
+  import { tick } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
@@ -25,8 +26,9 @@
     if (!tab.moving) onClose()
   }
 
+  /** Once the dialog is open: until then its rows have no place to scroll to. */
   function scrollToLeaf(el: HTMLElement) {
-    el.querySelector('.leaf')?.scrollIntoView({ block: 'center' })
+    void tick().then(() => el.querySelector('.leaf')?.scrollIntoView({ block: 'center' }))
   }
 </script>
 
