@@ -1,5 +1,6 @@
 import type { call as bridgeCall } from './bridge'
 import { errorText } from './bridge'
+import { now } from './clock.svelte'
 import { duration } from './format'
 import { has, t } from './i18n.svelte'
 import { addNote, applyEvent, fromHistory, newTranscript } from './transcript'
@@ -29,9 +30,11 @@ export function statusLabel(status: string): string {
 
 /** How long a subagent has run, or ran; "" when a saved conversation does not say. */
 export function elapsed(s: Subagent): string {
-  if (s.progress?.durationMs != null) return duration(s.progress.durationMs)
+  const ms = s.progress?.durationMs
+  // omp says the duration only when something happens: a running one counts on from there.
+  if (ms != null) return duration(isRunning(s) && s.progressAt ? ms + now() - s.progressAt : ms)
   if (s.fromHistory) return ''
-  return duration((s.endedAt ?? Date.now()) - s.startedAt)
+  return duration((s.endedAt ?? now()) - s.startedAt)
 }
 
 /** An instruction for one subagent: what is typed and not sent, and how its last send went. */
@@ -157,6 +160,8 @@ export class Subagents {
     if (prev && !isRunning(prev) && (p.status === 'started' || p.status === 'running')) {
       prev.startedAt = Date.now()
       prev.endedAt = undefined
+      // The duration at hand is the last run's: the time it was idle is not added to it.
+      prev.progressAt = undefined
     }
     const s: Subagent = prev ?? {
       id: p.id,
@@ -175,7 +180,10 @@ export class Subagents {
     s.parentToolCallId = p.parentToolCallId ?? s.parentToolCallId
     s.sessionFile = p.sessionFile ?? s.sessionFile
     s.detached = p.detached ?? s.detached
-    if (p.progress) s.progress = p.progress
+    if (p.progress) {
+      s.progress = p.progress
+      s.progressAt = Date.now()
+    }
     if (s.status !== 'started' && s.status !== 'running' && !s.endedAt) s.endedAt = Date.now()
     this.byId[p.id] = s
   }

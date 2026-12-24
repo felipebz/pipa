@@ -11,6 +11,8 @@ vi.mock('../lib/i18n.svelte', () => ({
 }))
 
 import ToolCard from './ToolCard.svelte'
+import { newTranscript } from '../lib/transcript'
+import type { Subagent } from '../lib/tab.svelte'
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -52,4 +54,46 @@ test("an edit's header names its file, whichever form the edit takes, and how ma
   document.body.innerHTML = ''
   await editCard('[a/one.go#1A2B]\nPUT 1.=1:\n+x\n[b/two.go#3C4D]\nPUT 1.=1:\n+y\n[c/three.go#5E6F]\nPUT 1.=1:\n+z\n')
   expect(document.body.textContent).toContain('a/one.go +2')
+})
+
+const sub = (id: string, status: string): Subagent => ({ id, agent: 'task', index: 0, status, parentToolCallId: 't1', transcript: newTranscript(), startedAt: 0 })
+
+async function taskCard(subagents: Subagent[], status: 'done' | 'error' = 'done') {
+  const run = { id: 't1', name: 'task', args: { tasks: [] }, status, result: { content: [{ type: 'text', text: 'ok' }] } }
+  app = mount(ToolCard, { target: document.body, props: { run, subagents } })
+  await tick()
+  flushSync()
+}
+/** The mark before the tool's name: the kite, a sign, or the name of a shape. */
+const mark = () => {
+  const st = document.querySelector('.head .st')!
+  return st.querySelector('.kite') ? 'kite' : st.textContent!.trim() || st.querySelector('[title]')!.getAttribute('title')
+}
+
+test("a task's card flies the kite while any subagent it started runs, and ticks once they all ended", async () => {
+  const subs = $state([sub('A', 'completed'), sub('B', 'running')])
+  await taskCard(subs)
+  expect(mark()).toBe('kite')
+  subs[1].status = 'completed'
+  flushSync()
+  expect(mark()).toBe('✓')
+})
+
+test("a task's card says a subagent failed, else that one was cancelled, once none runs", async () => {
+  const subs = $state([sub('A', 'failed'), sub('B', 'aborted'), sub('C', 'started')])
+  await taskCard(subs)
+  expect(mark()).toBe('kite')
+  subs[2].status = 'completed'
+  flushSync()
+  expect(mark()).toBe('✕')
+  expect(document.querySelector('.tool.error')).not.toBeNull()
+  subs[0].status = 'completed'
+  flushSync()
+  expect(mark()).toBe('subagents.aborted')
+  expect(document.querySelector('.tool.error')).toBeNull()
+})
+
+test('a task call that failed says so, whatever its subagents do', async () => {
+  await taskCard([sub('A', 'running'), sub('B', 'completed')], 'error')
+  expect(mark()).toBe('✕')
 })

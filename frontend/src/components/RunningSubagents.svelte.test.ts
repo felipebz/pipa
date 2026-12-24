@@ -185,6 +185,94 @@ test('one woken after it ended runs anew: its time and the ones beside it count 
   expect(text('.sub .faint')).toEqual(['2.0s'])
 })
 
+/** The subagents' box alone: the jobs' one has a timer of its own. */
+function box() {
+  const tab = new TabState('tab-1', '/w', {}, '')
+  const app = mount(RunningSubagents, { target: document.body, props: { tab, onOpen: opened } })
+  mounted.push(app)
+  return { tab, close: () => unmount(mounted.splice(mounted.indexOf(app), 1)[0]) }
+}
+const toggle = () => document.querySelector<HTMLElement>('.subs .bar')!.click()
+const times = () => text('.sub .faint')
+const pass = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms)
+  flushSync()
+}
+
+test('the time of a running one moves each second, and no timer runs while no running time is shown', async () => {
+  const { tab, close } = box()
+  await settle()
+  expect(vi.getTimerCount()).toBe(0)
+  life(tab, 'MapRoutes', 'started')
+  life(tab, 'ReviewTests', 'started', 1)
+  await settle()
+  // folded: the line shows no time
+  expect(vi.getTimerCount()).toBe(0)
+  toggle()
+  await settle()
+  expect(times()).toEqual(['0ms', '0ms'])
+  await pass(1000)
+  expect(times()).toEqual(['1.0s', '1.0s'])
+  expect(vi.getTimerCount()).toBeGreaterThan(0)
+  toggle()
+  await settle()
+  expect(vi.getTimerCount()).toBe(0)
+  toggle()
+  life(tab, 'MapRoutes', 'completed')
+  await pass(1000)
+  expect(times()).toEqual(['1.0s', '2.0s'])
+  life(tab, 'ReviewTests', 'completed', 1)
+  await settle()
+  expect(vi.getTimerCount()).toBe(0)
+  life(tab, 'Next', 'started')
+  await settle()
+  toggle()
+  await settle()
+  expect(vi.getTimerCount()).toBeGreaterThan(0)
+  close()
+  await settle()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test("a running one counts on from omp's last figure, and shows omp's own again when the next one comes", async () => {
+  const { tab } = box()
+  life(tab, 'MapRoutes', 'started')
+  life(tab, 'ReviewTests', 'started', 1)
+  at(tab, 'MapRoutes', { durationMs: 5000 })
+  await settle()
+  toggle()
+  await settle()
+  expect(times()[0]).toBe('5.0s')
+  await pass(1000)
+  expect(times()[0]).toBe('6.0s')
+  at(tab, 'MapRoutes', { durationMs: 5500 })
+  flushSync()
+  expect(times()[0]).toBe('5.5s')
+  // Ended, the figure omp gave last stays.
+  await pass(1000)
+  at(tab, 'MapRoutes', { durationMs: 6200 })
+  life(tab, 'MapRoutes', 'completed')
+  await pass(3000)
+  expect(times()[0]).toBe('6.2s')
+})
+
+test('one woken after it ended does not count the time it was idle', async () => {
+  const { tab } = box()
+  life(tab, 'Old', 'started')
+  life(tab, 'Other', 'started', 1)
+  at(tab, 'Old', { durationMs: 5000 })
+  life(tab, 'Old', 'completed')
+  await pass(60_000)
+  life(tab, 'Old', 'started')
+  toggle()
+  await settle()
+  // the row of Old: it started anew, so it is after Other
+  expect(text('.sub')[1]).toMatch(/Old .* 5\.0s /)
+  at(tab, 'Old', { durationMs: 100 })
+  await pass(1000)
+  expect(text('.sub')[1]).toMatch(/Old .* 1\.1s /)
+})
+
 test('the run says it waits for subagents while any runs, then for the jobs left', async () => {
   const tab = open()
   mounted.push(mount(Chat, { target: document.body, props: { tab, onOpenSubagent: () => {}, onFork: () => {} } }))

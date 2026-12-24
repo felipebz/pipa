@@ -103,6 +103,8 @@ export interface Subagent {
   parentToolCallId?: string
   sessionFile?: string
   progress?: any
+  /** when pipa took in `progress`: a running one's duration counts on from there */
+  progressAt?: number
   detached?: boolean
   /** rebuilt from a saved conversation; omp in this tab never ran it */
   fromHistory?: boolean

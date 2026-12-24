@@ -19,6 +19,7 @@
   import { t, tn } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
+  import { isRunning } from '../lib/subagents.svelte'
   import { phasesFrom, progress } from '../lib/todos'
   import DiffView from './DiffView.svelte'
   import FileRefText from './FileRefText.svelte'
@@ -115,6 +116,15 @@
   // An SVG that does not load is left out rather than shown as a broken image.
   let broken = $state<string[]>([])
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
+  // A task call returns while its subagents may still run: its mark says how they are doing.
+  const mark = $derived.by(() => {
+    if (status === 'running' || status === 'pending') return 'running'
+    if (status === 'error') return 'failed'
+    if (name !== 'task') return 'done'
+    if (children.some(isRunning)) return 'running'
+    const ended = children.map((c) => runState(c.status))
+    return ended.includes('failed') ? 'failed' : ended.includes('stopped') ? 'stopped' : 'done'
+  })
   const elapsed = $derived(run?.startedAt && run?.endedAt ? duration(run.endedAt - run.startedAt) : '')
 
   const cells = $derived(name === 'eval' ? evalCells(args, details, output) : [])
@@ -153,15 +163,17 @@
   const open = $derived(revealed || (manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))))
 </script>
 
-<div class="tool" class:error={status === 'error'} class:waiting bind:this={card}>
+<div class="tool" class:error={mark === 'failed'} class:waiting bind:this={card}>
   <div class="head" role="button" tabindex="0" aria-expanded={open} onclick={toggle} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toggle())}>
     <span class="st">
       {#if waiting}
         <span class="ico ask">?</span>
-      {:else if status === 'running' || status === 'pending'}
+      {:else if mark === 'running'}
         <Kite size={10} flying />
-      {:else if status === 'error'}
+      {:else if mark === 'failed'}
         <span class="ico err">✕</span>
+      {:else if mark === 'stopped'}
+        <StatusDot state="stopped" label={t('subagents.aborted')} />
       {:else}
         <span class="ico ok">✓</span>
       {/if}
