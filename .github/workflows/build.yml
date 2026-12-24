@@ -48,7 +48,7 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
 
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
       - name: Check
         run: wails3 task check
@@ -87,7 +87,7 @@ jobs:
         run: npm ci && npx playwright install chromium
 
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
       - name: Check
         run: wails3 task check

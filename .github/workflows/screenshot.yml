@@ -56,7 +56,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Install Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
       - name: Generate the bindings
         run: wails3 generate bindings -clean=true -ts -i

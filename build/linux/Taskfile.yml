@@ -79,9 +79,6 @@ tasks:
       GOOS: linux
       CGO_ENABLED: '{{.CGO_ENABLED | default (ternary "0" "1" (has "purego" (splitList "," (.EXTRA_TAGS | default ""))))}}'
       GOARCH: '{{.ARCH | default ARCH}}'
-      # Wails' own C code calls GDK X11 functions that GTK 4.18 deprecated;
-      # the warnings are harmless and not ours to fix.
-      CGO_CFLAGS: '{{.CGO_CFLAGS | default "-O2 -g -Wno-deprecated-declarations"}}'
 
   build:docker:
     summary: Builds for Linux using Docker (for non-Linux hosts or when no C compiler available)

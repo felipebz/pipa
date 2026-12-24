@@ -62,7 +62,7 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 
 ## Building from source
 
-You need Go 1.27+, Node 22.12+ and the Wails CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`). On Linux, also a C compiler with `pkg-config` and the GTK 4 and WebKitGTK 6 development libraries:
+You need Go 1.27+, Node 22.12+ and the Wails CLI (`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0`). On Linux, also a C compiler with `pkg-config` and the GTK 4 and WebKitGTK 6 development libraries:
 
 ```sh
 # Ubuntu 24.04+ / Debian 13+
