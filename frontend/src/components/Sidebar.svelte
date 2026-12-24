@@ -148,6 +148,13 @@
     el.focus()
   }
 
+  // The active tab's row comes into sight in its list, the keyboard focus staying where it is.
+  let openList = $state<HTMLDivElement>()
+  $effect(() => {
+    void [active, tabs.map((t) => t.id)]
+    openList?.querySelector('.item.active')?.scrollIntoView({ block: 'nearest' })
+  })
+
   // The filter is the workspace's, not the sidebar's: hiding the sidebar (Ctrl+B) keeps it.
   let filter = $state(keptFilter)
   $effect(() => {
@@ -210,7 +217,7 @@
 
   {#if tabs.length}
     <div class="section">{tr('sidebar.open')}</div>
-    <div class="group">
+    <div class="group tabs" bind:this={openList}>
       {#each tabs as t (t.id)}
         <div class="item" class:active={t.id === active} role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, t.state?.sessionFile ?? t.dormant?.session)} onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
           <StatusDot state={t.phase} />
@@ -506,10 +513,21 @@
   .group {
     padding: 0 8px;
   }
+  /* Many open tabs scroll among themselves: the filter and the footer stay in the window. */
+  .tabs {
+    max-height: 50%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  /* Drawn inside the row: the edges of its list would cut a ring around it. */
+  .item:focus-visible {
+    outline-offset: -1.5px;
+  }
   .scroll {
     flex: 1;
     overflow-y: auto;
-    min-height: 0;
+    /* In a low window the open tabs give way: what the filter finds has a row to show in. */
+    min-height: calc(52px * var(--ui-scale));
   }
   .item {
     position: relative;

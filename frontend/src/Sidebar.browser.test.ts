@@ -1,0 +1,185 @@
+// The sidebar with many open tabs, in a real browser: their list scrolls on its own and
+// keeps the active one in sight, while the filter and the footer stay in the window.
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { flushSync, mount, tick, unmount } from 'svelte'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import '@fontsource-variable/jetbrains-mono/wght.css'
+import './style.css'
+
+const go = vi.hoisted(() => {
+  const overrides: Record<string, (...args: never[]) => Promise<unknown>> = {}
+  const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
+  return { overrides, svc }
+})
+vi.mock('./lib/bridge', () => {
+  const off = () => () => {}
+  return {
+    svc: go.svc,
+    call: async () => null,
+    respond: async () => {},
+    onFrames: off,
+    onClosed: off,
+    onRestarting: off,
+    onRestarted: off,
+    onCloseRequested: off,
+    onActivateTab: off,
+    onSessionsChanged: off,
+    onSearch: off,
+    onFocusChanged: off,
+    onFilesDropped: off,
+    onOmpUpdate: off,
+    errorText: String,
+  }
+})
+
+import App from './App.svelte'
+
+const SAVED = Array.from({ length: 20 }, (_, i) => ({ file: `/s/old-${i}.jsonl`, cwd: '/work/proj', title: `Old conversation ${i + 1}`, preview: '', modified: '2026-01-01T00:00:00Z', model: '', size: 1, branches: 1 }))
+
+let app: Record<string, unknown> | null = null
+beforeEach(() => {
+  localStorage.clear()
+  for (const k of Object.keys(go.overrides)) delete go.overrides[k]
+  let opened = 0
+  go.overrides.Info = async () => ({ locale: 'en', ompVersion: '1.2.3' })
+  go.overrides.StartupFolders = async () => []
+  go.overrides.OpenTab = async (cwd: string, session: string) => ({ id: `tab-${++opened}`, cwd, profile: '', state: { sessionFile: session } })
+  go.overrides.Messages = async () => []
+  go.overrides.Sessions = async () => SAVED
+  go.overrides.StartOmpUpdates = async () => ({ disabled: true, running: '', target: '', last: null })
+})
+afterEach(() => {
+  if (app) unmount(app)
+  app = null
+  document.body.innerHTML = ''
+})
+
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await tick()
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+  }
+  flushSync()
+}
+
+/** On screen and not under anything else: the point at its middle hits it. */
+function onScreen(el: Element | null): boolean {
+  if (!el) return false
+  const r = el.getBoundingClientRect()
+  if (r.height < 1 || r.width < 1 || r.top < 0 || r.bottom > innerHeight + 0.5) return false
+  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+  return !!hit && (hit === el || el.contains(hit))
+}
+
+const list = () => document.querySelector<HTMLElement>('.side > .group:not(.scroll)')!
+const rows = () => [...list().querySelectorAll<HTMLElement>('.item')]
+const activeRow = () => list().querySelector<HTMLElement>('.item.active')!
+const filter = () => document.querySelector<HTMLInputElement>('.side input.filter')!
+const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+const height = (el: Element) => el.getBoundingClientRect().height
+/** The whole row is inside what the list shows. */
+function inList(row: Element): boolean {
+  const r = row.getBoundingClientRect()
+  const l = list().getBoundingClientRect()
+  return r.top >= l.top - 0.5 && r.bottom <= l.bottom + 0.5
+}
+
+/** The app with `n` reopened tabs, the `active`th one on show, and the sidebar open. */
+async function open(n: number, active: number, w = 965, h = 625, scale = 100) {
+  go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: false, done: false, waiting: false, error: false }, editor: { preset: 'auto' }, uiScale: scale, codeScale: 100 })
+  go.overrides.RestoreTabs = async () => ({
+    tabs: Array.from({ length: n }, (_, i) => ({ cwd: '/work/proj', profile: '', session: `/s/${i}.jsonl`, title: `Tab ${i + 1}` })),
+    active,
+    dropped: [],
+  })
+  await page.viewport(w, h)
+  app = mount(App, { target: document.body })
+  await settle()
+  // A narrow window shows the sidebar over the conversation, on request.
+  if (!document.querySelector('.side')) await userEvent.keyboard('{Control>}b{/Control}')
+  await settle()
+}
+
+describe.each([
+  [720, 480],
+  [965, 625],
+])('at %ix%i', (w, h) => {
+  test.each([100, 125])('12 open tabs leave the filter and Settings in the window, at %i percent', async (scale) => {
+    await open(12, 11, w, h, scale)
+    expect(rows()).toHaveLength(12)
+    expect(onScreen(document.querySelector('.side .foot .gear')), 'Settings').toBe(true)
+    expect(onScreen(filter()), 'the filter').toBe(true)
+    const saved = document.querySelector('.side .scroll')!
+    expect(onScreen(saved.querySelector('.item')), 'the first saved conversation').toBe(true)
+    expect(height(saved), 'room for a whole row of them').toBeGreaterThanOrEqual(height(saved.querySelector('.item')!))
+    expect(height(list())).toBeLessThanOrEqual(height(document.querySelector('.side')!) / 2 + 1)
+    expect(list().scrollHeight).toBeGreaterThan(list().clientHeight)
+    expect(inList(activeRow()), 'the active tab').toBe(true)
+  })
+})
+
+// On a change of tab the app puts the focus in the composer; the list must leave it there.
+test('a tab reached with Ctrl+1..9 comes into view in the list, the focus in its composer', async () => {
+  await open(12, 0)
+  expect(inList(rows()[8])).toBe(false)
+  for (const [key, i] of [['9', 8], ['1', 0]] as const) {
+    await userEvent.keyboard(`{Control>}${key}{/Control}`)
+    await settle()
+    expect(activeRow()).toBe(rows()[i])
+    expect(inList(rows()[i]), `tab ${key}`).toBe(true)
+    expect(document.activeElement, `tab ${key}`).toBe(composer())
+  }
+})
+
+test('a half-hidden tab that is clicked comes wholly into view', async () => {
+  await open(12, 0)
+  const row = () => rows()[8]
+  const r = row().getBoundingClientRect()
+  list().scrollTop += r.top + r.height / 2 - list().getBoundingClientRect().bottom
+  expect(inList(row())).toBe(false)
+  // A DOM click: the test runner's own click scrolls to its target first.
+  row().click()
+  await settle()
+  expect(activeRow()).toBe(row())
+  expect(inList(row())).toBe(true)
+  expect(document.activeElement).toBe(composer())
+})
+
+test('closing another tab brings the active one back into view, the focus staying put', async () => {
+  await open(12, 11)
+  filter().focus()
+  list().scrollTop = 0
+  expect(inList(activeRow())).toBe(false)
+  rows()[0].querySelector<HTMLButtonElement>('button[aria-label="Close (Ctrl+W)"]')!.click()
+  await settle()
+  expect(rows()).toHaveLength(11)
+  expect(inList(activeRow())).toBe(true)
+  expect(document.activeElement).toBe(filter())
+})
+
+test('the focus ring of the tabs at the ends of the list is not cut off', async () => {
+  await open(12, 0)
+  for (const i of [0, 11]) {
+    rows()[i].focus({ focusVisible: true } as FocusOptions)
+    await settle()
+    const style = getComputedStyle(rows()[i])
+    expect(style.outlineStyle).toBe('solid')
+    const out = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth)
+    const r = rows()[i].getBoundingClientRect()
+    const l = list().getBoundingClientRect()
+    expect(r.top - out).toBeGreaterThanOrEqual(l.top - 0.5)
+    expect(r.bottom + out).toBeLessThanOrEqual(l.bottom + 0.5)
+  }
+})
+
+test.each([
+  [965, 625, 100],
+  [720, 480, 125],
+])('3 open tabs take just their rows, with nothing to scroll, at %ix%i and %i percent', async (w, h, scale) => {
+  await open(3, 2, w, h, scale)
+  expect(list().scrollHeight).toBe(list().clientHeight)
+  expect(height(list())).toBeCloseTo(rows().reduce((sum, row) => sum + height(row), 0), 0)
+  expect(rows()[0].getBoundingClientRect().top).toBeCloseTo(list().getBoundingClientRect().top, 0)
+})
