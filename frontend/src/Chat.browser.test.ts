@@ -1,0 +1,160 @@
+// A long conversation in a real browser, its view scrolled up: what the user sends to
+// start a turn takes the view to the end; a message that only joins the queue leaves it.
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { flushSync, mount, tick, unmount } from 'svelte'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import '@fontsource-variable/jetbrains-mono/wght.css'
+import './style.css'
+import 'highlight.js/styles/github-dark.css'
+
+const go = vi.hoisted(() => {
+  const overrides: Record<string, (...args: never[]) => Promise<unknown>> = {}
+  const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {} }
+  /** the commands sent to omp */
+  const calls: { command: string; params?: { message?: string; streamingBehavior?: string } }[] = []
+  return { overrides, svc, emit, calls }
+})
+vi.mock('./lib/bridge', () => {
+  const off = () => () => {}
+  return {
+    svc: go.svc,
+    call: async (_tab: string, command: string, params?: { message?: string; streamingBehavior?: string }) => {
+      go.calls.push({ command, params })
+      return command === 'get_state' ? { sessionFile: '/s/a.jsonl' } : null
+    },
+    respond: async () => {},
+    onFrames: (fn: (tab: string, frames: unknown[]) => void) => {
+      go.emit.frames = fn
+      return () => {}
+    },
+    onClosed: off,
+    onRestarting: off,
+    onRestarted: off,
+    onCloseRequested: off,
+    onActivateTab: off,
+    onSessionsChanged: off,
+    onSearch: off,
+    onFocusChanged: off,
+    onFilesDropped: off,
+    onOmpUpdate: off,
+    errorText: String,
+  }
+})
+
+import App from './App.svelte'
+
+const HISTORY = Array.from({ length: 30 }, (_, i) => [
+  { role: 'user', content: `Step ${i + 1}: look at the cluster`, timestamp: i * 2 + 1 },
+  { role: 'assistant', content: [{ type: 'text', text: `Step ${i + 1} checked. `.repeat(30) }], stopReason: 'stop', timestamp: i * 2 + 2 },
+]).flat()
+const ENTRIES = HISTORY.map((m, i) => ({ id: `e${i}`, parentId: i ? `e${i - 1}` : undefined, type: 'message', time: '2026-01-01T00:00:00Z', role: m.role, msgTime: m.timestamp }))
+
+let app: Record<string, unknown> | null = null
+beforeEach(async () => {
+  go.calls.length = 0
+  for (const k of Object.keys(go.overrides)) delete go.overrides[k]
+  go.overrides.Info = async () => ({ locale: 'en' })
+  go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: false, done: false, waiting: false, error: false }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 })
+  go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/work/proj', profile: '', session: '/s/a.jsonl', title: 'Cluster' }], active: 0, dropped: [] })
+  go.overrides.StartupFolders = async () => []
+  go.overrides.OpenTab = async (cwd: string) => ({ id: 'tab-1', cwd, profile: '', state: { sessionFile: '/s/a.jsonl' } })
+  go.overrides.Messages = async () => HISTORY
+  go.overrides.Entries = async () => ({ entries: ENTRIES, leafId: ENTRIES.at(-1)!.id })
+  go.overrides.StartOmpUpdates = async () => ({ disabled: true, running: '', target: '', last: null })
+  await page.viewport(965, 625)
+  app = mount(App, { target: document.body })
+  await settle()
+})
+afterEach(() => {
+  if (app) unmount(app)
+  app = null
+  document.body.innerHTML = ''
+})
+
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await tick()
+    await new Promise((r) => requestAnimationFrame(() => r(null)))
+  }
+  flushSync()
+}
+
+const scroller = () => document.querySelector<HTMLElement>('.scroller')!
+const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+const jump = () => document.querySelector('.jump')
+const fromEnd = () => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight
+const prompts = () => go.calls.filter((c) => c.command === 'prompt' && !c.params?.message?.startsWith('/'))
+
+/** The wheel turned up over the conversation, until it rests away from its end. */
+async function scrollUp() {
+  expect(fromEnd()).toBeLessThan(1)
+  await userEvent.wheel(scroller(), { delta: { y: -900 } })
+  await expect.poll(fromEnd).toBeGreaterThan(500)
+  let at = -1
+  while (at !== scroller().scrollTop) {
+    at = scroller().scrollTop
+    await settle()
+  }
+  expect(jump()).not.toBeNull()
+}
+
+/** The view rests at the end, with no button to go there. */
+async function atEnd() {
+  await expect.poll(fromEnd).toBeLessThan(1)
+  await expect.poll(jump).toBeNull()
+}
+
+async function type(text: string) {
+  composer().focus()
+  await userEvent.keyboard(`${text}{Enter}`)
+  await expect.poll(() => prompts().length).toBe(1)
+  await settle()
+}
+
+test('a message sent with the conversation scrolled up shows at its end, and the answer is followed', async () => {
+  await scrollUp()
+  await type('next step')
+  await atEnd()
+  const message = { role: 'user', content: 'next step', timestamp: 1000 }
+  go.emit.frames('tab-1', [
+    { type: 'agent_start' },
+    { type: 'message_start', message },
+    { type: 'message_end', message },
+    { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'On it. '.repeat(200) }], stopReason: 'stop', timestamp: 1001 } },
+  ])
+  await settle()
+  await atEnd()
+})
+
+test('Retry on a reply takes the view to the end of the conversation', async () => {
+  await scrollUp()
+  const view = scroller().getBoundingClientRect()
+  const retry = [...document.querySelectorAll<HTMLButtonElement>('.meta button')].find((b) => {
+    const r = b.getBoundingClientRect()
+    return b.textContent === 'Retry' && r.top >= view.top && r.bottom <= view.bottom - 60
+  })!
+  // omp rewinds past the prompt of that reply.
+  const reply = Number(retry.closest<HTMLElement>('.msg')!.textContent!.match(/Step (\d+) checked/)![1])
+  go.overrides.Messages = async () => HISTORY.slice(0, (reply - 1) * 2)
+  go.overrides.Entries = async () => ({ entries: ENTRIES, leafId: `e${(reply - 1) * 2 - 1}` })
+  await userEvent.click(retry)
+  await expect.poll(() => prompts().length).toBe(1)
+  await settle()
+  await atEnd()
+})
+
+test('a message queued while the agent is busy leaves the view where it was', async () => {
+  go.emit.frames('tab-1', [{ type: 'agent_start' }])
+  await settle()
+  await scrollUp()
+  const before = scroller().scrollTop
+  await type('and the logs')
+  go.emit.frames('tab-1', [{ type: 'queue_update', steering: ['and the logs'], followUp: [] }])
+  await settle()
+  expect(prompts()[0].params?.streamingBehavior).toBe('steer')
+  expect(scroller().scrollTop).toBe(before)
+  expect(jump()).not.toBeNull()
+})

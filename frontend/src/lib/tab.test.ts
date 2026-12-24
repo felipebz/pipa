@@ -1914,3 +1914,56 @@ describe('omp retrying a request', () => {
     expect(tab.toasts).toHaveLength(2)
   })
 })
+
+describe('what the user sends brings the view to the end', () => {
+  /** A tab whose view was left scrolled up. */
+  const away = () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.view.following = false
+    return tab
+  }
+  const view = (tab: TabState) => ({ asked: tab.followRequest, following: tab.view.following })
+
+  test('a prompt that starts a turn does', async () => {
+    const tab = away()
+    await tab.send('next step')
+    expect(view(tab)).toEqual({ asked: 1, following: true })
+  })
+
+  test('retry does', async () => {
+    const tab = away()
+    const prompt = { role: 'user', content: 'hi', timestamp: 1 }
+    replayer.next = (command) => {
+      if (command === 'get_entries') return { entries: [{ id: 'u1', type: 'message', timestamp: '2026-01-01T00:00:00Z', message: prompt }], leafId: 'u1' }
+      if (command === 'get_messages') return []
+      if (command === 'navigate_tree') return { editorText: 'hi' }
+    }
+    await tab.loadEntries(true)
+    await tab.retry(fromHistory([prompt]).messages[0])
+    expect(call).toHaveBeenCalledWith('tab-1', 'prompt', { message: 'hi' })
+    expect(view(tab)).toEqual({ asked: 1, following: true })
+  })
+
+  test('a shell command does, as soon as it shows; one refused while another runs does not', async () => {
+    const tab = away()
+    const answer = Promise.withResolvers<unknown>()
+    replayer.next = (command) => (command === 'bash' ? answer.promise : undefined)
+    const pending = tab.runShell('ls', false)
+    expect(view(tab)).toEqual({ asked: 1, following: true })
+    tab.view.following = false
+    expect(await tab.runShell('pwd', false)).toBe(false)
+    expect(view(tab)).toEqual({ asked: 1, following: false })
+    answer.resolve({ output: '', exitCode: 0, cancelled: false, truncated: false })
+    await pending
+  })
+
+  test('a message that only joins the queue leaves the view where it was', async () => {
+    const tab = away()
+    tab.handle({ type: 'agent_start' })
+    await tab.send('steer it', 'steer')
+    await tab.send('after that', 'followUp')
+    // A prompt sent while the agent is busy steers it.
+    await tab.send('and this')
+    expect(view(tab)).toEqual({ asked: 0, following: false })
+  })
+})

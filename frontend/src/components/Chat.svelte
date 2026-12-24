@@ -48,6 +48,13 @@
     pin.pinned = true
     if (scroller) scroller.scrollTop = scroller.scrollHeight
   }
+  // What the user sends goes to the end; a mount alone leaves the view as it was left.
+  let followed = untrack(() => tab.followRequest)
+  $effect(() => {
+    if (tab.followRequest === followed) return
+    followed = tab.followRequest
+    untrack(toBottom)
+  })
   // The view is kept in the tab as it moves: the message at its top (by key,
   // as replies far from view are not laid out) and whether it follows the end.
   let frame = 0

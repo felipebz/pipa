@@ -177,6 +177,8 @@ export class TabState {
   ui = $state<UiRequest[]>([])
   /** bumped to have the pending request take the focus */
   requestReach = $state(0)
+  /** bumped when the user sends what shows at the end of the conversation: its view goes there */
+  followRequest = $state(0)
   /** What was done so far in each pending request, by its id: kept in memory while it waits
       (across tab switches), dropped once it is answered, cancelled or expires. Never saved. */
   requestDrafts = new Map<string, RequestDraft>()
@@ -1241,6 +1243,7 @@ export class TabState {
       if (mode === 'prompt') {
         this.busy = true
         this.tracker.sent()
+        this.followEnd()
       }
       const r = (await call(this.id, 'prompt', promptParams(text, images, mode))) as { agentInvoked?: boolean } | null
       // A slash command omp ran itself (/shake, /compact) starts no turn, so no
@@ -1259,6 +1262,12 @@ export class TabState {
     } finally {
       if (slash) this.slashSent.splice(this.slashSent.indexOf(slash), 1)
     }
+  }
+
+  /** The conversation's view goes to its end and follows it, now or when the tab shows again. */
+  private followEnd() {
+    this.view.following = true
+    this.followRequest++
   }
 
   /** A shell command of the user's is running: what it printed is lost if its omp ends. */
@@ -1280,6 +1289,7 @@ export class TabState {
     }
     const key = addShell(this.transcript, command, excluded)
     this.shellKey = key
+    this.followEnd()
     try {
       this.shellAnswer = call(this.id, 'bash', { command, ...(excluded ? { excludeFromContext: true } : {}) })
       settleShell(this.transcript, key, await this.shellAnswer)
