@@ -28,17 +28,20 @@ export type Target = { page: string } | { file: string }
 
 /**
  * What the address a read, write or edit names leads to, from the call and, once
- * there is one, its result's details: the page omp fetched, or the file behind one
- * of its own places (local://, skill://…). Null for a place with no file known.
+ * there is one, its result's details: the page omp fetched, or the file it worked
+ * on, which is not always where the call says (local://, or a missing file omp
+ * found by the end of its path). Null for one of its places with no file known.
  */
 export function targetOf(tool: string, address: string, details?: any): Target | null {
   const page = details?.kind === 'url' && typeof details.url === 'string' ? details.url : webPage(address)
   if (page) return { page }
+  // A write says it in resolvedPath, an edit in path; a read in resolvedPath or, without it, as its source.
+  const source = details?.meta?.source
+  const file = [details?.resolvedPath, source?.type === 'path' ? source.value : null, details?.path].find((p) => typeof p === 'string' && p && !INTERNAL.test(p))
+  if (file) return { file }
   // file:// is written like omp's places, but names a file.
-  if (!INTERNAL.test(address) || /^file:/i.test(address)) return { file: tool === 'read' ? withoutSelector(address) : address }
-  // A read and a write say where the file is in resolvedPath, an edit in path.
-  const file = [details?.resolvedPath, details?.path].find((p) => typeof p === 'string' && p && !INTERNAL.test(p))
-  return file ? { file } : null
+  if (INTERNAL.test(address) && !/^file:/i.test(address)) return null
+  return { file: tool === 'read' ? withoutSelector(address) : address }
 }
 
 export function openTarget(base: string, target: Target, at: FileAt, e: MouseEvent, fail: (message: string) => void) {

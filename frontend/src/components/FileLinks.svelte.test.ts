@@ -223,6 +223,23 @@ test.each([
   expect(document.querySelector('.ln.open')).toBeNull()
 })
 
+test('a file omp found elsewhere opens there, from the card and from its lines', async () => {
+  const text = "[Path 'sheets/a.txt' not found; resolved to 'web/out/sheets/a.txt' via suffix match]\n[web/out/sheets/a.txt#65AA]\n5:one\n6:two\n7:three\n8:four"
+  const source = { type: 'path', value: '/w/web/out/sheets/a.txt' }
+  await show(ToolCard, { run: { ...run('read', { path: 'sheets/a.txt:5-8' }, text, { meta: { source } }), id: 'elsewhere' } })
+  click(el('.head .file-link'))
+  click(el('.head'))
+  await settle()
+  const numbers = [...document.querySelectorAll<HTMLElement>('.diff .ln.open')]
+  expect(numbers.map((n) => n.textContent)).toEqual(['5', '6', '7', '8'])
+  click(numbers[2])
+  await settle()
+  expect(opened()).toEqual([
+    ['OpenInEditor', '/w', '/w/web/out/sheets/a.txt', 5, 0],
+    ['OpenInEditor', '/w', '/w/web/out/sheets/a.txt', 7, 0],
+  ])
+})
+
 test('a Windows path is a file', async () => {
   await show(ToolCard, { run: run('read', { path: 'C:\\src\\a.go:50-60' }, 'package a') })
   click(el('.head .file-link'))
