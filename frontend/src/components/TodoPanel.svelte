@@ -2,6 +2,7 @@
   // The agent's todo list above the composer: one line with the progress and
   // the task in progress, or every phase and task. The user can close, abandon,
   // reopen or reword a task while the agent is stopped.
+  import { tick } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { closed, current, progress, taskCount, withContent, withStatus, type TodoStatus } from '../lib/todos'
@@ -33,7 +34,10 @@
   let editing = $state<string | null>(null)
   let draft = $state('')
 
-  function setStatus(pi: number, ti: number, status: TodoStatus) {
+  function setStatus(e: MouseEvent, pi: number, ti: number, status: TodoStatus) {
+    // A click from the keyboard has no count. The button pressed goes away with the new
+    // status: the focus goes first to the row's edit button, which stays.
+    if (!e.detail) (e.currentTarget as HTMLElement).closest('.task')!.querySelector<HTMLElement>('.acts button:last-child')!.focus()
     void tab.editTodos(withStatus(tab.todos, pi, ti, status))
   }
 
@@ -44,6 +48,8 @@
   }
 
   function saveEdit(pi: number, ti: number) {
+    // Removing the field blurs it too: an edit Enter or Escape ended stays ended.
+    if (editing !== `${pi}/${ti}`) return
     const original = tab.todos[pi]?.tasks[ti]?.content
     editing = null
     if (draft.trim() === original) return
@@ -53,13 +59,13 @@
   }
 
   function keys(e: KeyboardEvent, pi: number, ti: number) {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      saveEdit(pi, ti)
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      editing = null
-    }
+    if (e.key !== 'Enter' && e.key !== 'Escape') return
+    e.preventDefault()
+    const row = (e.currentTarget as HTMLElement).closest('.task')!
+    if (e.key === 'Enter') saveEdit(pi, ti)
+    else editing = null
+    // The field goes away: the focus returns to the button that opens it.
+    void tick().then(() => row.querySelector<HTMLElement>('.acts button:last-child')?.focus())
   }
 
   function focus(el: HTMLInputElement) {
@@ -93,10 +99,10 @@
             {#if editable && editing !== `${pi}/${ti}`}
               <span class="acts">
                 {#if task.status === 'completed' || task.status === 'abandoned'}
-                  <button onclick={() => setStatus(pi, ti, 'pending')} title={t('todo.reopen')} aria-label={t('todo.reopen')}>↺</button>
+                  <button onclick={(e) => setStatus(e, pi, ti, 'pending')} title={t('todo.reopen')} aria-label={t('todo.reopen')}>↺</button>
                 {:else}
-                  <button onclick={() => setStatus(pi, ti, 'completed')} title={t('todo.markDone')} aria-label={t('todo.markDone')}>✓</button>
-                  <button onclick={() => setStatus(pi, ti, 'abandoned')} title={t('todo.abandon')} aria-label={t('todo.abandon')}>✕</button>
+                  <button onclick={(e) => setStatus(e, pi, ti, 'completed')} title={t('todo.markDone')} aria-label={t('todo.markDone')}>✓</button>
+                  <button onclick={(e) => setStatus(e, pi, ti, 'abandoned')} title={t('todo.abandon')} aria-label={t('todo.abandon')}>✕</button>
                 {/if}
                 <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')} aria-label={t('todo.edit')}>✎</button>
               </span>
@@ -120,6 +126,7 @@
     color: var(--text-faint);
   }
   .task {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -181,11 +188,15 @@
     color: var(--text-faint);
   }
   .acts {
-    display: none;
+    display: inline-flex;
     gap: 2px;
   }
-  .task:hover .acts {
-    display: inline-flex;
+  /* Unseen and over the row's end, so they take no room and no click; Tab still reaches them. */
+  .task:not(:hover, :focus-within) .acts {
+    position: absolute;
+    right: 0;
+    opacity: 0;
+    pointer-events: none;
   }
   .acts button {
     padding: 0 5px;

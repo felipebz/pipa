@@ -59,6 +59,8 @@
   const last = $derived(blocks.at(-1))
   const waiting = $derived(msg.streaming && !(last?.type === 'toolCall' || (last?.type === 'thinking' && last.thinking) || (last?.type === 'text' && last.text)))
   const userText = $derived(msg.role === 'user' ? contentText(msg.content) : '')
+  /** a reply's text, what its Copy takes */
+  const replyText = $derived(contentText(msg.content))
   // Fenced and inline code show as code; the rest as typed, with model mentions
   // as chips. The template keeps a prompt's parts on one line: the prompt keeps
   // its white space, so any between tags would show.
@@ -140,7 +142,7 @@
 
   async function copyAll() {
     try {
-      await navigator.clipboard.writeText(contentText(msg.content))
+      await navigator.clipboard.writeText(replyText)
       copied = { ok: true }
     } catch (e) {
       copied = { ok: false, error: copyError(e) }
@@ -250,17 +252,20 @@
     {#if waiting}
       <div class="typing"><Tail /></div>
     {/if}
-    {#if !msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && contentText(msg.content)}
+    {#if !msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && (replyText || msg.stopReason === 'aborted')}
       <div class="meta">
-        <button class="chip" class:fail={copied && !copied.ok} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>
-        {#if msg.model}<span class="faint">{msg.model}</span>{/if}
-        {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
-        {#if msg.timestamp}<time class="faint" datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
-        {#if msg.stopReason === 'aborted'}<span class="warn">· {t('message.aborted')}</span>{/if}
-        {#if origin && tab?.tree.entryOf(origin)}
-          <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.retry')}</button>
-          {#if entry}<button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>{/if}
-        {/if}
+        <!-- A stopped reply says so all along; the rest of the row shows on hover or focus. -->
+        {#if msg.stopReason === 'aborted'}<span class="warn">{t('message.aborted')}</span>{/if}
+        <span class="hover">
+          {#if replyText}<button class="chip" class:fail={copied && !copied.ok} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>{/if}
+          {#if msg.model}<span class="faint">{msg.model}</span>{/if}
+          {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
+          {#if msg.timestamp}<time class="faint" datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
+          {#if origin && tab?.tree.entryOf(origin)}
+            <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.retry')}</button>
+            {#if entry}<button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>{/if}
+          {/if}
+        </span>
       </div>
     {/if}
   </div>
@@ -631,10 +636,16 @@
     gap: 6px;
     margin-top: 4px;
     font-size: var(--fs-xs);
+  }
+  .meta .hover {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     opacity: 0;
     transition: opacity 0.15s;
   }
-  .assistant:hover .meta {
+  .assistant:hover .meta .hover,
+  .meta:focus-within .hover {
     opacity: 1;
   }
   .warn {
