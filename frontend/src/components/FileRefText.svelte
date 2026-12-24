@@ -5,7 +5,7 @@
   import { getContext } from 'svelte'
   import { conversationLinks, type ConversationLinks, type FoundPath } from '../lib/markdown'
   import { findFileRefs, findUrls, type FoundRef, type FoundUrl } from '../lib/filerefs'
-  import { t } from '../lib/i18n.svelte'
+  import { fileHint } from '../lib/open'
 
   let { text, urls = false }: { text: string; urls?: boolean } = $props()
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
@@ -34,7 +34,7 @@
   })
 </script>
 
-{#each parts as p, i (i)}{#if typeof p === 'string'}{p}{:else if 'url' in p}<a class="ref" href={p.url}>{p.url}</a>{:else}<button class="ref" title={`${files.get(p.path)?.path}\n${t('editor.openHint')}`} onclick={(e) => conversation!.open(p.path, p, e, files.get(p.path)?.base)}>{text.slice(p.index, p.index + p.length)}</button>{/if}{/each}
+{#each parts as p, i (i)}{#if typeof p === 'string'}{p}{:else if 'url' in p}<a class="ref" href={p.url}>{p.url}</a>{:else}<button class="ref" title={`${files.get(p.path)?.path}\n${fileHint(p.path)}`} onclick={(e) => conversation!.open(p.path, p, e, files.get(p.path)?.base)}>{text.slice(p.index, p.index + p.length)}</button>{/if}{/each}
 
 <style>
   .ref {

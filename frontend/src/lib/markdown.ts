@@ -387,10 +387,14 @@ export const conversationLinks = Symbol('conversationLinks')
 export interface ConversationLinks {
   cwd(): string
   fail(message: string): void
-  /** Opens a file of the conversation (lib/open.ts), from its folder unless it was found from another (`FoundPath.base`). */
-  open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent, base?: string): void
-  /** Follows a link to a file or folder, as open takes them: what it opens in depends on what is there. */
-  follow(path: string, at: { line?: number; col?: number }, e: MouseEvent, base?: string): void
+  /**
+   * Opens a file of the conversation (lib/open.ts), from its folder unless it was
+   * found from another (`FoundPath.base`). image: the one its read returned, to
+   * show if the file is gone.
+   */
+  open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent, base?: string, image?: string): void
+  /** Follows a link to a file or folder, by its address: what it opens in depends on what is there. */
+  follow(address: string, at: { line?: number; col?: number }, e: MouseEvent, base?: string): void
   /** Where these paths lead, absolute or relative to the folder, or else to one added to it; those that lead nowhere are left out. */
   existing(paths: string[]): Promise<Map<string, FoundPath>>
 }

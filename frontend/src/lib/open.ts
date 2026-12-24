@@ -1,25 +1,33 @@
-// Opening the files a conversation shows: a click opens the editor at the
-// line, Ctrl/Cmd+click opens the file as a link to it does (documents in
-// their app, the rest shown in the folder). A web page opens in the browser.
+// Opening the files a conversation shows: a click opens pipa's own viewer for
+// the files it takes, the editor at the line for the rest; Ctrl/Cmd+click opens
+// the file as a link to it does (documents in their app, the rest shown in the
+// folder). A web page opens in the browser.
 import { errorText, svc } from './bridge'
 import { INTERNAL } from './changes'
+import { asAddress } from './filerefs'
 import { t } from './i18n.svelte'
 import type { ConversationLinks, FoundPath } from './markdown'
 import { webPage, withoutSelector } from './tools'
+import { viewer, viewKind } from './viewer.svelte'
 
 export interface FileAt {
   line?: number
   col?: number
 }
 
+/** The address of a file a tool or an output names: the name as it is, or a file: address. */
+const addressOf = (path: string) => (/^file:/i.test(path) ? path : asAddress(path))
+
+/** Opens a file in the editor, whatever it is; Ctrl/Cmd+click as a link to it does. */
 export function openFile(base: string, path: string, at: FileAt, e: MouseEvent | KeyboardEvent | undefined, fail: (message: string) => void) {
+  const address = addressOf(path)
   if (e?.ctrlKey || e?.metaKey) {
-    svc.OpenPath(base, path).catch((err) => fail(t('message.linkFailed', { error: errorText(err) })))
+    svc.OpenPath(base, address).catch((err) => fail(t('message.linkFailed', { error: errorText(err) })))
     return
   }
-  svc.OpenInEditor(base, path, at.line ?? 0, at.col ?? 0).catch((err) => {
+  svc.OpenInEditor(base, address, at.line ?? 0, at.col ?? 0).catch((err) => {
     fail(t('editor.failed', { error: errorText(err) }))
-    svc.OpenPath(base, path).catch(() => {})
+    svc.OpenPath(base, address).catch(() => {})
   })
 }
 
@@ -66,7 +74,12 @@ export function openTarget(base: string, target: Target, at: FileAt, e: MouseEve
   else svc.OpenURL(target.page).catch((err) => fail(t('message.linkFailed', { error: errorText(err) })))
 }
 
-/** What a click on a target does, for its tooltip. */
+/** What a plain click on a file of the conversation does, for its tooltip. */
+export function fileHint(path: string): string {
+  return t(viewKind(addressOf(path)) ? 'viewer.openHint' : 'editor.openHint')
+}
+
+/** What a click on a target does, for its tooltip, where files open in the editor. */
 export function openHint(target: Target): string {
   return t('file' in target ? 'editor.openHint' : 'browser.openHint')
 }
@@ -84,11 +97,24 @@ export function conversationFiles(cwd: () => string, dirs: () => string[], fail:
   let folders = ''
   /** what each path leads to, or when it was found missing */
   let known = new Map<string, FoundPath | number>()
+  /** A plain click on a file the viewer takes opens it there; any other click, and a file it cannot show, goes on as it would. */
+  const show = (base: string, address: string, at: FileAt, e: MouseEvent | KeyboardEvent | undefined, otherwise: () => void, image?: string) => {
+    if (e?.ctrlKey || e?.metaKey || !viewKind(address)) {
+      viewer.forget()
+      otherwise()
+    } else void viewer.open({ base, address, line: at.line, col: at.col, image, otherwise })
+  }
   return {
     cwd,
     fail,
-    open: (path, at, e, base) => openFile(base || cwd(), path, at, e, fail),
-    follow: (path, at, e, base) => followLink(base || cwd(), path, at, e, fail),
+    open(path, at, e, base, image) {
+      const from = base || cwd()
+      show(from, addressOf(path), at, e, () => openFile(from, path, at, e, fail), image)
+    },
+    follow(address, at, e, base) {
+      const from = base || cwd()
+      show(from, address, at, e, () => followLink(from, address, at, e, fail))
+    },
     async existing(paths) {
       const bases = [cwd(), ...dirs()]
       const now = Date.now()

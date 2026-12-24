@@ -194,8 +194,17 @@ func TestReadText(t *testing.T) {
 	if got, err := s.ReadText(plan); err != nil || got != "# Plan\n\n1. Do it.\n" {
 		t.Errorf("ReadText(plan) = %q, %v", got, err)
 	}
+	latin, utf16, bom := filepath.Join(dir, "latin.txt"), filepath.Join(dir, "utf16.txt"), filepath.Join(dir, "bom.txt")
+	writeIn(t, dir, "latin.txt", "caf\xe9\n")
+	writeIn(t, dir, "utf16.txt", "\xff\xfea\x00\n\x00")
+	writeIn(t, dir, "bom.txt", "\ufeffcafé\n")
+	if got, err := s.ReadText(bom); err != nil || got != "café\n" {
+		t.Errorf("ReadText(bom) = %q, %v", got, err)
+	}
 	for _, c := range []struct{ target, err string }{
 		{bin, "binary"},
+		{latin, "encoding"},
+		{utf16, "encoding"},
 		{filepath.Join(dir, "missing.md"), "unreadable"},
 		{"demo-plan.md", "unreadable"},
 		{`\\server\share\plan.md`, "network"},

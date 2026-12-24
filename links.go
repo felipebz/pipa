@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 // OpenPath opens a local file a link in a reply points to: target is the
@@ -87,8 +89,9 @@ func isTextFile(path string) bool {
 
 // ReadText reads a text file the UI shows whole, as the plan an approval asks
 // about: target is an absolute path or a file:// URL. A network path is
-// refused without being touched, and so are a binary file and one larger
-// than omp reads: the error is what readOne says ("network", "unreadable").
+// refused without being touched, and so are a binary file, one larger than
+// omp reads and one that is not UTF-8: the error is what readOne says
+// ("network", "unreadable"), "binary" or "encoding".
 func (s *OmpService) ReadText(target string) (string, error) {
 	path, err := resolveLink("", target)
 	if networkPath(target, path) {
@@ -107,6 +110,11 @@ func (s *OmpService) ReadText(target string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", errors.New("unreadable")
+	}
+	b = bytes.TrimPrefix(b, []byte("\ufeff"))
+	// UTF-16 and the old one-byte encodings: the UI would get other characters.
+	if !utf8.Valid(b) {
+		return "", errors.New("encoding")
 	}
 	return string(b), nil
 }

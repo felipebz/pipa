@@ -12,6 +12,7 @@
   import { t } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
   import { linkRefs, parseFileRef, type FileRef } from '../lib/filerefs'
+  import { fileHint } from '../lib/open'
 
   /** breaks: a line break in the text is one on screen (a command's output, laid out by lines) */
   let { text, breaks = false }: { text: string; breaks?: boolean } = $props()
@@ -100,7 +101,7 @@
           code.dataset.path = ref.path
           if (ref.line) code.dataset.line = String(ref.line)
           if (ref.col) code.dataset.col = String(ref.col)
-          code.title = `${at.path}\n${t('editor.openHint')}`
+          code.title = `${at.path}\n${fileHint(ref.path)}`
         } else {
           delete code.dataset.path
           code.removeAttribute('title')

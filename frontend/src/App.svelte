@@ -56,6 +56,8 @@
   import { loginTerm } from './lib/loginTerm.svelte'
   import LoginDialog from './components/LoginDialog.svelte'
   import SessionMenu from './components/SessionMenu.svelte'
+  import FileViewer from './components/FileViewer.svelte'
+  import { viewer } from './lib/viewer.svelte'
 
   const workspace = new Workspace({
     onAttention: (tab, e) => void attend(tab, e),
@@ -619,6 +621,7 @@
     <Toasts tab={toastTab} onUpdateDetails={showUpdateDetails} />
     {#if loginTerm.open}<LoginDialog />{/if}
     <SessionMenu />
+    {#if viewer.file}<FileViewer file={viewer.file} />{/if}
     {#if picking}
       <ProfilePicker
         folder={picking.folder}

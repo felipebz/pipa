@@ -39,9 +39,9 @@ const lineAtEnd = new RegExp(`^(.+?)${AT}$`)
 const lineInFragment = /^(.+?)#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/
 
 /** A name as an address: %, ? and #, which would mean something in one, are part of the name. */
-const asAddress = (name: string) => name.replace(/[%?#]/g, (c) => encodeURIComponent(c))
+export const asAddress = (name: string) => name.replace(/[%?#]/g, (c) => encodeURIComponent(c))
 
-function decoded(s: string): string {
+export function decoded(s: string): string {
   try {
     return decodeURIComponent(s)
   } catch {

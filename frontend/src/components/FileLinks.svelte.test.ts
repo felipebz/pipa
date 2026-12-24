@@ -205,7 +205,7 @@ test('a read of a page still running opens the address of the call', async () =>
 
 test("one of omp's own places opens the file behind it, at the line", async () => {
   await show(ToolCard, { run: { ...run('read', { path: 'skill://demo:6-7' }, '6:# Demo\n7:', { resolvedPath: '/skills/demo/SKILL.md' }), id: 'skill' } })
-  expect(el('.head .file-link').title).toBe('editor.openHint')
+  expect(el('.head .file-link').title).toBe('viewer.openHint')
   click(el('.head .file-link'))
   click(el('.head'))
   await settle()

@@ -9,7 +9,7 @@
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
   import { diffStats, editPaths, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
-  import { openFile, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
+  import { fileHint, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { dataUrl } from '../lib/images'
@@ -70,9 +70,7 @@
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   // A file a search found, relative to the folder omp searched from.
   function openFound(path: string, at: FileAt, e: MouseEvent) {
-    const base = found?.cwd ?? details?.cwd ?? conversation?.cwd()
-    if (!base || !conversation) return
-    openFile(base, path, at, e, conversation.fail)
+    conversation?.open(path, at, e, found?.cwd ?? details?.cwd)
   }
   let viewing = $state<string | null>(null)
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
@@ -98,7 +96,9 @@
   )
   const target = $derived(named && targetOf(name, named.address, details))
   function openAt(line: number | undefined, e: MouseEvent) {
-    if (target && conversation) openTarget(conversation.cwd(), target, { line }, e, conversation.fail)
+    if (!target || !conversation) return
+    if ('file' in target) conversation.open(target.file, { line }, e, undefined, name === 'read' ? shots[0] : undefined)
+    else openTarget(conversation.cwd(), target, {}, e, conversation.fail)
   }
   // The lines shown open too, but only those of a file on the disk.
   const onLine = $derived(conversation && target && 'file' in target ? openAt : undefined)
@@ -197,7 +197,7 @@
       <span class="sum mono ellipsis">
         <button
           class="file-link"
-          title={openHint(target)}
+          title={'file' in target ? fileHint(target.file) : openHint(target)}
           onclick={(e) => {
             e.stopPropagation()
             openAt(named.line, e)
