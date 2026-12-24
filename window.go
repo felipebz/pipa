@@ -1,6 +1,8 @@
 package main
 
 import (
+	"time"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -36,16 +38,24 @@ func fitWindow(saved *windowSize, area application.Rect) (int, int) {
 	return w, h
 }
 
+// screenArea is the primary screen's work area, zero when it is not known.
+// On Linux Wails reads the screens as the app starts, beside showWindow, so
+// they may take a moment; the window does not wait long for them.
+func screenArea(app *application.App) application.Rect {
+	for range 100 {
+		if sc := app.Screen.GetPrimary(); sc != nil {
+			return sc.WorkArea
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return application.Rect{}
+}
+
 // showWindow sizes the hidden window to the screen and the last run, then
-// shows it. It runs once the app has started, when the screens are known.
+// shows it. It runs once the app has started.
 func (s *OmpService) showWindow(app *application.App, win *application.WebviewWindow) {
 	saved := s.state.window()
-	var area application.Rect
-	if sc := app.Screen.GetPrimary(); sc != nil {
-		area = sc.WorkArea
-	} else if sc, err := win.GetScreen(); err == nil && sc != nil {
-		area = sc.WorkArea
-	}
+	area := screenArea(app)
 	w, h := fitWindow(saved, area)
 	win.SetSize(w, h)
 	win.Center()
