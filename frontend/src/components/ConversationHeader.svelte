@@ -138,8 +138,7 @@
 
   function openDirs(e: MouseEvent) {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    // Kept inside the window: its least width, as DirsMenu has it.
-    dirsAt = { tab: tab.id, x: Math.max(4, Math.min(at.left, window.innerWidth - 320)), y: at.bottom + 6 }
+    dirsAt = { tab: tab.id, x: at.left, y: at.bottom + 6 }
   }
 
   async function addDir() {

@@ -7,14 +7,21 @@
   import { menuKeys } from '../lib/menuKeys'
   import { shortPath } from '../lib/paths'
 
+  // at: under the "+N", where the list goes as far as the window leaves it room.
   let { tab, home, at, onAdd, onClose }: { tab: TabState; home: string; at: { x: number; y: number }; onAdd: () => void; onClose: () => void } = $props()
 
   const off = $derived(tab.dirs.block !== null || tab.dirs.changing)
+
+  /** A folder the keys go to shows whole, above the footer. One pressed stays: it would leave from under the pointer. */
+  function reveal(e: FocusEvent) {
+    const el = e.target as HTMLElement
+    if (el.matches(':focus-visible')) el.closest('.row')?.scrollIntoView({ block: 'nearest' })
+  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<div class="dirs" role="menu" tabindex="-1" aria-label={t('dirs.title')} style:left="{at.x}px" style:top="{at.y}px" {@attach layer(() => onClose())} {@attach menuKeys}>
+<div class="dirs" role="menu" tabindex="-1" aria-label={t('dirs.title')} style:--x="{at.x}px" style:--y="{at.y}px" onfocusin={reveal} {@attach layer(() => onClose())} {@attach menuKeys}>
   <div class="row">
     <span class="mono path" title={tab.dirs.list?.main}>{shortPath(tab.dirs.list?.main ?? '', home)}</span>
     <span class="faint note">{t('dirs.working')}</span>
@@ -37,15 +44,20 @@
     inset: 0;
     z-index: 40;
   }
-  /* Fixed, where the "+N" is: the header's titles cut what goes past them. */
+  /* Fixed, where the "+N" is: the header's titles cut what goes past them. It keeps inside the window, whatever its size. */
   .dirs {
+    --left: max(4px, min(var(--x), 100vw - 320px));
+    /* the footer: its line of text, the button's padding, its own and its border */
+    --foot: calc(1.5 * var(--fs-md) + 21px);
     position: fixed;
+    left: var(--left);
+    top: var(--y);
     z-index: 41;
     min-width: 300px;
-    max-width: min(560px, calc(100vw - 40px));
-    max-height: 60vh;
+    max-width: min(560px, calc(100vw - var(--left) - 8px));
+    max-height: calc(100vh - var(--y) - 8px);
     overflow-y: auto;
-    padding: 4px;
+    padding: 4px 4px 0;
     background: var(--bg-elev2);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -59,6 +71,8 @@
     gap: 16px;
     min-height: 34px;
     padding: 0 6px 0 10px;
+    /* the footer, and the ring around the button */
+    scroll-margin: 4px 0 calc(var(--foot) + 4px);
   }
   .path {
     min-width: 0;
@@ -74,10 +88,15 @@
     flex: none;
     font-size: var(--fs-xs);
   }
+  /* The folders scroll under it: the way to add one is always on show. */
   .add {
+    position: sticky;
+    bottom: 0;
+    height: var(--foot);
     margin-top: 4px;
-    padding-top: 4px;
+    padding: 4px 0;
     border-top: 1px solid var(--border-soft);
+    background: var(--bg-elev2);
   }
   .item {
     width: 100%;
