@@ -23,6 +23,23 @@ export function openFile(base: string, path: string, at: FileAt, e: MouseEvent |
   })
 }
 
+/**
+ * Follows a link of a reply: a text file opens in the editor when the link names
+ * a line or no app is its own; the rest, and Ctrl/Cmd+click, open as openFile's
+ * Ctrl/Cmd+click does.
+ */
+export function followLink(base: string, path: string, at: FileAt, e: MouseEvent, fail: (message: string) => void) {
+  const failed = (err: unknown) => fail(t('message.linkFailed', { error: errorText(err) }))
+  if (e.ctrlKey || e.metaKey) {
+    svc.OpenPath(base, path).catch(failed)
+    return
+  }
+  svc.OpenLink(base, path, at.line ?? 0, at.col ?? 0).catch((err) => {
+    failed(err)
+    svc.OpenPath(base, path).catch(() => {})
+  })
+}
+
 /** What the address a tool works on leads to: a web page, or a file on the disk. */
 export type Target = { page: string } | { file: string }
 
@@ -71,6 +88,7 @@ export function conversationFiles(cwd: () => string, dirs: () => string[], fail:
     cwd,
     fail,
     open: (path, at, e, base) => openFile(base || cwd(), path, at, e, fail),
+    follow: (path, at, e, base) => followLink(base || cwd(), path, at, e, fail),
     async existing(paths) {
       const bases = [cwd(), ...dirs()]
       const now = Date.now()

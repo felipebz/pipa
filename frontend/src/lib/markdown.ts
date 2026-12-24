@@ -33,6 +33,7 @@ import yaml from 'highlight.js/lib/languages/yaml'
 import { i18n, t } from './i18n.svelte'
 import { copyFrom } from './clipboard'
 import { Lru } from './lru'
+import { fileHref } from './filerefs'
 
 // Each definition brings its own aliases too (cs, ps1, rb, toml, bat, h, hpp…).
 const langs: Record<string, any> = {
@@ -285,6 +286,11 @@ const md = new Marked({
     image({ href, text }) {
       return inlineImageHtml({ src: href, alt: text })
     },
+    // A link to a file keeps its address through the sanitizer; the renderer is still marked's.
+    link(token) {
+      token.href = fileHref(token.href)
+      return false
+    },
     code({ text, lang }) {
       const label = (lang ?? '').trim().split(/\s+/)[0]
       // Drawn by drawDiagrams once on screen; until then, or if it does not parse, the source shows.
@@ -383,6 +389,8 @@ export interface ConversationLinks {
   fail(message: string): void
   /** Opens a file of the conversation (lib/open.ts), from its folder unless it was found from another (`FoundPath.base`). */
   open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent, base?: string): void
+  /** Follows a link to a file or folder, as open takes them: what it opens in depends on what is there. */
+  follow(path: string, at: { line?: number; col?: number }, e: MouseEvent, base?: string): void
   /** Where these paths lead, absolute or relative to the folder, or else to one added to it; those that lead nowhere are left out. */
   existing(paths: string[]): Promise<Map<string, FoundPath>>
 }
@@ -400,7 +408,7 @@ export interface FoundPath {
 export interface LinkTarget {
   openUrl(url: string): void
   /** A local file link as written: relative to the conversation folder, absolute or file:. */
-  openPath(href: string): void
+  openPath(href: string, e: MouseEvent): void
   /** A file named in inline code, at its line. */
   openFile?(path: string, line: number | undefined, col: number | undefined, e: MouseEvent): void
 }
@@ -440,7 +448,7 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   ev.preventDefault()
   const href = hrefOf(a)
   if (/^https?:/i.test(href)) links.openUrl(href)
-  else if (isLocal(href)) links.openPath(href)
+  else if (isLocal(href)) links.openPath(href, ev)
 }
 
 /** A link as the reply wrote it: a.href resolves a relative one against the app's own page. */

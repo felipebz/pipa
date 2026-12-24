@@ -6,21 +6,24 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 const go = vi.hoisted(() => {
   const calls: unknown[][] = []
   const state = { existing: [] as string[], editorFails: false }
+  const edit = (method: string) => async (...a: unknown[]) => {
+    calls.push([method, ...a])
+    if (state.editorFails) throw new Error('code: not found')
+  }
   const svc = {
-    OpenInEditor: async (...a: unknown[]) => {
-      calls.push(['OpenInEditor', ...a])
-      if (state.editorFails) throw new Error('code: not found')
-    },
+    OpenInEditor: edit('OpenInEditor'),
+    OpenLink: edit('OpenLink'),
     OpenPath: async (...a: unknown[]) => void calls.push(['OpenPath', ...a]),
     OpenURL: async (...a: unknown[]) => void calls.push(['OpenURL', ...a]),
-    // existing are whole paths; one ending in / is a folder.
+    // existing are whole paths; one ending in / is a folder. An address is read as resolveLink does (links.go).
     ExistingFiles: async (bases: string[], paths: string[]) => {
       calls.push(['ExistingFiles', bases, paths])
       const at = (path: string) => (state.existing.includes(path) ? { path, dir: false } : state.existing.includes(`${path}/`) ? { path, dir: true } : null)
       const out: Record<string, { base: string; path: string; dir: boolean }> = {}
       for (const p of paths) {
-        for (const base of p.startsWith('/') ? [''] : bases) {
-          const found = at(base ? `${base}/${p.replace(/^\.\//, '')}` : p)
+        const name = decodeURIComponent(p.replace(/[?#].*/, '').replace(/^file:\/\/(\/(?=[A-Z]:))?/, ''))
+        for (const base of /^(\/|[A-Z]:[\\/])/.test(name) ? [''] : bases) {
+          const found = at(base ? `${base}/${name.replace(/^\.\//, '')}` : name)
           if (!found) continue
           out[p] = { base, ...found }
           break
@@ -268,9 +271,78 @@ test('a path is looked for in the folder, then in those added to the conversatio
     ['OpenInEditor', '/w', 'both.go', 0, 0],
     ['OpenInEditor', '/lib', 'src/only.go', 3, 0],
     ['OpenInEditor', '/lib', 'twice.go', 0, 0],
-    ['OpenPath', '/lib', 'docs'],
-    ['OpenPath', '/lib', 'src/only.go'],
+    ['OpenLink', '/lib', 'docs', 0, 0],
+    ['OpenLink', '/lib', 'src/only.go', 0, 0],
   ])
+})
+
+test.each([
+  ['src/app.go:42', '/w/src/app.go', 'src/app.go', 42, 0],
+  ['app.go:42', '/w/app.go', './app.go', 42, 0],
+  ['src/app.go:42:5', '/w/src/app.go', 'src/app.go', 42, 5],
+  ['src/app.go:42-50', '/w/src/app.go', 'src/app.go', 42, 0],
+  ['app.go:42-50', '/w/app.go', './app.go', 42, 0],
+  ['src/app.go(42)', '/w/src/app.go', 'src/app.go', 42, 0],
+  ['src/app.go(42,5)', '/w/src/app.go', 'src/app.go', 42, 5],
+  ['src/app.go#L42', '/w/src/app.go', 'src/app.go', 42, 0],
+  ['src/app.go#L42C5', '/w/src/app.go', 'src/app.go', 42, 5],
+  ['src/app.go#L42-L50', '/w/src/app.go', 'src/app.go', 42, 0],
+  ['my%20src/app.go:42', '/w/my src/app.go', 'my src/app.go', 42, 0],
+  ['<my src/app.go#L42>', '/w/my src/app.go', 'my src/app.go', 42, 0],
+  ['/abs/app.go:42', '/abs/app.go', '/abs/app.go', 42, 0],
+  ['file:///abs/my%20src/app.go:42', '/abs/my src/app.go', 'file:///abs/my src/app.go', 42, 0],
+  [String.raw`C:\src\App.cs:42`, 'C:/src/App.cs', 'C:/src/App.cs', 42, 0],
+  [String.raw`<C:\my src\App.cs(42,5)>`, 'C:/my src/App.cs', 'C:/my src/App.cs', 42, 5],
+  ['C:/my%20src/App.cs#L42C5', 'C:/my src/App.cs', 'C:/my src/App.cs', 42, 5],
+  ['file:///C:/src/App.cs#L42', 'C:/src/App.cs', 'file:///C:/src/App.cs', 42, 0],
+])('a link to a file opens it at its line: %s', async (href, file, opens, line, col) => {
+  go.state.existing = [file]
+  await show(Markdown, { text: `See [it](${href}).` })
+  expect(el('a').title).toBe(file)
+  click(el('a'))
+  await settle()
+  expect(opened()).toEqual([['OpenLink', '/w', opens, line, col]])
+  go.calls.length = 0
+  click(el('a'), { ctrlKey: true })
+  await settle()
+  expect(opened()).toEqual([['OpenPath', '/w', opens]])
+})
+
+test.each([
+  ['app.go:42', '/w/app.go:42', './app.go:42'],
+  ['src/app.go#L42', '/w/src/app.go#L42', 'src/app.go%23L42'],
+  ['docs%20(2024)', '/w/docs (2024)/', 'docs (2024)'],
+  ['a%20b.go', '/w/a%20b.go', 'a%2520b.go'],
+])('a file or folder with that very name comes first: %s', async (href, file, opens) => {
+  go.state.existing = ['/w/app.go', '/w/src/app.go', '/w/docs', '/w/a b.go', file]
+  await show(Markdown, { text: `See [it](${href}).` })
+  expect(el('a').title).toBe(file.replace(/\/$/, ''))
+  click(el('a'))
+  await settle()
+  expect(opened()).toEqual([['OpenLink', '/w', opens, 0, 0]])
+})
+
+test('a link to a file of an added folder keeps its line', async () => {
+  dirs = ['/lib']
+  go.state.existing = ['/lib/src/only.go']
+  await show(Markdown, { text: '[it](src/only.go#L7)' })
+  expect(el('a').title).toBe('/lib/src/only.go')
+  click(el('a'))
+  await settle()
+  expect(opened()).toEqual([['OpenLink', '/lib', 'src/only.go', 7, 0]])
+})
+
+test('a link to a file not there yet is looked for again at the click, and says what fails', async () => {
+  await show(Markdown, { text: '[it](src/new.go:7)' })
+  expect(el('a').title).toBe('')
+  go.state.editorFails = true
+  click(el('a'))
+  await settle()
+  expect(opened()).toEqual([
+    ['OpenLink', '/w', 'src/new.go', 7, 0],
+    ['OpenPath', '/w', 'src/new.go'],
+  ])
+  expect(failures).toEqual(['message.linkFailed {"error":"code: not found"}'])
 })
 
 test('adding or removing a folder looks for the paths again: a link comes with it and goes with it', async () => {

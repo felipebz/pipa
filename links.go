@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,25 +18,71 @@ import (
 // folders in the file manager; anything else, which could run code, is only
 // shown in its folder.
 func (s *OmpService) OpenPath(base, target string) error {
+	path, info, err := statLink(base, target)
+	if err != nil {
+		return err
+	}
+	return openPath(path, info)
+}
+
+// OpenLink opens the file a link in a reply points to, target as in OpenPath,
+// at the line and column the link names (1-based; 0 for none): in the editor
+// when inEditor says so, else as OpenPath does.
+func (s *OmpService) OpenLink(base, target string, line, col int) error {
+	path, info, err := statLink(base, target)
+	if err != nil {
+		return err
+	}
+	if inEditor(path, info, line) {
+		return s.edit(base, path, info, line, col)
+	}
+	return openPath(path, info)
+}
+
+// inEditor tells whether a link opens this file in the editor: text, when the
+// link names a line or the file is not one of the documents, as code is.
+func inEditor(path string, info os.FileInfo, line int) bool {
+	return info.Mode().IsRegular() && (line > 0 || !isDocument(path)) && isTextFile(path)
+}
+
+// statLink is what a link leads to, which must be there.
+func statLink(base, target string) (string, os.FileInfo, error) {
 	path, err := resolveLink(base, target)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("not found: %s", path)
-		}
-		return err
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, fmt.Errorf("not found: %s", path)
 	}
+	return path, info, err
+}
+
+// openPath opens what is at path as OpenPath says.
+func openPath(path string, info os.FileInfo) error {
 	switch {
 	case info.IsDir():
 		return showInFolder(path, false)
-	case documents[strings.ToLower(filepath.Ext(path))]:
+	case isDocument(path):
 		return openFile(path)
 	default:
 		return showInFolder(path, true)
 	}
+}
+
+// isTextFile tells whether a regular file holds text, by how it starts.
+func isTextFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, sniffBytes)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return false
+	}
+	return isText(head[:n])
 }
 
 // ReadText reads a text file the UI shows whole, as the plan an approval asks
@@ -143,8 +190,12 @@ func resolveLink(base, target string) (string, error) {
 	return filepath.Join(base, target), nil
 }
 
-// documents are the file types a link opens in their default app; other
-// files only show in their folder.
+// isDocument tells whether a link opens this file in its default app.
+func isDocument(path string) bool {
+	return documents[strings.ToLower(filepath.Ext(path))]
+}
+
+// documents are the file types a link opens in their default app.
 var documents = map[string]bool{
 	".html": true, ".htm": true, ".pdf": true, ".txt": true, ".md": true, ".csv": true, ".json": true,
 	".xml": true, ".log": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,

@@ -161,35 +161,30 @@ func splitCommand(s string) ([]string, error) {
 }
 
 // regularFile resolves a path as a link does and requires a regular file.
-func regularFile(base, target string) (string, error) {
-	path, err := resolveLink(base, target)
-	if err != nil {
-		return "", err
+func regularFile(base, target string) (string, os.FileInfo, error) {
+	path, info, err := statLink(base, target)
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("not a file: %s", path)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("not found: %s", path)
-		}
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("not a file: %s", path)
-	}
-	return path, nil
+	return path, info, err
 }
 
 // OpenInEditor opens a file at a line and column (1-based; 0 for the start)
 // in the editor chosen in the settings, run without a shell from base, the
 // tab's folder. Without an editor, the file opens as a link to it does.
 func (s *OmpService) OpenInEditor(base, target string, line, col int) error {
-	path, err := regularFile(base, target)
+	path, info, err := regularFile(base, target)
 	if err != nil {
 		return err
 	}
+	return s.edit(base, path, info, line, col)
+}
+
+// edit opens the file at path as OpenInEditor says.
+func (s *OmpService) edit(base, path string, info os.FileInfo, line, col int) error {
 	exe, args, err := editorCommand(s.Preferences().Editor, sysenv.LookPath, path, line, col)
 	if errors.Is(err, errNoEditor) {
-		return s.OpenPath(base, path)
+		return openPath(path, info)
 	}
 	if err != nil {
 		return err

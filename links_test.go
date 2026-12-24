@@ -43,6 +43,90 @@ func TestResolveLink(t *testing.T) {
 	}
 }
 
+// The addresses the UI makes of a link (linkRefs): a name's own %, ? and # escaped.
+func TestResolveLinkOfOddNames(t *testing.T) {
+	base := t.TempDir()
+	for _, c := range []struct{ target, want string }{
+		{"src/app.go:42", "src/app.go:42"},
+		{"src/app.go%23L42", "src/app.go#L42"},
+		{"C%23/my app.cs", "C#/my app.cs"},
+		{"a%2520b.go", "a%20b.go"},
+		{"why%3F.go", "why?.go"},
+	} {
+		want := filepath.Join(base, filepath.FromSlash(c.want))
+		if got, err := resolveLink(base, c.target); err != nil || got != want {
+			t.Errorf("resolveLink(%q) = %q, %v; want %q", c.target, got, err, want)
+		}
+		fileURL := "file:///" + strings.TrimPrefix(filepath.ToSlash(base), "/") + "/" + c.target
+		if got, err := resolveLink("", fileURL); err != nil || got != want {
+			t.Errorf("resolveLink(%q) = %q, %v; want %q", fileURL, got, err, want)
+		}
+	}
+}
+
+func TestInEditor(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"app.go": "package main\n", "Makefile": "all:\n", "run.sh": "#!/bin/sh\n", "empty.ts": "",
+		"notes.md": "# Notes\n", "data.json": "{}", "page.html": "<html></html>",
+		"tool.exe": "MZ\x90\x00\x03\x00\x00\x00", "tool": "\x7fELF\x02\x01\x01\x00", "all.zip": "PK\x03\x04\x14\x00\x00\x00", "doc.pdf": "%PDF-1.7\n",
+		"src/a.go": "package src\n",
+	} {
+		writeIn(t, dir, name, content)
+	}
+	for _, c := range []struct {
+		name          string
+		plain, atLine bool
+	}{
+		{"app.go", true, true},
+		{"Makefile", true, true},
+		{"run.sh", true, true},
+		{"empty.ts", true, true},
+		// their own app, unless the link names a line
+		{"notes.md", false, true},
+		{"data.json", false, true},
+		{"page.html", false, true},
+		// not text: a line changes nothing
+		{"tool.exe", false, false},
+		{"tool", false, false},
+		{"all.zip", false, false},
+		{"doc.pdf", false, false},
+		{"src", false, false},
+	} {
+		path, info, err := statLink(dir, c.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plain, atLine := inEditor(path, info, 0), inEditor(path, info, 42); plain != c.plain || atLine != c.atLine {
+			t.Errorf("%s: %v without a line, %v at one; want %v, %v", c.name, plain, atLine, c.plain, c.atLine)
+		}
+	}
+}
+
+func TestOpenLinkAtItsLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the editor is a shell script")
+	}
+	dir := t.TempDir()
+	writeIn(t, dir, "C#/my app.cs", "class A {}\n")
+	writeIn(t, dir, "editor", "#!/bin/sh\necho \"$*\" > \"$0.log\"\n")
+	editor := filepath.Join(dir, "editor")
+	if err := os.Chmod(editor, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &OmpService{state: &persisted{Editor: &EditorChoice{Preset: "custom", Command: `"` + editor + `" {line} {col} {file}`}}}
+	if err := s.OpenLink(dir, "C%23/my%20app.cs", 42, 5); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(editor + ".log")
+	if want := "42 5 " + filepath.Join(dir, "C#", "my app.cs"); strings.TrimSpace(string(got)) != want {
+		t.Errorf("the editor got %q, want %q", got, want)
+	}
+	if err := s.OpenLink(dir, "none.go", 1, 0); err == nil || !strings.HasPrefix(err.Error(), "not found: ") {
+		t.Errorf("a missing file: %v", err)
+	}
+}
+
 func TestReadImage(t *testing.T) {
 	dir := t.TempDir()
 	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")

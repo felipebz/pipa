@@ -8,10 +8,10 @@
 <script lang="ts">
   import { getContext } from 'svelte'
   import { renderMarkdown, markdownClick, conversationLinks, hrefOf, isLocal, loadedSvgs, type ConversationLinks, type FoundPath } from '../lib/markdown'
-  import { svc, errorText } from '../lib/bridge'
+  import { svc } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
-  import { parseFileRef, type FileRef } from '../lib/filerefs'
+  import { linkRefs, parseFileRef, type FileRef } from '../lib/filerefs'
 
   /** breaks: a line break in the text is one on screen (a command's output, laid out by lines) */
   let { text, breaks = false }: { text: string; breaks?: boolean } = $props()
@@ -86,10 +86,10 @@
       const ref = parseFileRef(code.textContent ?? '')
       if (ref) named.push([code, ref])
     }
-    const linked = [...root.querySelectorAll<HTMLElement>('a[href]')].filter((a) => isLocal(hrefOf(a)))
+    const linked = [...root.querySelectorAll<HTMLElement>('a[href]')].filter((a) => isLocal(hrefOf(a))).map((a) => [a, linkRefs(hrefOf(a))] as const)
     if (!named.length && !linked.length) return
     let stale = false
-    void conversation.existing([...named.map(([, r]) => r.path), ...linked.map(hrefOf)]).then((paths) => {
+    void conversation.existing([...named.map(([, r]) => r.path), ...linked.flatMap(([, refs]) => refs.map((r) => r.path))]).then((paths) => {
       if (stale) return
       found = paths
       for (const [code, ref] of named) {
@@ -106,10 +106,11 @@
           code.removeAttribute('title')
         }
       }
-      for (const a of linked) {
+      for (const [a, refs] of linked) {
         // The title the reply gave it stays, over the path.
         const own = (a.dataset.title ??= a.title)
-        a.title = [own, paths.get(hrefOf(a))?.path].filter(Boolean).join('\n')
+        const ref = refs.find((r) => paths.has(r.path))
+        a.title = [own, ref && paths.get(ref.path)!.path].filter(Boolean).join('\n')
       }
     })
     return () => (stale = true)
@@ -117,11 +118,13 @@
   const links = {
     openUrl: (url: string) => void svc.OpenURL(url),
     openFile: (path: string, line: number | undefined, col: number | undefined, e: MouseEvent) => conversation?.open(path, { line, col }, e, found.get(path)?.base),
-    openPath: async (href: string) => {
+    openPath: async (href: string, e: MouseEvent) => {
       if (!conversation) return
+      const refs = linkRefs(href)
       // One that was not there when the reply showed may be by now.
-      const at = found.get(href) ?? (await conversation.existing([href])).get(href)
-      svc.OpenPath(at?.base || conversation.cwd(), href).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
+      const paths = refs.some((r) => found.has(r.path)) ? found : await conversation.existing(refs.map((r) => r.path))
+      const ref = refs.find((r) => paths.has(r.path)) ?? refs.at(-1)!
+      conversation.follow(ref.path, ref, e, paths.get(ref.path)?.base)
     },
   }
 

@@ -9,8 +9,8 @@ export interface FileRef {
 
 /** A drive, ./, ../, / or ~/ start, then names joined by / or \. No spaces. */
 const PATH = String.raw`(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|[\\/]|~[\\/])?(?:[\w.@+~-]+[\\/])*[\w.@+~-]+`
-/** :line, :line:col, or (line) and (line,col) as MSBuild and tsc write them. */
-const AT = String.raw`(?::(\d+)(?::(\d+))?|\((\d+)(?:,(\d+))?\))`
+/** :line, :line:col or a range, :line-line, taken at its first line; or (line) and (line,col) as MSBuild and tsc write them. */
+const AT = String.raw`(?::(\d+)(?:-\d+|:(\d+))?|\((\d+)(?:,(\d+))?\))`
 
 const whole = new RegExp(`^(${PATH})${AT}?$`)
 // In running text a line number is required, and the path starts a word.
@@ -32,6 +32,56 @@ function toRef(m: RegExpExecArray): FileRef {
 export function parseFileRef(text: string): FileRef | undefined {
   const m = whole.exec(text.trim())
   return m && looksLikeFile(m[1]) ? toRef(m) : undefined
+}
+
+/** A link's address with a line at its end: as above, or as GitHub writes one, #L42, #L42C5 or a range, taken at its first line. */
+const lineAtEnd = new RegExp(`^(.+?)${AT}$`)
+const lineInFragment = /^(.+?)#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/
+
+/** A name as an address: %, ? and #, which would mean something in one, are part of the name. */
+const asAddress = (name: string) => name.replace(/[%?#]/g, (c) => encodeURIComponent(c))
+
+function decoded(s: string): string {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
+
+/**
+ * The files a link's address may name, as addresses, in the order to look for
+ * them: one with that very name (`a.go:42`, `C#/b.cs`), then the one before the
+ * line at its end. The last is what the link leads to when none is there.
+ */
+export function linkRefs(href: string): FileRef[] {
+  const refs: FileRef[] = []
+  const add = (path: string, at?: FileRef) => {
+    if (!refs.some((r) => r.path === path)) refs.push({ path, line: at?.line, col: at?.col })
+  }
+  const addNames = (name: string, at?: FileRef) => {
+    add(asAddress(name), at)
+    add(asAddress(decoded(name)), at)
+  }
+  addNames(href)
+  const inFragment = lineInFragment.exec(href)
+  const m = inFragment ?? lineAtEnd.exec(href)
+  const at = m && toRef(m)
+  if (at) addNames(at.path, at)
+  // What follows a ? or # names no file, so a line read at its end is no line: `report.html#fig:3`.
+  if (inFragment) add(at!.path, at!)
+  else if (!at || /[?#]/.test(href)) add(href)
+  return refs
+}
+
+/**
+ * A link's address as the sanitizer lets it through. Two of a file read as an
+ * unknown scheme there: `app.go:42`, and `C:\x` once marked escapes it. They
+ * become `./app.go:42` and `C:/x`, the same files; a scheme stays as it is.
+ */
+export function fileHref(href: string): string {
+  if (/^[a-z]:(?:\\|%5c)/i.test(href)) return href.replace(/\\|%5c/gi, '/')
+  return /^[a-z][a-z0-9+.-]+:/i.test(href) && parseFileRef(href)?.line ? `./${href}` : href
 }
 
 export interface FoundRef extends FileRef {

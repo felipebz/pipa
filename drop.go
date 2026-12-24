@@ -138,7 +138,7 @@ func readOne(p string) DroppedFile {
 			return d
 		}
 		d.MimeType, d.Data = mime, base64.StdEncoding.EncodeToString(append(head, rest...))
-	case strings.HasPrefix(mime, "text/") && (strings.Contains(mime, "utf-16") || !bytes.Contains(head, []byte{0})) && d.Size <= maxTextFile:
+	case isText(head) && d.Size <= maxTextFile:
 		d.Kind = "text"
 		d.Path = absPath(p)
 	default:
@@ -146,6 +146,12 @@ func readOne(p string) DroppedFile {
 		d.Path = absPath(p)
 	}
 	return d
+}
+
+// isText tells whether a file that starts with head holds text.
+func isText(head []byte) bool {
+	mime := http.DetectContentType(head)
+	return strings.HasPrefix(mime, "text/") && (strings.Contains(mime, "utf-16") || !bytes.Contains(head, []byte{0}))
 }
 
 // errTooLarge: a file grew past its limit while it was read.

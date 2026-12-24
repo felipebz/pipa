@@ -97,13 +97,13 @@ func TestRegularFile(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := regularFile(dir, "a b.go"); got != file || err != nil {
+	if got, _, err := regularFile(dir, "a b.go"); got != file || err != nil {
 		t.Errorf("file: %s %v", got, err)
 	}
-	if _, err := regularFile(dir, "."); err == nil {
+	if _, _, err := regularFile(dir, "."); err == nil {
 		t.Error("a folder opened")
 	}
-	if _, err := regularFile(dir, "missing.go"); err == nil {
+	if _, _, err := regularFile(dir, "missing.go"); err == nil {
 		t.Error("a missing file opened")
 	}
 	s := &OmpService{state: &persisted{}}
@@ -135,7 +135,7 @@ func TestExistingFilesOfSeveralFolders(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
-	if path, err := regularFile(got["src/only.go"].Base, "src/only.go"); path != at("lib #1/src/only.go") || err != nil {
+	if path, _, err := regularFile(got["src/only.go"].Base, "src/only.go"); path != at("lib #1/src/only.go") || err != nil {
 		t.Errorf("what opens: %s, %v", path, err)
 	}
 }
@@ -201,6 +201,8 @@ func TestReadImageSkipsNetworkPaths(t *testing.T) {
 var networkTargets = []string{
 	`\\host\share\a.go`,
 	`//host/share/a.go`,
+	`//host/share/a.go:42`,
+	`file://host/share/a.go:42`,
 	`\\?\UNC\host\share\a.go`,
 	`\\.\pipe\x`,
 	// a device path, local or not, is left alone too
