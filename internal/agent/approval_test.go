@@ -152,4 +152,11 @@ func TestProfileApprovalModeGoesThroughOmpConfig(t *testing.T) {
 	if _, err := tab.ProfileApprovalMode(ctx); err == nil || !strings.Contains(err.Error(), "Unknown setting") {
 		t.Errorf("old omp: %v", err)
 	}
+
+	// One that dies of an error says why first, then the rest it printed.
+	tab, _ = start("PIPA_FAKE_CRASH=1")
+	_, err = tab.ProfileApprovalMode(ctx)
+	if err == nil || !strings.HasPrefix(err.Error(), "omp config get: "+bunCrashLine+"\n6139 |") || !strings.HasSuffix(err.Error(), "cli.js:6101:31)") {
+		t.Errorf("crashed omp: %v", err)
+	}
 }

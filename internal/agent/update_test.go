@@ -20,6 +20,7 @@ import (
 //   - broken: the check works, the installer fails
 //   - nix: the install is refused with status 0, as omp does for Nix
 //   - managed: both are refused with status 0, as for an install Tern keeps
+//   - crash: the installer dies of an error
 func fakeUpdate(dir string, args []string) int {
 	file := filepath.Join(dir, "version")
 	current := "19.8.0"
@@ -58,6 +59,9 @@ func fakeUpdate(dir string, args []string) int {
 	switch failure {
 	case "broken":
 		fmt.Fprintln(os.Stderr, "Update failed: EACCES: permission denied, rename '/usr/local/bin/omp'")
+		return 1
+	case "crash":
+		fmt.Fprint(os.Stderr, bunCrash)
 		return 1
 	case "nix":
 		fmt.Println("This installation is managed by Nix and cannot update itself.")
@@ -205,6 +209,8 @@ func TestUpdateInstallFailures(t *testing.T) {
 		// Status 0, but the version did not move.
 		{"nix", "Update the flake input or profile that provides omp, then rebuild."},
 		{"offline", "Failed to check for updates: Unable to connect. Is the computer able to access the url?"},
+		// Not the last line of the stack it printed.
+		{"crash", bunCrashLine},
 	} {
 		t.Run(tc.failure, func(t *testing.T) {
 			u, dir := fakeUpdater(t, "PIPA_FAKE_LATEST=19.8.2", "PIPA_FAKE_UPDATE="+tc.failure)

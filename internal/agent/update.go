@@ -144,7 +144,7 @@ func (u Updater) Check(ctx context.Context) UpdateCheck {
 	}
 	out, err := u.update(ctx, checkTimeout, "--check")
 	if err != nil {
-		return c.failed(lastLine(out, err))
+		return c.failed(failureLine(out, err))
 	}
 	found := versionRe.FindAllString(stripANSI(out), -1)
 	newest, named := "", false
@@ -156,7 +156,7 @@ func (u Updater) Check(ctx context.Context) UpdateCheck {
 	}
 	switch {
 	case !named:
-		return c.failed(lastLine(out, nil))
+		return c.failed(failureLine(out, nil))
 	case newest != "":
 		c.Result, c.Version = UpdateAvailable, newest
 	default:
@@ -182,12 +182,12 @@ func (u Updater) Install(ctx context.Context, target string) UpdateCheck {
 	after, verr := u.version(ctx)
 	switch {
 	case err != nil:
-		return c.failed(lastLine(out, err))
+		return c.failed(failureLine(out, err))
 	case verr != nil:
 		return c.failed(verr.Error())
 	case after == before:
 		// omp left the install alone (Nix, a source checkout) or the installer did nothing.
-		return c.failed(lastLine(out, nil))
+		return c.failed(failureLine(out, nil))
 	}
 	c.Result, c.Version = UpdateInstalled, after
 	return c
@@ -252,9 +252,14 @@ var (
 
 func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
 
-// lastLine is the last line omp printed, else how it ended.
-func lastLine(out string, err error) string {
-	lines := strings.Split(strings.TrimSpace(stripANSI(out)), "\n")
+// failureLine is the line that says what went wrong, else the last line omp
+// printed, else how it ended.
+func failureLine(out string, err error) string {
+	out = stripANSI(out)
+	if line := errorLine(out); line != "" {
+		return line
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
 	if last := strings.TrimSpace(lines[len(lines)-1]); last != "" {
 		return last
 	}

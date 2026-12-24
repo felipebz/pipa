@@ -249,7 +249,7 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 	if err != nil {
 		tree.close()
 		if tail := stderr.lastLines(20); tail != "" {
-			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, tail)
+			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, errorFirst(tail))
 		}
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
@@ -640,7 +640,7 @@ func (p *process) stop() string {
 			parts = append(parts, err.Error())
 		}
 		if tail := p.stderr.lastLines(20); tail != "" {
-			parts = append(parts, tail)
+			parts = append(parts, errorFirst(tail))
 		}
 		p.ended = strings.Join(parts, "\n")
 	})
