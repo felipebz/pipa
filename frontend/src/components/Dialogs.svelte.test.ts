@@ -193,6 +193,38 @@ describe('an option that writes a permission later sessions keep', () => {
     key(box(), '3')
     expect(tab.answer).toHaveBeenCalledWith('plain', { value: OPTIONS[2] })
   })
+
+  describe("omp's question whether tool calls written as text may run, which is no approval", () => {
+    const OFF = 'Keep off (recommended)'
+    const ON = 'Dangerously enable for this model (saved)'
+    const asked = (options: string[]) => ({ id: 'text-tools', method: 'select', title: 'Dangerously enable in-band text tool calls?', options }) as UiRequest
+
+    test('the saved answer takes a click, or Tab and Enter; the other keeps its 1', () => {
+      const tab = show([asked([OFF, ON])])
+      expect(numbers()).toEqual(['1', ''])
+      expect(options().map((o) => o.title)).toEqual(['', 'dialog.permanentHint'])
+      key(box(), '2')
+      expect(tab.answer).not.toHaveBeenCalled()
+      options()[1].focus()
+      expect(key(options()[1], 'Enter').defaultPrevented).toBe(false)
+      options()[1].click()
+      expect(tab.answer).toHaveBeenCalledWith('text-tools', { value: ON })
+      key(box(), '1')
+      expect(tab.answer).toHaveBeenLastCalledWith('text-tools', { value: OFF })
+    })
+
+    test.each([
+      ['its first answer reworded', ['Keep off', ON], 2],
+      ['its saved answer reworded', [OFF, 'Enable for this model (saved)'], 2],
+      ['another answer beside them', [OFF, ON, 'Ask me later'], 2],
+      ['the saved answer among others', ['Yes', ON], 2],
+    ])('%s: a choice as any other', (_name, texts, n) => {
+      const tab = show([asked(texts)])
+      expect(numbers()).toEqual(texts.map((_, i) => `${i + 1}`))
+      key(box(), `${n}`)
+      expect(tab.answer).toHaveBeenCalledWith('text-tools', { value: texts[n - 1] })
+    })
+  })
 })
 
 describe('every kind of request', () => {

@@ -4,7 +4,7 @@
   import { t } from '../lib/i18n.svelte'
   import { addOtherInputs, collectForm, formMarkup } from '../lib/form'
   import { requestHead } from '../lib/permission'
-  import { approvalOptionLabel, permanentApproval } from '../lib/approvalOptions'
+  import { approvalOptionLabel, permanentOption } from '../lib/approvalOptions'
   import { toolSummary } from '../lib/tools'
   import { cycleFocus, layerOpen } from '../lib/layers'
   import ApprovalPreview from './ApprovalPreview.svelte'
@@ -330,7 +330,7 @@
     } else if (req.method === 'select' && /^[1-9]$/.test(e.key) && !e.shiftKey && !editable(e.target)) {
       const opt = req.options?.[Number(e.key) - 1]
       // A permission that outlives the session takes a click, or Tab and Enter: never a number.
-      if (opt != null && !(req.approval && permanentApproval(opt))) {
+      if (opt != null && !permanentOption(req, opt)) {
         e.preventDefault()
         answer({ value: opt })
       }
@@ -535,7 +535,7 @@
       </div>
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
-          {@const permanent = !!req.approval && permanentApproval(opt)}
+          {@const permanent = permanentOption(req, opt)}
           <button class="opt" title={permanent ? t('dialog.permanentHint') : undefined} onclick={() => answer({ value: opt })}>
             {#if permanent}<kbd class="nokey" aria-hidden="true"></kbd>{:else}<kbd>{i + 1}</kbd>{/if}
             <span>{req.approval ? approvalOptionLabel(opt) : opt}</span>

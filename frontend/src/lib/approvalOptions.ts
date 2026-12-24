@@ -1,6 +1,7 @@
 // omp's approval options in the interface's language. The answer still
 // sends omp's own text: only what shows is translated.
 import { t, type Key } from './i18n.svelte'
+import type { UiRequest } from './tab.svelte'
 
 /**
  * The options omp's tool approval offers (Kpt in its bundle), and its plan
@@ -31,9 +32,18 @@ export function approvalOptionLabel(option: string): string {
 }
 
 /**
- * Whether an approval option writes a permission that later sessions keep:
+ * The answers when omp asks whether a model's tool calls written as plain text
+ * may run (since 19.8.12). It comes as any choice does, not as an approval, so
+ * the two texts are all that tells it: worded otherwise, it is any choice.
+ */
+const TEXT_TOOL_CALLS = ['Keep off (recommended)', 'Dangerously enable for this model (saved)']
+
+/**
+ * Whether a request's option writes a permission that later sessions keep:
  * one that a key pressed a moment too soon must not choose.
  */
-export function permanentApproval(option: string): boolean {
-  return APPROVAL_OPTIONS.some(([re, , permanent]) => permanent && re.test(option))
+export function permanentOption(req: UiRequest, option: string): boolean {
+  if (req.approval) return APPROVAL_OPTIONS.some(([re, , permanent]) => permanent && re.test(option))
+  const offered: string[] = req.options ?? []
+  return option === TEXT_TOOL_CALLS[1] && offered.length === 2 && offered[0] === TEXT_TOOL_CALLS[0]
 }
