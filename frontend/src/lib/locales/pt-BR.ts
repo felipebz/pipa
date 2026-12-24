@@ -983,8 +983,6 @@ const ptBR: Record<Key, string> = {
   'btw.empty': 'Pergunte sobre a conversa sem interrompê-la: a resposta nunca entra na conversa, e o modelo não usa ferramentas. Também com /btw no composer.',
   'btw.placeholder': 'Pergunte sobre a conversa…',
   'btw.followUpPlaceholder': 'Continuação neste tópico…',
-  'btw.inject': 'Sugerir instrução',
-  'btw.injectHint': 'Pede ao modelo também um prompt que você pode mandar para a conversa',
   'btw.ask': 'Perguntar',
   'btw.cancel': 'Cancelar',
   'btw.newTopic': 'Novo tópico',

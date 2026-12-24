@@ -36,7 +36,8 @@
 //     that sets an objective in Markdown, in the sections omp asks for, done
 //     in 2 rounds, or slowly in 6 with "slowly" in the idea
 //   - a /btw side question: the question back, with an <inject> block when
-//     omp asks for a prompt for the main conversation
+//     omp lets the model draft a prompt for the main conversation (its
+//     btw.inject setting) and the question contains "steer"
 //   - "... jitter to the backoff ..." in the project of tools/readme-scene:
 //     the README screenshot's scenario, a read, an edit and a test run
 //   - "diagram": a Markdown answer with a Mermaid diagram, an SVG, a callout,
@@ -545,9 +546,9 @@ func advisorReply(req chatRequest, offered map[string]bool) (reply, bool) {
 var btwRe = regexp.MustCompile(`(?s)<btw>.*\nQuestion:\n(.*?)\n</btw>`)
 
 // btwReply answers omp's /btw side questions: the question back, and an
-// <inject> block with a prompt for the main conversation when omp asks for
-// one ("Steering:" in the prompt). "slowly" in the question streams it
-// slowly, to cancel it. ok is false for other requests.
+// <inject> block with a prompt for the main conversation when omp's prompt
+// tells of one and the question asks for it with "steer". "slowly" in the
+// question streams it slowly, to cancel it. ok is false for other requests.
 func btwReply(req chatRequest) (reply, bool) {
 	last := req.Messages[len(req.Messages)-1]
 	text := contentText(last.Content)
@@ -563,10 +564,11 @@ func btwReply(req chatRequest) (reply, bool) {
 		}
 	}
 	answer := fmt.Sprintf("On the side (question %d of this topic): **%s**. The main reply is not affected.", turns, question)
-	if strings.Contains(text, "\nSteering:") {
+	lower := strings.ToLower(question)
+	if strings.Contains(text, "<inject>") && strings.Contains(lower, "steer") {
 		answer += "\n\n<inject>Pause what you are doing and answer this first: " + question + "</inject>"
 	}
-	return reply{text: answer, slow: strings.Contains(strings.ToLower(question), "slowly")}, true
+	return reply{text: answer, slow: strings.Contains(lower, "slowly")}, true
 }
 
 func script(req chatRequest) reply {

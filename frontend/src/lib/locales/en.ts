@@ -1001,8 +1001,6 @@ const en = {
   'btw.empty': 'Ask about the conversation without interrupting it: the answer never enters the conversation, and the model uses no tools. Also with /btw in the composer.',
   'btw.placeholder': 'Ask about the conversation…',
   'btw.followUpPlaceholder': 'Follow-up in this topic…',
-  'btw.inject': 'Suggest an instruction',
-  'btw.injectHint': 'Ask the model also for a prompt you can send to the conversation',
   'btw.ask': 'Ask',
   'btw.cancel': 'Cancel',
   'btw.newTopic': 'New topic',

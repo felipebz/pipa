@@ -21,7 +21,6 @@
   const topic = $derived(tab.btw.find((r) => r.id === selected))
   const running = $derived(tab.btwRunning)
   let question = $state('')
-  let inject = $state(false)
   let scroller = $state<HTMLElement>()
 
   // The panel reads the session's topics as it opens; the tab keeps them
@@ -45,7 +44,7 @@
   async function ask() {
     const q = question.trim()
     if (!q || running || tab.blocked) return
-    const id = await tab.askBtw(q, selected ?? undefined, inject)
+    const id = await tab.askBtw(q, selected ?? undefined)
     if (id) {
       question = ''
       selected = id
@@ -143,7 +142,6 @@
       placeholder={topic ? t('btw.followUpPlaceholder') : t('btw.placeholder')}
     ></textarea>
     <div class="arow">
-      <label class="opt" title={t('btw.injectHint')}><input type="checkbox" bind:checked={inject} disabled={!!running} /> {t('btw.inject')}</label>
       <span class="spacer"></span>
       {#if topic && !running}<button class="btn ghost small" onclick={() => (selected = null)}>{t('btw.newTopic')}</button>{/if}
       {#if running}
@@ -300,13 +298,6 @@
     align-items: center;
     gap: 6px;
     margin-top: 6px;
-  }
-  .opt {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: var(--fs-xs);
-    color: var(--text-dim);
   }
   .btn {
     height: 26px;

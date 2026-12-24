@@ -952,18 +952,18 @@ export class TabState {
 
   /**
    * Asks a side question: in a new topic, or a follow-up in topic. It runs
-   * beside a reply in progress and never enters the conversation. inject
-   * asks the model for a prompt for the main conversation too. Returns the
-   * topic it runs in.
+   * beside a reply in progress and never enters the conversation. Whether the
+   * model may draft an instruction for the conversation is omp's btw.inject
+   * setting. Returns the topic it runs in.
    */
-  async askBtw(question: string, topic?: string, inject = false): Promise<string | null> {
+  async askBtw(question: string, topic?: string): Promise<string | null> {
     if (this.blocked || !question.trim()) return null
     if (this.btwRunning) {
       this.toast('warning', t('btw.busy'))
       return null
     }
     try {
-      const r = (await call(this.id, 'btw', { question: question.trim(), ...(topic ? { recordId: topic } : {}), inject })) as { record?: unknown } | null
+      const r = (await call(this.id, 'btw', { question: question.trim(), ...(topic ? { recordId: topic } : {}) })) as { record?: unknown } | null
       const rec = topicsFrom([r?.record])[0]
       if (!rec) return null
       // Its frames may have come first and brought the answer further: keep that copy.
