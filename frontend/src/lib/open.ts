@@ -1,9 +1,11 @@
 // Opening the files a conversation shows: a click opens the editor at the
 // line, Ctrl/Cmd+click opens the file as a link to it does (documents in
-// their app, the rest shown in the folder).
+// their app, the rest shown in the folder). A web page opens in the browser.
 import { errorText, svc } from './bridge'
+import { INTERNAL } from './changes'
 import { t } from './i18n.svelte'
 import type { ConversationLinks, FoundPath } from './markdown'
+import { webPage, withoutSelector } from './tools'
 
 export interface FileAt {
   line?: number
@@ -19,6 +21,34 @@ export function openFile(base: string, path: string, at: FileAt, e: MouseEvent |
     fail(t('editor.failed', { error: errorText(err) }))
     svc.OpenPath(base, path).catch(() => {})
   })
+}
+
+/** What the address a tool works on leads to: a web page, or a file on the disk. */
+export type Target = { page: string } | { file: string }
+
+/**
+ * What the address a read, write or edit names leads to, from the call and, once
+ * there is one, its result's details: the page omp fetched, or the file behind one
+ * of its own places (local://, skill://…). Null for a place with no file known.
+ */
+export function targetOf(tool: string, address: string, details?: any): Target | null {
+  const page = details?.kind === 'url' && typeof details.url === 'string' ? details.url : webPage(address)
+  if (page) return { page }
+  // file:// is written like omp's places, but names a file.
+  if (!INTERNAL.test(address) || /^file:/i.test(address)) return { file: tool === 'read' ? withoutSelector(address) : address }
+  // A read and a write say where the file is in resolvedPath, an edit in path.
+  const file = [details?.resolvedPath, details?.path].find((p) => typeof p === 'string' && p && !INTERNAL.test(p))
+  return file ? { file } : null
+}
+
+export function openTarget(base: string, target: Target, at: FileAt, e: MouseEvent, fail: (message: string) => void) {
+  if ('file' in target) openFile(base, target.file, at, e, fail)
+  else svc.OpenURL(target.page).catch((err) => fail(t('message.linkFailed', { error: errorText(err) })))
+}
+
+/** What a click on a target does, for its tooltip. */
+export function openHint(target: Target): string {
+  return t('file' in target ? 'editor.openHint' : 'browser.openHint')
 }
 
 /** How long a file found missing stays so: the agent may write it next. */

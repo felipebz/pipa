@@ -12,6 +12,7 @@ const go = vi.hoisted(() => {
       if (state.editorFails) throw new Error('code: not found')
     },
     OpenPath: async (...a: unknown[]) => void calls.push(['OpenPath', ...a]),
+    OpenURL: async (...a: unknown[]) => void calls.push(['OpenURL', ...a]),
     // existing are whole paths; one ending in / is a folder.
     ExistingFiles: async (bases: string[], paths: string[]) => {
       calls.push(['ExistingFiles', bases, paths])
@@ -160,6 +161,73 @@ test('when the editor fails, the failure shows and the file shows in its folder'
     ['OpenPath', '/w', 'b.go'],
   ])
   expect(failures).toEqual(['editor.failed {"error":"code: not found"}'])
+})
+
+test('a page a read fetched opens in the browser, and its lines are no links', async () => {
+  const page = { kind: 'url', url: 'https://example.com/a.txt' }
+  await show(ToolCard, { run: { ...run('read', { path: 'https://example.com/a.txt:10-11' }, '10:one\n11:two', page), id: 'page' } })
+  const link = el('.head .file-link')
+  expect(link.title).toBe('browser.openHint')
+  click(link)
+  // Ctrl+click has no folder to show: the page opens all the same.
+  click(link, { ctrlKey: true })
+  click(el('.head'))
+  await settle()
+  expect(opened()).toEqual([
+    ['OpenURL', 'https://example.com/a.txt'],
+    ['OpenURL', 'https://example.com/a.txt'],
+  ])
+  expect([...document.querySelectorAll('.diff .ln')].map((n) => n.textContent)).toEqual(['10', '11'])
+  expect(document.querySelector('.diff .ln.open')).toBeNull()
+})
+
+test('a read of a page still running opens the address of the call', async () => {
+  await show(ToolCard, { run: { id: 'r', name: 'read', args: { path: 'http://localhost:5173/' }, status: 'running' } })
+  click(el('.head .file-link'))
+  await settle()
+  expect(opened()).toEqual([['OpenURL', 'http://localhost:5173/']])
+})
+
+test("one of omp's own places opens the file behind it, at the line", async () => {
+  await show(ToolCard, { run: { ...run('read', { path: 'skill://demo:6-7' }, '6:# Demo\n7:', { resolvedPath: '/skills/demo/SKILL.md' }), id: 'skill' } })
+  expect(el('.head .file-link').title).toBe('editor.openHint')
+  click(el('.head .file-link'))
+  click(el('.head'))
+  await settle()
+  click([...document.querySelectorAll<HTMLElement>('.diff .ln.open')][1])
+  await settle()
+  expect(opened()).toEqual([
+    ['OpenInEditor', '/w', '/skills/demo/SKILL.md', 6, 0],
+    ['OpenInEditor', '/w', '/skills/demo/SKILL.md', 7, 0],
+  ])
+})
+
+test("an edit of one of omp's own places opens the file its result names", async () => {
+  await show(ToolCard, { run: run('edit', { input: '@@:open local://plan.md\n' }, 'ok', { diff: ' 2|a\n+3|new', path: '/s/local/plan.md' }) })
+  click(el('.head .file-link'))
+  await settle()
+  expect(opened()).toEqual([['OpenInEditor', '/w', '/s/local/plan.md', 3, 0]])
+})
+
+test.each([
+  ['read', run('read', { path: 'issue://12' }, '1:Title\n2:Body', { contentType: 'text/markdown' }), 'issue://12'],
+  ['write', { ...run('write', { path: 'local://a.md', content: 'a' }, 'refused'), status: 'error' as const }, 'local://a.md'],
+  ['edit', { ...run('edit', { input: '@@:open local://a.md\n@@:find\nold\n@@:rep\nnew\n' }, 'refused'), status: 'error' as const }, 'local://a.md'],
+])("one of omp's own places with no file known is plain text: %s", async (tool, call, address) => {
+  await show(ToolCard, { run: { ...call, id: `no file: ${tool}` } })
+  if (!el('.body')) click(el('.head'))
+  await settle()
+  expect(el('.body')).not.toBeNull()
+  expect(el('.head .sum').textContent!.trim()).toBe(address)
+  expect(document.querySelector('.head .file-link')).toBeNull()
+  expect(document.querySelector('.ln.open')).toBeNull()
+})
+
+test('a Windows path is a file', async () => {
+  await show(ToolCard, { run: run('read', { path: 'C:\\src\\a.go:50-60' }, 'package a') })
+  click(el('.head .file-link'))
+  await settle()
+  expect(opened()).toEqual([['OpenInEditor', '/w', 'C:\\src\\a.go', 50, 0]])
 })
 
 const code = () => [...document.querySelectorAll<HTMLElement>('code.file-ref')].map((c) => [c.textContent, c.title.split('\n')[0]])

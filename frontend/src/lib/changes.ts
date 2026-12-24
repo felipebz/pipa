@@ -98,7 +98,7 @@ function slashes(p: string): string {
 }
 
 /** omp's own places (local://, proc://, xd://…): not files in the folder. */
-const INTERNAL = /^[A-Za-z][A-Za-z0-9+.-]+:\/\//
+export const INTERNAL = /^[A-Za-z][A-Za-z0-9+.-]+:\/\//
 /** Where local:// is on disk, under the session's own folder: a result names a plan written there by this path. */
 const ARTIFACT = /\/\d{4}-\d\d-\d\dT[\d-]+Z_[0-9a-f-]{36}\/local\//
 

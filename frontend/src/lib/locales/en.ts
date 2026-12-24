@@ -406,6 +406,7 @@ const en = {
   'editor.openHint': 'Open in the editor (Ctrl+click: show in folder)',
   'editor.openLine': 'Open the file at this line',
   'editor.failed': 'Could not open the editor: {error}',
+  'browser.openHint': 'Open in the browser',
   'settings.pipaVersion': 'pipa version',
   'settings.ompVersion': 'omp version',
   'settings.ompPath': 'omp executable',

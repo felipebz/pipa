@@ -165,9 +165,19 @@ export function toolArgs(name: string, args: Record<string, unknown>): ToolArg[]
   return out
 }
 
-/** A path without the line selector read takes (`a.cs:10-20,40`, `a.cs:raw`). */
+/** A path without the line selector read takes (`a.cs:10-20,40`, `a.cs:raw`, `a.cs:raw:10-20`). */
 export function withoutSelector(path: string): string {
-  return path.replace(/:(?:raw|[-+\d,]+)(?::raw)?$/, '')
+  return path.replace(/:(?:raw(?::[-+\d,]+)?|[-+\d,]+(?::raw)?)$/, '')
+}
+
+/**
+ * The web page an address names, without the line selector read takes; undefined
+ * when it is not one. A number right after the host is its port, not a line.
+ * omp takes `https:/host` for `https://host`, and so does this.
+ */
+export function webPage(address: string): string | undefined {
+  const m = /^(https?):\/\/?((?:\[[^\]]*\]|[^/?#:[])+(?::\d+(?![-+,\d]))?)(.*)$/is.exec(address)
+  return m ? `${m[1].toLowerCase()}://${m[2]}${withoutSelector(m[3])}` : undefined
 }
 
 /** The first line a read's selector starts at (`a.cs:50-60` reads from 50); 1 without one or for the last lines (`:-60`). */

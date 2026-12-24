@@ -189,6 +189,7 @@ describe('withoutSelector', () => {
     expect(withoutSelector('a.ts:50+150')).toBe('a.ts')
     expect(withoutSelector('a.ts:2-4:raw')).toBe('a.ts')
     expect(withoutSelector('a.ts:raw')).toBe('a.ts')
+    expect(withoutSelector('a.ts:raw:2-4')).toBe('a.ts')
     expect(withoutSelector('C:/src/a.ts')).toBe('C:/src/a.ts')
   })
 })

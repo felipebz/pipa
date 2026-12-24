@@ -8,7 +8,7 @@
   import { highlight, langForPath } from '../lib/markdown'
   import { taskItems } from '../lib/permission'
   import { t } from '../lib/i18n.svelte'
-  import { openFile } from '../lib/open'
+  import { openHint, openTarget, targetOf } from '../lib/open'
   import DiffView from './DiffView.svelte'
   import Markdown from './Markdown.svelte'
 
@@ -18,6 +18,8 @@
   const path = $derived(run.name === 'edit' ? toolSummary('edit', args) : typeof args.path === 'string' ? args.path : '')
   const lang = $derived(langForPath(path))
   const diff = $derived(run.name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null)
+  const target = $derived(run.name === 'edit' ? targetOf('edit', path) : null)
+  const open = $derived(onFail && target ? (line: number, e: MouseEvent) => openTarget(cwd, target, { line }, e, onFail) : undefined)
   const cells = $derived(run.name === 'eval' ? evalCells(args, undefined, '') : [])
   const tasks = $derived(run.name === 'task' ? taskItems(args) : [])
 </script>
@@ -32,7 +34,7 @@
   {/if}
   {#if run.name === 'edit' && diff}
     {@render fileName()}
-    <DiffView lines={diff} {lang} onLine={onFail && ((line, e) => openFile(cwd, path, { line }, e, onFail))} />
+    <DiffView lines={diff} {lang} onLine={target && 'file' in target ? open : undefined} />
   {:else if run.name === 'write' && typeof args.content === 'string'}
     <div class="file mono">{path}</div>
     <pre class="code mono"><code class="hljs">{@html highlight(args.content, lang)}</code></pre>
@@ -71,10 +73,10 @@
   {/if}
 </div>
 
-<!-- The file an edit changes, which opens in the editor; a write's may not exist yet. -->
+<!-- The file an edit changes, which opens in the editor; a write's may not exist yet, and where one of omp's own places is on disk only the result says. -->
 {#snippet fileName()}
-  {#if onFail}
-    <div class="file mono"><button class="open" title={t('editor.openHint')} onclick={(e) => openFile(cwd, path, { line: 1 }, e, onFail)}>{path}</button></div>
+  {#if open && target}
+    <div class="file mono"><button class="open" title={openHint(target)} onclick={(e) => open(1, e)}>{path}</button></div>
   {:else}
     <div class="file mono">{path}</div>
   {/if}

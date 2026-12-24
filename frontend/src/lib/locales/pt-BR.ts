@@ -394,6 +394,7 @@ const ptBR: Record<Key, string> = {
   'editor.openHint': 'Abrir no editor (Ctrl+clique: mostrar na pasta)',
   'editor.openLine': 'Abrir o arquivo nesta linha',
   'editor.failed': 'Não foi possível abrir o editor: {error}',
+  'browser.openHint': 'Abrir no navegador',
   'settings.pipaVersion': 'Versão do pipa',
   'settings.ompVersion': 'Versão do omp',
   'settings.ompPath': 'Executável do omp',

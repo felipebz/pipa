@@ -8,7 +8,8 @@ vi.mock('../lib/i18n.svelte', () => ({
   has: () => false,
   i18n: { locale: 'en' },
 }))
-vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
+const svc = vi.hoisted(() => ({ ExistingFiles: async () => [], OpenInEditor: vi.fn(async () => {}), OpenURL: vi.fn(async () => {}) }))
+vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc, errorText: String }))
 
 import ApprovalPreview from './ApprovalPreview.svelte'
 import Dialogs from './Dialogs.svelte'
@@ -44,6 +45,20 @@ describe('approval preview', () => {
     expect(text('.file')).toBe('notes.txt')
     expect(text('.dl.d .tx')).toContain('return "hello"')
     expect(text('.dl.a .tx')).toContain('return "hello, world"')
+  })
+
+  test('edit: the file and its lines open in the editor', () => {
+    show(ApprovalPreview, { run: call('edit'), cwd: '/work', onFail: () => {} })
+    document.querySelector<HTMLButtonElement>('.file .open')!.click()
+    expect(svc.OpenInEditor).toHaveBeenCalledWith('/work', 'notes.txt', 1, 0)
+  })
+
+  test("edit: one of omp's own places is plain text, as where its file is is not known yet", () => {
+    const run: ToolRun = { id: 'e', name: 'edit', status: 'pending', args: { input: '[local://plan.md#A1B2]\nPUT 3.=3:\n+new\n' } }
+    const text = show(ApprovalPreview, { run, cwd: '/work', onFail: () => {} })
+    expect(text('.file')).toBe('local://plan.md')
+    expect(document.querySelector('.diff')).not.toBeNull()
+    expect(document.querySelector('button')).toBeNull()
   })
 
   test('write: the path and the content', () => {
