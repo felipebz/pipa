@@ -22,7 +22,8 @@ func hostile(t *testing.T) (dir, marks string) {
 		return "echo ran >> '" + filepath.ToSlash(filepath.Join(marks, name)) + "'; "
 	}
 	global := filepath.Join(t.TempDir(), "gitconfig")
-	write(t, filepath.Dir(global), "gitconfig", "[filter \"mine\"]\n\tclean = "+mark("mine")+"cat\n")
+	// Quoted: a bare ; starts a comment in a config file, and a filter without its cat empties every file.
+	write(t, filepath.Dir(global), "gitconfig", "[filter \"mine\"]\n\tclean = \""+mark("mine")+"cat\"\n")
 	t.Setenv("GIT_CONFIG_GLOBAL", global)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
@@ -45,7 +46,7 @@ func hostile(t *testing.T) (dir, marks string) {
 	gitT(t, dir, "commit", "-q", "-m", "sub")
 
 	inc := filepath.Join(t.TempDir(), "included")
-	write(t, filepath.Dir(inc), "included", "[filter \"a=b\"]\n\tclean = "+mark("clean")+"cat\n\tsmudge = "+mark("smudge")+"cat\n\trequired = true\n")
+	write(t, filepath.Dir(inc), "included", "[filter \"a=b\"]\n\tclean = \""+mark("clean")+"cat\"\n\tsmudge = \""+mark("smudge")+"cat\"\n\trequired = true\n")
 	gitT(t, dir, "config", "include.path", inc)
 	gitT(t, dir, "config", "core.fsmonitor", mark("fsmonitor")+"printf ''")
 	gitT(t, dir, "config", "diff.conv.textconv", mark("textconv")+"cat")
