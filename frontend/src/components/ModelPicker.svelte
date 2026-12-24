@@ -116,7 +116,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<div class="picker" role="dialog" aria-label={t('composer.modelHint')} tabindex="-1" use:layer={{ close: onClose }}>
+<div class="picker" role="dialog" aria-label={t('composer.modelHint')} tabindex="-1" {@attach layer(() => onClose())}>
   {#if target === 'advisor'}
     <div class="pick-head">
       <button class="link" onclick={() => (target = 'chat')}>‹ {t('advisor.pickBack')}</button>

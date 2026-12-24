@@ -5,6 +5,7 @@
   import { onDestroy, onMount, tick } from 'svelte'
   import { call, svc, errorText } from '../../lib/bridge'
   import { i18n, t } from '../../lib/i18n.svelte'
+  import { focusOnMount } from '../../lib/focus'
   import { layer } from '../../lib/layers'
   import { within } from '../../lib/within'
   import { findModels, isRoleName, joinRole, roleNames, roleText, selectorOf, sharing, splitRole, switchRoles, withLevels, type HeldRole, type ModelRow } from '../../lib/modelRoles'
@@ -220,10 +221,6 @@
     void tick().then(() => addButton?.focus())
   }
 
-  function focusOnMount(el: HTMLElement) {
-    el.focus()
-  }
-
   /** The whole line, not the list alone: the role's name says whose model is being chosen. */
   function reveal(el: HTMLElement) {
     el.closest('[data-role]')?.scrollIntoView?.({ block: 'nearest' })
@@ -236,7 +233,7 @@
   <p class="faint" role="status">{t('roles.loading')}</p>
 {:else if roles}
   {#each lines as l (l.role)}
-    {@const off = busy || (asking !== null && !l.asked)}
+    {const off = $derived(busy || (asking !== null && !l.asked))}
     <div class="role" data-role={l.role}>
       <div class="head">
         <span class="name">{l.role}</span>
@@ -269,7 +266,7 @@
             <span class="faint">{picking === l.role ? '▴' : '▾'}</span>
           </button>
           {#if l.now && !l.asked}
-            {@const now = l.now}
+            {const now = $derived(l.now)}
             <select class="select" aria-label={t('roles.level', { role: l.role })} disabled={off || !l.levels.length} value={now.level} onchange={(e) => void save(l.role, { [l.role]: joinRole(now.model.selector, e.currentTarget.value) })}>
               <option value="">{t('roles.modelDefault')}</option>
               {#each l.levels as level (level)}<option value={level}>{level}</option>{/each}
@@ -280,12 +277,12 @@
       {#if picking === l.role}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="backdrop" onclick={() => (picking = null)}></div>
-        <div class="picker" use:layer={{ close: () => (picking = null) }} use:reveal>
+        <div class="picker" {@attach layer(() => (picking = null))} {@attach reveal}>
           <ModelList rows={list.rows} bind:query recent={list.recent} placeholder={t('roles.search')} onPick={(row) => pick(l.role, row)} />
         </div>
       {/if}
       {#if l.asked}
-        {@const a = l.asked}
+        {const a = $derived(l.asked)}
         <div class="ask" role="group" aria-label={t('roles.model', { role: l.role })}>
           <span>{t('roles.alsoIn', { roles: listed(a.others) })}</span>
           <button class="btn" disabled={busy} onclick={() => void change(a.role, [a.role, ...a.others], a.model)}>{t('roles.all')}</button>
@@ -294,15 +291,15 @@
       {/if}
       {#if l.over}<div class="small warn">{t('roles.project', { model: l.over })}</div>{/if}
       {#if l.none && picking !== l.role}<div class="small warn">{t('roles.noneHint', { role: l.role })}</div>{/if}
-      {#if notes[l.role]}<div class="small" class:problem={notes[l.role].bad} role={notes[l.role].bad ? 'alert' : 'status'}>{notes[l.role].text}</div>{/if}
+      {#if notes[l.role]}<div class={['small', { problem: notes[l.role].bad }]} role={notes[l.role].bad ? 'alert' : 'status'}>{notes[l.role].text}</div>{/if}
     </div>
   {/each}
   {#if adding}
     <form class="add" onsubmit={addRole}>
-      <input class="select" bind:value={newRole} placeholder={t('roles.addName')} aria-label={t('roles.addName')} autocomplete="off" spellcheck="false" use:layer={{ close: cancelAdding }} use:focusOnMount />
+      <input class="select" bind:value={newRole} placeholder={t('roles.addName')} aria-label={t('roles.addName')} autocomplete="off" spellcheck="false" {@attach layer(cancelAdding)} {@attach focusOnMount} />
       <button class="btn" type="submit" disabled={!newRole.trim() || !!nameProblem}>{t('roles.addPick')}</button>
       <button class="btn" type="button" onclick={cancelAdding}>{t('roles.addCancel')}</button>
-      <div class="hint small" class:problem={!!nameProblem} class:faint={!nameProblem}>{nameProblem || t('roles.addHint')}</div>
+      <div class={['hint small', { problem: !!nameProblem, faint: !nameProblem }]}>{nameProblem || t('roles.addHint')}</div>
     </form>
   {:else}
     <button class="btn new" bind:this={addButton} disabled={busy || asking !== null} onclick={() => (adding = true)}>{t('roles.add')}</button>

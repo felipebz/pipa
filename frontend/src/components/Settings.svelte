@@ -40,7 +40,7 @@
     <nav class="sections" aria-label={t('settings.title')}>
       <div class="title" id="settings-title">{t('settings.title')}</div>
       {#each SECTIONS as s (s.id)}
-        <button class="section" class:on={s.id === current} aria-current={s.id === current ? 'page' : undefined} onclick={() => (current = s.id)}>
+        <button class={['section', { on: s.id === current }]} aria-current={s.id === current ? 'page' : undefined} onclick={() => (current = s.id)}>
           {t(s.label)}
         </button>
       {/each}

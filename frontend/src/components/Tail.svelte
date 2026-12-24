@@ -3,7 +3,7 @@
 </script>
 
 <!-- The kite's tail flowing: the "working" indicator. Dashed even when still, with reduced motion. -->
-<svg class="tail" class:loop={!motion.reduced} viewBox="0 0 48 10" width="40" height="9" aria-hidden="true">
+<svg class={['tail', { loop: !motion.reduced }]} viewBox="0 0 48 10" width="40" height="9" aria-hidden="true">
   <path d="M1 5 Q 7 0 13 5 T 25 5 T 37 5 T 47 5" />
 </svg>
 

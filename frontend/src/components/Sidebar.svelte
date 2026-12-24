@@ -15,6 +15,7 @@
   import { progress } from '../lib/todos'
   import Icon from './Icon.svelte'
   import { sessionMenu } from '../lib/sessionMenu.svelte'
+  import { focusOnMount, selectOnMount } from '../lib/focus'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
 
@@ -139,15 +140,6 @@
     canTrash(s).then(told, () => told(true))
   }
 
-  function focusSelect(el: HTMLInputElement) {
-    el.focus()
-    el.select()
-  }
-
-  function focusButton(el: HTMLButtonElement) {
-    el.focus()
-  }
-
   // The active tab's row comes into sight in its list, the keyboard focus staying where it is.
   let openList = $state<HTMLDivElement>()
   $effect(() => {
@@ -219,7 +211,7 @@
     <div class="section">{tr('sidebar.open')}</div>
     <div class="group tabs" bind:this={openList}>
       {#each tabs as t (t.id)}
-        <div class="item" class:active={t.id === active} role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, t.state?.sessionFile ?? t.dormant?.session)} onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
+        <div class={['item', { active: t.id === active }]} role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, t.state?.sessionFile ?? t.dormant?.session)} onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
           <StatusDot state={t.phase} />
           <div class="txt">
             <div class="head-row">
@@ -228,7 +220,7 @@
                   class="rename"
                   aria-label={tr('sidebar.rename')}
                   bind:value={draft}
-                  use:focusSelect
+                  {@attach selectOnMount}
                   onclick={(e) => e.stopPropagation()}
                   onkeydown={(e) => renameKeys(e, 'tab:' + t.id, t.title, (title) => onRenameTab(t, title))}
                   onblur={() => (editing = null)}
@@ -241,12 +233,12 @@
             {#if failure?.key === 'tab:' + t.id}
               <div class="sub fail">{failure?.message}</div>
             {:else}
-              {@const plan = t.todos.length && !t.todoHidden ? progress(t.todos) : null}
+              {const plan = $derived(t.todos.length && !t.todoHidden ? progress(t.todos) : null)}
               <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.subagents.running ? ' · ' + tr('sidebar.subagents', { n: t.subagents.running }) : ''}</div>
             {/if}
           </div>
           {#if t.jobs.running}
-            {@const label = tn('jobs.left', t.jobs.running)}
+            {const label = $derived(tn('jobs.left', t.jobs.running))}
             <span class="jobs-left" role="img" title={label} aria-label={label}><Icon name="terminal" size={12} /></span>
           {/if}
           {#if busy === 'tab:' + t.id}
@@ -266,8 +258,8 @@
     <span>{tr('sidebar.conversations')}</span>
     <span class="spacer"></span>
     <div class="seg" role="group" aria-label={tr('sidebar.scope')}>
-      <button class:on={scope === 'folder'} disabled={!folder} onclick={() => (scope = 'folder')} title={folder ? shortPath(folder, home) : tr('sidebar.openFolderToFilter')}>{tr('sidebar.folder')}</button>
-      <button class:on={scope === 'all' || !folder} onclick={() => (scope = 'all')}>{tr('sidebar.all')}</button>
+      <button class={{ on: scope === 'folder' }} disabled={!folder} onclick={() => (scope = 'folder')} title={folder ? shortPath(folder, home) : tr('sidebar.openFolderToFilter')}>{tr('sidebar.folder')}</button>
+      <button class={{ on: scope === 'all' || !folder }} onclick={() => (scope = 'all')}>{tr('sidebar.all')}</button>
     </div>
   </div>
   {#if byFolder}<div class="scope faint ellipsis" title={folder}>{shortPath(folder, home)}</div>{/if}
@@ -275,8 +267,7 @@
     <input class="filter" placeholder={tr('sidebar.filter')} bind:value={filter} />
     {#if multi}
       <select
-        class="pf"
-        class:on={byProfile}
+        class={['pf', { on: byProfile }]}
         aria-label={tr('sidebar.profileFilter')}
         title={tr('sidebar.profileFilter')}
         value={byProfile ? profileFilter : '*'}
@@ -295,11 +286,9 @@
   {/if}
   <div class="group scroll">
     {#each shown as s (s.file)}
-      {@const label = s.title || s.preview}
+      {const label = $derived(s.title || s.preview)}
       <div
-        class="item"
-        class:asking={confirming === s.file}
-        class:opening={!!opening && samePath(opening, s.file)}
+        class={['item', { asking: confirming === s.file, opening: !!opening && samePath(opening, s.file) }]}
         role="button"
         tabindex="0"
         oncontextmenu={(e) => sessionMenu.show(e, s.file)}
@@ -314,7 +303,7 @@
                 class="rename"
                 aria-label={tr('sidebar.rename')}
                 bind:value={draft}
-                use:focusSelect
+                {@attach selectOnMount}
                 onclick={(e) => e.stopPropagation()}
                 onkeydown={(e) => renameKeys(e, s.file, label, (title) => onRenameSession(s, title))}
                 onblur={() => (editing = null)}
@@ -345,7 +334,7 @@
                 }}>{toTrash === false ? tr('sidebar.delete') : tr('sidebar.trash')}</button
               >
               <button
-                use:focusButton
+                {@attach focusOnMount}
                 onclick={(e) => {
                   e.stopPropagation()
                   confirming = null
@@ -399,8 +388,8 @@
         {#if searching}<Kite size={9} flying />{/if}
       </div>
       {#each found as r (r.session.file)}
-        {@const s = r.session}
-        {@const hits = r.hits ?? []}
+        {const s = $derived(r.session)}
+        {const hits = $derived(r.hits ?? [])}
         <div class="result">
           <div class="item" role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => pressed(e) && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
             <div class="txt">

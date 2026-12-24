@@ -105,11 +105,10 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
-  class="scroller"
-  class:yields={tab.ui.length > 0}
+  class={['scroller', { yields: tab.ui.length > 0 }]}
   role="log"
   bind:this={scroller}
-  use:follow={pin}
+  {@attach follow(pin)}
   onkeydown={onKey}
   onscroll={keep}
   tabindex="-1"

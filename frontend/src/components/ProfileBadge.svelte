@@ -6,7 +6,7 @@
   const label = $derived(name || t('profile.default'))
 </script>
 
-<span class="badge" class:default={!name} style:--hue={profileHue(name)} title={t('profile.badgeTitle', { name: label })}>{label}</span>
+<span class={['badge', { default: !name }]} style:--hue={profileHue(name)} title={t('profile.badgeTitle', { name: label })}>{label}</span>
 
 <style>
   .badge {

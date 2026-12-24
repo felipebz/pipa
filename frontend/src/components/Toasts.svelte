@@ -34,8 +34,8 @@
 {#if ompUpdates.notice || appToasts.list.length || tab?.toasts.length}
   <div class="toasts">
     {#if ompUpdates.notice}
-      {@const n = ompUpdates.notice}
-      <div class="toast" class:error={n.kind === 'failed'} role="status">
+      {const n = $derived(ompUpdates.notice)}
+      <div class={['toast', { error: n.kind === 'failed' }]} role="status">
         {#if n.kind === 'updating'}<Kite size={10} flying />{/if}
         <span class="selectable">{updateText(n)}</span>
         {#if n.kind === 'available'}<button class="btn" onclick={() => void ompUpdates.install(true)}>{t('update.install')}</button>{/if}
@@ -57,7 +57,7 @@
         <span class="selectable">{toast.text}</span>
         {#if toast.url}<button class="btn" onclick={() => svc.OpenURL(toast.url!)}>{t('app.openLink')}</button>{/if}
         {#if toast.action}
-          {@const a = toast.action}
+          {const a = $derived(toast.action)}
           <button
             class="btn"
             onclick={() => {

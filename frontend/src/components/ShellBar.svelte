@@ -30,8 +30,8 @@
   <span class="tag">{t('composer.shell')}</span>
   <span class="folder mono faint ellipsis" title={tab.cwd}>{shortPath(tab.cwd, home)}</span>
   <div class="who" role="group" aria-label={t('composer.shellOutput')}>
-    <button class:on={!excluded} aria-pressed={!excluded} title={t('composer.shellToModelHint')} onclick={() => onExcluded(false)}>{t('composer.shellToModel')}</button>
-    <button class:on={excluded} aria-pressed={excluded} title={t('composer.shellToYouHint')} onclick={() => onExcluded(true)}>{t('composer.shellToYou')}</button>
+    <button class={{ on: !excluded }} aria-pressed={!excluded} title={t('composer.shellToModelHint')} onclick={() => onExcluded(false)}>{t('composer.shellToModel')}</button>
+    <button class={{ on: excluded }} aria-pressed={excluded} title={t('composer.shellToYouHint')} onclick={() => onExcluded(true)}>{t('composer.shellToYou')}</button>
   </div>
   <!-- A command runs beside the agent at work, so stopping it and running this one are both here. -->
   <div class="go">

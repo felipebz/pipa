@@ -45,7 +45,7 @@
     <div class="folder faint mono ellipsis" title={folder}>{shortPath(folder, home)}</div>
     <div class="list" role="listbox" tabindex="0" data-autofocus aria-activedescendant="profile-{index}">
       {#each profiles as p, i (p.name)}
-        <button class="opt" class:on={i === index} id="profile-{i}" role="option" aria-selected={i === index} tabindex="-1" onmouseenter={() => (index = i)} onclick={() => onPick(p.name)}>
+        <button class={['opt', { on: i === index }]} id="profile-{i}" role="option" aria-selected={i === index} tabindex="-1" onmouseenter={() => (index = i)} onclick={() => onPick(p.name)}>
           <span class="n faint">{i + 1}</span>
           <ProfileBadge name={p.name} />
         </button>

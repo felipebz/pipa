@@ -3,7 +3,7 @@
   // Esc (through the layers) or a click outside the content closes it, and the
   // focus goes back to what opened it. The element marked data-autofocus takes
   // the focus when it opens; else the first control does.
-  import type { Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import { cycleFocus, pushLayer } from '../lib/layers'
 
   let {
@@ -27,9 +27,11 @@
 
   function open(node: HTMLDialogElement) {
     const l = pushLayer(node, () => onClose(), true)
-    node.showModal()
-    node.querySelector<HTMLElement>('[data-autofocus]')?.focus()
-    return { destroy: l.remove }
+    untrack(() => {
+      node.showModal()
+      node.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    })
+    return l.remove
   }
 
   // Tab and Shift+Tab go round inside: nothing behind can take the focus.
@@ -45,7 +47,7 @@
   {role}
   aria-labelledby={labelledby}
   aria-describedby={describedby}
-  use:open
+  {@attach open}
   oncancel={(e) => e.preventDefault()}
   onkeydown={keydown}
   onmousedown={(e) => (pressedOutside = e.target === e.currentTarget)}

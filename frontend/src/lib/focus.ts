@@ -1,6 +1,7 @@
 // Where the keyboard focus goes: to the composer once a choice is made, and never
 // left on the page itself when what had it goes away.
-import { tick } from 'svelte'
+import { tick, untrack } from 'svelte'
+import type { Attachment } from 'svelte/attachments'
 import { openModal } from './layers'
 
 const COMPOSER = 'textarea[data-composer]'
@@ -10,6 +11,19 @@ const HOLDER = '[role="menu"], [role="dialog"], [role="listbox"], aside'
 export function focusComposer() {
   document.querySelector<HTMLTextAreaElement>(`${COMPOSER}:not(:disabled)`)?.focus()
 }
+
+/**
+ * Attachment: the element takes the focus as it comes onto the page. Once: moving the focus
+ * runs its handlers there and then, and what they read must not have it taken again.
+ */
+export const focusOnMount: Attachment<HTMLElement> = (el) => untrack(() => el.focus())
+
+/** Attachment: a field takes the focus as it comes onto the page, its text selected. */
+export const selectOnMount: Attachment<HTMLInputElement> = (el) =>
+  untrack(() => {
+    el.focus()
+    el.select()
+  })
 
 /** The side question's field takes the focus, once its panel is on the page. */
 export function focusSideQuestion() {

@@ -15,7 +15,7 @@
 {#if at}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={() => sessionMenu.hide()} oncontextmenu={(e) => (e.preventDefault(), sessionMenu.hide())}></div>
-  <div class="menu" role="menu" tabindex="-1" aria-label={t('session.menu')} style:left="{left}px" style:top="{top}px" use:layer={{ close: () => sessionMenu.hide() }} use:menuKeys>
+  <div class="menu" role="menu" tabindex="-1" aria-label={t('session.menu')} style:left="{left}px" style:top="{top}px" {@attach layer(() => sessionMenu.hide())} {@attach menuKeys}>
     <button class="item" role="menuitem" onclick={() => void sessionMenu.exportHtml(at.file)}>{t('session.exportHtml')}</button>
   </div>
 {/if}

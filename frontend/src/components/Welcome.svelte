@@ -54,7 +54,7 @@
         <div class="actions">
           <!-- PIPA_OMP comes first: a located omp would not be used while it is set. -->
           {#if omp.from !== 'env'}<button class="btn primary" onclick={onLocateOmp}>{t('omp.locate')}</button>{/if}
-          <button class="btn" class:primary={omp.from === 'env'} onclick={onRetryOmp}>{t('omp.retry')}</button>
+          <button class={['btn', { primary: omp.from === 'env' }]} onclick={onRetryOmp}>{t('omp.retry')}</button>
           <button class="link" onclick={() => onOpenUrl(INSTALL_URL)}>{t('omp.install')}</button>
         </div>
         <details>
@@ -65,7 +65,7 @@
     {/if}
     {#if error}<p class="err">{error}</p>{/if}
     {#if onLogin}<button class="btn primary" onclick={onLogin}>{t('noModel.login')}</button>{/if}
-    <button class="btn big" class:primary={!omp} onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
+    <button class={['btn big', { primary: !omp }]} onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
     {#if recent.length}
       <div class="section">{t('welcome.recent')}</div>
       {#each recent as r (r.dir)}

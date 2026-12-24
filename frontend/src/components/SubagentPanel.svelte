@@ -80,7 +80,7 @@
       <div class="meta">
         <span class="chip mono">{current.agent || 'task'}</span>
         {#if info?.model}
-          <span class="chip mono model ellipsis" class:fallback={info.fallback} title={info.fallback ? t('subagents.fallback', { asked: info.askedModel ?? '' }) : info.model}>{info.model}</span>
+          <span class={['chip mono model ellipsis', { fallback: info.fallback }]} title={info.fallback ? t('subagents.fallback', { asked: info.askedModel ?? '' }) : info.model}>{info.model}</span>
         {/if}
         {#if info?.thinking}<span class="faint small">{t('subagents.thinking', { level: info.thinking })}</span>{/if}
         {#if info?.isolated}<span class="faint small">{t('subagents.isolated')}</span>{/if}
@@ -101,7 +101,7 @@
         </details>
       {/if}
       <div class="tbox">
-        <div class="transcript" bind:this={scroller} use:follow={pin}>
+        <div class="transcript" bind:this={scroller} {@attach follow(pin)}>
           <div>
             <MessageList messages={shown} transcript={current.transcript} {lazy} root={scroller} />
             {#if current.transcript.messages.length === 0}

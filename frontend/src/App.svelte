@@ -499,7 +499,7 @@
 {/snippet}
 
 {#snippet sidebarButton(floating: boolean)}
-  <button class="chip sidebar-toggle" class:floating onclick={() => room.showSidebar()} title={t('app.showSidebar')} aria-label={t('app.showSidebar')}>
+  <button class={['chip sidebar-toggle', { floating }]} onclick={() => room.showSidebar()} title={t('app.showSidebar')} aria-label={t('app.showSidebar')}>
     <Icon name="panel" />
   </button>
 {/snippet}
@@ -509,9 +509,9 @@
     {#if !room.sidebarInline}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="side-scrim" onclick={() => (room.sidebarOverlay = false)}></div>
-      <span hidden use:layer={{ close: () => (room.sidebarOverlay = false) }}></span>
+      <span hidden {@attach layer(() => (room.sidebarOverlay = false))}></span>
     {/if}
-    <div class="sidebar-slot" class:over={!room.sidebarInline}>{@render sidebar()}</div>
+    <div class={['sidebar-slot', { over: !room.sidebarInline }]}>{@render sidebar()}</div>
   {/if}
 
   <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
@@ -582,7 +582,7 @@
         </div>
         {#if room.panelShown}
           <!-- One element either way: going over the conversation keeps the panel's state (an open diff). -->
-          <div class="side-slot" class:over={!room.panelInline} bind:clientWidth={room.panelW}>
+          <div class={['side-slot', { over: !room.panelInline }]} bind:clientWidth={room.panelW}>
             {#if active.side === 'subagents'}
               <SubagentPanel tab={active} bind:selected={active.subagents.selected} onClose={() => (active.side = null)} />
             {:else if active.side === 'changes'}
@@ -599,7 +599,7 @@
               {/key}
             {/if}
           </div>
-          {#if !room.panelInline}<span hidden use:layer={{ close: () => (active.side = null) }}></span>{/if}
+          {#if !room.panelInline}<span hidden {@attach layer(() => (active.side = null))}></span>{/if}
         {/if}
       </div>
     {:else}
@@ -648,7 +648,7 @@
       />
     {/if}
     {#if closingTab}
-      {@const tab = closingTab}
+      {const tab = $derived(closingTab)}
       <ConfirmClose
         title={t('closeTab.title', { tab: tab.title })}
         text={tab.closeRisks.some((r) => r !== 'draft') ? t('closeTab.losing') : ''}
@@ -685,7 +685,7 @@
       </div>
     {/if}
     {#if active && !chooser}
-      <div class="dropzone" class:show={dragging}>
+      <div class={['dropzone', { show: dragging }]}>
         <span>{active.draft.imagesAllowed ? t('composer.dropHere') : t('composer.imagesUnsupported')}</span>
       </div>
     {/if}

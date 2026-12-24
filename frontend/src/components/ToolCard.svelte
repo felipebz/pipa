@@ -163,7 +163,7 @@
   const open = $derived(revealed || (manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))))
 </script>
 
-<div class="tool" class:error={mark === 'failed'} class:waiting bind:this={card}>
+<div class={['tool', { error: mark === 'failed', waiting }]} bind:this={card}>
   <div class="head" role="button" tabindex="0" aria-expanded={open} onclick={toggle} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toggle())}>
     <span class="st">
       {#if waiting}
@@ -215,7 +215,7 @@
       <span class="faint count">{found.hits.length ? tn('tool.findFiles', found.hits.length) : t('tool.findNothing')}</span>
     {/if}
     <span class="faint time">{elapsed}</span>
-    <span class="chev" class:open>›</span>
+    <span class={['chev', { open }]}>›</span>
   </div>
 
   {#if shots.some((s) => !broken.includes(s))}
@@ -223,7 +223,7 @@
       {#each shots as src, i (i)}
         {#if !broken.includes(src)}
           <button class="shot" onclick={() => (viewing = src)} title={t('tool.enlarge')}>
-            <img alt={t('tool.image')} {src} class:svg={src.startsWith('data:image/svg')} onerror={() => (broken = [...broken, src])} />
+            <img alt={t('tool.image')} {src} class={{ svg: src.startsWith('data:image/svg') }} onerror={() => (broken = [...broken, src])} />
           </button>
         {/if}
       {/each}
@@ -236,7 +236,7 @@
       {#if name === 'task'}
         <div class="tasks">
           {#each (args.tasks ?? []) as task, i (i)}
-            {@const s = children.find((c) => c.id === task.name) ?? children[i]}
+            {const s = $derived(children.find((c) => c.id === task.name) ?? children[i])}
             <button class="task-row" onclick={() => s && onOpenSubagent?.(s.id)} disabled={!s}>
               <StatusDot state={runState(s?.status)} />
               <span class="tname">{task.name ?? s?.id ?? `#${i + 1}`}</span>
@@ -248,7 +248,7 @@
         {#if output}
           <details class="raw" open={status === 'error'}>
             <summary>{t('tool.output')}</summary>
-            <pre class="out mono" class:err-out={status === 'error'}>{output}</pre>
+            <pre class={['out mono', { 'err-out': status === 'error' }]}>{output}</pre>
           </details>
         {/if}
       {:else if diffLines}
@@ -302,8 +302,8 @@
             </div>
           {/if}
           {#each found.hits as h (h.path)}
-            {@const hl = langForPath(h.file)}
-            <div class="hit mono" class:strong={h.score >= 0.8} class:mid={h.score >= 0.5 && h.score < 0.8}>
+            {const hl = $derived(langForPath(h.file))}
+            <div class={['hit mono', { strong: h.score >= 0.8, mid: h.score >= 0.5 && h.score < 0.8 }]}>
               <div class="file">
                 <span class="bar" style:--s={h.score}></span>
                 <span class="score">{h.score.toFixed(2)}</span>
@@ -341,7 +341,7 @@
         </div>
       {:else if name === 'eval'}
         {#each cells as cell, i (i)}
-          {@const out = tail(cell.output)}
+          {const out = $derived(tail(cell.output))}
           {#if cells.length > 1}<div class="out-head mono"><span>{cell.title || `#${i + 1}`}</span></div>{/if}
           <pre class="out mono cmd"><code class="hljs">{@html highlight(cell.code, cell.language)}</code></pre>
           {#if cell.output || cell.failed || cell.running}
@@ -351,7 +351,7 @@
               {#if cell.running}<Kite size={9} flying />{:else if cell.ms != null}<span>{duration(cell.ms)}</span>{/if}
               {#if out.hidden}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', out.hidden)}</button>{/if}
             </div>
-            {#if cell.output}<pre class="out mono" class:err-out={cell.failed}>{out.text}</pre>{/if}
+            {#if cell.output}<pre class={['out mono', { 'err-out': cell.failed }]}>{out.text}</pre>{/if}
           {/if}
         {/each}
       {:else}
@@ -375,14 +375,14 @@
             {#each listing.groups as g, gi (gi)}
               {#if g.root}<div class="root mono ellipsis" title={g.root}>{g.root}</div>{/if}
               {#each g.files as f (f.path)}
-                {@const hl = langForPath(f.file)}
+                {const hl = $derived(langForPath(f.file))}
                 <div class="hit mono">
                   <div class="file">
                     <button class="path ellipsis" title={f.path} onclick={(e) => openFound(f.path, { line: Number(f.lines.find((l) => l)?.num) || undefined }, e)}><span class="dir">{f.dir}</span><span class="name">{f.file}</span></button>
                   </div>
                   {#each f.lines as l, i (i)}
                     {#if l}
-                      <div class="range" class:ctx={!l.match}><button class="lines" onclick={(e) => openFound(f.path, { line: Number(l.num) }, e)}>{l.num}</button><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
+                      <div class={['range', { ctx: !l.match }]}><button class="lines" onclick={(e) => openFound(f.path, { line: Number(l.num) }, e)}>{l.num}</button><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
                     {:else}
                       <div class="range"><span class="lines">⋮</span></div>
                     {/if}
@@ -395,7 +395,7 @@
         {:else if output && name === 'read' && lang && status !== 'error'}
           <pre class="out mono"><code class="hljs">{@html highlight(output, lang)}</code></pre>
         {:else if output}
-          <pre class="out mono" class:err-out={status === 'error'}>{output}</pre>
+          <pre class={['out mono', { 'err-out': status === 'error' }]}>{output}</pre>
         {/if}
       {/if}
     </div>

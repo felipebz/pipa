@@ -18,7 +18,7 @@
 <div class="diff mono">
   {#if header}<div class="dl faint"><span class="ln"></span><span class="sg"></span><span class="tx">{header}</span></div>{/if}
   {#each lines as l, i (i)}
-    <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'}>
+    <div class={['dl', { a: l.kind === '+', d: l.kind === '-' }]}>
       {#if onLine && l.num && newLineAt(lines, i)}
         <button class="ln open" title={t('editor.openLine')} onclick={(e) => onLine(newLineAt(lines, i)!, e)}>{l.num}</button>
       {:else}

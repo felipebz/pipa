@@ -3,6 +3,7 @@
   // marketplaces. Each action is an omp command and its answer shows as omp
   // said it. A plugin runs code here, so installing one says where it is from
   // first, and nothing is installed or added on its own.
+  import { untrack } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
@@ -59,14 +60,14 @@
 
   /** The question opens under its row, maybe out of sight: it is brought in, and takes the focus of the button it replaced. */
   function reveal(node: HTMLElement) {
-    node.querySelector<HTMLElement>('input:enabled')?.focus({ preventScroll: true })
+    untrack(() => node.querySelector<HTMLElement>('input:enabled')?.focus({ preventScroll: true }))
     node.scrollIntoView({ block: 'nearest' })
   }
 </script>
 
 {#snippet answer(key: string)}
-  {@const res = plugins.results[key]}
-  {#if res}<div class="result"><pre class="out" class:err={!res.ok} role={res.ok ? 'status' : 'alert'}>{res.text}</pre></div>{/if}
+  {const res = $derived(plugins.results[key])}
+  {#if res}<div class="result"><pre class={['out', { err: !res.ok }]} role={res.ok ? 'status' : 'alert'}>{res.text}</pre></div>{/if}
 {/snippet}
 
 {#snippet raw(lines: string[])}
@@ -96,7 +97,7 @@
       <input class="in mono" bind:value={source} placeholder={t('plugins.sourcePlaceholder')} autocomplete="off" spellcheck="false" />
     </label>
     <div class="faint small">{t('plugins.sourceHint')}</div>
-    {#if plugins.added}<pre class="out" class:err={!plugins.added.ok} role={plugins.added.ok ? 'status' : 'alert'}>{plugins.added.text}</pre>{/if}
+    {#if plugins.added}<pre class={['out', { err: !plugins.added.ok }]} role={plugins.added.ok ? 'status' : 'alert'}>{plugins.added.text}</pre>{/if}
     <div class="actions">
       <button class="btn primary" type="submit" disabled={!source.trim() || plugins.busy}>{running(marketplaceKey(''), 'add') ? t('plugins.adding') : t('plugins.add')}</button>
     </div>
@@ -128,9 +129,9 @@
           </div>
         {/if}
         {#each plugins.installed.plugins as p}
-          {@const key = installedKey(p)}
-          {@const where = t(`plugins.scope.${p.scope ?? 'npm'}`)}
-          <div class="row" class:off={!p.enabled}>
+          {const key = $derived(installedKey(p))}
+          {const where = $derived(t(`plugins.scope.${p.scope ?? 'npm'}`))}
+          <div class={['row', { off: !p.enabled }]}>
             <input
               type="checkbox"
               role="switch"
@@ -199,8 +200,8 @@
               <div class="faint pad" role="status">{t(catalog.plugins.length ? 'plugins.noMatch' : 'plugins.catalogEmpty')}</div>
             {/if}
             {#each found as p}
-              {@const key = catalogKey(p.name, market.name)}
-              {@const has = scopesOf(`${p.name}@${market.name}`)}
+              {const key = $derived(catalogKey(p.name, market.name))}
+              {const has = $derived(scopesOf(`${p.name}@${market.name}`))}
               <div class="row">
                 <div class="main">
                   <div class="line1">
@@ -208,7 +209,7 @@
                     {#if p.version}<span class="tag mono">{p.version}</span>{/if}
                     {#each has as s (s)}<span class="tag">{t('plugins.installedIn', { scope: t(`plugins.scope.${s}`) })}</span>{/each}
                   </div>
-                  {#if p.description}<div class="desc" class:full={installing === key} title={p.description}>{p.description}</div>{/if}
+                  {#if p.description}<div class={['desc', { full: installing === key }]} title={p.description}>{p.description}</div>{/if}
                   {#if !installable(p.name)}<div class="faint small">{t('plugins.nameInvalid')}</div>{/if}
                 </div>
                 {#if installing !== key && has.length < 2 && installable(p.name)}
@@ -217,7 +218,7 @@
                   </div>
                 {/if}
                 {#if installing === key}
-                  <div class="edit" use:reveal>
+                  <div class="edit" {@attach reveal}>
                     <fieldset class="field">
                       <legend>{t('plugins.where')}</legend>
                       <div class="radios col">
@@ -247,7 +248,7 @@
       {:else}
         {#if noMarkets}{@render explain()}{/if}
         {#each plugins.marketplaces.marketplaces as m (m.name)}
-          {@const key = marketplaceKey(m.name)}
+          {const key = $derived(marketplaceKey(m.name))}
           <div class="row">
             <div class="main">
               <div class="line1"><span class="nm">{m.name}</span></div>

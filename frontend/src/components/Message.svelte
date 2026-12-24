@@ -162,7 +162,7 @@
   <div class="mark cont" role="separator"><span>↻ {t('goal.continued')}</span></div>
 {:else if msg.advisor}
   <!-- An advisor's notes for the agent: one block per note, the serious ones standing out. -->
-  {@const blockers = msg.advisor.filter((n) => n.severity === 'blocker').length}
+  {const blockers = $derived(msg.advisor.filter((n) => n.severity === 'blocker').length)}
   <div class="advisor" role="group" aria-label={t('advisor.card')}>
     <div class="adv-head">
       <span class="adv-tag">{t('advisor.card')}</span>
@@ -192,7 +192,7 @@
         <div class="from">↪ {t('btw.fromAside')}</div>
       {/if}
       {#if contentText(msg.content)}<div class="btw-text selectable"><Markdown text={contentText(msg.content)} /></div>{/if}
-      {#if images.length}<div class="shots" class:below={!!contentText(msg.content)}>
+      {#if images.length}<div class={['shots', { below: !!contentText(msg.content) }]}>
           {#each images as img, i (i)}
             <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
           {/each}
@@ -210,7 +210,7 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class="shots" class:below={!!userText}>
+        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class={['shots', { below: !!userText }]}>
             {#each images as img, i (i)}
               <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
             {/each}
@@ -257,7 +257,7 @@
         <!-- A stopped reply says so all along; the rest of the row shows on hover or focus. -->
         {#if msg.stopReason === 'aborted'}<span class="warn">{t('message.aborted')}</span>{/if}
         <span class="hover">
-          {#if replyText}<button class="chip" class:fail={copied && !copied.ok} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>{/if}
+          {#if replyText}<button class={['chip', { fail: copied && !copied.ok }]} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>{/if}
           {#if msg.model}<span class="faint">{msg.model}</span>{/if}
           {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
           {#if msg.timestamp}<time class="faint" datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
@@ -289,9 +289,9 @@
     <div class="user"><div class="prompt slash mono selectable">{msg.command}</div></div>
   {/if}
   {#if contentText(msg.content)}
-    {@const long = contentText(msg.content).split('\n').length > FOLD_LINES}
-    {@const folded = long && !outputShown}
-    <div class="note command out" class:linked={!!msg.command} class:folded>
+    {const long = $derived(contentText(msg.content).split('\n').length > FOLD_LINES)}
+    {const folded = $derived(long && !outputShown)}
+    <div class={['note command out', { linked: !!msg.command, folded }]}>
       <div class="out-body selectable"><Markdown text={contentText(msg.content)} breaks /></div>
       {#if long}<button class="link more" aria-expanded={!folded} onclick={toggleOutput}>{folded ? t('message.showAll') : t('message.showLess')}</button>{/if}
     </div>
@@ -301,11 +301,11 @@
 {:else if msg.role === 'info'}
   <div class="note info">{msg.content}</div>
 {:else if msg.role === 'bashExecution' && msg.shell}
-  {@const long = msg.shell.output.split('\n').length > FOLD_LINES}
+  {const long = $derived(msg.shell.output.split('\n').length > FOLD_LINES)}
   <ShellCard command={msg.command ?? ''} run={msg.shell} startedAt={msg.timestamp} {long} folded={long && !outputShown} onToggle={toggleOutput} onCancel={tab && (() => tab.abortShell())} />
 {:else if msg.jobs}
   <!-- Background jobs that finished, with what they gave the agent folded. -->
-  {@const jobs = cardJobs(msg.jobs)}
+  {const jobs = $derived(cardJobs(msg.jobs))}
   {#if jobs.length}
     <details class="sys job">
       <summary>
@@ -325,7 +325,7 @@
   {/if}
 {:else if msg.role !== 'toolResult' && msg.display !== false && contentText(msg.content)}
   <!-- A skill the user invoked: what omp sent the model for it, folded under the skill's name. -->
-  <details class="sys" class:skill={msg.skill != null}>
+  <details class={['sys', { skill: msg.skill != null }]}>
     <summary>{msg.skill != null ? t('message.skill', { name: msg.skill }) : msg.customType ? t('message.notice', { type: msg.customType }) : t('message.systemNotice')}</summary>
     <div class="sys-body selectable">{contentText(msg.content)}</div>
   </details>

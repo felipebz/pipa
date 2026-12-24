@@ -3,6 +3,7 @@
 // the reasoning menu, the context menu…). Esc closes the top one only, and goes
 // no further: not to a layer below, an agent's request, or the composer (where
 // it would stop the reply). A closed layer gives the focus back to what opened it.
+import type { Attachment } from 'svelte/attachments'
 
 type Layer = { close: () => void; modal: boolean; el: Element; opener: Element | null }
 
@@ -27,7 +28,6 @@ export function pushLayer(el: Element, close: () => void, modal = false) {
   const entry: Layer = { close, modal, el, opener: at && at !== document.body && !el.contains(at) ? at : lastOutside }
   stack.push(entry)
   return {
-    entry,
     remove() {
       const i = stack.indexOf(entry)
       if (i < 0) return
@@ -39,15 +39,9 @@ export function pushLayer(el: Element, close: () => void, modal = false) {
   }
 }
 
-/** Svelte action: node is a layer while it is on the page; Esc calls close. */
-export function layer(node: HTMLElement, opts: { close: () => void; modal?: boolean }) {
-  const l = pushLayer(node, opts.close, opts.modal)
-  return {
-    update(o: { close: () => void }) {
-      l.entry.close = o.close
-    },
-    destroy: l.remove,
-  }
+/** Attachment: the element is a layer while it is on the page; Esc calls close (a prop as `() => onClose()`, read then). */
+export function layer(close: () => void): Attachment<HTMLElement> {
+  return (node) => pushLayer(node, close).remove
 }
 
 if (typeof window !== 'undefined') {

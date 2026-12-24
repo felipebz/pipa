@@ -40,7 +40,7 @@
       <span class="label">{t('goal.title')}</span>
       {#if long}
         <button class="objective whole" aria-expanded={open} title={t(open ? 'goal.collapse' : 'goal.expand')} onclick={() => (opened = !open)}>
-          <span class="chev" class:open>›</span><span class="ellipsis">{line}</span>
+          <span class={['chev', { open }]}>›</span><span class="ellipsis">{line}</span>
         </button>
       {:else}
         <span class="objective ellipsis" title={goal.objective}>{goal.objective}</span>

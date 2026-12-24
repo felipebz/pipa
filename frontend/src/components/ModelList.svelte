@@ -62,7 +62,7 @@
   }
 </script>
 
-<input use:focusOnMount bind:value={query} onkeydown={key} {placeholder} aria-label={placeholder} autocomplete="off" spellcheck="false" />
+<input {@attach focusOnMount} bind:value={query} onkeydown={key} {placeholder} aria-label={placeholder} autocomplete="off" spellcheck="false" />
 <div class="list" bind:this={list}>
   {#if error}
     <div class="msg err">{error}</div>
@@ -72,10 +72,10 @@
     <div class="msg faint">{t('models.none')}</div>
   {/if}
   {#each rows as row, i (row.provider + '/' + row.id + (row.role ?? ''))}
-    {@const roles = rolesOf(row)}
+    {const roles = $derived(rolesOf(row))}
     {#if recent > 0 && i === recent}<div class="sep"></div>{/if}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div class="row" class:sel={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => onPick(row)}>
+    <div class={['row', { sel: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => onPick(row)}>
       <span class="check">{row.current && mark ? '●' : ''}</span>
       <div class="txt">
         <!-- The model has its line: the roles never push it into the ellipsis. -->

@@ -57,7 +57,7 @@
 {/if}
 
 {#if accounts.login}
-  {@const login = accounts.login}
+  {const login = $derived(accounts.login)}
   <div class="login" role="status">
     <div class="login-head">
       <span>{t('accounts.loggingIn', { provider: login.name })}</span>
@@ -103,10 +103,10 @@
 {:else}
   <input class="field filter" type="search" bind:value={filter} placeholder={t('accounts.filter')} aria-label={t('accounts.filter')} />
   {#each shown as p (p.id)}
-    <div class="provider" class:off={!p.available}>
+    <div class={['provider', { off: !p.available }]}>
       <div class="provider-head">
         <span class="name">{p.name}</span>
-        <span class="state" class:on={p.authenticated}>
+        <span class={['state', { on: p.authenticated }]}>
           {p.authenticated ? t('accounts.connected') : p.available ? t('accounts.notConnected') : t('accounts.unavailable')}
         </span>
         {#if onUsage && p.authenticated && accounts.profile === profile}

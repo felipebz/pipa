@@ -37,14 +37,10 @@
       <button class="x" onclick={onClose} disabled={!!tab.moving} title={t('tree.cancel')} aria-label={t('tree.cancel')}>✕</button>
     </div>
     <p class="faint hint">{t('tree.hint')}</p>
-    <div class="rows" use:scrollToLeaf>
+    <div class="rows" {@attach scrollToLeaf}>
       {#each rows as r (r.id)}
         <button
-          class="row"
-          class:active={r.active}
-          class:user={r.kind === 'user'}
-          class:leaf={r.leaf}
-          class:start={r.start}
+          class={['row', { active: r.active, user: r.kind === 'user', leaf: r.leaf, start: r.start }]}
           style:padding-left="{10 + r.depth * 18}px"
           disabled={!!block}
           title={block ?? r.text}

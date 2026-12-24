@@ -5,6 +5,7 @@
   import { tick } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
+  import { selectOnMount } from '../lib/focus'
   import { closed, current, progress, taskCount, withContent, withStatus, type TodoStatus } from '../lib/todos'
   import { motion } from '../lib/motion.svelte'
   import FoldBox from './FoldBox.svelte'
@@ -67,18 +68,13 @@
     // The field goes away: the focus returns to the button that opens it.
     void tick().then(() => row.querySelector<HTMLElement>('.acts button:last-child')?.focus())
   }
-
-  function focus(el: HTMLInputElement) {
-    el.focus()
-    el.select()
-  }
 </script>
 
 {#if shown}
   <FoldBox name="todos" label={t('todo.title')} count="{counts.done}/{counts.total}" open={!folded} hint={folded ? t('todo.expand') : t('todo.collapse')} onToggle={toggle}>
     {#snippet now()}
       {#if task}
-        <span class="mark in_progress" class:loop={tab.phase === 'running' && !motion.reduced} role="img" aria-label={t('todo.status.in_progress')} title={t('todo.status.in_progress')}></span>
+        <span class={['mark in_progress', { loop: tab.phase === 'running' && !motion.reduced }]} role="img" aria-label={t('todo.status.in_progress')} title={t('todo.status.in_progress')}></span>
         <span class="now ellipsis">{task.content}</span>
       {:else if done}
         <span class="now faint">{t('todo.allDone')}</span>
@@ -89,12 +85,12 @@
         {#if tab.todos.length > 1 || phase.name}<div class="phase">{phase.name}</div>{/if}
         {#each phase.tasks as task, ti (ti)}
           <div class="task {task.status}">
-            <span class="mark {task.status}" class:loop={task.status === 'in_progress' && tab.phase === 'running' && !motion.reduced} role="img" aria-label={t(`todo.status.${task.status}`)} title={t(`todo.status.${task.status}`)}></span>
+            <span class={['mark', task.status, { loop: task.status === 'in_progress' && tab.phase === 'running' && !motion.reduced }]} role="img" aria-label={t(`todo.status.${task.status}`)} title={t(`todo.status.${task.status}`)}></span>
             {#if editing === `${pi}/${ti}`}
-              <input class="edit" bind:value={draft} use:focus onkeydown={(e) => keys(e, pi, ti)} onblur={() => saveEdit(pi, ti)} />
+              <input class="edit" bind:value={draft} {@attach selectOnMount} onkeydown={(e) => keys(e, pi, ti)} onblur={() => saveEdit(pi, ti)} />
             {:else}
               <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-              <span class="text selectable" class:editable ondblclick={() => startEdit(pi, ti, task.content)}>{task.content}</span>
+              <span class={['text selectable', { editable }]} ondblclick={() => startEdit(pi, ti, task.content)}>{task.content}</span>
             {/if}
             {#if editable && editing !== `${pi}/${ti}`}
               <span class="acts">

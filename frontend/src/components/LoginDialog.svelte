@@ -43,7 +43,7 @@
     </div>
     <div class="screen mono selectable" bind:this={screen} role="log" aria-live="polite">
       {#each lines as parts, i (i)}
-        <div class="ln">{#each parts as p, j (j)}{#if p.url}<a href={p.url} class="c-{p.color ?? ''}" class:bold={p.bold} class:dim={p.dim} onclick={(e) => open(e, p.url!)}>{p.text}</a>{:else}<span class="c-{p.color ?? ''}" class:bold={p.bold} class:dim={p.dim}>{p.text}</span>{/if}{/each}{#if !parts.length}&nbsp;{/if}</div>
+        <div class="ln">{#each parts as p, j (j)}{#if p.url}<a href={p.url} class={[`c-${p.color ?? ''}`, { bold: p.bold, dim: p.dim }]} onclick={(e) => open(e, p.url!)}>{p.text}</a>{:else}<span class={[`c-${p.color ?? ''}`, { bold: p.bold, dim: p.dim }]}>{p.text}</span>{/if}{/each}{#if !parts.length}&nbsp;{/if}</div>
       {/each}
     </div>
     {#if term.error}<p class="note err" role="alert">{term.error}</p>{/if}

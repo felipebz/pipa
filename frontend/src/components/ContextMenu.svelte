@@ -6,6 +6,7 @@
   import { commandLine, modesOf, type ContextMode } from '../lib/context'
   import { markKind } from '../lib/transcript'
   import { layer } from '../lib/layers'
+  import { focusOnMount } from '../lib/focus'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -84,15 +85,11 @@
     focusing = null
     root.focus()
   }
-
-  function autofocus(el: HTMLElement) {
-    el.focus()
-  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" bind:this={root} use:layer={{ close }} use:autofocus>
+<div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" bind:this={root} {@attach layer(close)} {@attach focusOnMount}>
   <div class="head">
     <span class="title">{t('context.title')}</span>
     {#if parts}
@@ -147,7 +144,7 @@
             </button>
             {#if focusing?.command === 'compact' && focusing.mode === m.name}
               <div class="focus">
-                <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} use:autofocus />
+                <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} {@attach focusOnMount} />
                 <button class="btn" disabled={!!block} onclick={() => run('compact', m.name, focus)}>{t('context.run')}</button>
               </div>
             {/if}
@@ -186,7 +183,7 @@
       </div>
       {#if focusing?.command === 'handoff'}
         <div class="focus">
-          <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} use:autofocus />
+          <input type="text" placeholder={t('context.focus')} bind:value={focus} onkeydown={focusKey} {@attach focusOnMount} />
           <button class="btn" disabled={!!block} onclick={() => run('handoff', undefined, focus)}>{t('context.run')}</button>
         </div>
       {/if}

@@ -8,7 +8,7 @@
   import Icon from './Icon.svelte'
   import EndJobs from './EndJobs.svelte'
   import { layer } from '../lib/layers'
-  import { focusComposer } from '../lib/focus'
+  import { focusComposer, focusOnMount } from '../lib/focus'
 
   let { tab, onProfileChanged }: { tab: TabState; onProfileChanged: () => void } = $props()
   let open = $state(false)
@@ -61,10 +61,6 @@
   function outside(e: PointerEvent) {
     if (open && !root?.contains(e.target as Node)) open = false
   }
-
-  function focusOnMount(el: HTMLElement) {
-    el.focus()
-  }
 </script>
 
 <svelte:window onpointerdown={outside} />
@@ -73,10 +69,7 @@
 {#if mode || tab.approval.error}
   <div class="wrap" bind:this={root}>
     <button
-      class="chip"
-      class:on={open}
-      class:yolo={mode === 'yolo'}
-      class:unknown={!mode}
+      class={['chip', { on: open, yolo: mode === 'yolo', unknown: !mode }]}
       aria-haspopup="true"
       aria-expanded={open}
       title={!mode
@@ -93,7 +86,7 @@
       {#if tab.approval.info.own}<span class="own">{t('approval.own')}</span>{/if}
     </button>
     {#if open}
-      <div class="menu" role="dialog" aria-label={t('approval.title')} tabindex="-1" use:layer={{ close: () => (open = false) }} use:focusOnMount>
+      <div class="menu" role="dialog" aria-label={t('approval.title')} tabindex="-1" {@attach layer(() => (open = false))} {@attach focusOnMount}>
         <div class="label faint">{t('approval.title')}</div>
         {#if tab.approval.error}
           <div class="problem" role="alert">
@@ -104,9 +97,7 @@
         {#each APPROVAL_MODES as m (m)}
           <!-- Only the chosen mode explains itself; the others on hover. -->
           <button
-            class="mode"
-            class:picked={choice === m}
-            class:yolo={m === 'yolo'}
+            class={['mode', { picked: choice === m, yolo: m === 'yolo' }]}
             aria-pressed={choice === m}
             title={choice === m ? undefined : t(`approval.desc.${m}`)}
             onclick={() => (picked = m)}

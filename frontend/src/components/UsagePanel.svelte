@@ -114,7 +114,7 @@
       <p class="faint pad">{t('usage.noProviders')}</p>
     {:else}
       {#each providers as p, i (i)}
-        <section class="provider" class:focused={focused === p.name} data-provider={i}>
+        <section class={['provider', { focused: focused === p.name }]} data-provider={i}>
           <h3>{p.name}</h3>
           {#if p.models.length}
             <!-- The models omp has usage data for: a long list, closed unless asked for. -->
@@ -127,7 +127,7 @@
           {/if}
           {#each p.notes as n, j (j)}<div class="faint small">{n}</div>{/each}
           {#each byAccount(p.limits) as g (g.account)}
-            <div class="account" class:in-use={g.inUse}>
+            <div class={['account', { 'in-use': g.inUse }]}>
               <div class="account-head">
                 <span class="ellipsis selectable" title={g.account}>{g.account}</span>
                 {#if g.inUse}<span class="badge">{t('usage.inUse')}</span>{/if}
@@ -205,7 +205,7 @@
 </aside>
 
 {#snippet resetRow(r: ResetAccount, provider = false)}
-  {@const saved = r.credits.filter((c) => !resetGone(c))}
+  {const saved = $derived(r.credits.filter((c) => !resetGone(c)))}
   <div class="reset-row small">
     <div class="row">
       <span class="ellipsis" title={r.label}>{r.label}</span>
@@ -220,8 +220,8 @@
     {#if !saved.length}<div class="faint">{resetSummary(r)}</div>{/if}
     {#if !r.credits.length && confirming === r.target}{@render confirm(r.target, t('usage.spendConfirm', { account: r.label }))}{/if}
     {#each saved as c, j (j)}
-      {@const target = `${r.target}:${c.id}`}
-      {@const why = resetBlocked(r, c)}
+      {const target = $derived(`${r.target}:${c.id}`)}
+      {const why = $derived(resetBlocked(r, c))}
       <div class="credit">
         <div class="row">
           <span class="ellipsis" title={resetName(c)}>{c.title ?? c.id}</span>

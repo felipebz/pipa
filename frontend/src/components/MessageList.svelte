@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { Msg, Transcript } from '../lib/transcript'
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { estimateHeight, plainText, type LazyList } from '../lib/lazy.svelte'
@@ -38,21 +39,11 @@
     lazy.setRoot(root)
     return () => lazy.disconnect()
   })
-
-  function watch(el: HTMLElement, key: string) {
-    let stop = lazy.observe(el, key)
-    return {
-      update(next: string) {
-        stop()
-        stop = lazy.observe(el, next)
-      },
-      destroy: () => stop(),
-    }
-  }
 </script>
 
 {#each messages as msg, i (msg.key)}
-  <div class="msg" use:watch={msg.key} data-key={msg.key} style:contain-intrinsic-size="auto {estimateHeight(msg)}px">
+  <!-- The list is told of each message once: its key is the block's, and never changes. -->
+  <div class="msg" {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto {estimateHeight(msg)}px">
     {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed === msg.key}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} />
     {:else}

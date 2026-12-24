@@ -150,8 +150,8 @@
 
 <div class="bar">
   <div class="scope" role="group" aria-label={t('omp.scope')}>
-    <button class="seg" class:on={scope === 'user'} aria-pressed={scope === 'user'} onclick={() => pick('user')}>{t('omp.scope.user')}</button>
-    <button class="seg" class:on={scope === 'project'} aria-pressed={scope === 'project'} disabled={!tabId} title={tabId ? '' : t('omp.noProject')} onclick={() => pick('project')}>{t('omp.scope.project')}</button>
+    <button class={['seg', { on: scope === 'user' }]} aria-pressed={scope === 'user'} onclick={() => pick('user')}>{t('omp.scope.user')}</button>
+    <button class={['seg', { on: scope === 'project' }]} aria-pressed={scope === 'project'} disabled={!tabId} title={tabId ? '' : t('omp.noProject')} onclick={() => pick('project')}>{t('omp.scope.project')}</button>
   </div>
   <input class="field search" type="search" bind:value={query} placeholder={t('omp.search')} aria-label={t('omp.search')} autocomplete="off" spellcheck="false" />
 </div>
@@ -166,9 +166,9 @@
     <details class="group" open={g.prefix === '' || query.trim() !== ''}>
       <summary class="head">{g.prefix || t('omp.groupGeneral')}<span class="faint count">{g.entries.length}</span></summary>
       {#each g.entries as e (e.id)}
-        {@const kind = editorOf(e)}
-        {@const field = `omp-${e.id}`}
-        {@const off = !editable || busy === e.id}
+        {const kind = $derived(editorOf(e))}
+        {const field = $derived(`omp-${e.id}`)}
+        {const off = $derived(!editable || busy === e.id)}
         <div class="row">
           <label class="name mono" for={field} title={e.id}>{keyName(e.id, g.prefix)}</label>
           <div class="ctl">

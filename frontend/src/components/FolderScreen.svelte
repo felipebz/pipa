@@ -7,6 +7,7 @@
   import { MessageSearch, PAGE, matchesFilter } from '../lib/sessionSearch.svelte'
   import type { SearchHit, SessionSummary } from '../lib/bridge'
   import { sessionMenu } from '../lib/sessionMenu.svelte'
+  import { focusOnMount } from '../lib/focus'
   import Kite from './Kite.svelte'
   import ProfileBadge from './ProfileBadge.svelte'
 
@@ -90,10 +91,6 @@
       onBack()
     }
   }
-
-  function focus(el: HTMLInputElement) {
-    el.focus()
-  }
 </script>
 
 <div class="folder">
@@ -105,7 +102,7 @@
       {#if canGoBack}<button class="btn" onclick={onBack}>{t('folder.back')} <kbd>Esc</kbd></button>{/if}
     </div>
     <div class="section">{t('folder.conversations', { n: sessions.length })}</div>
-    <input class="filter" placeholder={t('sidebar.filter')} bind:value={filter} onkeydown={key} use:focus />
+    <input class="filter" placeholder={t('sidebar.filter')} bind:value={filter} onkeydown={key} {@attach focusOnMount} />
     <div class="list" role="listbox" aria-label={t('folder.conversations', { n: sessions.length })} bind:this={list}>
       {#each items as x, i (i)}
         {#if i === 0 && x.kind === 'open'}<div class="group">{t('sidebar.open')}</div>{/if}
@@ -114,11 +111,11 @@
           <div class="group">{t('sidebar.inMessages')}{#if messages.searching} <Kite size={9} flying />{/if}</div>
         {/if}
         {#if x.kind === 'more'}
-          <button class="row more" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
+          <button class={['row more', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} onclick={() => choose(x)}>
             {t('search.showMore', { n: saved.length - limit })}
           </button>
         {:else if x.kind === 'hit'}
-          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, x.s.file)} onclick={() => choose(x)}>
+          <button class={['row', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, x.s.file)} onclick={() => choose(x)}>
             <span class="txt">
               <span class="title ellipsis">{x.s.title || x.s.preview}</span>
               <span class="sub faint ellipsis hit"
@@ -128,8 +125,8 @@
             {#if multiProfile}<ProfileBadge name={x.s.profile ?? ''} />{/if}
           </button>
         {:else}
-          {@const s = x.s}
-          <button class="row" class:on={i === sel} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => choose(x)}>
+          {const s = $derived(x.s)}
+          <button class={['row', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => choose(x)}>
             <span class="txt">
               <span class="title ellipsis">{s.title || s.preview}</span>
               <span class="sub faint ellipsis">

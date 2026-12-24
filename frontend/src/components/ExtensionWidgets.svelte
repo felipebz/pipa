@@ -13,9 +13,7 @@
   <div class="widgets {placement === 'aboveEditor' ? 'above' : 'below'}">
     {#each shown as w (w.key)}
       <pre class="widget mono selectable" data-key={w.key}>{#each w.lines as line, i (i)}{#each ansiSpans(line) as s, j (j)}<span
-              class:bold={s.bold}
-              class:dim={s.dim}
-              class={s.color ? `c-${s.color}` : undefined}>{s.text}</span
+              class={[s.color ? `c-${s.color}` : undefined, { bold: s.bold, dim: s.dim }]}>{s.text}</span
             >{/each}{#if i < w.lines.length - 1}{'\n'}{/if}{/each}</pre>
     {/each}
   </div>

@@ -47,13 +47,13 @@
   {#if open && !block}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={() => (open = false)}></div>
-    <div class="setter" role="dialog" aria-label={title} use:layer={{ close: () => (open = false) }}>
+    <div class="setter" role="dialog" aria-label={title} {@attach layer(() => (open = false))}>
       <div class="title">{title}</div>
-      <textarea rows="3" placeholder={t(guided ? 'goal.ideaPlaceholder' : 'goal.objectivePlaceholder')} bind:value={objective} onkeydown={keys} use:autofocus></textarea>
+      <textarea rows="3" placeholder={t(guided ? 'goal.ideaPlaceholder' : 'goal.objectivePlaceholder')} bind:value={objective} onkeydown={keys} {@attach autofocus}></textarea>
       {#if !guided}
         <label class="budget">
           <span class="faint">{t('goal.budget')}</span>
-          <input type="number" min="1" step="1000" placeholder={t('goal.budgetPlaceholder')} bind:value={budget} onkeydown={keys} class:bad={!budgetOk} />
+          <input type="number" min="1" step="1000" placeholder={t('goal.budgetPlaceholder')} bind:value={budget} onkeydown={keys} class={{ bad: !budgetOk }} />
         </label>
       {/if}
       <div class="hint faint">{t(guided ? 'goal.guidedExplain' : 'goal.setExplain')}</div>

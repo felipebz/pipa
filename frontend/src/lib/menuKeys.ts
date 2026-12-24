@@ -1,7 +1,9 @@
+import { untrack } from 'svelte'
+
 const ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'
 
 /**
- * The keys of a role="menu": the arrows move the focus between its items, round
+ * Attachment: the keys of a role="menu": the arrows move the focus between its items, round
  * the ends, Home and End go to the first and last. The items take the focus
  * one at a time (tabindex -1: they are reached by the arrows), and the menu
  * itself takes it as it opens, for the first arrow to start from. Esc and
@@ -14,7 +16,7 @@ export function menuKeys(menu: HTMLElement) {
   rove()
   const watch = new MutationObserver(rove)
   watch.observe(menu, { childList: true, subtree: true })
-  menu.focus()
+  untrack(() => menu.focus())
 
   function keydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
@@ -31,10 +33,8 @@ export function menuKeys(menu: HTMLElement) {
     all[to].focus()
   }
   menu.addEventListener('keydown', keydown)
-  return {
-    destroy() {
-      watch.disconnect()
-      menu.removeEventListener('keydown', keydown)
-    },
+  return () => {
+    watch.disconnect()
+    menu.removeEventListener('keydown', keydown)
   }
 }

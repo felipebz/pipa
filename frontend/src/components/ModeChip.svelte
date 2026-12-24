@@ -76,15 +76,14 @@
 
 <div class="pop modepop">
   <button
-    class="chip mode"
-    class:on={active.length > 0}
+    class={['chip mode', { on: active.length > 0 }]}
     onclick={() => (open ? close() : (open = true))}
     title={active.length ? active.map((m) => m.description).join('\n') : t('modes.hint')}
     aria-haspopup="menu"
     aria-expanded={open}
   >
     {#each active as m, i (m.id)}
-      {#if i}<span class="faint">+</span>{/if}{#if m.icon}<span class="ico">{m.icon}</span>{/if}<span class="part" class:left={!!m.chip}>{m.chip || m.label}</span>{#if m.held}<span class="held" title={m.held} aria-label={m.held}><Icon name="pause" size={12} /></span>{/if}
+      {#if i}<span class="faint">+</span>{/if}{#if m.icon}<span class="ico">{m.icon}</span>{/if}<span class={['part', { left: !!m.chip }]}>{m.chip || m.label}</span>{#if m.held}<span class="held" title={m.held} aria-label={m.held}><Icon name="pause" size={12} /></span>{/if}
     {:else}
       <span>{t('modes.chip')}</span>
     {/each}<span class="faint">▾</span>
@@ -92,10 +91,10 @@
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="backdrop" onclick={close}></div>
-    <div class="menu" role="menu" tabindex="-1" aria-label={t('modes.chip')} use:layer={{ close }} use:menuKeys>
+    <div class="menu" role="menu" tabindex="-1" aria-label={t('modes.chip')} {@attach layer(close)} {@attach menuKeys}>
       {#each modes as m (m.id)}
-        {@const blocked = !!m.block || (m.id === 'goal' && tab.goalBusy)}
-        <div class="mode-row" class:cur={m.active} class:off={blocked && !m.active} data-mode={m.id} title={m.block ?? undefined}>
+        {const blocked = $derived(!!m.block || (m.id === 'goal' && tab.goalBusy))}
+        <div class={['mode-row', { cur: m.active, off: blocked && !m.active }]} data-mode={m.id} title={m.block ?? undefined}>
           <div class="head">
             <span class="name">{#if m.icon}<span class="ico">{m.icon}</span>{/if}{m.label}</span>
             {#if m.active}<span class="state">{m.held ?? t('modes.on')}</span>{/if}
@@ -106,8 +105,8 @@
           {:else}
             <div class="actions">
               {#each m.actions as a (a.id)}
-                {@const asking = confirming === `${m.id}:${a.id}`}
-                <button class="btn small" class:danger={asking} role="menuitem" disabled={blocked} title={a.hint} onclick={() => run(m.id, a)}>{asking ? a.confirm : a.label}</button>
+                {const asking = $derived(confirming === `${m.id}:${a.id}`)}
+                <button class={['btn small', { danger: asking }]} role="menuitem" disabled={blocked} title={a.hint} onclick={() => run(m.id, a)}>{asking ? a.confirm : a.label}</button>
               {/each}
             </div>
           {/if}

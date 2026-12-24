@@ -6,7 +6,7 @@
   import { call } from '../lib/bridge'
   import { money, tokens } from '../lib/format'
   import { layer } from '../lib/layers'
-  import { focusComposer } from '../lib/focus'
+  import { focusComposer, focusOnMount } from '../lib/focus'
   import { menuKeys } from '../lib/menuKeys'
   import { advisorProblem, advisorTrouble } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
@@ -68,10 +68,6 @@
     e.preventDefault()
   }
 
-  function focusOnMount(el: HTMLElement) {
-    el.focus()
-  }
-
   const ctx = $derived(tab.state?.contextUsage)
   const ctxPct = $derived(ctx?.percent ?? 0)
   const model = $derived(tab.state?.model)
@@ -106,7 +102,7 @@
   })
 </script>
 
-<div class="bar" class:compact class:tight bind:this={bar} bind:clientWidth={barW}>
+<div class={['bar', { compact, tight }]} bind:this={bar} bind:clientWidth={barW}>
   <button
     class="chip attach"
     onclick={onPick}
@@ -115,18 +111,18 @@
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
     <button class="chip" onclick={() => (tab.modelPickerOpen = !tab.modelPickerOpen)} title={t('composer.modelHint')}>
-      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}{@const label = advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active')}<span class="advisor" class:trouble={advisorTrouble(advisor)} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
+      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}{const label = $derived(advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active'))}<span class={['advisor', { trouble: advisorTrouble(advisor) }]} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
     </button>
     {#if tab.modelPickerOpen}<ModelPicker {tab} onClose={() => (tab.modelPickerOpen = false)} />{/if}
   </div>
   <!-- Whole chips or none: short of room, reasoning goes to "⋯"; its menu still opens here. The modes keep their chip. -->
   {#if compact}
     <div class="pop">
-      <button class="chip" class:on={showMore} onclick={() => (showMore = !showMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={showMore}>⋯</button>
+      <button class={['chip', { on: showMore }]} onclick={() => (showMore = !showMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={showMore}>⋯</button>
       {#if showMore}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="backdrop" onclick={() => (showMore = false)}></div>
-        <div class="menu" role="menu" tabindex="-1" use:layer={{ close: () => (showMore = false) }} use:menuKeys>
+        <div class="menu" role="menu" tabindex="-1" {@attach layer(() => (showMore = false))} {@attach menuKeys}>
           <button class="item" role="menuitem" onclick={() => ((showMore = false), void openThinking())}>{thinkingLabel}</button>
         </div>
       {/if}
@@ -147,16 +143,14 @@
         tabindex="-1"
         aria-label={t('composer.thinkingHint')}
         aria-activedescendant="think-{thinkSel}"
-        use:layer={{ close: () => (showThinking = false) }}
-        use:focusOnMount
+        {@attach layer(() => (showThinking = false))}
+        {@attach focusOnMount}
         onkeydown={thinkingKey}
       >
         {#if levels.length === 0}<div class="faint item">{t('composer.noLevels')}</div>{/if}
         {#each ['auto', ...levels] as l, i (l)}
           <button
-            class="item"
-            class:cur={l === thinking}
-            class:sel={i === thinkSel}
+            class={['item', { cur: l === thinking, sel: i === thinkSel }]}
             id="think-{i}"
             role="option"
             aria-selected={i === thinkSel}
@@ -173,14 +167,13 @@
   {#if ctx}
     <div class="pop ctxpop">
       <button
-        class="meter"
-        class:on={showContext}
+        class={['meter', { on: showContext }]}
         onclick={() => (showContext = !showContext)}
         title={t('composer.context', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow) })}
         aria-haspopup="dialog"
         aria-expanded={showContext}
       >
-        <span class="track"><span class="fill" class:hi={ctxPct > 75} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
+        <span class="track"><span class={['fill', { hi: ctxPct > 75 }]} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
         <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : tight ? `${Math.round(ctxPct)}%` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
       </button>
       {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}

@@ -30,10 +30,10 @@
   } = $props()
 </script>
 
-<div class="fold {name}" class:open>
+<div class={['fold', name, { open }]}>
   <div class="top">
     <button class="bar" aria-expanded={open} title={hint} onclick={onToggle}>
-      <span class="chev" class:open>›</span>
+      <span class={['chev', { open }]}>›</span>
       <span class="label">{label}</span>
       {#if count !== undefined}<span class="count mono">{count}</span>{/if}
       {@render now?.()}

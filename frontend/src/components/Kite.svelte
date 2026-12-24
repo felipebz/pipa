@@ -9,7 +9,7 @@
 <!-- The app icon's drawing (build/appicon.svg): a tilted sail split in two tones and a folded
      two-tone ribbon for a tail. No spars: at the sizes the app draws it, they blur the sail into
      a smudge. The ribbon is drawn first, so the sail covers where it is tied. -->
-<svg class="kite" class:flying class:loop={flying && !motion.reduced} width={size} height={size * 1.5} viewBox="0 0 16 24" aria-hidden="true">
+<svg class={['kite', { flying, loop: flying && !motion.reduced }]} width={size} height={size * 1.5} viewBox="0 0 16 24" aria-hidden="true">
   <g transform="rotate(-14 8 12)">
     <g class="tail">
       <path class="fold" d="M8.26 14.82 C8.09 16.56 6.13 18.32 6.36 19.15 L5.1 18.22 C4.78 17.22 7.02 16.53 7.79 14.82 Z" />

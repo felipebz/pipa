@@ -1,3 +1,5 @@
+import type { Attachment } from 'svelte/attachments'
+
 /** How close to the end the view must come to follow the conversation again. */
 export const PIN_GAP = 48
 
@@ -29,32 +31,32 @@ export class Pin {
 }
 
 /**
- * Makes a scrolling element follow its end while pin is set: the user's
+ * Attachment: makes a scrolling element follow its end while pin is set: the user's
  * wheel, keys and scrollbar presses update pin, and any growth of the
  * element or of its content (its one child) scrolls back to the end.
  */
-export function follow(node: HTMLElement, pin: Pin) {
-  const stick = () => {
-    if (pin.pinned) node.scrollTop = node.scrollHeight
-  }
-  const ro = new ResizeObserver(stick)
-  ro.observe(node)
-  if (node.firstElementChild) ro.observe(node.firstElementChild)
-  const scroll = () => pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
-  const wheel = (e: WheelEvent) => pin.wheel(e.deltaY)
-  const key = (e: KeyboardEvent) => pin.key(e.key)
-  const press = (e: PointerEvent) => pin.press(e.offsetX, node.clientWidth)
-  node.addEventListener('scroll', scroll, { passive: true })
-  node.addEventListener('wheel', wheel, { passive: true })
-  node.addEventListener('keydown', key)
-  node.addEventListener('pointerdown', press)
-  return {
-    destroy() {
+export function follow(pin: Pin): Attachment<HTMLElement> {
+  return (node) => {
+    const stick = () => {
+      if (pin.pinned) node.scrollTop = node.scrollHeight
+    }
+    const ro = new ResizeObserver(stick)
+    ro.observe(node)
+    if (node.firstElementChild) ro.observe(node.firstElementChild)
+    const scroll = () => pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
+    const wheel = (e: WheelEvent) => pin.wheel(e.deltaY)
+    const key = (e: KeyboardEvent) => pin.key(e.key)
+    const press = (e: PointerEvent) => pin.press(e.offsetX, node.clientWidth)
+    node.addEventListener('scroll', scroll, { passive: true })
+    node.addEventListener('wheel', wheel, { passive: true })
+    node.addEventListener('keydown', key)
+    node.addEventListener('pointerdown', press)
+    return () => {
       ro.disconnect()
       node.removeEventListener('scroll', scroll)
       node.removeEventListener('wheel', wheel)
       node.removeEventListener('keydown', key)
       node.removeEventListener('pointerdown', press)
-    },
+    }
   }
 }

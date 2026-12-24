@@ -81,7 +81,7 @@
   {#if topic}
     <div class="turns" bind:this={scroller}>
       {#each turnsOf(topic) as turn, i (i)}
-        {@const parts = injectParts(turn.answer)}
+        {const parts = $derived(injectParts(turn.answer))}
         <div class="turn">
           <div class="q selectable">{turn.question}</div>
           {#if turn.answer}
@@ -116,7 +116,7 @@
         <div class="empty faint">{t('btw.empty')}</div>
       {/if}
       {#each tab.btw as r (r.id)}
-        {@const last = latestTurn(r)}
+        {const last = $derived(latestTurn(r))}
         <button class="item" onclick={() => (selected = r.id)}>
           <div class="row1">
             <StatusDot state={runState(last.status)} />

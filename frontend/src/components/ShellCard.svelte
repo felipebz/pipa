@@ -79,7 +79,7 @@
     </span>
   </div>
   {#if output}
-    <div class="shell-body" class:folded={folded && !revealed}>
+    <div class={['shell-body', { folded: folded && !revealed }]}>
       <pre class="shell-out selectable"><FileRefText text={output} urls /></pre>
       {#if run.truncated}<div class="aside">{t('shell.truncated')}</div>{/if}
       {#if long && !(folded && revealed)}<button class="link more" aria-expanded={!folded} onclick={onToggle}>{folded ? t('message.showAll') : t('message.showLess')}</button>{/if}

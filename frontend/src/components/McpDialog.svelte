@@ -166,9 +166,9 @@
           </div>
         {/if}
         {#each mcp.list.servers as s (s.name)}
-          {@const res = mcp.results[s.name]}
-          {@const named = nameable(s.name)}
-          <div class="row" class:off={!s.enabled}>
+          {const res = $derived(mcp.results[s.name])}
+          {const named = $derived(nameable(s.name))}
+          <div class={['row', { off: !s.enabled }]}>
             <input
               type="checkbox"
               role="switch"
@@ -203,9 +203,9 @@
               {/if}
             </div>
             {#if res}
-              {@const found = parseMcpTools(res.text)}
+              {const found = $derived(parseMcpTools(res.text))}
               <div class="result">
-                {#if found && res.ok}<McpTools {found} />{:else}<pre class="out" class:err={!res.ok}>{res.text}</pre>{/if}
+                {#if found && res.ok}<McpTools {found} />{:else}<pre class={['out', { err: !res.ok }]}>{res.text}</pre>{/if}
                 {#if reauthable(s) && needsLogin(res.text)}<div class="note" role="status">{t('mcp.needsLogin')}</div>{/if}
               </div>
             {/if}

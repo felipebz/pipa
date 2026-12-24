@@ -44,14 +44,14 @@
   })
 </script>
 
-<div class="slash" class:mention bind:this={list} style:left={left != null ? `${left}px` : undefined} role={listbox ? 'listbox' : undefined} aria-label={label}>
+<div class={['slash', { mention }]} bind:this={list} style:left={left != null ? `${left}px` : undefined} role={listbox ? 'listbox' : undefined} aria-label={label}>
   {#each items as item, i (key(item))}
     {#if listbox}
-      <button class="srow {rowClass}" class:sel={i === selected} role="option" aria-selected={i === selected} onmouseenter={() => onHover(i)} onmousedown={(e) => e.preventDefault()} onclick={() => onPick(item)}>
+      <button class={['srow', rowClass, { sel: i === selected }]} role="option" aria-selected={i === selected} onmouseenter={() => onHover(i)} onmousedown={(e) => e.preventDefault()} onclick={() => onPick(item)}>
         {@render row(item)}
       </button>
     {:else}
-      <button class="srow {rowClass}" class:sel={i === selected} onmouseenter={() => onHover(i)} onclick={() => onPick(item)}>
+      <button class={['srow', rowClass, { sel: i === selected }]} onmouseenter={() => onHover(i)} onclick={() => onPick(item)}>
         {@render row(item)}
       </button>
     {/if}

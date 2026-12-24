@@ -5,6 +5,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { limitLike } from '../lib/loop'
   import { t } from '../lib/i18n.svelte'
+  import { focusOnMount } from '../lib/focus'
 
   let { tab, onDone }: { tab: TabState; onDone: (started: boolean) => void } = $props()
 
@@ -33,24 +34,20 @@
       void start()
     }
   }
-
-  function autofocus(el: HTMLInputElement) {
-    el.focus()
-  }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="loop-form" onkeydown={keys}>
   <label class="field">
     <span class="faint">{t('loop.limit')}</span>
-    <input class="limit" placeholder={t('loop.limitPlaceholder')} bind:value={limit} class:bad={!limitOk} autocomplete="off" spellcheck="false" use:autofocus />
+    <input class={['limit', { bad: !limitOk }]} placeholder={t('loop.limitPlaceholder')} bind:value={limit} autocomplete="off" spellcheck="false" {@attach focusOnMount} />
   </label>
   {#if !limitOk}<div class="hint bad">{t('loop.limitBad')}</div>{/if}
   <div class="field">
     <span class="faint" id="loop-condition">{t('loop.condition')}</span>
     <div class="when" role="group" aria-labelledby="loop-condition">
-      <button class:on={until} aria-pressed={until} onclick={() => (until = true)}>{t('loop.untilPasses')}</button>
-      <button class:on={!until} aria-pressed={!until} onclick={() => (until = false)}>{t('loop.whilePasses')}</button>
+      <button class={{ on: until }} aria-pressed={until} onclick={() => (until = true)}>{t('loop.untilPasses')}</button>
+      <button class={{ on: !until }} aria-pressed={!until} onclick={() => (until = false)}>{t('loop.whilePasses')}</button>
     </div>
     <input class="command mono" placeholder={t('loop.commandPlaceholder')} aria-labelledby="loop-condition" bind:value={command} autocomplete="off" spellcheck="false" />
   </div>

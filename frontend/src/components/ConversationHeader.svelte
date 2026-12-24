@@ -155,8 +155,8 @@
 </script>
 
 {#snippet chip(a: Action)}
-  <button class="chip" class:on={a.on} onclick={a.run} title={a.hint}
-    >{a.label}{#if a.count}{#if a.count.pulse}{#key a.count.key}<span class={a.count.kind} class:pulse={!motion.reduced}>{a.count.n}</span>{/key}{:else}<span class={a.count.kind}>{a.count.n}</span>{/if}{/if}</button
+  <button class={['chip', { on: a.on }]} onclick={a.run} title={a.hint}
+    >{a.label}{#if a.count}{#if a.count.pulse}{#key a.count.key}<span class={[a.count.kind, { pulse: !motion.reduced }]}>{a.count.n}</span>{/key}{:else}<span class={a.count.kind}>{a.count.n}</span>{/if}{/if}</button
   >
 {/snippet}
 
@@ -166,7 +166,7 @@
   >
 {/snippet}
 
-<header class="head" bind:this={headEl} use:shed={{ max: () => headOrder.length, set: (n) => (headOutN = n), excess: headExcess }}>
+<header class="head" bind:this={headEl} {@attach shed({ max: () => headOrder.length, set: (n) => (headOutN = n), excess: headExcess })}>
   {#if !room.sidebarShown}{@render sidebarButton(false)}{/if}
   {#if multiProfile || tab.profile}<ProfileBadge name={tab.profile} />{/if}
   <div class="titles" bind:this={titlesEl}>
@@ -183,7 +183,7 @@
     <div class="path faint mono" title={tab.cwd}>
       {#if headPath.dir}<span class="dir ellipsis">{headPath.dir}</span>{/if}<span class="name">{headPath.name}</span>
       {#if tab.dirs.extra.length}
-        <button class="dirs" class:on={dirsAt?.tab === tab.id} title={tn('dirs.more', tab.dirs.extra.length)} aria-label={tn('dirs.more', tab.dirs.extra.length)} aria-haspopup="menu" aria-expanded={dirsAt?.tab === tab.id} onclick={openDirs}>+{tab.dirs.extra.length}</button>
+        <button class={['dirs', { on: dirsAt?.tab === tab.id }]} title={tn('dirs.more', tab.dirs.extra.length)} aria-label={tn('dirs.more', tab.dirs.extra.length)} aria-haspopup="menu" aria-expanded={dirsAt?.tab === tab.id} onclick={openDirs}>+{tab.dirs.extra.length}</button>
       {/if}
     </div>
   </div>
@@ -193,7 +193,7 @@
       <span class="status faint ellipsis" title={k}>{v}</span>
     {/each}
     {#if tab.usage.limit}
-      {@const limit = limitText(tab.usage.limit)}
+      {const limit = $derived(limitText(tab.usage.limit))}
       <button class="chip limit ellipsis" onclick={() => room.openPanel('usage')} title={limit}>{limit}</button>
     {/if}
   {/if}
@@ -220,11 +220,11 @@
   {/if}
   {#if headOut.size || tab.mcp.available() || tab.plugins.available() || addInMenu}
     <div class="pop">
-      <button class="chip" class:on={headMore} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
+      <button class={['chip', { on: headMore }]} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
       {#if headMore}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="backdrop" onclick={() => (headMore = false)}></div>
-        <div class="hmenu" role="menu" tabindex="-1" use:layer={{ close: () => (headMore = false) }} use:menuKeys>
+        <div class="hmenu" role="menu" tabindex="-1" {@attach layer(() => (headMore = false))} {@attach menuKeys}>
           {#each headOrder.filter((x) => headOut.has(x)) as id (id)}
             {#if id === 'bell'}
               <button class="item" role="menuitemcheckbox" aria-checked={prefs.notify.enabled} onclick={() => ((headMore = false), toggleNotify())}>

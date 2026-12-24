@@ -6,7 +6,7 @@
   let { label, description, id, off = false, extra, children }: { label: string; description?: string; id?: string; off?: boolean; extra?: Snippet; children: Snippet } = $props()
 </script>
 
-<div class="row" class:off>
+<div class={['row', { off }]}>
   <div class="text">
     <label class="label" for={id}>{label}</label>
     {#if description}<div class="description faint">{description}</div>{/if}

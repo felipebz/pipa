@@ -259,14 +259,14 @@
   const hint = (tight: boolean, label: string, text: string) => (tight ? (text ? `${label}. ${text}` : label) : text)
 </script>
 
-<aside class="panel" class:wide={!!current} tabindex="-1">
+<aside class={['panel', { wide: !!current }]} tabindex="-1">
   <div class="side">
-    <header use:fit={(v) => (sideTight = v)}>
+    <header {@attach fit((v) => (sideTight = v))}>
       <span class="ttl">{t('changes.title')}</span>
       {#if tab.changes.count}<span class="faint small">{tab.changes.count}</span>{/if}
       <span class="spacer"></span>
       {#if repo && toCopy.length}
-        <button class="btn ghost small" class:icon={sideTight} onclick={() => copyPatch(toCopy, 'list')} title={hint(sideTight, listLabel, t(apart.size ? 'changes.copyOwnHint' : 'changes.copyAllHint'))} aria-label={listLabel}>
+        <button class={['btn ghost small', { icon: sideTight }]} onclick={() => copyPatch(toCopy, 'list')} title={hint(sideTight, listLabel, t(apart.size ? 'changes.copyOwnHint' : 'changes.copyAllHint'))} aria-label={listLabel}>
           {#if sideTight}<Icon name={copied === 'list' ? 'check' : 'copy'} size={14} />{:else}{listLabel}{/if}
         </button>
       {/if}
@@ -316,9 +316,9 @@
         </p>
       {/if}
       {#snippet fileRow(f: Row)}
-        <button class="file" class:on={f.path === selected} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
+        <button class={['file', { on: f.path === selected }]} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
           <span class="st {f.status}" title={t(`changes.status.${f.status}`)}>{STATUS[f.status]}</span>
-          <span class="fname mono ellipsis" class:gone={f.status === 'deleted'}>{name(f.path)}{f.nested ? '/' : ''}</span>
+          <span class={['fname mono ellipsis', { gone: f.status === 'deleted' }]}>{name(f.path)}{f.nested ? '/' : ''}</span>
           {#if f.during}<span class="during" title={t('changes.during')}>◌</span>
           {:else if f.tool}<span class="by-tool" title={t('changes.byTool', { tool: f.tool })}>◐</span>
           {:else if f.touched && repo && !f.agent}<span class="agent" title={t('changes.touched')}>●</span>{/if}
@@ -335,8 +335,8 @@
       {/snippet}
       {#each sections as s (s.key)}
         {#if s.repo || s.outside}
-          <div class="group" class:outside={s.outside}>
-            <div class="section-row" class:open={!folded[s.key]}>
+          <div class={['group', { outside: s.outside }]}>
+            <div class={['section-row', { open: !folded[s.key] }]}>
               <button
                 class="section"
                 aria-expanded={!folded[s.key]}
@@ -346,14 +346,14 @@
                 <span class="chev">{folded[s.key] ? '▸' : '▾'}</span>
                 <span class="kind"><Icon name={s.repo ? 'branch' : 'file'} size={13} /></span>
                 {#if s.repo?.parent}<span class="sdir mono ellipsis">{s.repo.parent}</span>{/if}
-                <span class="sname ellipsis" class:mono={!!s.repo}>{s.repo ? s.repo.name : t('changes.outside')}</span>
+                <span class={['sname ellipsis', { mono: !!s.repo }]}>{s.repo ? s.repo.name : t('changes.outside')}</span>
                 {#if s.repo?.branch}<span class="branch mono small ellipsis">{s.repo.branch}</span>{/if}
                 <span class="spacer"></span>
                 {#if s.count}<span class="count small">{s.count}</span>{/if}
               </button>
               {#if s.repo && s.copy?.length}
-                {@const files = s.copy}
-                {@const label = copied === s.key ? t('changes.copied') : tn('changes.copyListed', files.length)}
+                {const files = $derived(s.copy)}
+                {const label = $derived(copied === s.key ? t('changes.copied') : tn('changes.copyListed', files.length))}
                 <button class="btn ghost small icon" onclick={() => copyPatch(files, s.key)} title={hint(true, label, t('changes.copyRepoHint', { dir: s.repo.path }))} aria-label={label}>
                   <Icon name={copied === s.key ? 'check' : 'copy'} size={14} />
                 </button>
@@ -404,7 +404,7 @@
           <div
             class="head-row"
             bind:this={headRow}
-            use:shed={{ max: () => (hasNotes ? 2 : 1), set: (n) => (shedding = { path: current.path, n }), excess: headExcess }}
+            {@attach shed({ max: () => (hasNotes ? 2 : 1), set: (n) => (shedding = { path: current.path, n }), excess: headExcess })}
           >
             <button
               class="link mono path"
@@ -421,12 +421,11 @@
             {/if}
             <span class="spacer"></span>
             {#if repo && !current.agent && !current.nested}
-              <button class="btn ghost small" class:icon={viewTight} onclick={() => copyPatch([current], 'file')} title={hint(viewTight, fileLabel, fileCopyHint)} aria-label={fileLabel}>
+              <button class={['btn ghost small', { icon: viewTight }]} onclick={() => copyPatch([current], 'file')} title={hint(viewTight, fileLabel, fileCopyHint)} aria-label={fileLabel}>
                 {#if viewTight}<Icon name={copied === 'file' ? 'check' : 'copy'} size={14} />{:else}{fileLabel}{/if}
               </button>
               <button
-                class="btn ghost small"
-                class:icon={viewTight}
+                class={['btn ghost small', { icon: viewTight }]}
                 disabled={!canRevert}
                 onclick={() => (confirming = current.path)}
                 title={hint(viewTight, t('changes.revert'), tab.working ? t('changes.busy') : '')}
@@ -476,7 +475,7 @@
           {#if diff.crlf}<p class="note faint small">{t('changes.crlf')}</p>{/if}
           <div class="diff mono">
             {#each diff.lines as l, i (i)}
-              <div class="dl" class:a={l.kind === '+'} class:d={l.kind === '-'} class:h={l.kind === '@'}>
+              <div class={['dl', { a: l.kind === '+', d: l.kind === '-', h: l.kind === '@' }]}>
                 {#if l.num && current.status !== 'deleted' && newLineAt(diff.lines, i)}
                   <button class="ln open" title={t('editor.openLine')} onclick={(e) => openInEditor(current.path, newLineAt(diff!.lines, i), e)}>{l.num}</button>
                 {:else}

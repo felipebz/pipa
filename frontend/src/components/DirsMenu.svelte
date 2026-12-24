@@ -14,7 +14,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
-<div class="dirs" role="menu" tabindex="-1" aria-label={t('dirs.title')} style:left="{at.x}px" style:top="{at.y}px" use:layer={{ close: onClose }} use:menuKeys>
+<div class="dirs" role="menu" tabindex="-1" aria-label={t('dirs.title')} style:left="{at.x}px" style:top="{at.y}px" {@attach layer(() => onClose())} {@attach menuKeys}>
   <div class="row">
     <span class="mono path" title={tab.dirs.list?.main}>{shortPath(tab.dirs.list?.main ?? '', home)}</span>
     <span class="faint note">{t('dirs.working')}</span>

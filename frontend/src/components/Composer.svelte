@@ -647,18 +647,18 @@
   {/if}
 
   {#if !waiting}<ExtensionWidgets widgets={tab.widgets} placement="aboveEditor" />{/if}
-  <div class="box" class:busy={tab.phase === 'running'} class:waiting class:shell={shell && !waiting}>
+  <div class={['box', { busy: tab.phase === 'running', waiting, shell: shell && !waiting }]}>
     {#if slashL}
       <Suggestions items={slash} selected={sel} key={(c) => c.name} onHover={(i) => (sel = i)} onPick={(c) => complete(slash.indexOf(c))} rowClass="cmd">
         {#snippet row(c)}
           {#snippet desc(text: string)}<span class="dim desc">{#each codeParts(text) as p, i (i)}{#if p.code}<code class="inline">{p.text}</code>{:else}{p.text}{/if}{/each}</span>{/snippet}
           <!-- The syntax on one line, what the command does on its own: the list never scrolls sideways. -->
           {#if slashL?.kind === 'subcommands'}
-            {@const s = c as SlashSubcommand}
+            {const s = $derived(c as SlashSubcommand)}
             <span class="syntax"><span class="mono">/{slashL.command.name} {s.name}</span>{#if s.usage}<span class="faint mono">{s.usage}</span>{/if}</span>
             {#if s.description}{@render desc(s.description)}{/if}
           {:else}
-            {@const cmd = c as SlashCommand}
+            {const cmd = $derived(c as SlashCommand)}
             <span class="syntax"
               ><span class="mono">/{cmd.name}</span>{#if cmd.input?.hint}<span class="faint mono">{cmd.input.hint}</span>{/if}{#if cmd.source && cmd.source !== 'builtin'}<span
                   class="source"
@@ -673,12 +673,12 @@
     {#if mentionOpen}
       <Suggestions items={hits} selected={msel} key={mentionPath} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox>
         {#snippet row(h)}
-          {@const cut = h.path.lastIndexOf('/') + 1}
+          {const cut = $derived(h.path.lastIndexOf('/') + 1)}
           <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
           <span class="mono ellipsis"><span class="faint">{h.path.slice(0, cut)}</span>{h.path.slice(cut)}{h.dir ? '/' : ''}</span>
           {#if h.root}
-            {@const from = shortPath(h.root, home)}
-            {@const name = from.lastIndexOf('/') + 1}
+            {const from = $derived(shortPath(h.root, home))}
+            {const name = $derived(from.lastIndexOf('/') + 1)}
             <span class="from faint mono" title={h.root}><span class="ellipsis">{from.slice(0, name)}</span><span class="ellipsis">{from.slice(name)}</span></span>
           {/if}
         {/snippet}
@@ -698,7 +698,7 @@
     {/if}
     <div class="input">
       {#if mirrorParts.length}
-        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark class:sigil={p.sigil}>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
+        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark class={{ sigil: p.sigil }}>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
       {:else if argHint}
         <div class="mirror" bind:this={mirror} aria-hidden="true">{text}<span class="arg-hint">{argHint}</span></div>
       {/if}

@@ -36,7 +36,7 @@
 
 <!-- running ◆ (teal, pulsing) · needs you ▲ (amber) · failed ✕ (red) · done ● (green)
      · queued ◇ · stopped ■ · idle ◇ (faint) -->
-<span class="sd {state}" class:loop={state === 'running' && !motion.reduced} role={named ? undefined : 'img'} aria-hidden={named || undefined} aria-label={named ? undefined : name} title={name}></span>
+<span class={['sd', state, { loop: state === 'running' && !motion.reduced }]} role={named ? undefined : 'img'} aria-hidden={named || undefined} aria-label={named ? undefined : name} title={name}></span>
 
 <style>
   .sd {

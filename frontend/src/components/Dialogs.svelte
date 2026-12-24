@@ -467,12 +467,8 @@
   {#if reviewing}<div class="scrim" aria-hidden="true"></div>{/if}
   {#key req.id}
   <div
-    class="dialog"
-    class:approval={req.approval}
-    class:stowed={compact && !reviewing}
-    class:review={reviewing}
+    class={['dialog', { approval: req.approval, stowed: compact && !reviewing, review: reviewing, wide: !!target }]}
     aria-modal={reviewing || undefined}
-    class:wide={!!target}
     role="dialog"
     aria-label={req.title ?? t('dialog.question')}
     tabindex="-1"
@@ -513,7 +509,7 @@
       </div>
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
-          <button class="opt" class:primary={opt === APPROVE_PLAN} onclick={() => answer({ value: opt })}>
+          <button class={['opt', { primary: opt === APPROVE_PLAN }]} onclick={() => answer({ value: opt })}>
             <kbd>{i + 1}</kbd>
             <span>{approvalOptionLabel(opt)}</span>
           </button>
@@ -535,7 +531,7 @@
       </div>
       <div class="options">
         {#each req.options ?? [] as opt, i (i)}
-          {@const permanent = permanentOption(req, opt)}
+          {const permanent = $derived(permanentOption(req, opt))}
           <button class="opt" title={permanent ? t('dialog.permanentHint') : undefined} onclick={() => answer({ value: opt })}>
             {#if permanent}<kbd class="nokey" aria-hidden="true"></kbd>{:else}<kbd>{i + 1}</kbd>{/if}
             <span>{req.approval ? approvalOptionLabel(opt) : opt}</span>
@@ -578,7 +574,7 @@
             <div class="text selectable">{q.question}</div>
             <div class="options">
               {#each q.options ?? [] as o, i (i)}
-                <button class="opt" class:on={answers[q.id]?.selected.includes(o.label)} onclick={() => toggle(q, o.label)}>
+                <button class={['opt', { on: answers[q.id]?.selected.includes(o.label) }]} onclick={() => toggle(q, o.label)}>
                   <span class="mark">{q.multi ? (answers[q.id]?.selected.includes(o.label) ? '☑' : '☐') : answers[q.id]?.selected.includes(o.label) ? '◉' : '○'}</span>
                   <span>{o.label}</span>
                   {#if o.description}<span class="faint desc">{o.description}</span>{/if}
