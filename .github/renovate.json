@@ -7,7 +7,26 @@
     ],
     "mode": "full",
     "postUpdateOptions": ["gomodTidy"],
+    "customManagers": [
+        {
+            "description": "The Wails CLI's version in the go install commands of the docs and the workflows",
+            "customType": "regex",
+            "managerFilePatterns": [
+                "/^(README|CONTRIBUTING)\\.md$/",
+                "/^docs/.+\\.md$/",
+                "/^\\.github/workflows/.+\\.ya?ml$/"
+            ],
+            "matchStrings": ["(?<depName>github\\.com/wailsapp/wails/v3)/cmd/wails3@(?<currentValue>v[\\w.-]+)"],
+            "datasourceTemplate": "go"
+        }
+    ],
     "packageRules": [
+        {
+            "description": "Wails' Go module, JS runtime and CLI are released together and must match (docs_test.go): one PR. The Go side waits as long as npm packages do (config:best-practices), or its update would come first, alone",
+            "groupName": "wails",
+            "matchPackageNames": ["github.com/wailsapp/wails/v3", "@wailsio/runtime"],
+            "minimumReleaseAge": "3 days"
+        },
         {
             "description": "svelte-check supports TypeScript 7 only from 7.1, and still as experimental",
             "matchPackageNames": ["typescript"],
