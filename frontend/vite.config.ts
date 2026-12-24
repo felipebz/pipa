@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import wails from "@wailsio/runtime/plugins/vite";
 import { playwright } from "@vitest/browser-playwright";
+import { CONNECT_SRC } from "./src/lib/csp";
 
 /**
  * The browser the layout tests (*.browser.test.ts) run in: they need real heights. The app
@@ -23,7 +24,7 @@ function csp(): Plugin {
   return {
     name: "pipa-csp",
     transformIndexHtml(html, ctx) {
-      const connect = ctx.server ? `'self' ws://127.0.0.1:${port} ws://localhost:${port}` : "'self'";
+      const connect = ctx.server ? `${CONNECT_SRC} ws://127.0.0.1:${port} ws://localhost:${port}` : CONNECT_SRC;
       const policy = [
         "default-src 'self'",
         "script-src 'self'",

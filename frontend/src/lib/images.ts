@@ -205,6 +205,14 @@ async function base64(blob: Blob): Promise<string> {
   return url.slice(url.indexOf(',') + 1)
 }
 
+/** The bytes of a base64 text, decoded here: the page may not fetch a data: URL (csp.ts). Throws when it is not base64. */
+export function fromBase64(data: string): Uint8Array<ArrayBuffer> {
+  const chars = atob(data)
+  const out = new Uint8Array(chars.length)
+  for (let i = 0; i < chars.length; i++) out[i] = chars.charCodeAt(i)
+  return out
+}
+
 export type Prepared = { ok: true; attachment: Attachment } | { ok: false; reason: 'unreadable' | 'tooLarge'; name: string }
 
 /** Decodes a pasted or dropped image and shrinks it to fit a prompt. */

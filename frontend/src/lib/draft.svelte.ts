@@ -1,7 +1,7 @@
 import type { DroppedFile } from './bridge'
 import { t } from './i18n.svelte'
 import { bytes } from './format'
-import { dataUrl, prepareImage, type Attachment } from './images'
+import { fromBase64, prepareImage, type Attachment } from './images'
 import { MAX_INLINE_BYTES, readTextFile, type FileAttachment } from './files'
 import type { ModelChip } from './modelMentions'
 
@@ -63,14 +63,22 @@ export class Draft {
     }
   }
 
-  /** Adds files the Go side read (dropped, picked, pasted from a file manager): images; text files, and binary or too large ones by path only. */
+  /**
+   * Adds files the Go side read (dropped, picked, pasted from a file manager): images; text
+   * files, and binary or too large ones by path only. One that fails is told, and the rest goes on.
+   */
   async attachDropped(files: DroppedFile[]) {
     const images: File[] = []
     for (const f of files) {
-      if (f.error && f.kind === 'image') this.d.toast('error', t(f.error === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: f.name }))
+      if (f.error && f.kind === 'image') this.refuseImage(f.name, f.error)
       else if (f.error) this.refuse(f.name, f.error, f.size)
-      else if (f.kind === 'image') images.push(new File([await (await fetch(dataUrl(f))).blob()], f.name, { type: f.mimeType }))
-      else this.files.push({ name: f.name, size: f.size, path: f.path, ...(f.kind === 'path' ? { pathOnly: true } : {}) })
+      else if (f.kind === 'image') {
+        try {
+          images.push(new File([fromBase64(f.data)], f.name, { type: f.mimeType }))
+        } catch {
+          this.refuseImage(f.name, 'unreadable')
+        }
+      } else this.files.push({ name: f.name, size: f.size, path: f.path, ...(f.kind === 'path' ? { pathOnly: true } : {}) })
     }
     await this.attachImages(images)
   }
@@ -114,8 +122,13 @@ export class Draft {
     }
     for (const r of await Promise.all(files.map((f) => prepareImage(f)))) {
       if (r.ok) this.images.push(r.attachment)
-      else this.d.toast('error', t(r.reason === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name: r.name || '—' }))
+      else this.refuseImage(r.name || '—', r.reason)
     }
+  }
+
+  /** Says why an image was not attached. */
+  private refuseImage(name: string, reason: string) {
+    this.d.toast('error', t(reason === 'tooLarge' ? 'composer.imageTooLarge' : 'composer.imageUnreadable', { name }))
   }
 
   /** Says why a file was not attached. */
