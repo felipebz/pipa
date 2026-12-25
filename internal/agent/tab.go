@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,7 +109,7 @@ type Tab struct {
 // process is one omp process.
 type process struct {
 	client  *omprpc.Client
-	cmd     *exec.Cmd
+	child   *child
 	stderr  *stderrTail
 	tree    *processTree
 	started time.Time
@@ -241,7 +240,7 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 	}
 	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	client, err := omprpc.Start(startCtx, cmd)
+	child, client, err := connect(startCtx, cmd)
 	if err != nil {
 		tree.close()
 		if tail := stderr.lastLines(20); tail != "" {
@@ -249,16 +248,16 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 		}
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	// omprpc.Start gives no hook between starting omp and its ready frame,
-	// so omp joins the job only now and anything it started before ready
+	// omp joins the job only once it is ready, so anything it started before
 	// escapes it. Acceptable: shells, subagents and tools only start once a
 	// prompt arrives.
 	if err := tree.add(cmd.Process); err != nil {
 		_ = client.Close()
+		_ = child.wait()
 		tree.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	return &process{client: client, cmd: cmd, stderr: stderr, tree: tree, started: time.Now()}, nil
+	return &process{client: client, child: child, stderr: stderr, tree: tree, started: time.Now()}, nil
 }
 
 // Call sends one command and returns its response data. It fails at once
@@ -430,7 +429,7 @@ func (t *Tab) reload(change func()) error {
 		return nil
 	}
 	// The supervisor sees the stream end and starts the new process at once.
-	return p.client.Close()
+	return p.close()
 }
 
 // Restart starts omp again after it could not be restarted on its own, on
@@ -464,7 +463,7 @@ func (t *Tab) Close() {
 	t.cancel()
 	if p != nil {
 		// The supervisor sees the end of the stream and finishes the teardown.
-		_ = p.client.Close()
+		_ = p.close()
 	}
 	<-done
 	t.rec.mark("closed", map[string]any{"reason": ""})
@@ -496,6 +495,9 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 				t.rec.mark("relaunch", map[string]any{"approvalMode": t.ApprovalMode()})
 				failures, manual, reason = 0, true, ""
 			} else {
+				if why := deliveryFailure(t.Profile, p.child.cmd.Process.Pid, p.started); why != "" {
+					reason += "\n" + why
+				}
 				t.rec.mark("crash", map[string]any{"reason": reason})
 				if time.Since(p.started) >= stableAfter {
 					failures = 0
@@ -628,15 +630,21 @@ func (t *Tab) pump(p *process) {
 	}
 }
 
+// close ends omp and its connection; the error says why omp survived it.
+func (p *process) close() error {
+	_ = p.client.Close()
+	return p.child.wait()
+}
+
 // stop ends the process with everything it started and says how it ended:
 // the exit status and the end of its stderr. Later calls return the same.
 func (p *process) stop() string {
 	p.stopOnce.Do(func() {
-		closeErr := p.client.Close()
+		closeErr := p.close()
 		p.tree.close()
 		var parts []string
 		// Close waits for the process to be reaped unless it fails.
-		if st := p.cmd.ProcessState; closeErr == nil && st != nil {
+		if st := p.child.cmd.ProcessState; closeErr == nil && st != nil {
 			parts = append(parts, "omp exited: "+st.String())
 		} else {
 			parts = append(parts, "omp exited")

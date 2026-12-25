@@ -664,7 +664,8 @@ const en = {
   'tab.loginLink': 'Open the link to continue signing in.',
   'tab.cancelSubagentsFailed': 'Could not cancel some subagents: {errors}',
   'tab.restarted': 'omp was restarted.',
-  'tab.restartedLost': 'omp was restarted; the reply in progress was lost.',
+  'tab.restartedLost': 'omp was restarted; the reply in progress stopped. What had arrived is still in the conversation.',
+  'tab.restartedUnread': 'omp ended: a command sent updates faster than they could be read, and it stops when 128 MB of them wait. It was restarted. What had arrived is still in the conversation; what was under way stopped.',
   'tab.restartedNewSession': 'This conversation had not been saved yet, so omp started a new one.',
 
   // Welcome

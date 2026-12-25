@@ -862,6 +862,65 @@ describe('restart after omp crashes', () => {
     ])
   })
 
+  test('what had arrived of the reply stays, whether omp saved it or not', async () => {
+    const user = { role: 'user', content: [{ type: 'text', text: 'go' }], timestamp: 1 }
+    const calls = { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'bash', arguments: { command: 'make' } }], timestamp: 2 }
+    const start = () => {
+      const tab = new TabState('tab-1', '/work/proj', {})
+      tab.handle({ type: 'agent_start' })
+      tab.handle({ type: 'message_start', messageId: 'u', message: user })
+      tab.handle({ type: 'message_end', messageId: 'u', message: user })
+      return tab
+    }
+    const restart = async (tab: TabState, saved: unknown[]) => {
+      replayer.next = (command) => (command === 'get_messages' ? saved : undefined)
+      tab.onRestarting(1, 3, 'omp exited: signal: killed')
+      await tab.onRestarted({}, false)
+    }
+
+    // Cut in the middle of the text, which get_messages leaves out.
+    const text = start()
+    text.handle({ type: 'message_start', messageId: 'a', message: { role: 'assistant', content: [], timestamp: 3 } })
+    text.handle({ type: 'message_update', messageId: 'a', message: { role: 'assistant', content: [{ type: 'text', text: 'Half an ans' }], timestamp: 3 } })
+    await restart(text, [user])
+    expect(text.transcript.messages.map((m) => [m.role, m.streaming])).toEqual([['user', false], ['assistant', false], ['error', false]])
+    expect(text.transcript.messages[1].content).toMatchObject([{ type: 'text', text: 'Half an ans' }])
+    // A second crash, while idle, reloads what omp has: nothing doubles.
+    await restart(text, [user, { role: 'assistant', content: [{ type: 'text', text: 'Half an ans' }], timestamp: 3 }])
+    expect(text.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'info'])
+
+    // Cut in the middle of a command: the call saved without a result, or nothing saved.
+    for (const saved of [[user, calls], []]) {
+      const run = start()
+      run.handle({ type: 'message_start', messageId: 'a', message: calls })
+      run.handle({ type: 'message_end', messageId: 'a', message: calls })
+      run.handle({ type: 'tool_execution_start', toolCallId: 'c1', toolName: 'bash', args: { command: 'make' } })
+      run.handle({ type: 'tool_execution_update', toolCallId: 'c1', partialResult: { content: [{ type: 'text', text: 'line 1' }] } })
+      await restart(run, saved)
+      expect(run.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'error'])
+      expect(run.transcript.tools.c1).toMatchObject({ status: 'error', partial: { content: [{ text: 'line 1' }] } })
+    }
+  })
+
+  test('an omp that ended with too much of its output unread says so, and what it had saved shows', async () => {
+    const lines = recording('reopen-subagents')
+    replayer.next = (command) => lines.find((l) => l.pipa === 'response' && l.command === command)?.data
+    for (const busy of [true, false]) {
+      const tab = new TabState('tab-1', '/work/proj', {})
+      if (busy) tab.handle({ type: 'agent_start' })
+      tab.onRestarting(1, 3, 'omp exited: exit status 1\nRPC output spool limit of 134217728 undelivered bytes exceeded')
+      // The next attempts say why omp did not start, not why it ended.
+      tab.onRestarting(2, 3, 'omp failed to start')
+      await tab.onRestarted({}, false)
+      expect(tab.transcript.messages).toHaveLength(7)
+      expect(tab.transcript.messages.at(-1)).toMatchObject({ role: 'error', content: 'tab.restartedUnread' })
+      // Another end, later, is not the same one.
+      tab.onRestarting(1, 3, 'omp exited: exit status 3')
+      await tab.onRestarted({}, false)
+      expect(tab.transcript.messages.at(-1)).toMatchObject({ role: 'info', content: 'tab.restarted' })
+    }
+  })
+
   test('new credentials in the profile: omp starts again once the tab is free, and says why', async () => {
     const tab = new TabState('tab-1', '/work/proj', {}, 'work')
     tab.handle({ type: 'agent_start' })

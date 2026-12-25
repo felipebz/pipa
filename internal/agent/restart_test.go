@@ -32,6 +32,8 @@ func TestMain(m *testing.M) {
 //   - dead: exits with status 2 before ready
 //   - slow: never gets ready
 //   - crashsoon: exits with status 4 right after answering get_state
+//   - unread: on "crash", logs that its output was not read and exits with
+//     status 1, as omp does when too much of it waits
 //   - noconfig: exits with status 2 before ready when given --config, as
 //     an omp without overlays would; serves otherwise
 //
@@ -125,6 +127,14 @@ func fakeOmp(plan, dir string) int {
 				continue
 			}
 		case "crash":
+			if mode == "unread" {
+				logs := filepath.Join(ompRoot(), "logs")
+				_ = os.MkdirAll(logs, 0o755)
+				_ = os.WriteFile(filepath.Join(logs, fmt.Sprintf("omp.2026-01-01.%d.log", os.Getpid())), []byte(`{"level":"info","message":"other"}`+"\n"+
+					`{"level":"error","message":"RPC output delivery failed","error":"Error: RPC output spool limit of 134217728 undelivered bytes exceeded"}`+"\n"+
+					`{"level":"info","message":"bye"}`+"\n"), 0o644)
+				return 1
+			}
 			fmt.Fprintln(os.Stderr, "fake omp: boom")
 			return 3
 		case "ping":
@@ -754,5 +764,32 @@ func TestTabRefusesAResumeThatIsAnOption(t *testing.T) {
 	}
 	if n := launches(t, dir); n != 0 {
 		t.Fatalf("omp ran %d times", n)
+	}
+}
+
+// omp says only in its log that it gave up on output nobody read.
+func TestCrashSaysThatTheOutputWasNotRead(t *testing.T) {
+	fastRestarts(t, 10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	tab, sink, _ := startFake(t, "unread,ok")
+	crash(t, tab)
+	if e := sink.next(t, "restarting"); !strings.Contains(e.reason, "exit status 1\nRPC output spool limit of 134217728 undelivered bytes exceeded") {
+		t.Fatalf("reason: %q", e.reason)
+	}
+	sink.next(t, "restarted")
+	// Another process's log, or one from before this process, says nothing of it.
+	if why := deliveryFailure("", os.Getpid(), time.Time{}); why != "" {
+		t.Errorf("another process: %q", why)
+	}
+	logs, _ := filepath.Glob(filepath.Join(home, ".omp", "logs", "omp.*.log"))
+	if len(logs) != 1 {
+		t.Fatalf("logs: %v", logs)
+	}
+	var pid int
+	_, _ = fmt.Sscanf(filepath.Base(logs[0]), "omp.2026-01-01.%d.log", &pid)
+	if why := deliveryFailure("", pid, time.Now().Add(time.Hour)); why != "" {
+		t.Errorf("an older log: %q", why)
 	}
 }

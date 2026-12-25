@@ -649,7 +649,8 @@ const ptBR: Record<Key, string> = {
   'tab.loginLink': 'Abra o link para continuar o login.',
   'tab.cancelSubagentsFailed': 'Não foi possível cancelar alguns subagentes: {errors}',
   'tab.restarted': 'O omp foi reiniciado.',
-  'tab.restartedLost': 'O omp foi reiniciado; a resposta em andamento foi perdida.',
+  'tab.restartedLost': 'O omp foi reiniciado; a resposta em andamento foi interrompida. O que havia chegado continua na conversa.',
+  'tab.restartedUnread': 'O omp encerrou porque um comando enviou atualizações mais rápido do que o pipa conseguiu ler, e o limite de 128 MB pendentes foi atingido. Ele já foi reiniciado. O que havia chegado continua na conversa; o que estava em andamento foi interrompido.',
   'tab.restartedNewSession': 'Esta conversa ainda não tinha sido salva, então o omp começou uma nova.',
 
   'folder.new': 'Nova conversa',

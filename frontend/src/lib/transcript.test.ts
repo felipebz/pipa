@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { applyEvent, fromHistory, newTranscript, settle, type Msg, type ToolRun, type Transcript } from './transcript'
+import { applyEvent, fromHistory, keepTail, newTranscript, settle, type Msg, type ToolRun, type Transcript } from './transcript'
 import { frames, history, names, recording, type Line } from './__fixtures__/recordings'
 import { typedPrompt } from './guidedGoal'
 
@@ -213,6 +213,25 @@ test('subagent transcript built from full snapshots', () => {
     expect(textOf(t.messages[1])).toBe(MARKDOWN)
     expect(t.messages.some((m) => m.streaming)).toBe(false)
   }
+})
+
+describe('keepTail', () => {
+  const msg = (role: string, text: string, timestamp: number) => ({ role, content: [{ type: 'text', text }], timestamp })
+  const old = [msg('user', 'one', 1), msg('assistant', 'first', 2), msg('user', 'two', 3), msg('assistant', 'half', 4)]
+  const texts = (t: Transcript) => t.messages.map((m) => (m.content as { text: string }[])[0].text)
+
+  test.each([
+    ['the reply left out', old.slice(0, 3), ['one', 'first', 'two', 'half']],
+    ['the whole last turn left out', old.slice(0, 2), ['one', 'first', 'two', 'half']],
+    ['all of it there', old, ['one', 'first', 'two', 'half']],
+    ['a new, empty session', [], ['two', 'half']],
+    ['nothing in common', [msg('user', 'summary', 9)], ['summary', 'two', 'half']],
+  ])('%s', (_, saved, want) => {
+    const t = fromHistory(saved)
+    keepTail(t, fromHistory(old))
+    expect(texts(t)).toEqual(want)
+    expect(t.messages.map((m) => t.index[m.key])).toEqual(want.map((_, i) => i))
+  })
 })
 
 describe('incremental streaming stays consistent', () => {

@@ -391,6 +391,32 @@ export function fromHistory(messages: any[]): Transcript {
   return t
 }
 
+/**
+ * Adds to a reloaded conversation the end of the one on screen before, which
+ * omp does not give back: get_messages leaves out a reply cut short, and an omp
+ * that died may not have saved it. With nothing in common between the two, only
+ * the last turn is added. Local notes stay out, as on any reload.
+ */
+export function keepTail(t: Transcript, before: Transcript) {
+  const local = new Set(['command', 'error', 'info', 'contextMark'])
+  const id = (m: Msg) => (m.timestamp === undefined ? '' : `${m.role} ${m.timestamp}`)
+  const saved = new Set(t.messages.map(id).filter(Boolean))
+  const last = before.messages.findLastIndex((m) => saved.has(id(m)))
+  const from = last >= 0 ? last + 1 : Math.max(0, before.messages.findLastIndex(startsTurn))
+  for (const m of before.messages.slice(from)) {
+    if (local.has(m.role) || (m.role === 'assistant' && !m.content?.length)) continue
+    const key = `h${++t.seq}`
+    t.index[key] = t.messages.length
+    t.messages.push({ ...m, key, streaming: false })
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) continue
+    for (const b of m.content) if (b?.type === 'toolCall' && before.tools[b.id]) t.tools[b.id] ??= before.tools[b.id]
+  }
+  // A call that was saved without its result: the output that had arrived.
+  for (const [call, run] of Object.entries(before.tools)) {
+    if (t.tools[call] && !t.tools[call].result && (run.result || run.partial)) t.tools[call] = run
+  }
+}
+
 /** Appends a local note (command output, errors) to the conversation. */
 export function addNote(t: Transcript, role: 'command' | 'error' | 'info', text: string) {
   const key = `n${++t.seq}`

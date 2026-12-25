@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, newTranscript, settle, settleShell, isBtwInject, type Transcript } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, newTranscript, settle, settleShell, isBtwInject, keepTail, type Transcript } from './transcript'
 import { contentText, truncate } from './format'
 import { mentionText } from './modelMentions'
 import { Subagents } from './subagents.svelte'
@@ -198,6 +198,8 @@ export class TabState {
   restarting = $state<{ attempt: number; max: number; reason: string } | null>(null)
   /** a reply was running when omp stopped: the restart note says it was lost */
   private lostReply = false
+  /** the omp that just ended did so with too much of its output unread */
+  private unread = false
   activity = $state<string>('')
   /** omp is waiting to try the request again: the attempt, when it does, and the error that made it wait */
   autoRetry = $state<{ attempt: number; max: number; until: number; error: string } | null>(null)
@@ -1422,7 +1424,11 @@ export class TabState {
    * which they set again in the new one.
    */
   onRestarting(attempt: number, max: number, reason: string) {
-    if (!this.restarting) this.lostReply = this.busy
+    if (!this.restarting) {
+      this.lostReply = this.busy
+      // omp's own words (RpcOutputWriter), which the Go side reads in its log.
+      this.unread = reason.includes('RPC output spool limit')
+    }
     this.restarting = { attempt, max, reason }
     this.closed = null
     this.widgets = []
@@ -1433,6 +1439,7 @@ export class TabState {
   /** A new omp serves the tab: reload what it knows, as when reopening a conversation. */
   async onRestarted(state: unknown, newSession: boolean) {
     const lost = this.lostReply
+    const unread = this.unread
     const change = this.approval.takeChange()
     const reload = this.reloading
     this.reloading = null
@@ -1441,16 +1448,19 @@ export class TabState {
     this.plugins.started()
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
-    this.lostReply = false
+    this.lostReply = this.unread = false
     this.state = state ?? {}
     this.loop = loopFrom(this.state.loop)
     this.subagents.clear()
     void this.approval.load()
     void this.loadCommands()
+    const before = this.transcript
     await this.loadHistory()
+    if (lost && this.transcript !== before) keepTail(this.transcript, before)
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null
-    if (!asked || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
+    if (unread) addNote(this.transcript, 'error', t('tab.restartedUnread'))
+    else if (!asked || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
     else if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
     else if (reload?.kind === 'update') addNote(this.transcript, 'info', t('update.tabReloaded', { version: reload.version }))
     else if (reload?.kind === 'mcp') addNote(this.transcript, 'info', t('mcp.tabReloaded'))
