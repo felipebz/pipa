@@ -34,6 +34,9 @@
   /** messages at the end that render at once, before the observers report */
   const TAIL = 6
 
+  /** The space a message takes until it is laid out. One still streaming keeps the same: each change lays the whole of it out again. */
+  const roomFor = (msg: Msg) => (msg.streaming ? 60 : estimateHeight(msg))
+
   $effect(() => {
     if (!root) return
     lazy.setRoot(root)
@@ -43,7 +46,7 @@
 
 {#each messages as msg, i (msg.key)}
   <!-- The list is told of each message once: its key is the block's, and never changes. -->
-  <div class="msg" {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto {estimateHeight(msg)}px">
+  <div class="msg" {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto {roomFor(msg)}px">
     {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed === msg.key}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} />
     {:else}

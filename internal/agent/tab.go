@@ -21,10 +21,6 @@ import (
 	"github.com/felipebz/pipa/internal/winexec"
 )
 
-// flushInterval batches frames so a fast token stream costs one UI update
-// per display frame instead of one per token.
-const flushInterval = 16 * time.Millisecond
-
 // After a crash omp is restarted after each of these delays in turn; when the
 // last attempt fails too, the tab stops for good. A crash less than
 // stableAfter after a (re)start counts as one more failure of the same run.
@@ -333,6 +329,7 @@ func (t *Tab) Messages(ctx context.Context) ([]omprpc.AgentMessage, error) {
 	}
 	t.rec.sent("get_messages", nil)
 	msgs, err := p.client.GetMessages(ctx)
+	slimMessages(msgs)
 	t.rec.response("get_messages", msgs, err)
 	return msgs, err
 }
@@ -592,33 +589,41 @@ func (t *Tab) stop(reason string) {
 	t.sink.Closed(t.ID, reason)
 }
 
-// pump relays p's frames to the sink until its stream ends.
+// pump relays p's frames to the sink until its stream ends. Nothing wakes it
+// while no frame waits: a tab at rest costs nothing.
 func (t *Tab) pump(p *process) {
 	frames := p.client.Frames()
-	ticker := time.NewTicker(flushInterval)
-	defer ticker.Stop()
-	var batch []json.RawMessage
-	flush := func() {
-		if len(batch) > 0 {
-			t.sink.Frames(t.ID, batch)
-			batch = nil
+	var out outbox
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	timer.Stop()
+	armed := false
+	send := func(batch []json.RawMessage) {
+		if len(batch) == 0 {
+			return
 		}
+		for _, b := range batch {
+			t.rec.frame(b)
+		}
+		t.sink.Frames(t.ID, batch)
 	}
 	for {
 		select {
 		case frame, ok := <-frames:
 			if !ok {
-				flush()
+				send(out.takeAll())
 				return
 			}
-			b, err := json.Marshal(frame)
-			if err != nil {
-				continue
+			out.add(frame, time.Now())
+			if !armed {
+				armed = true
+				timer.Reset(flushInterval)
 			}
-			t.rec.frame(b)
-			batch = append(batch, b)
-		case <-ticker.C:
-			flush()
+		case <-timer.C:
+			send(out.take(time.Now()))
+			if armed = !out.empty(); armed {
+				timer.Reset(flushInterval)
+			}
 		}
 	}
 }

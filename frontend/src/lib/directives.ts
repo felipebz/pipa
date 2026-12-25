@@ -259,8 +259,8 @@ export const directiveExtension: TokenizerAndRendererExtension = {
   // from its second character on, so a match at 0 is in the middle of its first line.
   start(src) {
     // While a block is open, its closers are text lines too.
-    const re = open ? /(?<=\n) {0,3}:{3,}/g : /(?<=\n) {0,3}:{3,}[ \t]*([A-Za-z][A-Za-z0-9-]*)/g
-    for (let m = re.exec(src); m; m = re.exec(src)) if (open || directiveName(m[1])) return m.index
+    const re = open ? /\n {0,3}:{3,}/g : /\n {0,3}:{3,}[ \t]*([A-Za-z][A-Za-z0-9-]*)/g
+    for (let m = re.exec(src); m; m = re.exec(src)) if (open || directiveName(m[1])) return m.index + 1
     return undefined
   },
   tokenizer(src, tokens) {
@@ -317,8 +317,8 @@ export const alertExtension: TokenizerAndRendererExtension = {
   level: 'block',
   childTokens: ['title', 'tokens'],
   start(src) {
-    const re = /(?<=\n) {0,3}>[ \t]*\[!([A-Za-z][A-Za-z0-9-]*)\]/g
-    for (let m = re.exec(src); m; m = re.exec(src)) if (CALLOUTS.includes(directiveName(m[1])!)) return m.index
+    const re = /\n {0,3}>[ \t]*\[!([A-Za-z][A-Za-z0-9-]*)\]/g
+    for (let m = re.exec(src); m; m = re.exec(src)) if (CALLOUTS.includes(directiveName(m[1])!)) return m.index + 1
     return undefined
   },
   tokenizer(src) {

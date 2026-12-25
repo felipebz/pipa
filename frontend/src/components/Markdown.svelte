@@ -6,8 +6,8 @@
 </script>
 
 <script lang="ts">
-  import { getContext } from 'svelte'
-  import { renderMarkdown, markdownClick, conversationLinks, hrefOf, isLocal, loadedSvgs, type ConversationLinks, type FoundPath } from '../lib/markdown'
+  import { getContext, untrack } from 'svelte'
+  import { renderMarkdown, markdownClick, conversationLinks, hrefOf, isLocal, loadedSvgs, type ConversationLinks, type FoundPath, type Rendered } from '../lib/markdown'
   import { svc } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
@@ -16,7 +16,29 @@
 
   /** breaks: a line break in the text is one on screen (a command's output, laid out by lines) */
   let { text, breaks = false }: { text: string; breaks?: boolean } = $props()
-  const html = $derived(renderMarkdown(text ?? '', breaks))
+  // A reply streaming renders from its last render: only its last blocks change on the page.
+  let last: Rendered | undefined
+  let shown = $state(untrack(() => text ?? ''))
+  const blocks = $derived((last = renderMarkdown(shown, breaks, last)).blocks)
+  // A long block (code, above all) is read and drawn whole for every line it gains: the
+  // longer it is, the further apart its updates come. Anything else shows at once.
+  const LONG = 16_000
+  let next = 0
+  $effect.pre(() => {
+    const now = text ?? ''
+    const was = untrack(() => shown)
+    if (now === was) return
+    const wait = next - Date.now()
+    if (wait <= 0 || !now.startsWith(was)) return show(now)
+    const timer = setTimeout(() => show(now), wait)
+    return () => clearTimeout(timer)
+  })
+  function show(now: string) {
+    shown = now
+    const redone = untrack(() => blocks.slice(-2)).reduce((n, b) => n + b.length, 0)
+    next = redone > LONG ? Date.now() + redone / 150 : 0
+  }
+  const html = $derived(blocks.join(''))
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
 
   // Diagrams: those drawn before come back at once; new ones wait for the text
@@ -174,4 +196,4 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="md selectable" bind:this={root} onclick={click} onkeydown={keydown}>{@html html}</div>
+<div class="md selectable" bind:this={root} onclick={click} onkeydown={keydown}>{#each blocks as block, i (i)}{@html block}{/each}</div>

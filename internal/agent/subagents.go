@@ -54,7 +54,7 @@ func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 		if json.Unmarshal(sc.Bytes(), &rec) != nil || rec.Type != "message" || len(rec.Message) == 0 {
 			continue
 		}
-		msgs = append(msgs, rec.Message)
+		msgs = append(msgs, withoutField(rec.Message, "details", "trace", "history"))
 	}
 	return msgs, sc.Err()
 }

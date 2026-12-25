@@ -3,11 +3,12 @@ import { expect, test, vi } from 'vitest'
 
 vi.mock('./bridge', () => ({ call: vi.fn(async () => ({})), svc: {}, errorText: String }))
 
-import { hrefOf, isLocal, renderMarkdown } from './markdown'
+import { hrefOf, isLocal, markdownHtml, renderMarkdown, sanitize, type Rendered } from './markdown'
+import { PIECES } from './__fixtures__/markdownPieces'
 
 function link(md: string): HTMLAnchorElement {
   const box = document.createElement('div')
-  box.innerHTML = renderMarkdown(md)
+  box.innerHTML = renderMarkdown(md).blocks.join('')
   return box.querySelector('a')!
 }
 
@@ -45,3 +46,32 @@ test.each(['javascript:42', 'javascript:42:5', 'javascript:42-50', 'JavaScript:4
     expect(link(`<${dest}>`)?.hasAttribute('href') ?? false).toBe(false)
   },
 )
+
+// A reply is sanitized a block at a time: with nothing cut or closed that the whole would not have.
+const HOSTILE = [
+  '<div align="center">\n\n**inside**\n\n</div>\n\n',
+  '<table>\n<tr><td>\n\ncell\n\n</td></tr>\n</table>\n\n',
+  '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n<svg><style><a title="</style><img src=x onerror=alert(1)>">\n\n',
+  '[x](javascript:alert(1)) ![y](https://evil.example/?d=1) <b onclick=alert(1)>b</b>\n\n',
+]
+test('a reply sanitized block by block, as it streams, is the whole reply sanitized', () => {
+  const all = [...PIECES, ...HOSTILE]
+  // As the page reads it: a text without tags comes back from the sanitizer as it was written, &quot; and all.
+  const onPage = (html: string) => {
+    const box = document.createElement('template')
+    box.innerHTML = html
+    return box.innerHTML
+  }
+  for (let i = 0; i < all.length; i++) {
+    const text = all[i] + all[(i + 5) % all.length] + all[(i + 11) % all.length]
+    let last: Rendered | undefined
+    for (let at = 7; at < text.length + 7; at += 7) {
+      const part = text.slice(0, at)
+      last = renderMarkdown(part, false, last)
+      expect(onPage(last.blocks.join('')), JSON.stringify(part)).toBe(onPage(sanitize(markdownHtml(part))))
+    }
+  }
+  const box = document.createElement('div')
+  box.innerHTML = renderMarkdown(HOSTILE.join('')).blocks.join('')
+  expect(box.querySelectorAll('script, svg, [onerror], [onclick], [src^="http"], [href^="javascript"]')).toHaveLength(0)
+})

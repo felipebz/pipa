@@ -4,7 +4,7 @@ import type { Attachment } from 'svelte/attachments'
 type Spot = { el: Element; above: number } | { el: Element; gap: number }
 
 /** The first child that ends below y; children run down the page. Boxes that take no height, or do not scroll along, are no place to hold on to. */
-function childAt(el: Element, y: number): Element | null {
+export function childAt(el: Element, y: number): Element | null {
   const all = el.children
   let i = 0
   // A long list by halves: its rows are one under the other.

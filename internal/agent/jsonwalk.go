@@ -239,3 +239,40 @@ func validString(b []byte) string {
 	}
 	return string(out)
 }
+
+// withoutField returns the object b without the field path leads to through
+// its objects; b itself when there is none or b cannot be read.
+func withoutField(b []byte, path ...string) []byte {
+	if !bytes.Contains(b, []byte(path[len(path)-1])) {
+		return b
+	}
+	from, to := -1, -1
+	var walk func(i int, path []string) int
+	walk = func(i int, path []string) int {
+		// Where the field before ends: its comma goes with the field taken out.
+		prev := -1
+		return eachField(b, i, func(key []byte, v int) int {
+			before := prev
+			if from < 0 && string(key) == path[0] && len(path) > 1 && v < len(b) && b[v] == '{' {
+				prev = walk(v, path[1:])
+				return prev
+			}
+			prev = skipValue(b, v)
+			if from >= 0 || prev < 0 || string(key) != path[0] || len(path) > 1 {
+				return prev
+			}
+			from, to = before, prev
+			if before < 0 {
+				from = i + 1
+				if next := skipSpace(b, prev); next < len(b) && b[next] == ',' {
+					to = next + 1
+				}
+			}
+			return prev
+		})
+	}
+	if walk(skipSpace(b, 0), path) < 0 || from < 0 {
+		return b
+	}
+	return append(b[:from:from], b[to:]...)
+}

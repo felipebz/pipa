@@ -424,8 +424,11 @@ func (s *OmpService) Call(id, command string, params map[string]any) (json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	if command == "get_state" {
+	switch command {
+	case "get_state":
 		data = trimState(data)
+	case "get_subagent_messages":
+		data = agent.SlimMessages(data)
 	}
 	if len(data) == 0 {
 		return json.RawMessage("null"), nil

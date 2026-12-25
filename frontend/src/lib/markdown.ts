@@ -357,26 +357,76 @@ export function markdownHtml(src: string, breaks = false): string {
   return md.parse(src, { async: false, breaks }) as string
 }
 
-// Enough for every reply of a long conversation, so scrolling back renders none twice.
-const cache = new Lru<string, string>(3000)
+/** A text rendered. */
+export interface Rendered {
+  /** the HTML of each of its blocks (a paragraph, a list, a code block…), in order */
+  blocks: string[]
+  /** the text and how it was rendered */
+  key: string
+  /** what a longer text that starts with this one takes from it: the blocks before `at`, which nothing after them changes */
+  settled?: { at: number; blocks: number }
+}
 
-export function renderMarkdown(src: string, breaks = false): string {
+// Enough for every reply of a long conversation, so scrolling back renders none twice.
+const cache = new Lru<string, string[]>(3000)
+
+/**
+ * Renders a text, block by block. before is its last render: when the text only
+ * grew since (a reply streaming), just its last blocks are read again, as the
+ * whole of a long reply for every few words is more than a processor can do.
+ */
+export function renderMarkdown(text: string, breaks = false, before?: Rendered): Rendered {
+  const src = text.replace(/\r\n?/g, '\n')
   // The code block header is translated, so a language switch needs new HTML.
   const key = `${i18n.locale}\0${breaks ? 'b' : ''}\0${src}`
   const hit = cache.get(key)
-  if (hit != null) return hit
-  const html = DOMPurify.sanitize(markdownHtml(src, breaks), {
-    ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
-    ALLOWED_URI_REGEXP: allowedUri,
-  })
-  cache.set(key, html)
-  return html
+  if (hit) return { blocks: hit, key }
+  const grew = before && key.startsWith(before.key) ? before : undefined
+  const options = { ...md.defaults, breaks }
+  let from = grew?.settled?.at ?? 0
+  let tokens = md.lexer(src.slice(from), options)
+  // A link's definition reaches the whole text, back to its start too.
+  const links = Object.keys(tokens.links).length > 0
+  if (links && from) {
+    from = 0
+    tokens = md.lexer(src, options)
+  }
+  const blocks = from ? grew!.blocks.slice(0, grew!.settled!.blocks) : []
+  let settled = { at: from, blocks: blocks.length }
+  // The last block may go on, and take in the one before it (a tab after a tab): both are read again.
+  let open = tokens.filter((tok) => tok.type !== 'space').length - 2
+  let at = from
+  let whole = true
+  for (const tok of tokens) {
+    if (tok.type !== 'space' && open-- === 0) settled = { at, blocks: blocks.length }
+    const html = sanitize(md.parser([tok], options))
+    if (html) blocks.push(html)
+    whole &&= src.startsWith(tok.raw, at)
+    at += tok.raw.length
+  }
+  // Each version of a growing text takes the place of the one before.
+  if (grew) cache.delete(grew.key)
+  cache.set(key, blocks)
+  return { blocks, key, settled: whole && !links ? settled : undefined }
 }
 
 // DOMPurify's default list plus file: URLs and Windows drive paths (C:\x),
 // which it would read as an unknown scheme and drop.
 const allowedUri =
   /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|file):|[a-z]:[\\/]|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
+
+// A sanitizer of its own, its settings read once: given with each call, reading them costs more than the sanitizing.
+let purifier: ReturnType<typeof DOMPurify> | undefined
+export function sanitize(html: string): string {
+  if (!purifier) {
+    purifier = DOMPurify(window)
+    purifier.setConfig({
+      ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
+      ALLOWED_URI_REGEXP: allowedUri,
+    })
+  }
+  return purifier.sanitize(html)
+}
 
 /**
  * Context key for the conversation a reply belongs to: its folder, which

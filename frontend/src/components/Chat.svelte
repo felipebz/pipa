@@ -10,6 +10,7 @@
   import SearchBar from './SearchBar.svelte'
   import { LazyList } from '../lib/lazy.svelte'
   import { Pin, follow } from '../lib/pin.svelte'
+  import { childAt } from '../lib/place'
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
   import RetryNote from './RetryNote.svelte'
@@ -56,20 +57,16 @@
     untrack(toBottom)
   })
   // The view is kept in the tab as it moves: the message at its top (by key,
-  // as replies far from view are not laid out) and whether it follows the end.
+  // as replies far from view are not laid out) and whether it follows the end,
+  // when that is all there is to keep.
   let frame = 0
   function keep() {
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
-      if (!scroller) return
+      if (!scroller || pin.pinned) return
       const top = scroller.getBoundingClientRect().top
-      for (const el of scroller.querySelectorAll<HTMLElement>('.msg')) {
-        const r = el.getBoundingClientRect()
-        if (r.bottom > top) {
-          tab.view.top = { key: el.dataset.key!, offset: top - r.top }
-          return
-        }
-      }
+      const el = childAt(scroller.firstElementChild!, top) as HTMLElement | null
+      if (el?.dataset.key) tab.view.top = { key: el.dataset.key, offset: top - el.getBoundingClientRect().top }
     })
   }
   $effect(() => {

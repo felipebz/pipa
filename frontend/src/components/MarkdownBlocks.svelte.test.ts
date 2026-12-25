@@ -21,15 +21,14 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-// Every reply starts with a line of text: happy-dom's parser drops the first element's tag under DOMPurify.
 function show(text: string) {
-  const props = $state({ text: `Intro.\n\n${text}` })
+  const props = $state({ text })
   app = mount(Markdown, { target: document.body, props })
   flushSync()
   return {
     root: document.querySelector<HTMLElement>('.md')!,
     set(t: string) {
-      props.text = `Intro.\n\n${t}`
+      props.text = t
       flushSync()
     },
   }
@@ -119,4 +118,30 @@ describe('rich blocks', () => {
     expect(view.root.querySelector('.callout .callout-title')!.textContent).toBe('Heads up')
     expect(view.root.querySelector('.directive-text')).toBeNull()
   })
+})
+
+test('a long code block still streaming updates now and then, and ends whole', async () => {
+  vi.useFakeTimers()
+  try {
+    const code = (n: number) => 'Short.\n\n```\n' + 'a line of the output\n'.repeat(n)
+    const { root, set } = show(code(10))
+    const lines = () => root.querySelector('code')!.textContent!.trimEnd().split('\n').length
+    set(code(11))
+    expect(lines()).toBe(11) // short: at once
+    set(code(1000))
+    expect(lines()).toBe(1000)
+    // Text that keeps coming does not put the next update off.
+    set(code(1001))
+    vi.advanceTimersByTime(20)
+    set(code(1002))
+    expect(lines()).toBe(1000)
+    vi.advanceTimersByTime(200)
+    flushSync()
+    expect(lines()).toBe(1002)
+    // Another text is not the same one grown.
+    set('Other.')
+    expect(root.textContent!.trim()).toBe('Other.')
+  } finally {
+    vi.useRealTimers()
+  }
 })
