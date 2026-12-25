@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.5.0](https://github.com/felipebz/pipa/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+
+### Features
+
+* images, Markdown and text files open in a viewer inside pipa ([f98e16d](https://github.com/felipebz/pipa/commit/f98e16dac6a822358969210773e839023858fd50))
+* the sidebar and the side panels can be resized ([06a4fa3](https://github.com/felipebz/pipa/commit/06a4fa34f0485813529eb1f01b0ceefce20aea16))
+
+
+### Bug Fixes
+
+* a file omp found elsewhere opens from its read card ([04d932d](https://github.com/felipebz/pipa/commit/04d932d6c28e705d6bb4cb2ee6bdfaf334930e49))
+* a file with no known line opens without moving the editor's cursor ([ae15413](https://github.com/felipebz/pipa/commit/ae15413927a47279f5e0fbbace4069fec968e784))
+* a link to a file in a reply opens at its line ([7460a2b](https://github.com/felipebz/pipa/commit/7460a2b734740a017175e5884df1d9374efc1698))
+* adding a folder stays on show in the list of the conversation's folders ([9362e87](https://github.com/felipebz/pipa/commit/9362e87b457609a025fc0a3ffecaac889b7e15bb))
+
+
+### Performance Improvements
+
+* the working indicators no longer redraw the window at the screen's rate ([0f1f905](https://github.com/felipebz/pipa/commit/0f1f90519415b988ead641c170ade0661d994bd9))
+
 ## [0.4.0](https://github.com/felipebz/pipa/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
