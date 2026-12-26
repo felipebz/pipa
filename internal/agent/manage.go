@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,16 +53,15 @@ func DeleteSession(file string, remove func(path string) error) error {
 	return errors.Join(errs...)
 }
 
-// RenameSession gives the saved session in file a title, the way omp's
-// resume picker renames a session no process has loaded: an omp process
-// opens it and runs set_session_name, which rewrites the title slot, records
-// the change in the transcript and updates omp's title index. opts says how
-// to start omp; the profile and folder come from the session. It returns the
-// title as omp stored it.
-//
-// omp does not write into a session another omp process owns: the change
-// goes to a new sibling session instead. RenameSession deletes that sibling
-// and returns ErrSessionInUse.
+//go:embed rename.ts
+var renameExtension string
+
+// RenameSession gives the saved session in file a title with omp's own rename
+// for a session no process has open (rename.ts): omp rewrites the title slot,
+// records the change in the transcript and updates its title index, and the
+// session's mode stays as it was left. opts says how to start omp; the profile
+// comes from the session. It returns the title as omp stored it, or
+// ErrSessionInUse when another omp process owns the session.
 func RenameSession(ctx context.Context, opts Options, file, title string) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -73,54 +73,45 @@ func RenameSession(ctx context.Context, opts Options, file, title string) (strin
 	if _, err := os.Stat(file); err != nil {
 		return "", err
 	}
+	dir, err := os.MkdirTemp("", "pipa-rename-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	ext := filepath.Join(dir, "rename.ts")
+	if err := os.WriteFile(ext, []byte(renameExtension), 0o600); err != nil {
+		return "", err
+	}
 	prof, _ := ProfileOf(file)
-	// omp opens the session as it starts, as `omp --resume` does: a goal it
-	// was working on stays paused, where switching this short-lived process
-	// to it would start a goal turn and cut it off.
-	opts.ID, opts.Profile, opts.RecordDir, opts.Resume = "rename", prof.Name, "", file
-	opts.Cwd = ""
-	if s, ok := readSummary(file); ok {
-		if st, err := os.Stat(s.Cwd); err == nil && st.IsDir() {
-			opts.Cwd = s.Cwd
-		}
-	}
-	if opts.Cwd == "" {
-		opts.Cwd = os.TempDir()
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	tab, err := Start(ctx, opts, discardSink{})
+	opts.Profile = prof.Name
+	s, _ := readSummary(file)
+	mark := newMark()
+	ask, err := json.Marshal(map[string]string{"mark": mark, "file": file, "title": title, "cwd": s.Cwd})
 	if err != nil {
 		return "", err
 	}
-	defer tab.Close()
-
-	if _, err := tab.Call(ctx, "set_session_name", map[string]any{"name": title}); err != nil {
+	// Nothing is asked of this omp, which ends as it finds no input, or before
+	// for reasons of its own, such as no model to use: the rename is done by then.
+	args := append([]string{"--mode", "rpc", "--no-session", "--no-title", "-e", ext}, opts.ExtraArgs...)
+	out, err := runCLI(ctx, opts.Executable, dir, append(configEnv(opts), "PIPA_RENAME="+string(ask)), time.Minute, args...)
+	_, line, done := strings.Cut(string(out), "\n"+mark+" ")
+	if err != nil && !done {
 		return "", err
 	}
-	data, err := tab.Call(ctx, "get_state", nil)
-	if err != nil {
-		return "", err
+	line, _, _ = strings.Cut(line, "\n")
+	var said struct {
+		Name  *string `json:"name"`
+		Error string  `json:"error"`
 	}
-	var state struct {
-		SessionFile string `json:"sessionFile"`
-		SessionName string `json:"sessionName"`
-	}
-	if err := json.Unmarshal(data, &state); err != nil {
-		return "", err
-	}
-	if !SameFile(state.SessionFile, file) {
-		tab.Close()
-		if state.SessionFile != "" && CheckTopLevelSession(state.SessionFile) == nil {
-			// What omp made a moment ago, with nothing of the user's in it: for good.
-			_ = DeleteSession(state.SessionFile, os.RemoveAll)
-		}
+	switch err := json.Unmarshal([]byte(line), &said); {
+	case err != nil:
+		return "", errors.New("this omp cannot rename a saved conversation")
+	case said.Error != "":
+		return "", errors.New(said.Error)
+	case said.Name == nil:
 		return "", ErrSessionInUse
 	}
-	if state.SessionName == "" {
-		return title, nil
-	}
-	return state.SessionName, nil
+	return *said.Name, nil
 }
 
 // SameFile reports whether a and b name the same existing file, so that
@@ -162,11 +153,3 @@ func CheckTopLevelSession(file string) error {
 	}
 	return nil
 }
-
-// discardSink ignores a short-lived tab's frames.
-type discardSink struct{}
-
-func (discardSink) Frames(string, []json.RawMessage)                {}
-func (discardSink) Restarting(string, int, int, string)             {}
-func (discardSink) Restarted(string, json.RawMessage, bool, string) {}
-func (discardSink) Closed(string, string)                           {}

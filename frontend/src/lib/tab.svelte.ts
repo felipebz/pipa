@@ -1554,8 +1554,8 @@ export class TabState {
     this.notePlanLost(planLost)
   }
 
-  /** Says that the agent may now edit files: the last word on a restart, before the user sends anything. */
-  private notePlanLost(why: string) {
+  /** Says that the agent may now edit files: the last word on a restart or a reopen, before the user sends anything. */
+  notePlanLost(why: string) {
     if (why) addNote(this.transcript, 'error', `${t('plan.lost')}\n\n${why}`)
   }
 

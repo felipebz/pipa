@@ -64,6 +64,8 @@ type TabInfo struct {
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string          `json:"profile"`
 	State   json.RawMessage `json:"state"`
+	// PlanLost is as in TabRestarted, for a conversation left in plan mode.
+	PlanLost string `json:"planLost"`
 }
 
 // OmpService is the bridge between the UI and the omp processes.
@@ -253,7 +255,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts
 	}
 	s.mu.Unlock()
 	s.state.addRecent(onHost(host, tab.Cwd), tab.Profile)
-	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd, Profile: tab.Profile, State: trimState(state)}, nil
+	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd, Profile: tab.Profile, State: trimState(state), PlanLost: tab.PlanLost}, nil
 }
 
 // CancelOpen gives up the tab being opened: its OpenTab fails.

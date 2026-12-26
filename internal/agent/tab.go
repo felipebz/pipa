@@ -78,7 +78,8 @@ type Options struct {
 	// a file of this machine: a Host's omp runs without it.
 	ConfigOverlay string
 	// Resume is a session file omp opens as it starts (--resume), as its own
-	// resume does: a goal that was running comes back paused.
+	// resume does: a goal that was running comes back paused, and plan mode on
+	// if it was left on.
 	Resume string
 	// Ask answers what the ssh of a Host asks as it connects, now or when omp
 	// starts again: the answer, or false to give the connection up. Its ctx
@@ -108,9 +109,12 @@ type Tab struct {
 	Cwd  string
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string
-	opts    Options
-	rec     *recorder
-	sink    Sink
+	// PlanLost says why the conversation it started on, left in plan mode, is
+	// not in it: "" when it was not, or is.
+	PlanLost string
+	opts     Options
+	rec      *recorder
+	sink     Sink
 	// ctx ends with Close; it cancels restart delays and starts.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -194,7 +198,15 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	}
 	t := &Tab{ID: opts.ID, Host: opts.Host, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
-	p, err := t.launch(ctx, opts.Resume, hostStart{left: opts.Left, anyway: opts.Anyway})
+	// Now: omp records that plan mode is off as it opens the conversation.
+	plan := opts.Host == "" && opts.Resume != "" && lastMode(opts.Resume) == "plan"
+	p, err := t.launch(ctx, opts.Resume, hostStart{left: opts.Left, anyway: opts.Anyway, reopened: opts.Resume})
+	if err == nil && (plan || p.hello.planned()) {
+		if _, t.PlanLost, err = t.takeOver(ctx, p, true); err != nil {
+			p.stop()
+			t.settleRun(p, true)
+		}
+	}
 	if err != nil {
 		t.cancel()
 		rec.close()
@@ -489,7 +501,7 @@ func isPlanCommand(params any) bool {
 	return name == "/plan"
 }
 
-// takeOver readies p, on the session of the omp before, to serve the tab: with
+// takeOver readies p, on the session of an omp before, to serve the tab: with
 // plan, plan mode is on again before anything else can reach the agent, as omp
 // leaves it whenever it opens a session. It returns p's get_state, and in
 // planLost why plan mode is not on.
@@ -914,7 +926,7 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLos
 		fresh = statErr != nil
 	}
 	resume := ""
-	if !fresh && t.Host == "" && !goalRunning(file) {
+	if !fresh && t.Host == "" && lastMode(file) != "goal" {
 		resume = file
 	}
 	p, err = t.launch(t.ctx, resume, hostStart{})
@@ -1009,23 +1021,24 @@ func (t *Tab) pump(p *process) {
 	}
 }
 
-// goalRunning reports whether a session's last mode change left a goal
-// running, as omp reads it when it opens the session.
-func goalRunning(file string) bool {
+// lastMode is the mode a session was left in, "" for none recorded: "plan",
+// "goal" while a goal runs. omp opening it may record another.
+func lastMode(file string) string {
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return false
+		return ""
 	}
 	// Inside a message the quotes are escaped.
 	at := bytes.LastIndex(b, []byte(`"type":"mode_change"`))
 	if at < 0 {
-		return false
+		return ""
 	}
 	line, _, _ := bytes.Cut(b[bytes.LastIndexByte(b[:at], '\n')+1:], []byte{'\n'})
 	var e struct {
 		Mode string `json:"mode"`
 	}
-	return json.Unmarshal(line, &e) == nil && e.Mode == "goal"
+	_ = json.Unmarshal(line, &e)
+	return e.Mode
 }
 
 // close ends omp and its connection; the error says why omp survived it.

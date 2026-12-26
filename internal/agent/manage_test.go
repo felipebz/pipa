@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,66 +152,39 @@ func fakeOptions(t *testing.T, env ...string) (Options, string) {
 	return Options{Executable: exe, Env: append([]string{"PIPA_FAKE_OMP=ok", "PIPA_FAKE_OMP_DIR=" + dir}, env...)}, dir
 }
 
-func TestRenameSessionRunsOmpInTheSessionsProfile(t *testing.T) {
+// No omp opens the conversation: it would record that plan mode is off.
+func TestRenameSessionDoesNotOpenIt(t *testing.T) {
 	home := fakeHome(t)
 	file := sessionWithArtifacts(t, home)
 	opts, dir := fakeOptions(t)
 	got, err := RenameSession(context.Background(), opts, file, "  New name ")
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || got != "New name" {
+		t.Fatalf("%q, %v", got, err)
 	}
-	if got != "New name" {
-		t.Errorf("returned %q", got)
+	if b, _ := os.ReadFile(filepath.Join(dir, "renamed")); string(b) != "work "+file+" New name "+filepath.Join(home, "proj") {
+		t.Errorf("omp was asked %q", b)
 	}
-	// omp opens the conversation at start, not by switching a running process to it.
-	if got := launchedProfile(t, dir, 1); !strings.HasSuffix(got, fmt.Sprintf("%q", []string{"--mode", "rpc-ui", "--no-title", "--resume", file})) {
-		t.Errorf("fake omp saw %s", got)
+	if n := launches(t, dir); n != 0 {
+		t.Errorf("%d omp served", n)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "switch-1")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("switch_session sent: %v", err)
-	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "name-1")); string(b) != "New name" {
-		t.Errorf("set_session_name with %q", b)
-	}
-	if got := launchedProfile(t, dir, 1); !strings.HasPrefix(got, `true "work" `) {
-		t.Errorf("fake omp saw %s", got)
-	}
-}
 
-func TestRenameSessionLeavesItsGoalPaused(t *testing.T) {
-	home := fakeHome(t)
-	file := sessionWithArtifacts(t, home)
-	f, err := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = f.WriteString(`{"type":"mode_change","id":"g1","parentId":null,"timestamp":"2026-01-01T00:00:00.000Z","mode":"goal","data":{"goal":{"id":"g","objective":"Ship it","status":"active","tokensUsed":10,"timeUsedSeconds":1,"createdAt":1,"updatedAt":1}}}` + "\n")
-	f.Close()
-	opts, dir := fakeOptions(t)
-	if _, err := RenameSession(context.Background(), opts, file, "New name"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "goal-turn-1")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the rename's omp went on with the goal: %v", err)
-	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "name-1")); string(b) != "New name" {
-		t.Errorf("set_session_name with %q", b)
-	}
-}
-
-func TestRenameSessionOwnedElsewhereDeletesTheSibling(t *testing.T) {
-	home := fakeHome(t)
-	file := sessionWithArtifacts(t, home)
-	sibling := filepath.Join(filepath.Dir(file), "sibling.jsonl")
-	opts, _ := fakeOptions(t, "PIPA_FAKE_SIBLING="+sibling)
+	opts, _ = fakeOptions(t, "PIPA_FAKE_OWNED=1")
 	if _, err := RenameSession(context.Background(), opts, file, "New name"); !errors.Is(err, ErrSessionInUse) {
-		t.Fatalf("want ErrSessionInUse, got %v", err)
+		t.Errorf("open in another omp: %v", err)
 	}
-	if _, err := os.Stat(sibling); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("sibling left behind: %v", err)
+}
+
+// omp without a model to use ends with an error after the rename is done.
+func TestRenameSessionThatOmpEndsBadlyAfter(t *testing.T) {
+	home := fakeHome(t)
+	file := sessionWithArtifacts(t, home)
+	opts, _ := fakeOptions(t, "PIPA_FAKE_OMP=nomodel")
+	if got, err := RenameSession(context.Background(), opts, file, "New name"); err != nil || got != "New name" {
+		t.Errorf("%q, %v", got, err)
 	}
-	if _, err := os.Stat(file); err != nil {
-		t.Errorf("original session: %v", err)
+	opts, _ = fakeOptions(t, "PIPA_FAKE_OMP=dead")
+	if _, err := RenameSession(context.Background(), opts, file, "New name"); err == nil || !strings.Contains(err.Error(), "cannot start") {
+		t.Errorf("omp that does not start: %v", err)
 	}
 }
 
@@ -226,7 +198,7 @@ func TestRenameSessionRefusesBadInput(t *testing.T) {
 	if _, err := RenameSession(context.Background(), opts, filepath.Join(filepath.Dir(file), "s1", "Sub.jsonl"), "x"); err == nil {
 		t.Error("renamed a subagent transcript")
 	}
-	if launches(t, dir) != 0 {
+	if _, err := os.Stat(filepath.Join(dir, "renamed")); err == nil {
 		t.Error("started omp for a refused rename")
 	}
 }

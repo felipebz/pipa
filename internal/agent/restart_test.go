@@ -41,6 +41,7 @@ func TestMain(m *testing.M) {
 //     status 1, as omp does when too much of it waits
 //   - plandies: exits with status 5 when told /plan on
 //   - noplan: refuses /plan on
+//   - nomodel: exits with status 1 once it renamed a session
 //   - noconfig: exits with status 2 before ready when given --config, as
 //     an omp without overlays would; serves otherwise
 //
@@ -49,10 +50,11 @@ func TestMain(m *testing.M) {
 // --resume or switch_session opened, else PIPA_FAKE_SESSION. As omp does,
 // switching a running process to a session whose goal is active goes on
 // with it: the fake writes goal-turn-n. set_session_name writes the name to
-// name-n and, with PIPA_FAKE_SIBLING set, moves the session there as omp
-// does when another process owns it. /plan on and /plan off work as omp's do,
-// and plan mode is off in each new process; the prompts it gets are added to
-// prompts-n, and while the file hold-plan is there /plan on waits.
+// name-n. /plan on and /plan off work as omp's do, in the session's file too if
+// there is one, and plan mode is off in each new process, which records it in
+// a session left in it; the prompts it gets are added to prompts-n, and while
+// the file hold-plan is there /plan on waits. With PIPA_RENAME it does as
+// rename.ts, into the file renamed; PIPA_FAKE_OWNED says another omp has it.
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
 // config-<profile>.yml and logs each run to config-calls; see fakeConfig.
@@ -73,6 +75,25 @@ func fakeOmp(plan, dir string) int {
 		case "--export":
 			return fakeExport(dir, os.Args[2:])
 		}
+	}
+	if ask := os.Getenv("PIPA_RENAME"); ask != "" {
+		if plan == "dead" {
+			fmt.Fprintln(os.Stderr, "fake omp: cannot start")
+			return 2
+		}
+		var r struct{ Mark, File, Title, Cwd string }
+		_ = json.Unmarshal([]byte(ask), &r)
+		_ = os.WriteFile(filepath.Join(dir, "renamed"), []byte(fmt.Sprintf("%s %s %s %s", os.Getenv("OMP_PROFILE"), r.File, r.Title, r.Cwd)), 0o644)
+		name := strconv.Quote(r.Title)
+		if os.Getenv("PIPA_FAKE_OWNED") != "" {
+			name = "null"
+		}
+		fmt.Printf("{\"type\":\"ready\"}\n\n%s {\"name\":%s}\n{}\n", r.Mark, name)
+		if plan == "nomodel" {
+			fmt.Fprintln(os.Stderr, "fake omp: no model")
+			return 1
+		}
+		return 0
 	}
 	modes := strings.Split(plan, ",")
 	previous, _ := filepath.Glob(filepath.Join(dir, "launch-*"))
@@ -102,6 +123,15 @@ func fakeOmp(plan, dir string) int {
 	session, name := os.Getenv("PIPA_FAKE_SESSION"), ""
 	if i := slices.Index(os.Args, "--resume"); i > 0 && i+1 < len(os.Args) {
 		session = os.Args[i+1]
+	}
+	record := func(mode string) {
+		if f, err := os.OpenFile(session, os.O_APPEND|os.O_WRONLY, 0); err == nil {
+			fmt.Fprintf(f, `{"type":"mode_change","id":"m","parentId":null,"mode":%q}`+"\n", mode)
+			f.Close()
+		}
+	}
+	if lastMode(session) == "plan" {
+		record("none")
 	}
 	logins := fakeLogins{dir: dir, profile: profile}
 	planning := false
@@ -163,10 +193,13 @@ func fakeOmp(plan, dir string) int {
 					time.Sleep(5 * time.Millisecond)
 				}
 				planning, said = true, "Plan mode on."
+				record("plan")
 			case cmd.Message == "/plan off":
 				planning, said = false, "Plan mode off."
+				record("none")
 			case strings.HasPrefix(cmd.Message, "/plan "):
 				planning = true
+				record("plan")
 			}
 			if said != "" {
 				send(`{"type":"notice","level":"info","message":"before it"}`)
@@ -188,10 +221,6 @@ func fakeOmp(plan, dir string) int {
 		case "set_session_name":
 			name = strings.TrimSpace(cmd.Name)
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("name-%d", n)), []byte(name), 0o644)
-			if sibling := os.Getenv("PIPA_FAKE_SIBLING"); sibling != "" {
-				_ = os.WriteFile(sibling, []byte(`{"type":"session","id":"sib","cwd":"/"}`+"\n"), 0o644)
-				session = sibling
-			}
 		}
 		if count := os.Getenv("PIPA_FAKE_MESSAGES"); count != "" && cmd.Type == "get_state" {
 			data = fmt.Sprintf(`{"sessionFile":%q,"messageCount":%s,"planModeEnabled":%t}`, session, count, planning)

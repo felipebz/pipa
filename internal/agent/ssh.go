@@ -150,6 +150,9 @@ func loginQuote(s string) string {
 // which machine it is with the "ok" (remoteMachine). An unsaved session is
 // resumed if it has a file after all.
 //
+// Of a conversation reopened it says "plan" if it was left in plan mode, as
+// lastMode reads it here: before omp opens it, and after the omp before ended.
+//
 // With lend, omp gets its models from pipa's machine (remoteLend), and the
 // script stays to take away what it was given.
 func remoteCommand(mark, dir string, env, args []string, h hostStart, lend bool) string {
@@ -175,6 +178,9 @@ func remoteCommand(mark, dir string, env, args []string, h hostStart, lend bool)
 	lines = append(lines, remoteMachine)
 	if len(h.left) > 0 {
 		lines = append(lines, remoteEnd(h.left, h.anyway)...)
+	}
+	if h.reopened != "" {
+		lines = append(lines, `case $(LC_ALL=C grep '"type":"mode_change"' `+shQuote(h.reopened)+` 2>/dev/null | tail -n 1) in *'"mode":"plan"'*) say plan ;; esac`)
 	}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
@@ -206,6 +212,8 @@ type hostStart struct {
 	anyway bool
 	// unsaved is a session nothing was seen saved in: omp refuses a file that is not there.
 	unsaved string
+	// reopened is the conversation a tab opens on, "" for a new one.
+	reopened string
 }
 
 // newMark is a word nothing else prints.
@@ -239,6 +247,8 @@ type greeting struct {
 	machine string
 	// cleared: the script ended the runs before.
 	cleared bool
+	// plan: the conversation was left in plan mode.
+	plan bool
 	// nothing: the start failed, and nothing of it can be on the host.
 	nothing bool
 	// heard is the end of what came instead of the script's line, once the
@@ -288,9 +298,10 @@ func (g *greeting) look() {
 	}
 	said, more, _ := strings.Cut(string(line), " ")
 	g.rest = after
-	if said == "clear" {
+	if said == "clear" || said == "plan" {
 		g.mu.Lock()
-		g.cleared = true
+		g.cleared = g.cleared || said == "clear"
+		g.plan = g.plan || said == "plan"
 		g.mu.Unlock()
 		g.look()
 		return
@@ -329,6 +340,17 @@ func (g *greeting) failure() *HostError {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.failed
+}
+
+// planned reports whether the conversation reopened on a host was left in plan
+// mode; g is nil for an omp here.
+func (g *greeting) planned() bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.plan
 }
 
 func (g *greeting) status() (said, dir string) {

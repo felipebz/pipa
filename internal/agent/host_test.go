@@ -149,3 +149,58 @@ func TestHostTabAsksForLess(t *testing.T) {
 		t.Errorf("a tab here: %s, %v", level, events)
 	}
 }
+
+// A conversation comes back as it was left: in plan mode before the tab takes
+// anything, however often it is opened, and never when it was left without it.
+func TestReopeningKeepsPlanMode(t *testing.T) {
+	session := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(session, []byte(`{"type":"mode_change","mode":"plan"}`+"\n"+`{"type":"message","message":{"role":"user","content":"\"type\":\"mode_change\",\"mode\":\"none\""}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []bool{false, true} {
+		open := func(kind string) (*Tab, *testSink, string) {
+			t.Helper()
+			if host {
+				return startOnHost(t, Options{Cwd: "/", Resume: session}, "PIPA_FAKE_OMP="+kind)
+			}
+			opts, dir := fakeOptions(t, "PIPA_FAKE_OMP="+kind)
+			opts.ID, opts.Cwd, opts.Resume = "tab-1", t.TempDir(), session
+			sink := newTestSink()
+			tab, err := Start(context.Background(), opts, sink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(tab.Close)
+			return tab, sink, dir
+		}
+		for range 2 {
+			tab, sink, dir := open("ok")
+			if got := prompts(dir, 1); !slices.Equal(got, []string{"/plan on"}) || tab.PlanLost != "" {
+				t.Errorf("host %v: sent %q, lost %q", host, got, tab.PlanLost)
+			}
+			if state, _ := tab.Call(context.Background(), "get_state", nil); !strings.Contains(string(state), `"planModeEnabled":true`) {
+				t.Errorf("host %v: %s", host, state)
+			}
+			sink.frame(t, "before it")
+			for len(sink.frames) > 0 {
+				if f := <-sink.frames; strings.Contains(f, "command_output") {
+					t.Errorf("host %v: in the conversation: %s", host, f)
+				}
+			}
+			tab.Close()
+		}
+		// omp has it off now: the next open has nothing to turn on.
+		if tab, _, _ := open("noplan"); tab.PlanLost != "Plan mode is disabled." {
+			t.Errorf("host %v: refused: %q", host, tab.PlanLost)
+		} else {
+			tab.Close()
+		}
+		tab, _, dir := open("ok")
+		if got := prompts(dir, 1); got[0] != "" || tab.PlanLost != "" {
+			t.Errorf("host %v: left without plan mode: sent %q, lost %q", host, got, tab.PlanLost)
+		}
+		// As it is left for the next.
+		prompt(t, tab, "/plan on")
+		tab.Close()
+	}
+}

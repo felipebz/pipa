@@ -196,6 +196,7 @@ export class Workspace {
       if (s.session) {
         await woken.loadHistory()
         woken.noteReopened()
+        woken.notePlanLost(r.planLost)
       } else void woken.refresh()
     } catch (e) {
       this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: unsure(errorText(e)) }
@@ -282,6 +283,7 @@ export class Workspace {
       if (sessionFile) {
         await tab.loadHistory()
         tab.noteReopened()
+        tab.notePlanLost(r.planLost)
       } else void tab.refresh()
       if (replace && prev!.host === tab.host && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
       this.failedOpen = null

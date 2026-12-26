@@ -178,6 +178,23 @@ test('the saved tabs come back in order; only the one on show starts its omp', a
   expect(started).toHaveLength(2)
 })
 
+test('a conversation whose plan mode did not come back says so, woken or opened', async () => {
+  const open = go.overrides.OpenTab
+  go.overrides.OpenTab = async (...args: unknown[]) => ({ ...((await open(...args)) as object), planLost: 'Plan mode is disabled.' })
+  go.overrides.RestoreTabs = async () => SAVED
+  go.overrides.Sessions = async () => [{ file: '/s/past.jsonl', cwd: '/c', title: 'Past one', modified: '2026-01-01T00:00:00Z', profile: '' }]
+  app = mount(App, { target: document.body })
+  await settle()
+  const said = () => [...document.querySelectorAll('.note.error')].map((e) => e.textContent).join()
+  expect(said()).toContain('plan.lost')
+  expect(said()).toContain('Plan mode is disabled.')
+  const past = [...document.querySelectorAll('.side .item')].find((e) => e.textContent?.includes('Past one')) as HTMLElement
+  past.click()
+  await settle()
+  expect(started.at(-1)?.[1]).toBe('/s/past.jsonl')
+  expect(said()).toContain('plan.lost')
+})
+
 test('pipa launched again opens its folders after the tabs of the last run, and none with no folder', async () => {
   let folders: string[] = []
   let back = (_: unknown) => {}

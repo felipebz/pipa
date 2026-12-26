@@ -66,8 +66,8 @@ func (t *Tab) cli(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 // runCLI runs an omp command that answers and exits, in dir with env added,
-// and returns what it printed. A failure carries what it printed to stderr,
-// the line that says why first, or how it ended.
+// and returns what it printed, also when it failed. A failure carries what it
+// printed to stderr, the line that says why first, or how it ended.
 func runCLI(ctx context.Context, exe, dir string, env []string, timeout time.Duration, args ...string) ([]byte, error) {
 	if exe == "" {
 		exe = "omp"
@@ -87,7 +87,7 @@ func runCLI(ctx context.Context, exe, dir string, env []string, timeout time.Dur
 		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
 			msg = errorFirst(string(ee.Stderr))
 		}
-		return nil, fmt.Errorf("omp %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
+		return out, fmt.Errorf("omp %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
 	}
 	return out, nil
 }
