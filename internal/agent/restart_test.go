@@ -658,8 +658,8 @@ func TestRestartAfterCrash(t *testing.T) {
 		t.Fatalf("restarted: %+v", e)
 	}
 	// omp resumes it as it starts: what it closes of a turn cut short is there for /retry.
-	if got := launchedProfile(t, dir, 2); !strings.Contains(got, "--resume") || !strings.Contains(got, session) {
-		t.Fatalf("the new process: %q", got)
+	if got, want := launchedProfile(t, dir, 2), rpcArgs("--resume", session); !strings.HasSuffix(got, want) {
+		t.Fatalf("the new process: %s, want %s", got, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "switch-2")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("switch_session on a resumed session: %v", err)

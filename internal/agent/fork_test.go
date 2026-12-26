@@ -164,8 +164,8 @@ func TestAForkCutShort(t *testing.T) {
 		if e := sink.next(t, "restarted"); e.planLost != "" || e.newSession || !strings.Contains(e.state, `"planModeEnabled":true`) {
 			t.Errorf("%s: %+v", mode, e)
 		}
-		if got := launchedProfile(t, dir, 2); !strings.Contains(got, own) || tab.SessionFile() != own {
-			t.Errorf("%s: started again with %q", mode, got)
+		if got, want := launchedProfile(t, dir, 2), rpcArgs("--resume", own); !strings.HasSuffix(got, want) || tab.SessionFile() != own {
+			t.Errorf("%s: started again with %s, want %s", mode, got, want)
 		}
 		tab.Close()
 	}
