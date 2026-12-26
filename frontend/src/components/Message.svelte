@@ -50,7 +50,7 @@
     /** the tab whose conversation this is: edits, retries and branches; none in a subagent's transcript */
     tab?: TabState
     /** a fork's session file, to open in a new tab */
-    onFork?: (file: string) => void
+    onFork?: (file: string, planLost: string) => void
   } = $props()
 
   const blocks = $derived(Array.isArray(msg.content) ? msg.content : [{ type: 'text', text: String(msg.content ?? '') }])
@@ -136,8 +136,8 @@
   })
 
   async function fork() {
-    const file = entry ? await tab!.forkAt(entry) : null
-    if (file) onFork?.(file)
+    const copy = entry ? await tab!.forkAt(entry) : null
+    if (copy) onFork?.(copy.file, copy.planLost)
   }
 
   async function copyAll() {

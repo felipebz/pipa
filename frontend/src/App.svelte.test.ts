@@ -1718,36 +1718,44 @@ describe("a conversation's own approval mode", () => {
     go.overrides.StartupFolders = async () => []
     go.overrides.Entries = async () => ({ entries: [{ id: 'u1', type: 'message', role: 'user', msgTime: 1, time: '' }], leafId: 'u1' })
     own('write')
-    // omp forks into a new file, which get_state reports next.
-    Object.defineProperty(go.replies, 'fork', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        go.states['tab-1'] = { sessionFile: '/s/fork.jsonl' }
-        return {}
-      },
-    })
-    // ...and the tab goes back to its own session.
-    Object.defineProperty(go.replies, 'switch_session', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        go.states['tab-1'] = { sessionFile: '/s/a.jsonl' }
-        return {}
-      },
-    })
+    const forked: unknown[][] = []
+    go.overrides.ForkTab = async (...args: unknown[]) => {
+      forked.push(args)
+      return { file: '/s/fork.jsonl', planLost: '', copyPlanLost: '', problem: '' }
+    }
     app = mount(App, { target: document.body })
     await settle()
     expect(started.at(-1)).toEqual(['/a', '/s/a.jsonl', '', ''])
     const fork = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'branch.fork')!
     fork.click()
     await settle()
+    expect(forked).toEqual([['tab-1', 'u1', 'u1']])
     expect(started.at(-1)).toEqual(['/a', '/s/fork.jsonl', '', 'write'])
+    expect(document.querySelector('.note.error')).toBeNull()
 
     // A new conversation follows the profile: no mode of its own.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
     await settle()
     expect(started.at(-1)).toEqual(['/a', '', '', ''])
+  })
+
+  test('a fork that lost plan mode says so in the conversation it is off in', async () => {
+    go.overrides.RestoreTabs = async () => ONE
+    go.overrides.StartupFolders = async () => []
+    go.overrides.Entries = async () => ({ entries: [{ id: 'u1', type: 'message', role: 'user', msgTime: 1, time: '' }], leafId: 'u1' })
+    go.overrides.ForkTab = async () => ({ file: '/s/fork.jsonl', planLost: 'off here', copyPlanLost: 'off there', problem: '' })
+    app = mount(App, { target: document.body })
+    await settle()
+    const said = () => [...document.querySelectorAll('.note.error')].map((e) => e.textContent).join()
+    ;[...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'branch.fork')!.click()
+    await settle()
+    expect(said()).toContain('plan.lost')
+    expect(said()).toContain('off there')
+    expect(said()).not.toContain('off here')
+    ;(document.querySelectorAll('.side .item')[0] as HTMLElement).click()
+    await settle()
+    expect(said()).toContain('plan.lost')
+    expect(said()).toContain('off here')
   })
 
   test("the chip says the mode is the tab's own, not the profile's", async () => {

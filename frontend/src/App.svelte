@@ -614,7 +614,7 @@
         <div class="center">
           {#key active.id}
             <!-- A fork keeps the mode chosen in the tab it came from. -->
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '', active.host, active.accounts)} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file, planLost) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '', active.host, active.accounts, planLost)} />
           {/key}
           <Dialogs tab={active} />
           {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}

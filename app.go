@@ -532,6 +532,16 @@ func (s *OmpService) Call(id, command string, params map[string]any) (json.RawMe
 	return data, nil
 }
 
+// ForkTab copies a tab's conversation, up to the entry with the id entry, into
+// a new session file for another tab; the tab goes on where it was, at leaf.
+func (s *OmpService) ForkTab(id, entry, leaf string) (agent.Fork, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return agent.Fork{}, err
+	}
+	return tab.Fork(context.Background(), entry, leaf)
+}
+
 // Messages returns the active session's transcript.
 func (s *OmpService) Messages(id string) (json.RawMessage, error) {
 	tab, err := s.tab(id)

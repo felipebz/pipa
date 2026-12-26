@@ -23,6 +23,11 @@ vi.mock('./bridge', () => ({
     Messages: vi.fn(async () => replayer.next('get_messages')),
     SessionTitle: vi.fn(async () => ''),
     Entries: vi.fn(async () => trimEntries(replayer.next('get_entries'))),
+    ForkTab: vi.fn(async () => {
+      replayer.next('fork')
+      const file = (replayer.next('get_state') as { sessionFile: string }).sessionFile
+      return { file, planLost: '', copyPlanLost: '', problem: '' }
+    }),
     Respond: vi.fn(async () => {}),
     SubagentTranscript: vi.fn(async () => []),
     RestartTab: vi.fn(async () => {}),
@@ -156,7 +161,7 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           await tab.loadHistory()
           break
         case 'navigate_tree':
-          // After a fork, the tab moves back to the branch it was on (forkAt sends it).
+          // After a fork, Go moves the tab back to the branch it was on.
           if (previous !== 'get_tree') await tab.navigate(String(p.entryId), !!p.summarize)
           break
         case 'fork':

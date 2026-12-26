@@ -259,8 +259,9 @@ export class Workspace {
   /**
    * approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's).
    * host: the machine it is on, '' for this one; accounts: those it uses there (lib/lent).
+   * planLost: why plan mode, on where the conversation was copied from, is not on in it.
    */
-  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '') {
+  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '', planLost = '') {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
     while (this.opening) await this.openEnded
     this.d.leaveChooser()
@@ -283,7 +284,7 @@ export class Workspace {
       if (sessionFile) {
         await tab.loadHistory()
         tab.noteReopened()
-        tab.notePlanLost(r.planLost)
+        tab.notePlanLost(r.planLost || (tab.state?.planModeEnabled ? '' : planLost))
       } else void tab.refresh()
       if (replace && prev!.host === tab.host && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
       this.failedOpen = null

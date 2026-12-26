@@ -28,7 +28,7 @@
     subagents?: Subagent[]
     onOpenSubagent?: (id: string) => void
     tab?: TabState
-    onFork?: (file: string) => void
+    onFork?: (file: string, planLost: string) => void
   } = $props()
 
   /** messages at the end that render at once, before the observers report */

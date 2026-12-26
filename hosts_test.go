@@ -260,7 +260,7 @@ var (
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
-		"OpenTab", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "Call", "Messages", "Entries", "Respond",
+		"OpenTab", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "ForkTab", "Call", "Messages", "Entries", "Respond",
 		"ApprovalMode", "SetTabApprovalMode", "Notify", "Withdraw",
 	}
 	// These belong to the window: no tab, and no path a conversation names.

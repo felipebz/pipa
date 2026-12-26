@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	omprpc "github.com/can1357/oh-my-pi/sdk/go/omp-rpc"
@@ -36,6 +37,9 @@ var (
 var (
 	// ErrRestarting is returned by calls made while omp is being restarted.
 	ErrRestarting = errors.New("omp is restarting")
+	// ErrMoving is returned by calls made while omp is off the tab's
+	// conversation, to copy it.
+	ErrMoving = errors.New("the conversation is being copied")
 	// ErrStopped is returned once omp could not be restarted; Restart tries again.
 	ErrStopped = errors.New("omp is not running")
 	// ErrTabClosed is returned after Close.
@@ -138,6 +142,9 @@ type Tab struct {
 	saved       bool
 	// planning: omp was last known in plan mode, which the next process does not come back to by itself.
 	planning bool
+	// moving is the process Fork moves between sessions: what it says of the one
+	// it is on is not the tab's, which takes no calls meanwhile.
+	moving *process
 	// done closes when the current supervisor ends.
 	done chan struct{}
 }
@@ -153,6 +160,8 @@ type process struct {
 	started time.Time
 	// early are the frames read before pump, which has them to relay first.
 	early []omprpc.RpcServerFrame
+	// output, when not nil, takes the output of a command of pipa's own.
+	output atomic.Pointer[chan string]
 
 	stopOnce sync.Once
 	ended    string
@@ -447,7 +456,7 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 }
 
 // Call sends one command and returns its response data. It fails at once
-// with ErrRestarting while omp is being restarted.
+// with ErrRestarting while omp is being restarted, ErrMoving during a Fork.
 func (t *Tab) Call(ctx context.Context, command string, params any) (json.RawMessage, error) {
 	p, err := t.current()
 	if err != nil {
@@ -472,19 +481,11 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 		t.rec.response(command, v, err)
 	}
 	if err == nil && command == "get_state" {
-		var s struct {
-			SessionFile  string `json:"sessionFile"`
-			MessageCount int    `json:"messageCount"`
-			Planning     bool   `json:"planModeEnabled"`
-		}
-		if json.Unmarshal(data, &s) == nil {
-			t.mu.Lock()
-			moved := t.sessionFile != s.SessionFile
-			t.sessionFile, t.saved, t.planning = s.SessionFile, s.MessageCount > 0, s.Planning
-			t.mu.Unlock()
-			if moved && t.Host != "" {
-				t.opts.Runs.Keep(p.run, s.SessionFile)
-			}
+		t.mu.Lock()
+		moving := t.moving == p
+		t.mu.Unlock()
+		if s, err := readSession(data); err == nil && !moving {
+			t.keep(p, s)
 		}
 	}
 	if err == nil && command == "prompt" && isPlanCommand(params) {
@@ -492,6 +493,38 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 		_, _ = t.callOn(ctx, p, "get_state", nil)
 	}
 	return data, err
+}
+
+// session is what a get_state says of the session omp is on.
+type session struct {
+	File         string `json:"sessionFile"`
+	MessageCount int    `json:"messageCount"`
+	Planning     bool   `json:"planModeEnabled"`
+}
+
+func readSession(state json.RawMessage) (s session, err error) {
+	err = json.Unmarshal(state, &s)
+	return s, err
+}
+
+// session asks p what session it is on.
+func (t *Tab) session(ctx context.Context, p *process) (session, error) {
+	data, err := t.callOn(ctx, p, "get_state", nil)
+	if err != nil {
+		return session{}, err
+	}
+	return readSession(data)
+}
+
+// keep makes s, which p is on, the tab's session, for restarts.
+func (t *Tab) keep(p *process, s session) {
+	t.mu.Lock()
+	moved := t.sessionFile != s.File
+	t.sessionFile, t.saved, t.planning = s.File, s.MessageCount > 0, s.Planning
+	t.mu.Unlock()
+	if moved && t.Host != "" {
+		t.opts.Runs.Keep(p.run, s.File)
+	}
 }
 
 func isPlanCommand(params any) bool {
@@ -517,8 +550,10 @@ func (t *Tab) takeOver(ctx context.Context, p *process, plan bool) (state json.R
 	if !plan || t.planning {
 		return state, "", nil
 	}
-	return state, cmp.Or(planLost, "omp gave no reason"), nil
+	return state, cmp.Or(planLost, noReason), nil
 }
+
+const noReason = "omp gave no reason"
 
 // planAgain turns plan mode on with omp's own /plan and returns what omp said
 // of it, which is kept out of the conversation.
@@ -554,8 +589,22 @@ func (t *Tab) SessionFile() string {
 	return t.sessionFile
 }
 
-// current returns the live process, or why there is none.
+// current returns the live process, or why it takes no calls.
 func (t *Tab) current() (*process, error) {
+	p, err := t.live()
+	if err != nil {
+		return nil, err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.moving == p {
+		return nil, ErrMoving
+	}
+	return p, nil
+}
+
+// live returns the live process, or why there is none.
+func (t *Tab) live() (*process, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
@@ -589,7 +638,8 @@ func (t *Tab) Respond(raw map[string]any) error {
 	if err != nil {
 		return err
 	}
-	p, err := t.current()
+	// Also during a Fork, which an extension may ask about.
+	p, err := t.live()
 	if err != nil {
 		return err
 	}
@@ -1006,6 +1056,9 @@ func (t *Tab) pump(p *process) {
 			if !ok {
 				send(out.takeAll())
 				return
+			}
+			if p.divert(frame) {
+				continue
 			}
 			out.add(frame, time.Now())
 			if !armed {

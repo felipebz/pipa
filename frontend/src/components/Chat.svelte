@@ -16,7 +16,7 @@
   import RetryNote from './RetryNote.svelte'
   import { thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
 
-  let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
+  let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string, planLost: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
   setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))

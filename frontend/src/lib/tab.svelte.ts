@@ -751,30 +751,23 @@ export class TabState {
 
   /**
    * Copies the conversation up to entryId into a new session file and returns
-   * it, for a new tab. omp moves the process onto the copy; the tab goes back
-   * to its own session, on the branch it was on.
+   * it, for a new tab, with why plan mode, on here, is off there ('' when it is
+   * not). This tab stays where it is, in the mode it is in.
    */
-  async forkAt(entryId: string): Promise<string | null> {
+  async forkAt(entryId: string): Promise<{ file: string; planLost: string } | null> {
     const block = this.branchBlock
     if (block) {
       this.toast('warning', block)
       return null
     }
-    const own = this.state?.sessionFile
-    const leaf = this.leafId
     this.moving = 'moving'
     try {
-      const r = (await call(this.id, 'fork', { entryId })) as any
-      if (r?.cancelled) return null
-      const copy = ((await call(this.id, 'get_state')) as any)?.sessionFile ?? null
-      if (own && copy !== own) {
-        await call(this.id, 'switch_session', { sessionPath: own })
-        // Reloaded, the session sits on its newest entry: back to the branch the tab was on.
-        const now = ((await call(this.id, 'get_tree')) as any)?.leafId
-        if (leaf && now !== leaf) await call(this.id, 'navigate_tree', { entryId: leaf })
-      }
-      await this.reload()
-      return copy
+      const r = await svc.ForkTab(this.id, entryId, this.leafId ?? '')
+      if (!r.file) return null
+      if (r.problem) this.toast('error', t('branch.failed', { error: r.problem }))
+      if (!this.blocked) await this.reload()
+      this.notePlanLost(r.planLost)
+      return { file: r.file, planLost: r.copyPlanLost }
     } catch (e) {
       this.toast('error', branchError(e))
       void this.reload()
@@ -1303,6 +1296,10 @@ export class TabState {
 
   /** Sends a message; false when omp refused it (the error is noted in the conversation). */
   async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []): Promise<boolean> {
+    if (this.moving) {
+      this.toast('warning', t('branch.moving'))
+      return false
+    }
     const slash = text.trimStart().startsWith('/') ? { text: text.trim(), key: null as string | null } : null
     if (slash) this.slashSent.push(slash)
     // The mode the agent's tools are approved in may have changed outside pipa: read beside the send, never ahead of it.
@@ -1354,6 +1351,10 @@ export class TabState {
   async runShell(command: string, excluded: boolean): Promise<boolean> {
     if (this.shellKey) {
       this.toast('warning', t('shell.running'))
+      return false
+    }
+    if (this.moving) {
+      this.toast('warning', t('branch.moving'))
       return false
     }
     const key = addShell(this.transcript, command, excluded)
@@ -1554,7 +1555,7 @@ export class TabState {
     this.notePlanLost(planLost)
   }
 
-  /** Says that the agent may now edit files: the last word on a restart or a reopen, before the user sends anything. */
+  /** Says that the agent may now edit files: the last word on a restart, a reopen or a fork, before the user sends anything. */
   notePlanLost(why: string) {
     if (why) addNote(this.transcript, 'error', `${t('plan.lost')}\n\n${why}`)
   }

@@ -41,6 +41,11 @@ func TestMain(m *testing.M) {
 //     status 1, as omp does when too much of it waits
 //   - plandies: exits with status 5 when told /plan on
 //   - noplan: refuses /plan on
+//   - noplanagain: refuses /plan on once it was on
+//   - forkbusy: refuses to fork
+//   - forkdies: exits with status 6 once it wrote the copy of a fork
+//   - backdies: exits with status 7 when told /plan on in a session it switched to
+//   - noswitch: fails to switch sessions
 //   - nomodel: exits with status 1 once it renamed a session
 //   - noconfig: exits with status 2 before ready when given --config, as
 //     an omp without overlays would; serves otherwise
@@ -51,8 +56,9 @@ func TestMain(m *testing.M) {
 // switching a running process to a session whose goal is active goes on
 // with it: the fake writes goal-turn-n. set_session_name writes the name to
 // name-n. /plan on and /plan off work as omp's do, in the session's file too if
-// there is one, and plan mode is off in each new process, which records it in
-// a session left in it; the prompts it gets are added to prompts-n, and while
+// there is one, and plan mode is off in each new process and session opened,
+// recorded in a session left in it; fork copies the session's file, to
+// "-copy"; navigate_tree writes the entry to navigate-n; the prompts it gets are added to prompts-n, and while
 // the file hold-plan is there /plan on waits. With PIPA_RENAME it does as
 // rename.ts, into the file renamed; PIPA_FAKE_OWNED says another omp has it.
 //
@@ -124,22 +130,36 @@ func fakeOmp(plan, dir string) int {
 	if i := slices.Index(os.Args, "--resume"); i > 0 && i+1 < len(os.Args) {
 		session = os.Args[i+1]
 	}
-	record := func(mode string) {
+	leaf, written := lastEntry(session), 0
+	write := func(rest string) {
 		if f, err := os.OpenFile(session, os.O_APPEND|os.O_WRONLY, 0); err == nil {
-			fmt.Fprintf(f, `{"type":"mode_change","id":"m","parentId":null,"mode":%q}`+"\n", mode)
+			written++
+			id := fmt.Sprintf("m%d-%d", n, written)
+			fmt.Fprintf(f, `{"type":%s,"id":%q,"parentId":%q}`+"\n", rest, id, leaf)
+			leaf = id
 			f.Close()
 		}
 	}
+	record := func(mode string) { write(fmt.Sprintf(`"mode_change","mode":%q`, mode)) }
 	if lastMode(session) == "plan" {
 		record("none")
 	}
 	logins := fakeLogins{dir: dir, profile: profile}
-	planning := false
+	planning, planned, switched := false, false, false
+	move := func(file string) {
+		session, planning, leaf = file, false, lastEntry(file)
+		if lastMode(session) == "plan" {
+			record("none")
+		}
+		write(`"custom","customType":"session_activation"`)
+	}
 	for in.Scan() {
 		var cmd struct {
 			ID           string `json:"id"`
 			Type         string `json:"type"`
 			SessionPath  string `json:"sessionPath"`
+			EntryID      string `json:"entryId"`
+			Since        string `json:"since"`
 			Name         string `json:"name"`
 			Message      string `json:"message"`
 			ProviderID   string `json:"providerId"`
@@ -159,7 +179,27 @@ func fakeOmp(plan, dir string) int {
 			continue
 		}
 		data := "{}"
+		if cmd.Type == "fork" && mode == "forkbusy" || cmd.Type == "switch_session" && mode == "noswitch" {
+			send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":false,"error":"refused"}`, cmd.ID, cmd.Type))
+			continue
+		}
 		switch cmd.Type {
+		case "fork":
+			b, _ := os.ReadFile(session)
+			file := strings.TrimSuffix(session, ".jsonl") + "-copy.jsonl"
+			_ = os.WriteFile(file, b, 0o644)
+			move(file)
+			if mode == "forkdies" {
+				return 6
+			}
+		case "navigate_tree":
+			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("navigate-%d", n)), []byte(cmd.EntryID), 0o644)
+			leaf = cmd.EntryID
+		case "get_entries":
+			b, _ := os.ReadFile(session)
+			_, after, _ := strings.Cut(string(b), fmt.Sprintf(`"id":%q`, cmd.Since))
+			_, after, _ = strings.Cut(after, "\n")
+			data = fmt.Sprintf(`{"entries":[%s],"leafId":%q}`, strings.ReplaceAll(strings.TrimSpace(after), "\n", ","), leaf)
 		case "get_login_providers", "get_logout_accounts", "logout":
 			var err string
 			data, err = logins.command(cmd.Type, cmd.ProviderID, cmd.CredentialID)
@@ -186,13 +226,15 @@ func fakeOmp(plan, dir string) int {
 			switch {
 			case cmd.Message == "/plan on" && mode == "plandies":
 				return 5
-			case cmd.Message == "/plan on" && mode == "noplan":
+			case cmd.Message == "/plan on" && mode == "backdies" && switched:
+				return 7
+			case cmd.Message == "/plan on" && (mode == "noplan" || mode == "noplanagain" && planned):
 				said = "Plan mode is disabled."
 			case cmd.Message == "/plan on":
 				for _, err := os.Stat(filepath.Join(dir, "hold-plan")); err == nil; _, err = os.Stat(filepath.Join(dir, "hold-plan")) {
 					time.Sleep(5 * time.Millisecond)
 				}
-				planning, said = true, "Plan mode on."
+				planning, planned, said = true, true, "Plan mode on."
 				record("plan")
 			case cmd.Message == "/plan off":
 				planning, said = false, "Plan mode off."
@@ -212,7 +254,8 @@ func fakeOmp(plan, dir string) int {
 			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q,"model":%s,"planModeEnabled":%t}`, session, name, cmp.Or(os.Getenv("PIPA_FAKE_MODEL"), "null"), planning)
 		case "switch_session":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switch-%d", n)), []byte(cmd.SessionPath), 0o644)
-			session = cmd.SessionPath
+			move(cmd.SessionPath)
+			switched = true
 			if goalActive(session) {
 				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("goal-turn-%d", n)), nil, 0o644)
 			}
@@ -232,6 +275,15 @@ func fakeOmp(plan, dir string) int {
 		}
 	}
 	return 0
+}
+
+// lastEntry is the id of the last entry in a session file, "" without one.
+func lastEntry(file string) string {
+	b, _ := os.ReadFile(file)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	var e struct{ ID string }
+	_ = json.Unmarshal([]byte(lines[len(lines)-1]), &e)
+	return e.ID
 }
 
 // fakeLogins is the fake omp's login commands. Each profile's credentials
