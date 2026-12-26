@@ -17,9 +17,11 @@ const savedTabsVersion = 1
 // SavedTab is a tab as pipa reopens it at the next start.
 type SavedTab struct {
 	// Host is the machine the tab runs on, "" for this one.
-	Host    string `json:"host,omitempty"`
-	Cwd     string `json:"cwd"`
-	Profile string `json:"profile"`
+	Host string `json:"host,omitempty"`
+	// Accounts are those the tab uses on another machine (lend.go), "" for that machine's.
+	Accounts string `json:"accounts,omitempty"`
+	Cwd      string `json:"cwd"`
+	Profile  string `json:"profile"`
 	// Session is the conversation's file, "" for a tab nothing was sent in:
 	// it comes back as a new conversation in Cwd.
 	Session string `json:"session,omitempty"`

@@ -39,6 +39,12 @@ const (
 	HostFailed      = "failed"      // anything else: Detail is all there is
 	HostLost        = "lost"        // the connection went; omp may still run there
 	HostEnded       = "ended"       // omp itself ended there
+
+	// With the accounts of this machine.
+	HostAccounts   = "accounts"   // they cannot be lent: the trouble is here
+	HostNoAccounts = "noaccounts" // there is none, or none with a model
+	HostNoTunnel   = "tunnel"     // the host does not let ssh open a port on it
+	HostExposed    = "exposed"    // it opens it to other machines
 )
 
 // HostError is one of those, with what ssh or omp said of it.
@@ -85,11 +91,15 @@ func ValidHostDir(dir string) bool {
 
 // sshArgs is ssh's command line to run command on host. What it sets is what
 // a program at the other end of two pipes needs, over the user's config.
-// asks: somebody is there to answer ssh.
-func sshArgs(host, command string, asks bool) []string {
+// asks: somebody is there to answer ssh. lend is the gateway the host gets
+// its models from, or nil.
+func sshArgs(host, command string, asks bool, lend *Gateway) []string {
 	args := []string{"-T"}
 	if !asks {
 		args = append(args, "-o", "BatchMode=yes")
+	}
+	if lend != nil {
+		args = append(args, lend.sshArgs()...)
 	}
 	return append(args,
 		// A connection gone silent ends within a minute.
@@ -128,7 +138,10 @@ func loginQuote(s string) string {
 // The script says how it went in a line of its own, after mark, on stdout:
 // "ok" and the folder's path, or what is missing. No echo is given a
 // backslash: some shells' expand them.
-func remoteCommand(mark, dir string, env, args []string) string {
+//
+// With lend, omp gets its models from pipa's machine (remoteLend), and the
+// script stays to take away what it was given.
+func remoteCommand(mark, dir string, env, args []string, lend bool) string {
 	word := shQuote(dir)
 	if rest, ok := strings.CutPrefix(dir, "~"); ok {
 		word = `"$HOME"` + shQuote(rest)
@@ -152,11 +165,17 @@ func remoteCommand(mark, dir string, env, args []string) string {
 		k, v, _ := strings.Cut(kv, "=")
 		lines = append(lines, "export "+k+"="+shQuote(v))
 	}
-	words := []string{"exec", "omp"}
+	words := []string{"omp"}
 	for _, a := range args {
 		words = append(words, shQuote(a))
 	}
-	lines = append(lines, `say "ok $PWD"`, strings.Join(words, " "))
+	run := strings.Join(words, " ")
+	if lend {
+		lines = append(lines, remoteLend()...)
+		lines = append(lines, `say "ok $PWD"`, `trap : HUP INT TERM`, run+` -e "$d/lend.ts" --config "$d/config.yml"`, `c=$?`, `rm -rf "$d"`, `exit $c`)
+	} else {
+		lines = append(lines, `say "ok $PWD"`, "exec "+run)
+	}
 	return "exec sh -c " + loginQuote(strings.Join(lines, "; "))
 }
 
@@ -172,12 +191,19 @@ func newMark() string {
 type greeting struct {
 	mark string
 	src  io.Reader
+	// lend is what the script asks for with "send", if anything; tunnel says
+	// how it reaches it, and in is the script's input.
+	lend   *Gateway
+	tunnel *tunnel
+	in     io.Writer
 
 	rest []byte
 
 	mu sync.Mutex
 	// said is what the script said: "ok", or what is missing; "" while it has not.
 	said string
+	// failed is why it did not get what it asked for.
+	failed *HostError
 	// dir is the path of the folder omp runs in there.
 	dir string
 	// heard is the end of what came instead of the script's line, once the
@@ -200,6 +226,7 @@ func (g *greeting) Read(p []byte) (int, error) {
 		n, err := g.src.Read(p)
 		g.rest = append(g.rest, p[:n]...)
 		g.look()
+		g.send()
 		if said, _ := g.status(); said == "" && err != nil {
 			g.mu.Lock()
 			g.heard = strings.TrimSpace(string(g.rest))
@@ -231,6 +258,34 @@ func (g *greeting) look() {
 	g.said, g.dir = said, dir
 }
 
+// send gives the script what it asked for, and goes on to its next line.
+func (g *greeting) send() {
+	said, asked := g.status()
+	if said != "send" || g.lend == nil {
+		return
+	}
+	port, err := g.tunnel.wait()
+	var files []byte
+	if err == nil {
+		files, err = g.lend.files(port, asked)
+	}
+	if err == nil {
+		_, err = g.in.Write(files)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.said, g.dir = "", ""
+	if err != nil {
+		g.said, g.failed = "failed", hostErrorOf(err)
+	}
+}
+
+func (g *greeting) failure() *HostError {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.failed
+}
+
 func (g *greeting) status() (said, dir string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -238,6 +293,7 @@ func (g *greeting) status() (said, dir string) {
 }
 
 var (
+	gatewayRe     = regexp.MustCompile(`the gateway cannot be used: .*`)
 	noModelRe     = regexp.MustCompile(`(?i)No default model selected|No models available`)
 	unreachableRe = regexp.MustCompile(`(?i)Could not resolve hostname|Connection refused|Connection timed out|Operation timed out|No route to host|Network is (?:unreachable|down)|Host is down|Connection (?:closed|reset) by|kex_exchange_identification|banner exchange|not responding`)
 	authRe        = regexp.MustCompile(`Permission denied|Too many authentication failures|No supported authentication methods|No more authentication methods`)
@@ -252,11 +308,18 @@ func startError(err error, said, tail string) *HostError {
 		kind = HostCancelled
 	case said == HostNoFolder, said == HostNoOmp:
 		kind = said
+	case said == "ok" && strings.Contains(tail, "pipa: the tunnel is open"):
+		return &HostError{Kind: HostExposed}
+	case said == "ok" && gatewayRe.MatchString(tail):
+		return &HostError{Kind: HostAccounts, Detail: gatewayRe.FindString(tail)}
 	case said == "ok" && noModelRe.MatchString(tail):
 		kind = HostNoModel
 	case errors.Is(err, context.DeadlineExceeded):
 		kind = HostTimeout
 	case said != "":
+	// With ExitOnForwardFailure in the user's config.
+	case tunnelRefusedRe.MatchString(tail):
+		kind = HostNoTunnel
 	case strings.Contains(tail, "REMOTE HOST IDENTIFICATION HAS CHANGED"), strings.Contains(tail, "REVOKED HOST KEY"):
 		kind = HostChanged
 	case strings.Contains(tail, "Host key verification failed"):
@@ -277,13 +340,15 @@ func startError(err error, said, tail string) *HostError {
 // for itself, and else with the status of what it ran.
 func (p *process) endError() *HostError {
 	p.stop()
-	e := &HostError{Kind: HostLost, Detail: errorFirst(p.stderr.lastLines(20))}
+	// The last word is ssh's: what comes before is omp's.
+	e := &HostError{Kind: HostLost, Detail: p.stderr.lastLines(1)}
 	if p.endedThere() {
-		e.Kind = HostEnded
+		e.Kind, e.Detail = HostEnded, errorFirst(p.stderr.lastLines(20))
 		if e.Detail == "" {
 			e.Detail = p.child.cmd.ProcessState.String()
 		}
 	}
+	e.Detail = p.hello.lend.hide(e.Detail)
 	return e
 }
 

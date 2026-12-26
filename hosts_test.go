@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +22,10 @@ import (
 // TestMain turns the test binary into an omp that answers every command when
 // PIPA_FAKE_OMP is set: the omp of a tab on another machine.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Getenv("PIPA_FAKE_HERE") != "" {
+		fakeHere(os.Args[1])
+		return
+	}
 	if session := os.Getenv("PIPA_FAKE_OMP"); session != "" {
 		fmt.Println(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
@@ -31,6 +37,38 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// fakeHere is the omp of this machine, with an account of provider "a": its
+// broker, its gateway, and the omp that answers /usage.
+func fakeHere(command string) {
+	switch command {
+	case "models":
+		fmt.Print(`{"models":[{"provider":"a","id":"one"}]}`)
+		return
+	case "--mode":
+		fmt.Println(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
+		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+			var cmd struct{ ID string }
+			_ = json.Unmarshal(in.Bytes(), &cmd)
+			fmt.Printf(`{"type":"command_output","text":"used of %s"}`+"\n", os.Getenv("OMP_PROFILE"))
+			fmt.Printf(`{"type":"response","id":%q,"command":"prompt","success":true,"data":{"agentInvoked":false}}`+"\n", cmd.ID)
+		}
+		return
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		os.Exit(1)
+	}
+	if command == "auth-broker" {
+		token := filepath.Join(os.Getenv("PIPA_FAKE_HERE"), "token")
+		_ = os.WriteFile(token, []byte("t"), 0o600)
+		fmt.Printf(`{"message":"auth-broker listening","url":"http://%s"}`+"\n", ln.Addr())
+		fmt.Printf(`{"message":"auth-broker bearer token loaded","path":%q}`+"\n", token)
+	} else {
+		fmt.Printf("auth-gateway listening on http://%s\n", ln.Addr())
+	}
+	_ = http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"data":[{"id":"a/one"}]}`) }))
 }
 
 // hostService is a service that can open tabs on the host "box", whose omp
@@ -112,10 +150,10 @@ func TestOpenTabOnAHost(t *testing.T) {
 	if err := os.Mkdir(cwd, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.OpenTab("~/it's $HOME", session, "", "", ""); err == nil {
+	if _, err := s.OpenTab("~/it's $HOME", session, "", "", "", ""); err == nil {
 		t.Fatal("opened on this machine")
 	}
-	info, err := s.OpenTab("~/it's $HOME", session, "", "write", "box")
+	info, err := s.OpenTab("~/it's $HOME", session, "", "write", "box", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +183,7 @@ func TestOpenTabRefusesABadHost(t *testing.T) {
 		{"box", "/srv", "a.jsonl"},
 		{"box", "/srv", "/s/notes.txt"},
 	} {
-		if _, err := s.OpenTab(c.cwd, c.session, "", "", c.host); err == nil {
+		if _, err := s.OpenTab(c.cwd, c.session, "", "", c.host, ""); err == nil {
 			t.Errorf("opened: %+v", c)
 		}
 	}
@@ -155,7 +193,7 @@ func TestOpenTabWithoutSSH(t *testing.T) {
 	s := hostService(t, "/s/a.jsonl")
 	s.ssh = ""
 	t.Setenv("PATH", t.TempDir())
-	if _, err := s.OpenTab("/", "", "", "", "box"); err == nil || !strings.HasPrefix(err.Error(), "host(ssh): ") {
+	if _, err := s.OpenTab("/", "", "", "", "box", ""); err == nil || !strings.HasPrefix(err.Error(), "host(ssh): ") {
 		t.Errorf("%v", err)
 	}
 }
@@ -168,7 +206,7 @@ func TestCancelOpen(t *testing.T) {
 	}
 	failed := make(chan error, 1)
 	go func() {
-		_, err := s.OpenTab("/", "", "", "", "box")
+		_, err := s.OpenTab("/", "", "", "", "box", "")
 		failed <- err
 	}()
 	for {
@@ -188,7 +226,7 @@ func TestCancelOpen(t *testing.T) {
 func TestAHostsConversationIsNotTheOneHere(t *testing.T) {
 	file := session(t, t.TempDir(), "a.jsonl")
 	s := hostService(t, file)
-	if _, err := s.OpenTab("/", "", "", "", "box"); err != nil {
+	if _, err := s.OpenTab("/", "", "", "", "box", ""); err != nil {
 		t.Fatal(err)
 	}
 	if tab := s.tabWithSession(file); tab != nil {
@@ -234,7 +272,7 @@ var (
 		"Sessions", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
 		"OpenURL", "WindowFocused", "RequestAttention", "SetPending", "CloseSeen", "Quit",
 		"LoginProviders", "LoginAccounts", "Login", "LoginRespond", "Logout", "CloseAccounts", "StartLogin", "SendLoginInput", "StopLogin",
-		"CancelOpen", "SSHHosts", "AnswerSSH", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
+		"CancelOpen", "SSHHosts", "AnswerSSH", "HostAccounts", "UsageHere", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
 		"CheckPipaUpdate", "DismissPipaUpdate", "StartOmpUpdates", "OmpUpdateStatus", "CheckOmpUpdate", "InstallOmpUpdate", "OmpAutoUpdate", "SetOmpAutoUpdate",
 	}
 )
@@ -251,7 +289,7 @@ func TestEveryMethodIsSafeOnAHost(t *testing.T) {
 	// A file that is here too, under the same name.
 	file := session(t, t.TempDir(), "a.jsonl")
 	s := hostService(t, file)
-	info, err := s.OpenTab("/", "", "", "", "box")
+	info, err := s.OpenTab("/", "", "", "", "box", "")
 	if err != nil {
 		t.Fatal(err)
 	}

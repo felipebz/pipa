@@ -10,6 +10,7 @@ import { Draft } from './draft.svelte'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { hostErrorText } from './hostError'
+import { lentError, lentProfile } from './lent'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
@@ -292,6 +293,8 @@ export class TabState {
   profile: string
   /** the machine the tab's omp runs on, "" for this one: its folder, its session and the files it names are there */
   readonly host: string
+  /** the accounts of a tab on another machine (lib/lent), '' for that machine's own */
+  readonly accounts: string
   /** the side panel the tab shows, null for none */
   side = $state<SidePanel | null>(null)
   /** the file whose diff is open in the changes panel */
@@ -301,12 +304,13 @@ export class TabState {
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
   dormant = $state.raw<SavedTab | null>(null)
 
-  constructor(id: string, cwd: string, state: any, profile = '', host = '') {
+  constructor(id: string, cwd: string, state: any, profile = '', host = '', accounts = '') {
     this.id = id
     this.cwd = cwd
     this.state = state ?? {}
     this.profile = profile
     this.host = host
+    this.accounts = accounts
     this.outputs = new CommandOutputs(id, call)
     this.context = new ContextState({
       id,
@@ -320,8 +324,19 @@ export class TabState {
       working: () => this.working,
       refresh: () => this.refresh(),
     })
+    const lent = lentProfile(accounts)
     this.usage = new UsageState({
-      outputs: this.outputs,
+      // The gateway tells a host nothing of the accounts: the omp here does.
+      outputs:
+        lent === null
+          ? this.outputs
+          : {
+              text: (command) =>
+                svc.UsageHere(lent, command).catch((e) => {
+                  this.toast('error', errorText(e))
+                  return null
+                }),
+            },
       closed: () => this.blocked,
       commands: () => this.commands,
       limit: () => this.state?.usageLimit,
@@ -1061,7 +1076,8 @@ export class TabState {
     }
     if (applyEvent(this.transcript, frame)) {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
-        addNote(this.transcript, 'error', frame.message.errorMessage || t('tab.modelError'))
+        const error = frame.message.errorMessage || t('tab.modelError')
+        addNote(this.transcript, 'error', this.accounts ? lentError(error, this.host) : error)
       }
       if (frame.type === 'message_end' && frame.message?.customType === ASYNC_RESULT && (this.jobs.open || this.jobs.running)) void this.jobs.load()
       return
@@ -1402,11 +1418,11 @@ export class TabState {
   /**
    * omp's Fast mode, from get_state: on for the model family (enabled), in
    * effect for the requests (active), and whether the model takes it
-   * (supported; an omp without the field says nothing, taken as no). None on
-   * another machine: its requests go through the auth gateway, which drops it.
+   * (supported; an omp without the field says nothing, taken as no). None with
+   * the accounts lent to another machine: the gateway drops it, and Slow too.
    */
   get fast(): { enabled: boolean; active: boolean; supported: boolean } {
-    const s = this.host ? {} : (this.state ?? {})
+    const s = this.accounts ? {} : (this.state ?? {})
     return { enabled: s.fastModeEnabled === true, active: s.fastModeActive === true, supported: s.fastModeSupported === true }
   }
 
@@ -1421,7 +1437,7 @@ export class TabState {
    * shares) or "session"; "" when omp does not say.
    */
   get slow(): { enabled: boolean; supported: boolean; scope: 'session' | 'global' | '' } {
-    const s = this.state ?? {}
+    const s = this.accounts ? {} : (this.state ?? {})
     return { enabled: s.slowModeEnabled === true, supported: s.slowModeSupported === true, scope: s.slowModeScope === 'global' || s.slowModeScope === 'session' ? s.slowModeScope : '' }
   }
 
@@ -1492,6 +1508,11 @@ export class TabState {
     const ev = this.tracker.stopped(reason)
     if (ev) this.onAttention(ev)
     addNote(this.transcript, 'error', this.host ? reason : reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+  }
+
+  /** The gateway of this machine, which the tab's models come through, ended by itself: it is back, or will not be. */
+  onGateway(up: boolean, detail: string) {
+    addNote(this.transcript, up ? 'info' : 'error', up ? t('lent.gatewayBack') : `${t('lent.gatewayDown', { host: this.host })}\n\n${detail}`)
   }
 
   /** Starts omp again in this tab after it stopped for good. */

@@ -96,7 +96,7 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 			run := func(where string) (*greeting, string, string) {
 				t.Helper()
 				g := &greeting{mark: newMark()}
-				cmd := exec.Command(shell, "-c", remoteCommand(g.mark, where, []string{"OMP_PROFILE=p q'"}, args))
+				cmd := exec.Command(shell, "-c", remoteCommand(g.mark, where, []string{"OMP_PROFILE=p q'"}, args, false))
 				cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell}
 				cmd.Stdin = strings.NewReader("the input\n")
 				stderr := &stderrTail{mark: g.mark}
@@ -120,6 +120,39 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 			}
 			if g, _, errs := run(where + "/none"); g.said != HostNoFolder || errs == "" {
 				t.Errorf("a missing folder: %q, %q", g.said, errs)
+			}
+			// With files to take first.
+			script(t, filepath.Join(home, "op t", "omp"), `case "$1" in models) echo '{"provider":"a"}'; echo '{"provider": "b"}';; config) printf '{\n"value": ["c"]\n}\n';; *) printf '%s\n' "$@"; for a; do :; done; cat "$a" "${a%/*}/lend.ts" "${a%/*}/gateway.json"; umask; cat;; esac`)
+			g = &greeting{mark: newMark(), lend: &Gateway{Port: 9, Token: "T", Providers: []string{"a"}}, tunnel: newTunnel(9)}
+			g.tunnel.look([]byte("Allocated port 12 for remote forward to 127.0.0.1:9"))
+			cmd := exec.Command(shell, "-c", remoteCommand(g.mark, "~", nil, []string{"x"}, true))
+			cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell, "TMPDIR=" + home}
+			in, _ := cmd.StdinPipe()
+			lent, _ := cmd.StdoutPipe()
+			g.in, g.src = in, lent
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			var got bytes.Buffer
+			done := make(chan struct{})
+			go func() { _, _ = got.ReadFrom(g); close(done) }()
+			for said := ""; said != "ok"; said, _ = g.status() {
+				select {
+				case <-done:
+					t.Fatalf("it ended: %+v", g.failure())
+				case <-time.After(time.Millisecond):
+				}
+			}
+			_, _ = io.WriteString(in, "the input\n")
+			_ = in.Close()
+			<-done
+			_ = cmd.Wait()
+			folder, _, _ := strings.Cut(strings.TrimPrefix(got.String(), "x\n-e\n"), "/lend.ts")
+			if want := "x\n-e\n" + folder + "/lend.ts\n--config\n" + folder + "/config.yml\n" + `{"disabledProviders":["c","b"],"enabledModels":[]}` + lendExtension + `{"port":12,"providers":["a"],"token":"T"}` + "0022\nthe input\n"; got.String() != want {
+				t.Errorf("omp got\n%s\nwant\n%s", got.String(), want)
+			}
+			if _, err := os.Stat(folder); err == nil || folder == "" {
+				t.Errorf("%q is left", folder)
 			}
 			if err := os.Remove(filepath.Join(home, "op t", "omp")); err != nil {
 				t.Fatal(err)
@@ -282,7 +315,7 @@ func TestClosingAHostTabEndsWhatRunsFirst(t *testing.T) {
 // What pipa's own environment holds stays here.
 func TestTheEnvironmentStaysHere(t *testing.T) {
 	t.Setenv("PIPA_SECRET", "s3cr3t")
-	args := sshArgs("box", remoteCommand("M", "/srv", []string{"OMP_PROFILE="}, []string{"--mode", "rpc-ui"}), false)
+	args := sshArgs("box", remoteCommand("M", "/srv", []string{"OMP_PROFILE="}, []string{"--mode", "rpc-ui"}, false), false, nil)
 	if s := strings.Join(args, " "); strings.Contains(s, "PIPA_SECRET") || strings.Contains(s, "SendEnv") {
 		t.Error(s)
 	}

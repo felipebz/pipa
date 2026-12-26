@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TabState } from '../lib/tab.svelte'
+  import { REFUSED } from '../lib/lent'
   import { t, tn } from '../lib/i18n.svelte'
   import { call, errorText, svc } from '../lib/bridge'
   import { insertMention, mentionAt } from '../lib/mentions'
@@ -177,7 +178,7 @@
   // /btw is pipa's: it opens the side questions panel, and asks what follows it there.
   // The rest is omp's catalog, as it is: nothing hidden or sent elsewhere.
   const btwCommand = $derived<SlashCommand>({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
-  const catalog = $derived<SlashCommand[]>([btwCommand, ...tab.commands.filter((c: SlashCommand) => c.name !== 'btw')])
+  const catalog = $derived<SlashCommand[]>([btwCommand, ...tab.commands.filter((c: SlashCommand) => c.name !== 'btw' && !(tab.accounts && REFUSED.includes(c.name)))])
   const slashL = $derived(slashList(text, catalog))
   const slash = $derived<(SlashCommand | SlashSubcommand)[]>(slashL?.items ?? [])
   /** the command's input hint, shown after "/name " while nothing follows */
@@ -405,6 +406,19 @@
       setDraft('')
       tab.mcp.show()
       return
+    }
+    if (tab.accounts) {
+      // With the accounts lent to a host, omp there can neither do these nor tell.
+      const command = /^\/(\w+)(?:\s|$)/.exec(typed)?.[1] ?? ''
+      if (REFUSED.includes(command)) {
+        tab.toast('error', t('lent.noSpeed', { command }))
+        return
+      }
+      if (/^\/usage$/.test(typed)) {
+        setDraft('')
+        tab.sideRequest = 'usage'
+        return
+      }
     }
     if (shell) {
       const run = shellInput(typed, leadPasted)

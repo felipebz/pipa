@@ -3,7 +3,7 @@
 // omp said. Each reason has a text with what to do about it.
 import { t } from './i18n.svelte'
 
-const REASONS = ['ssh', 'unreachable', 'auth', 'unknown', 'changed', 'folder', 'omp', 'model', 'timeout', 'cancelled', 'failed', 'lost', 'ended'] as const
+const REASONS = ['ssh', 'unreachable', 'auth', 'unknown', 'changed', 'folder', 'omp', 'model', 'timeout', 'cancelled', 'failed', 'lost', 'ended', 'accounts', 'noaccounts', 'tunnel', 'exposed'] as const
 export type HostReason = (typeof REASONS)[number]
 
 /** The reason and the words of ssh or omp in an error; null for an error that is not about the host. */

@@ -90,6 +90,52 @@ func StartAccounts(ctx context.Context, opts Options, ui func(request json.RawMe
 	return a, nil
 }
 
+// CommandOutput runs a command that omp answers by itself, as /usage, in an
+// omp of its own with opts' profile, and returns what it says.
+func CommandOutput(ctx context.Context, opts Options, command string) (string, error) {
+	exe := opts.Executable
+	if exe == "" {
+		exe = "omp"
+	}
+	args := append([]string{"--mode", "rpc", "--no-session", "--no-ui"}, opts.ExtraArgs...)
+	p, err := startProcess(ctx, exe, args, os.TempDir(), append(opts.Env[:len(opts.Env):len(opts.Env)], "OMP_PROFILE="+opts.Profile), nil)
+	if err != nil {
+		return "", err
+	}
+	defer p.stop()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	said := make(chan string, 1)
+	go func() {
+		for frame := range p.client.Frames() {
+			if out, ok := frame.Value.(omprpc.CommandOutputEvent); ok {
+				select {
+				case said <- out.Text:
+				default:
+				}
+			}
+		}
+		close(said)
+	}()
+	data, err := p.client.Call(ctx, "prompt", map[string]any{"message": command}, 0)
+	if err != nil {
+		return "", err
+	}
+	var r struct{ AgentInvoked bool }
+	if json.Unmarshal(data, &r) == nil && r.AgentInvoked {
+		return "", errors.New("omp does not have " + command)
+	}
+	select {
+	case text, ok := <-said:
+		if !ok {
+			return "", errors.New(p.stop())
+		}
+		return text, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
 // Alive reports whether the process still runs.
 func (a *Accounts) Alive() bool {
 	return a.p.client.Err() == nil

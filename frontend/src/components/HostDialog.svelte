@@ -5,16 +5,21 @@
   import { t } from '../lib/i18n.svelte'
   import { svc } from '../lib/bridge'
   import { validHost, validHostDir } from '../lib/hostError'
+  import { accountsHere } from '../lib/lent'
+  import type { Profile } from '../lib/profiles'
   import Modal from './Modal.svelte'
 
-  type Place = { host: string; dir: string; profile: string }
+  type Place = { host: string; dir: string; profile: string; accounts: string }
   let {
     initial,
+    profiles,
     onOpen,
     onCancel,
   }: {
     /** what was typed the last time */
     initial: Place
+    /** the omp profiles here, each with accounts of its own; none when there is no choice */
+    profiles: Profile[]
     onOpen: (p: Place) => void
     onCancel: () => void
   } = $props()
@@ -27,17 +32,27 @@
 
   const name = $derived(host.trim())
   const folder = $derived(dir.trim())
+  /** what Go says of the accounts: whether those here can be used, and the last choice for each machine */
+  let choices = $state<{ here: boolean; last: Record<string, string | undefined> | null }>({ here: false, last: null })
+  /** the accounts chosen now; until then, those of the last time for the machine */
+  let picked = $state<string | null>(null)
+  const accounts = $derived(choices.here ? (picked ?? (name && name === initial.host ? initial.accounts : undefined) ?? choices.last?.[name] ?? '') : '')
+  const lenders = $derived(profiles.length ? profiles.map((p) => ({ value: accountsHere(p.name), label: p.name ? t('host.accountsHereProfile', { profile: p.name }) : t('host.accountsHere') })) : [{ value: 'here', label: t('host.accountsHere') }])
   const suggested = $derived(known.filter((h) => h !== name && h.toLowerCase().includes(name.toLowerCase())))
   const problem = $derived(!validHost(name) ? t('host.badHost') : !validHostDir(folder) ? t('host.badDir') : '')
 
   onMount(async () => {
+    svc
+      .HostAccounts()
+      .then((c) => c && (choices = c))
+      .catch(() => {})
     known = (await svc.SSHHosts().catch(() => null)) ?? []
   })
 
   function submit(e: SubmitEvent) {
     e.preventDefault()
     tried = true
-    if (!problem) onOpen({ host: name, dir: folder, profile: profile.trim() })
+    if (!problem) onOpen({ host: name, dir: folder, profile: profile.trim(), accounts })
   }
 </script>
 
@@ -71,6 +86,15 @@
       <span>{t('host.profile')}</span>
       <input class="field mono" bind:value={profile} placeholder={t('host.profileDefault')} autocomplete="off" autocapitalize="off" spellcheck="false" />
     </label>
+    {#if choices.here}
+      <fieldset>
+        <legend>{t('host.accounts')}</legend>
+        {#each [{ value: '', label: t('host.accountsThere') }, ...lenders] as a (a.value)}
+          <label class="choice"><input type="radio" name="accounts" value={a.value} checked={accounts === a.value} onchange={() => (picked = a.value)} />{a.label}</label>
+        {/each}
+        {#if accounts}<p class="faint">{t('host.accountsHint')}</p>{/if}
+      </fieldset>
+    {/if}
     {#if tried && problem}<p class="err" role="alert">{problem}</p>{/if}
     <div class="actions">
       <button class="btn" type="button" onclick={onCancel}>{t('host.cancel')}</button>
@@ -104,6 +128,29 @@
     flex-direction: column;
     gap: 4px;
     font-size: var(--fs-sm);
+  }
+  fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  legend {
+    padding: 0;
+    margin-bottom: 6px;
+    font-size: var(--fs-sm);
+  }
+  .choice {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+  .choice input {
+    margin: 0;
+    accent-color: var(--accent);
   }
   .field {
     background: var(--bg-elev);

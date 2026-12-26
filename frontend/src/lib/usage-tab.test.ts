@@ -1,12 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { call } from './bridge'
+import { call, svc } from './bridge'
 import { TabState } from './tab.svelte'
 import { contentText } from './format'
 import { usageText as fixture } from './__fixtures__/usage'
 
 vi.mock('./bridge', () => ({
   call: vi.fn(async () => ({})),
-  svc: {},
+  svc: { UsageHere: vi.fn() },
   errorText: String,
 }))
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key, i18n: { locale: 'en' } }))
@@ -142,4 +142,18 @@ test("get_state's usageLimit is read each turn", async () => {
   await flush()
   expect(tab.usage.limit).toEqual({ stage: 'low_priority', resetsAtSec: 1_800_000_000, allowanceLeftPercent: 40 })
   vi.mocked(call).mockImplementation(async () => ({}))
+})
+
+test('with accounts lent to a host, their omp here is asked, never the one there', async () => {
+  const tab = new TabState('tab-1', '/w', {}, '', 'box', 'here:work')
+  tab.handle({ type: 'available_commands_update', commands: [USAGE] })
+  vi.mocked(svc.UsageHere).mockImplementation((async (_profile: string, command: string) => fixture(command === '/usage' ? 'usage-multi.txt' : 'usage-resets.txt')) as never)
+  await tab.usage.load()
+  expect(vi.mocked(svc.UsageHere).mock.calls).toEqual([
+    ['work', '/usage'],
+    ['work', '/usage reset'],
+  ])
+  expect(sent()).toEqual([])
+  expect(tab.usage.data?.report.kind).toBe('providers')
+  expect(tab.usage.data?.resets).toHaveLength(3)
 })

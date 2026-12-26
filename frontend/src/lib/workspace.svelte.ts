@@ -106,7 +106,7 @@ export class Workspace {
 
   /** A tab for a started omp, given the frames that came before it. */
   adopt(r: TabInfo): TabState {
-    const tab = new TabState(r.id, r.cwd, r.state, r.profile, r.host)
+    const tab = new TabState(r.id, r.cwd, r.state, r.profile, r.host, r.accounts)
     tab.onAttention = (e) => this.d.onAttention(tab, e)
     for (const f of this.pending.get(r.id) ?? []) tab.handle(f)
     this.pending.delete(r.id)
@@ -178,7 +178,7 @@ export class Workspace {
     const s = tab.dormant!
     this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title, host: tab.host })
     try {
-      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '')
+      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '', s.accounts ?? '')
       const woken = this.adopt(r)
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
@@ -232,9 +232,9 @@ export class Workspace {
 
   /**
    * approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's).
-   * host: the machine it is on, '' for this one.
+   * host: the machine it is on, '' for this one; accounts: those it uses there (lib/lent).
    */
-  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '') {
+  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '') {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
     while (this.opening) await this.openEnded
     this.d.leaveChooser()
@@ -250,7 +250,7 @@ export class Workspace {
     this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd), host })
     this.d.report('')
     try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host)
+      const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts)
       const tab = this.adopt(r)
       this.tabs.push(tab)
       this.activeId = tab.id

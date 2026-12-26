@@ -15,6 +15,7 @@
     onFocusChanged,
     onSessionsChanged,
     onSSHQuestion,
+    onGateway,
     errorText,
     type AppInfo,
     type SearchHit,
@@ -60,6 +61,7 @@
   import { layer, layerOpen, openModal } from './lib/layers'
   import { focusSideQuestion } from './lib/focus'
   import { noModel } from './lib/noModel'
+  import { lentProfile } from './lib/lent'
   import { loginTerm } from './lib/loginTerm.svelte'
   import LoginDialog from './components/LoginDialog.svelte'
   import SessionMenu from './components/SessionMenu.svelte'
@@ -94,7 +96,7 @@
   /** the machine and folder being asked for */
   let askingHost = $state(false)
   /** those last asked for: a failed connection is tried again without typing them */
-  let lastPlace = $state({ host: '', dir: '', profile: '' })
+  let lastPlace = $state({ host: '', dir: '', profile: '', accounts: '' })
   /** what ssh waits for an answer to, the first first */
   let sshQuestions = $state<SSHQuestion[]>([])
   let info = $state<Partial<AppInfo>>({})
@@ -200,6 +202,7 @@
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
     const sshOver = (id: number) => (sshQuestions = sshQuestions.filter((q) => q.id !== id))
+    const offGateway = onGateway((tabs, up, detail) => tabs.forEach((id) => workspace.find(id)?.onGateway(up, detail)))
     const offSSH = onSSHQuestion((q) => sshQuestions.push(q), sshOver)
     const offLaunched = onLaunched(() => void workspace.openLaunched())
     const offFocus = onFocusChanged(refreshFocus)
@@ -233,6 +236,7 @@
       offActivate()
       offLaunched()
       offSSH()
+      offGateway()
       offFocus()
       window.removeEventListener('focus', refreshFocus)
       window.removeEventListener('blur', refreshFocus)
@@ -288,12 +292,18 @@
   function openOnHost(p: typeof lastPlace) {
     askingHost = false
     lastPlace = p
-    void workspace.open(p.dir, '', p.profile, '', p.host)
+    void workspace.open(p.dir, '', p.profile, '', p.host, p.accounts)
+  }
+
+  /** A recent folder there opens with the accounts last chosen for its machine. */
+  async function openRecentOnHost(r: { host: string; dir: string; profile: string }) {
+    const known = await svc.HostAccounts().catch(() => null)
+    openOnHost({ ...r, accounts: known?.last?.[r.host] ?? '' })
   }
 
   function newConversation() {
     if (chooser) void startProject(chooser.dir, chooser.profile)
-    else if (active?.host) void workspace.open(active.cwd, '', active.profile, '', active.host)
+    else if (active?.host) void workspace.open(active.cwd, '', active.profile, '', active.host, active.accounts)
     else if (active) void startProject(active.cwd, active.profile)
     else void openFolder()
   }
@@ -600,7 +610,7 @@
         <div class="center">
           {#key active.id}
             <!-- A fork keeps the mode chosen in the tab it came from. -->
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '', active.host)} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '', active.host, active.accounts)} />
           {/key}
           <Dialogs tab={active} />
           {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}
@@ -667,7 +677,7 @@
         omp={info.ompError ? { path: info.ompPath ?? '', from: info.ompFrom ?? '', error: info.ompError } : null}
         onOpenFolder={openFolder}
         onOpenHost={() => (askingHost = true)}
-        onOpenProject={(r) => (r.host ? openOnHost(r) : chooseIn(r.dir, r.profile))}
+        onOpenProject={(r) => (r.host ? openRecentOnHost(r) : chooseIn(r.dir, r.profile))}
         onLocateOmp={locateOmp}
         onRetryOmp={retryOmp}
         onOpenUrl={(url) => void svc.OpenURL(url)}
@@ -691,7 +701,7 @@
         onCancel={() => (picking = null)}
       />
     {/if}
-    {#if askingHost}<HostDialog initial={lastPlace} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
+    {#if askingHost}<HostDialog initial={lastPlace} profiles={lists.multiProfile ? lists.profiles : []} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
     {#if treeOpen && active && !active.dormant && !chooser}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
@@ -727,7 +737,7 @@
       <Settings
         {info}
         section={settingsDialog.section}
-        profile={here?.profile ?? ''}
+        profile={here?.profile ?? lentProfile(active?.accounts ?? '') ?? ''}
         tabId={here && !here.dormant ? here.id : ''}
         onUsage={active && !active.dormant && active.usage.available() ? showUsage : undefined}
         onOmpChanged={() => void retryOmp()}

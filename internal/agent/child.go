@@ -88,7 +88,7 @@ func startChild(cmd *exec.Cmd, hello *greeting) (*child, error) {
 	}
 	var out io.Reader = stdoutR
 	if hello != nil {
-		hello.src = out
+		hello.src, hello.in = out, stdinW
 		out = hello
 	}
 	c := &child{cmd: cmd, stdin: stdinW, stdout: stdoutR, out: newRelay(out), exited: make(chan struct{}), stopped: make(chan struct{}), remote: hello != nil, hurry: make(chan struct{})}

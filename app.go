@@ -15,6 +15,7 @@ import (
 
 	"github.com/felipebz/pipa/internal/agent"
 	"github.com/felipebz/pipa/internal/fileindex"
+	"github.com/felipebz/pipa/internal/gateway"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -55,7 +56,9 @@ type TabInfo struct {
 	// Host is the machine the tab's omp runs on, "" for this one: Cwd and the
 	// paths in State are then paths there.
 	Host string `json:"host"`
-	Cwd  string `json:"cwd"`
+	// Accounts are those of a tab on another machine (lend.go).
+	Accounts string `json:"accounts"`
+	Cwd      string `json:"cwd"`
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string          `json:"profile"`
 	State   json.RawMessage `json:"state"`
@@ -102,6 +105,10 @@ type OmpService struct {
 	ssh string
 	// sshQuestions holds what the ssh of a tab being opened asks (sshask.go).
 	sshQuestions sshQuestions
+	// gateways lend the models of this machine's accounts to the hosts, and
+	// leases are the tabs that use them (lend.go).
+	gateways gateway.Service
+	leases   map[string]*gateway.Lease
 	// cancelOpen ends the OpenTab in progress, if any (CancelOpen).
 	cancelOpen context.CancelFunc
 }
@@ -118,6 +125,7 @@ func NewOmpService() *OmpService {
 	if s.state.path != "" {
 		s.tabsFile.path = filepath.Join(filepath.Dir(s.state.path), "tabs.json")
 	}
+	s.gateways.Executable, s.gateways.Changed = s.ompExecutable, s.gatewayChanged
 	s.launches.shown = make(chan struct{})
 	if dir, err := os.Getwd(); err == nil {
 		s.launches.add(foldersIn(os.Args[1:], dir))
@@ -153,6 +161,8 @@ func (s *OmpService) ServiceShutdown() error {
 		wg.Go(t.Close)
 	}
 	wg.Wait()
+	// After the tabs, which use them; the leases end with them.
+	s.gateways.Close()
 	return nil
 }
 
@@ -176,7 +186,8 @@ func (s *OmpService) Profiles() []agent.Profile {
 // approval is the tab's own approval mode, "" for its profile's. host is the
 // machine it runs on, "" for this one: cwd and sessionFile are then paths
 // there, which are not looked at here; cwd may be one from the home ("~/src").
-func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (TabInfo, error) {
+// accounts are those it uses there (lend.go), "" for that machine's.
+func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts string) (TabInfo, error) {
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
 	}
@@ -193,6 +204,9 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (
 	if approval != "" && !agent.ValidApprovalMode(approval) {
 		return TabInfo{}, fmt.Errorf("unknown approval mode %q", approval)
 	}
+	if !validAccounts(host, accounts) {
+		return TabInfo{}, fmt.Errorf("unknown accounts %q", accounts)
+	}
 	// A conversation reopened without a mode of its own gets the one chosen for it before.
 	if approval == "" {
 		approval = s.state.sessionApproval(onHost(host, sessionFile))
@@ -203,17 +217,26 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (
 	s.mu.Lock()
 	s.cancelOpen = cancel
 	s.mu.Unlock()
+	lend, err := s.lend(ctx, id, host, accounts)
+	if err != nil {
+		return TabInfo{}, err
+	}
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host)}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Gateway: lend}, eventSink{s})
 	if err != nil {
+		s.endLease(id)
 		return TabInfo{}, err
 	}
 	state, err := tab.Call(ctx, "get_state", nil)
 	if err != nil {
 		tab.Close()
+		s.endLease(id)
 		return TabInfo{}, err
+	}
+	if host != "" {
+		s.state.setHostAccounts(host, accounts)
 	}
 	// A chosen mode stays with the conversation (a fork's too, from the tab it came from).
 	if approval != "" {
@@ -227,7 +250,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (
 	}
 	s.mu.Unlock()
 	s.state.addRecent(onHost(host, tab.Cwd), tab.Profile)
-	return TabInfo{ID: id, Host: host, Cwd: tab.Cwd, Profile: tab.Profile, State: trimState(state)}, nil
+	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd, Profile: tab.Profile, State: trimState(state)}, nil
 }
 
 // CancelOpen gives up the tab being opened: its OpenTab fails.
@@ -295,6 +318,7 @@ func (s *OmpService) CloseTab(id string) {
 	if tab != nil {
 		tab.Close()
 	}
+	s.endLease(id)
 }
 
 // IndexDirs lists the folders added to a tab's conversation for @ mentions,
@@ -592,6 +616,8 @@ func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession boo
 }
 
 func (e eventSink) Closed(tabID string, reason string) {
+	// A host's tab does not start again: what it was lent goes back.
+	e.s.endLease(tabID)
 	e.emit("omp:closed", TabClosed{Tab: tabID, Reason: reason})
 }
 

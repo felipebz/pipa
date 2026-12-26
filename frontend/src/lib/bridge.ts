@@ -60,6 +60,11 @@ export function onRestarted(fn: (tab: string, state: unknown, newSession: boolea
   return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession))
 }
 
+/** The gateway of this machine, which `tabs` get their models through, ended by itself: it is back (`up`), or will not be. */
+export function onGateway(fn: (tabs: string[], up: boolean, detail: string) => void): () => void {
+  return Events.On('pipa:gateway', (ev) => fn(ev.data.tabs ?? [], ev.data.up, ev.data.detail))
+}
+
 /** Something the ssh of a tab being opened asks; `over` takes it back. */
 export function onSSHQuestion(asked: (q: SSHQuestion) => void, over: (id: number) => void): () => void {
   const offs = [Events.On('pipa:ssh-question', (ev) => asked(ev.data)), Events.On('pipa:ssh-question-over', (ev) => over(ev.data.id))]

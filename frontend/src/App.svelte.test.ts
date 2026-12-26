@@ -68,6 +68,7 @@ vi.mock('./lib/bridge', () => {
     },
     onFocusChanged: off,
     onSSHQuestion: off,
+    onGateway: off,
     onFilesDropped: (fn: (files: unknown[]) => void) => {
       go.emit.dropped = fn
       return () => {}
@@ -1966,13 +1967,13 @@ test('a tab on another machine comes back there, and is saved as it was', async 
   expect(open).not.toHaveBeenCalled()
   button(document, 'host.connect')!.click()
   await settle()
-  expect(open).toHaveBeenCalledWith('/srv/app', '/there/a.jsonl', '', '', 'box')
+  expect(open).toHaveBeenCalledWith('/srv/app', '/there/a.jsonl', '', '', 'box', '')
   expect(document.querySelector('.head .path')?.textContent).toContain('box:')
   expect(document.querySelector('nav.side')?.textContent).toContain('Here')
   // A new conversation from it is on that machine too.
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
   await settle()
-  expect(open).toHaveBeenLastCalledWith('/srv/app', '', '', '', 'box')
+  expect(open).toHaveBeenLastCalledWith('/srv/app', '', '', '', 'box', '')
   await new Promise((r) => setTimeout(r, 600))
   const tabs = vi.mocked(go.overrides.SaveTabs).mock.lastCall![0].tabs
   expect(tabs[0]).toMatchObject({ host: 'box', cwd: '/srv/app', session: '/there/a.jsonl' })

@@ -13,7 +13,8 @@ export interface UsageView {
 
 /** What the usage state reads from its tab. */
 export type UsageDeps = {
-  outputs: CommandOutputs
+  /** runs /usage where the accounts are, and gives what it says */
+  outputs: Pick<CommandOutputs, 'text'>
   /** the tab's session is closed */
   closed: () => boolean
   /** the commands omp offers */

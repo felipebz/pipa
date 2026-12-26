@@ -80,7 +80,7 @@ func fakeOmp(plan, dir string) int {
 	mode := modes[min(n, len(modes))-1]
 	switch mode {
 	case "dead":
-		fmt.Fprintln(os.Stderr, "fake omp: cannot start")
+		fmt.Fprintln(os.Stderr, cmp.Or(os.Getenv("PIPA_FAKE_LAST_WORDS"), "fake omp: cannot start"))
 		return 2
 	case "slow":
 		time.Sleep(time.Minute)
@@ -145,14 +145,14 @@ func fakeOmp(plan, dir string) int {
 		case "ping":
 			send(`{"type":"notice","level":"info","message":"pong"}`)
 		case "get_state":
-			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q}`, session, name)
+			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q,"model":%s}`, session, name, cmp.Or(os.Getenv("PIPA_FAKE_MODEL"), "null"))
 		case "switch_session":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switch-%d", n)), []byte(cmd.SessionPath), 0o644)
 			session = cmd.SessionPath
 			if goalActive(session) {
 				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("goal-turn-%d", n)), nil, 0o644)
 			}
-		case "set_event_filter", "set_subagent_subscription", "abort":
+		case "set_event_filter", "set_subagent_subscription", "abort", "set_model":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", cmd.Type, n)), in.Bytes(), 0o644)
 		case "set_session_name":
 			name = strings.TrimSpace(cmd.Name)
@@ -339,6 +339,10 @@ func fakeConfig(dir string, args []string) int {
 			return 0
 		}
 		fmt.Printf(`{"modelRoles": {"value": %s, "type": "record", "description": ""}}`+"\n", roles)
+		return 0
+	}
+	if key == "disabledProviders" {
+		fmt.Println("{\n  \"key\": \"disabledProviders\",\n  \"value\": [\"a\", \"ollama\", {\"path\": \"/x\", \"providers\": [\"z\"]}]\n}")
 		return 0
 	}
 	if key == "--" && len(args) >= 3 {

@@ -46,7 +46,9 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 
 ## On another machine
 
-**On another machine…**, under **Open folder…**, starts a conversation whose omp runs on a machine you reach with `ssh`, in a folder there and with the accounts it already has. It uses the system's `ssh` and your `~/.ssh/config`; omp has to be installed there, in the `PATH` of your shell. pipa shows what `ssh` asks (a new machine's key, a passphrase, a password) and keeps none of the answers.
+**On another machine…**, under **Open folder…**, starts a conversation whose omp runs on a machine you reach with `ssh`, in a folder there. It uses the system's `ssh` and your `~/.ssh/config`; omp has to be installed there, in the `PATH` of your shell. pipa shows what `ssh` asks (a new machine's key, a passphrase, a password) and keeps none of the answers.
+
+**Accounts** says whose models it uses: that machine's, or, on Linux, this machine's. With this machine's, pipa runs omp's auth gateway here while such a tab is connected, and the models reach the other machine through the same `ssh` connection: no credential goes there, only a token that serves for nothing but asking those models for replies and is revoked with that machine's last tab. Its `sshd` has to allow remote forwarding (`AllowTcpForwarding`). Fast and Slow have no effect in these tabs, and only the accounts and API keys omp keeps itself are lent: not keys from the environment, nor the providers of `models.yml`.
 
 If the connection drops, the tab stops and keeps what had arrived; omp may still be running there. Reconnecting from the tab is not available yet, nor is anything that needs the machine's files here: changes, `@` mentions, opening a file.
 

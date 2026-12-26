@@ -43,6 +43,8 @@ type persisted struct {
 	// SessionApprovals maps a session file, named as in Recent, to the approval mode chosen in its
 	// tab (approvals.go); a session that follows its profile's has none.
 	SessionApprovals map[string]string `json:"sessionApprovals,omitempty"`
+	// HostAccounts maps a host to the accounts chosen for it last (lend.go); one that uses its own has none.
+	HostAccounts map[string]string `json:"hostAccounts,omitempty"`
 	// TrustedRepos maps a repository's top folder to the commands of its own
 	// config the user let git run there (changes.Repo.Commands, one per line);
 	// a repository whose commands changed since is not trusted.

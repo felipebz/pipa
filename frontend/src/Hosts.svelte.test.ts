@@ -7,7 +7,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: any[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
-  const emit = { closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {} }
+  const emit = { closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {}, frames: (_tab: string, _frames: unknown[]) => {}, gateway: (_tabs: string[], _up: boolean, _detail: string) => {} }
   return { overrides, svc, emit }
 })
 vi.mock('./lib/bridge', async (original) => {
@@ -16,10 +16,18 @@ vi.mock('./lib/bridge', async (original) => {
   return {
     ...Object.fromEntries(names.filter((n) => n.startsWith('on')).map((n) => [n, off])),
     svc: go.svc,
-    call: async (_tab: string, command: string) => (command === 'get_state' ? { sessionFile: '/r/a.jsonl' } : null),
+    call: async (_tab: string, command: string) => (command === 'get_state' ? { sessionFile: '/r/a.jsonl', fastModeSupported: true, fastModeEnabled: true, fastModeActive: true, slowModeSupported: true, slowModeEnabled: true } : null),
     respond: async () => {},
     onClosed: (fn: (tab: string, reason: string) => void) => {
       go.emit.closed = fn
+      return () => {}
+    },
+    onFrames: (fn: (tab: string, frames: unknown[]) => void) => {
+      go.emit.frames = fn
+      return () => {}
+    },
+    onGateway: (fn: (tabs: string[], up: boolean, detail: string) => void) => {
+      go.emit.gateway = fn
       return () => {}
     },
     onSSHQuestion: (asked: (q: unknown) => void, over: (id: number) => void) => {
@@ -46,7 +54,7 @@ beforeEach(() => {
   go.overrides.SSHHosts = async () => ['box', 'build']
   go.overrides.OpenTab = async (...args: string[]) => {
     opened.push(args)
-    return { id: `tab-${opened.length}`, host: args[4], cwd: args[0].replace('~', '/home/there'), profile: args[2], state: { sessionFile: args[1] || '/r/a.jsonl' } }
+    return { id: `tab-${opened.length}`, host: args[4], accounts: args[5], cwd: args[0].replace('~', '/home/there'), profile: args[2], state: { sessionFile: args[1] || '/r/a.jsonl' } }
   }
   go.overrides.Messages = async () => [{ role: 'user', content: 'what came before', timestamp: 1 }]
   go.overrides.StartOmpUpdates = async () => ({ disabled: false, running: '', target: '', last: null })
@@ -97,7 +105,7 @@ test('the form opens a conversation there, in the folder given', async () => {
   type('Folder on that machine', ' ~ ')
   button('Connect').click()
   await settle()
-  expect(opened).toEqual([['~', '', '', '', 'box']])
+  expect(opened).toEqual([['~', '', '', '', 'box', '']])
   expect(document.querySelector('textarea')).toBeTruthy()
 })
 
@@ -156,7 +164,7 @@ test('a recent folder there opens there', async () => {
   expect(rows.map((r) => r.querySelector('.ellipsis')?.textContent)).toEqual(['box:/srv/app', '/srv/app'])
   rows[0].click()
   await settle()
-  expect(opened).toEqual([['/srv/app', '', 'work', '', 'box']])
+  expect(opened).toEqual([['/srv/app', '', 'work', '', 'box', '']])
 })
 
 test('a tab back on another machine connects only when asked', async () => {
@@ -177,7 +185,7 @@ test('a tab back on another machine connects only when asked', async () => {
   refuse = false
   button('Connect').click()
   await settle()
-  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box']])
+  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', '']])
   expect(page()).toContain('what came before')
 })
 
@@ -238,4 +246,129 @@ test('what ssh asks shows in its words, one at a time, and only the answer goes 
     [2, 'hunter2', true],
     [3, '', false],
   ])
+})
+
+const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[type=radio]')]
+const chosen = () => radios().find((r) => r.checked)?.value
+const LENT = async () => ({ here: true, last: { build: 'here' } })
+
+test('the accounts here are offered where they can be used, and come back as chosen for each machine', async () => {
+  await openForm()
+  expect(radios()).toEqual([])
+  button('Cancel').click()
+  await settle()
+  go.overrides.HostAccounts = LENT
+  button('On another machine…').click()
+  await settle()
+  expect(radios().map((r) => r.value)).toEqual(['', 'here'])
+  expect(chosen()).toBe('')
+  expect(page()).not.toContain('no credential goes there')
+  type('Machine', 'build')
+  expect(chosen()).toBe('here')
+  expect(page()).toContain('no credential goes there')
+  type('Machine', 'box')
+  expect(chosen()).toBe('')
+  radios()[1].click()
+  flushSync()
+  type('Folder on that machine', '/srv')
+  button('Connect').click()
+  await settle()
+  expect(opened).toEqual([['/srv', '', '', '', 'box', 'here']])
+  expect(document.querySelector('.head .path')?.textContent).toContain('accounts here')
+  // A new conversation from it, too.
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
+  await settle()
+  expect(opened[1]).toEqual(['/srv', '', '', '', 'box', 'here'])
+})
+
+test('each omp profile here has accounts of its own to choose', async () => {
+  go.overrides.HostAccounts = LENT
+  go.overrides.Profiles = async () => [{ name: '' }, { name: 'work' }]
+  await openForm()
+  expect(radios().map((r) => r.value)).toEqual(['', 'here', 'here:work'])
+  expect(page()).toContain("This machine's, profile work")
+})
+
+async function openLent(accounts: string) {
+  go.overrides.HostAccounts = async () => ({ here: true, last: accounts ? { box: accounts } : {} })
+  go.overrides.RecentProjects = async () => [{ host: 'box', dir: '/srv/app', profile: '' }]
+  go.overrides.SaveTabs = vi.fn(async () => {})
+  app = mount(App, { target: document.body })
+  await settle()
+  document.querySelector<HTMLButtonElement>('.proj')!.click()
+  await settle()
+}
+const failed = (errorMessage: string) => [
+  { type: 'message_start', message: { role: 'assistant', content: [], timestamp: 2 } },
+  { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage, timestamp: 2 } },
+]
+
+test('trouble with the accounts here is said to be here, and Fast and Slow are not offered', async () => {
+  await openLent('here:work')
+  expect(opened).toEqual([['/srv/app', '', '', '', 'box', 'here:work']])
+  expect(document.querySelector('.bar .fast')).toBeNull()
+  expect(document.querySelector('.bar .slow')).toBeNull()
+  go.emit.frames('tab-1', failed('401 Your authentication token has expired.'))
+  await settle()
+  expect(page()).toContain('401 Your authentication token has expired.')
+  expect(page()).toContain('the trouble is with the account here, not with box')
+  go.emit.frames('tab-1', failed('websocket closed (1006)'))
+  await settle()
+  expect(page()).toContain('the trouble is not on box')
+  go.emit.gateway(['tab-9'], true, '')
+  await settle()
+  expect(page()).not.toContain('stopped and is back')
+  go.emit.gateway(['tab-1'], true, '')
+  await settle()
+  expect(page()).toContain('stopped and is back')
+  go.emit.gateway(['tab-1'], false, 'omp auth-gateway ended: exit status 1')
+  await settle()
+  expect(page()).toContain('The trouble is here, not on box')
+  expect(page()).toContain('omp auth-gateway ended: exit status 1')
+  // Saved with its accounts, for the next start.
+  await new Promise((r) => setTimeout(r, 600))
+  expect(vi.mocked(go.overrides.SaveTabs).mock.lastCall![0]).toMatchObject({ tabs: [{ host: 'box', accounts: 'here:work' }] })
+})
+
+test("with the machine's own accounts, its errors stay its own and Fast shows", async () => {
+  await openLent('')
+  expect(document.querySelector('.bar .fast')).toBeTruthy()
+  go.emit.frames('tab-1', failed('401 expired'))
+  await settle()
+  expect(page()).toContain('401 expired')
+  expect(page()).not.toContain('accounts of this machine')
+  expect(page()).not.toContain('accounts here')
+})
+
+test('a tab back on another machine connects with the accounts it had', async () => {
+  go.overrides.RestoreTabs = async () => ({ tabs: [{ host: 'box', accounts: 'here', cwd: '/srv/app', profile: '', session: '/r/a.jsonl', title: 'Old one' }], active: 0, dropped: [] })
+  app = mount(App, { target: document.body })
+  await settle()
+  button('Connect').click()
+  await settle()
+  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', 'here']])
+})
+
+test.each([
+  ['accounts', 'The trouble is here, not on box'],
+  ['noaccounts', 'Log in to one in Settings > Accounts'],
+  ['tunnel', 'AllowTcpForwarding'],
+  ['exposed', 'GatewayPorts'],
+])('%s says what to do', async (reason, text) => {
+  go.overrides.HostAccounts = LENT
+  go.overrides.OpenTab = async () => {
+    throw new Error(`host(${reason}): what ssh said`)
+  }
+  await openForm()
+  type('Machine', 'box')
+  type('Folder on that machine', '/srv')
+  radios()[1].click()
+  button('Connect').click()
+  await settle()
+  expect(document.querySelector('.err')?.textContent).toContain(text)
+  expect(document.querySelector('.err')?.textContent).toContain('what ssh said')
+  // Tried again, the choice is there.
+  button('On another machine…').click()
+  await settle()
+  expect(chosen()).toBe('here')
 })

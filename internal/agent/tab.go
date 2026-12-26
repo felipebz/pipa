@@ -82,6 +82,8 @@ type Options struct {
 	// ends when ssh no longer waits. Without it ssh asks nothing, and what
 	// needs an answer fails.
 	Ask func(ctx context.Context, q SSHQuestion) (string, bool)
+	// Gateway is where a Host's omp gets its models from, nil for its own accounts.
+	Gateway *Gateway
 	// ApprovalMode is the tab's own tools.approvalMode (--approval-mode),
 	// over its profile's; "" for the profile's. SetApprovalMode changes it.
 	ApprovalMode string
@@ -240,14 +242,18 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	var p *process
 	var err error
 	if t.opts.Host != "" {
-		hello := &greeting{mark: newMark()}
+		lend := t.opts.Gateway
+		hello := &greeting{mark: newMark(), lend: lend}
+		if lend != nil {
+			hello.tunnel = newTunnel(lend.Port)
+		}
 		// Else omp leaves the home for a temporary folder, and the tab would name the wrong one.
 		args = append(args, "--allow-home")
 		sshCtx, sshEnv, end, sshErr := sshSession(ctx, t.opts.Ask)
 		if sshErr != nil {
 			return nil, sshErr
 		}
-		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args), t.opts.Ask != nil), "", sshEnv, hello)
+		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args, lend != nil), t.opts.Ask != nil, lend), "", sshEnv, hello)
 		end()
 	} else {
 		p, err = startProcess(ctx, exe, args, t.opts.Cwd, env, nil)
@@ -260,11 +266,39 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	if err == nil {
 		_, err = t.callOn(ctx, p, "set_event_filter", eventFilter(t.Host))
 	}
+	if err == nil && t.opts.Gateway != nil {
+		err = t.settleModel(ctx, p)
+	}
 	if err != nil {
 		p.stop()
 		return nil, err
 	}
 	return p, nil
+}
+
+// settleModel waits for omp to have the gateway's list of models, and gives it
+// its model again: until then it goes by the lists it came with, whose
+// thinking levels, among others, may not be the gateway's.
+func (t *Tab) settleModel(ctx context.Context, p *process) error {
+	// The answer waits for the lists: the smallest that does.
+	if _, err := t.callOn(ctx, p, "get_model_picker", map[string]any{"limit": 1}); err != nil {
+		return err
+	}
+	state, err := t.callOn(ctx, p, "get_state", nil)
+	if err != nil {
+		return err
+	}
+	var s struct {
+		Model struct {
+			ID       string `json:"id"`
+			Provider string `json:"provider"`
+		} `json:"model"`
+	}
+	if json.Unmarshal(state, &s) != nil || s.Model.ID == "" {
+		return nil
+	}
+	_, err = t.callOn(ctx, p, "set_model", map[string]any{"provider": s.Model.Provider, "modelId": s.Model.ID})
+	return err
 }
 
 // startProcess runs omp with args in dir, env added to pipa's, until it is
@@ -279,7 +313,7 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 	cmd.Env = append(sysenv.Environ(), env...)
 	stderr := &stderrTail{}
 	if hello != nil {
-		stderr.mark = hello.mark
+		stderr.mark, stderr.tunnel = hello.mark, hello.tunnel
 	}
 	cmd.Stderr = stderr
 	HideConsole(cmd)
@@ -302,13 +336,24 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 				err = context.Cause(startCtx)
 			}
 			said, _ := hello.status()
+			if failed := hello.failure(); failed != nil {
+				if failed.Detail == "" {
+					failed.Detail = stderr.lastLines(20)
+				}
+				return nil, failed
+			}
 			tail := stderr.lastLines(20)
 			if said == "" {
 				hello.mu.Lock()
 				tail = strings.TrimSpace(tail + "\n" + hello.heard)
 				hello.mu.Unlock()
 			}
-			return nil, startError(err, said, tail)
+			failed := startError(err, said, tail)
+			failed.Detail = hello.lend.hide(failed.Detail)
+			if hello.lend != nil && failed.Kind == HostNoModel {
+				failed.Kind = HostNoAccounts
+			}
+			return nil, failed
 		}
 		if tail := stderr.lastLines(20); tail != "" {
 			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, errorFirst(tail))
@@ -635,13 +680,12 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 // another machine the file cannot be looked at: omp opens a session without
 // one as an empty session, which is a new one too.
 func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
+	// Now: the new omp reports a session of its own as it starts.
+	file := t.SessionFile()
 	p, err = t.launch(t.ctx, "")
 	if err != nil {
 		return nil, nil, false, err
 	}
-	t.mu.Lock()
-	file := t.sessionFile
-	t.mu.Unlock()
 	fresh = file == ""
 	if !fresh && t.Host == "" {
 		_, statErr := os.Stat(file)
@@ -780,12 +824,17 @@ type stderrTail struct {
 	// mark, when not "", is the line after which the output is omp's: what
 	// came before it is dropped.
 	mark string
+	// tunnel, when not nil, reads ssh's messages about it, wherever they come.
+	tunnel *tunnel
 }
 
 func (s *stderrTail) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.buf = append(s.buf, p...)
+	if s.tunnel != nil {
+		s.tunnel.look(s.buf)
+	}
 	if s.mark != "" {
 		if i := bytes.Index(s.buf, []byte(s.mark+"\n")); i >= 0 {
 			s.buf = append(s.buf[:0], s.buf[i+len(s.mark)+1:]...)
