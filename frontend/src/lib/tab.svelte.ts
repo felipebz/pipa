@@ -1504,8 +1504,11 @@ export class TabState {
     this.stopped()
   }
 
-  /** A new omp serves the tab: reload what it knows, as when reopening a conversation. */
-  async onRestarted(state: unknown, newSession: boolean) {
+  /**
+   * A new omp serves the tab: reload what it knows, as when reopening a
+   * conversation. planLost: why plan mode, on in the one before, is now off.
+   */
+  async onRestarted(state: unknown, newSession: boolean, planLost = '') {
     const dropped = this.dropped
     this.dropped = null
     this.closed = null
@@ -1530,7 +1533,10 @@ export class TabState {
     const before = this.transcript
     await this.loadHistory()
     const calls = this.cutCalls()
-    if (dropped) return this.reconnected(dropped, before, queue, newSession && hadMessages, calls)
+    if (dropped) {
+      this.reconnected(dropped, before, queue, newSession && hadMessages, calls)
+      return this.notePlanLost(planLost)
+    }
     if (lost && this.transcript !== before) keepTail(this.transcript, before)
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null
@@ -1545,6 +1551,12 @@ export class TabState {
     // A tab started over before its first message loses nothing: no need to say so.
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
     if (!lost && !unread) this.noteReopened()
+    this.notePlanLost(planLost)
+  }
+
+  /** Says that the agent may now edit files: the last word on a restart, before the user sends anything. */
+  private notePlanLost(why: string) {
+    if (why) addNote(this.transcript, 'error', `${t('plan.lost')}\n\n${why}`)
   }
 
   /** Connected again to the host: what became of what was going on, once the conversation is read from there. */

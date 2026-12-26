@@ -228,9 +228,17 @@ func proposeReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	}
 	user := -1
 	for i := len(req.Messages) - 1; i >= 0; i-- {
-		if req.Messages[i].Role == "user" && strings.Contains(strings.ToLower(userText(req.Messages[i].Content)), "draft a plan") {
+		if req.Messages[i].Role != "user" {
+			continue
+		}
+		text := userText(req.Messages[i].Content)
+		if strings.Contains(strings.ToLower(text), "draft a plan") {
 			user = i
 			break
+		}
+		// Told to do something else since: whether plan mode lets it is the answer.
+		if writeRe.MatchString(text) || editRe.MatchString(text) || runRe.MatchString(text) {
+			return reply{}, false
 		}
 	}
 	if user < 0 {

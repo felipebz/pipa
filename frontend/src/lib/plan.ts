@@ -9,6 +9,8 @@ export interface PlanMark {
  * first, each with the index of the entry it belongs after. omp writes a
  * mode_change "plan" on entering plan mode (and again when the plan file
  * changes) and another mode on leaving it: approval, /plan off, a reopen.
+ * Off and on again with no message between is no change: so a restart, which
+ * pipa turns it on again after, leaves nothing.
  */
 export function planMarks(path: readonly { type: string; mode?: string }[]): { at: number; mark: PlanMark }[] {
   const out: { at: number; mark: PlanMark }[] = []
@@ -16,7 +18,9 @@ export function planMarks(path: readonly { type: string; mode?: string }[]): { a
   path.forEach((e, i) => {
     if (e.type !== 'mode_change' || (e.mode === 'plan') === planning) return
     planning = !planning
-    out.push({ at: i, mark: { kind: 'plan', on: planning } })
+    const off = planning ? out.at(-1) : undefined
+    if (off && !path.slice(off.at, i).some((x) => x.type === 'message')) out.pop()
+    else out.push({ at: i, mark: { kind: 'plan', on: planning } })
   })
   return out
 }

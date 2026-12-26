@@ -280,6 +280,38 @@ func TestHostTabStaysStopped(t *testing.T) {
 	}
 }
 
+func TestReconnectingKeepsPlanMode(t *testing.T) {
+	tab, sink, dir := startOnHost(t, Options{Cwd: "/"})
+	prompt(t, tab, "/plan split the parser")
+	crash(t, tab)
+	sink.next(t, "closed")
+	// Connecting may fail first.
+	ssh := tab.opts.Executable
+	tab.opts.Executable = script(t, filepath.Join(t.TempDir(), "ssh"), "exit 255")
+	if err := tab.Reconnect(context.Background(), Reconnection{}); err == nil {
+		t.Fatal("connected")
+	}
+	tab.opts.Executable = ssh
+	if err := tab.Reconnect(context.Background(), Reconnection{}); err != nil {
+		t.Fatal(err)
+	}
+	if e := sink.next(t, "restarted"); e.planLost != "" || !strings.Contains(e.state, `"planModeEnabled":true`) {
+		t.Errorf("%+v", e)
+	}
+	if got := prompts(dir, 2); !slices.Equal(got, []string{"/plan on"}) {
+		t.Errorf("sent %q", got)
+	}
+
+	// Another approval mode opens the session another way.
+	if err := tab.SetApprovalMode("yolo"); err != nil {
+		t.Fatal(err)
+	}
+	sink.next(t, "restarting")
+	if e := sink.next(t, "restarted"); e.planLost != "" || !strings.Contains(e.state, `"planModeEnabled":true`) {
+		t.Errorf("another mode: %+v", e)
+	}
+}
+
 // A new approval mode is asked for, and omp is known to have ended.
 func TestHostTabStartsAgainWithAnotherMode(t *testing.T) {
 	const session = "/nowhere/here/a.jsonl"

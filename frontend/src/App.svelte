@@ -197,7 +197,7 @@
     const offFrames = onFrames((id, frames) => workspace.route(id, frames))
     const offClosed = onClosed((id, reason) => workspace.find(id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => workspace.find(id)?.onRestarting(attempt, max, reason))
-    const offRestarted = onRestarted((id, state, newSession) => void workspace.find(id)?.onRestarted(state, newSession))
+    const offRestarted = onRestarted((id, state, newSession, planLost) => void workspace.find(id)?.onRestarted(state, newSession, planLost))
     const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)

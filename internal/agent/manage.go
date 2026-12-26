@@ -166,7 +166,7 @@ func CheckTopLevelSession(file string) error {
 // discardSink ignores a short-lived tab's frames.
 type discardSink struct{}
 
-func (discardSink) Frames(string, []json.RawMessage)        {}
-func (discardSink) Restarting(string, int, int, string)     {}
-func (discardSink) Restarted(string, json.RawMessage, bool) {}
-func (discardSink) Closed(string, string)                   {}
+func (discardSink) Frames(string, []json.RawMessage)                {}
+func (discardSink) Restarting(string, int, int, string)             {}
+func (discardSink) Restarted(string, json.RawMessage, bool, string) {}
+func (discardSink) Closed(string, string)                           {}

@@ -29,6 +29,8 @@ var (
 	stableAfter   = time.Minute
 	// startTimeout is how long omp has to be ready.
 	startTimeout = time.Minute
+	// planOutputWait is how long the output of a /plan that omp answered may take.
+	planOutputWait = 5 * time.Second
 )
 
 var (
@@ -49,8 +51,9 @@ type Sink interface {
 	Restarting(tabID string, attempt, max int, reason string)
 	// Restarted reports a new omp process on the same session, or on a new
 	// one when the old session had no file yet (newSession). state is its
-	// get_state.
-	Restarted(tabID string, state json.RawMessage, newSession bool)
+	// get_state. planLost says why plan mode, on before, is now off: "" when
+	// it was not on, or is again.
+	Restarted(tabID string, state json.RawMessage, newSession bool, planLost string)
 	// Closed reports that omp stopped and could not be restarted.
 	Closed(tabID string, reason string)
 }
@@ -129,6 +132,8 @@ type Tab struct {
 	// whether it had messages.
 	sessionFile string
 	saved       bool
+	// planning: omp was last known in plan mode, which the next process does not come back to by itself.
+	planning bool
 	// done closes when the current supervisor ends.
 	done chan struct{}
 }
@@ -142,6 +147,8 @@ type process struct {
 	stderr  *stderrTail
 	tree    *processTree
 	started time.Time
+	// early are the frames read before pump, which has them to relay first.
+	early []omprpc.RpcServerFrame
 
 	stopOnce sync.Once
 	ended    string
@@ -456,18 +463,76 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 		var s struct {
 			SessionFile  string `json:"sessionFile"`
 			MessageCount int    `json:"messageCount"`
+			Planning     bool   `json:"planModeEnabled"`
 		}
 		if json.Unmarshal(data, &s) == nil {
 			t.mu.Lock()
 			moved := t.sessionFile != s.SessionFile
-			t.sessionFile, t.saved = s.SessionFile, s.MessageCount > 0
+			t.sessionFile, t.saved, t.planning = s.SessionFile, s.MessageCount > 0, s.Planning
 			t.mu.Unlock()
 			if moved && t.Host != "" {
 				t.opts.Runs.Keep(p.run, s.SessionFile)
 			}
 		}
 	}
+	if err == nil && command == "prompt" && isPlanCommand(params) {
+		// omp sends no event for plan mode, and may end before the next get_state.
+		_, _ = t.callOn(ctx, p, "get_state", nil)
+	}
 	return data, err
+}
+
+func isPlanCommand(params any) bool {
+	m, _ := params.(map[string]any)
+	text, _ := m["message"].(string)
+	name, _, _ := strings.Cut(strings.TrimSpace(text), " ")
+	return name == "/plan"
+}
+
+// takeOver readies p, on the session of the omp before, to serve the tab: with
+// plan, plan mode is on again before anything else can reach the agent, as omp
+// leaves it whenever it opens a session. It returns p's get_state, and in
+// planLost why plan mode is not on.
+func (t *Tab) takeOver(ctx context.Context, p *process, plan bool) (state json.RawMessage, planLost string, err error) {
+	if plan {
+		planLost = t.planAgain(ctx, p)
+	}
+	if state, err = t.callOn(ctx, p, "get_state", nil); err != nil {
+		return nil, "", err
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !plan || t.planning {
+		return state, "", nil
+	}
+	return state, cmp.Or(planLost, "omp gave no reason"), nil
+}
+
+// planAgain turns plan mode on with omp's own /plan and returns what omp said
+// of it, which is kept out of the conversation.
+func (t *Tab) planAgain(ctx context.Context, p *process) string {
+	if _, err := t.callOn(ctx, p, "prompt", map[string]any{"message": "/plan on"}); err != nil {
+		return err.Error()
+	}
+	// The output came before the answer, behind what omp said as it started.
+	wait := time.NewTimer(planOutputWait)
+	defer wait.Stop()
+	for {
+		select {
+		case frame, ok := <-p.client.Frames():
+			if !ok {
+				return ""
+			}
+			if out, ok := frame.Value.(omprpc.CommandOutputEvent); ok {
+				return out.Text
+			}
+			p.early = append(p.early, frame)
+		case <-wait.C:
+			return ""
+		case <-ctx.Done():
+			return ""
+		}
+	}
 }
 
 // SessionFile is the session omp last reported for the tab.
@@ -651,7 +716,7 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	// Close waits for it.
 	done := make(chan struct{})
 	t.done = done
-	file, saved := t.sessionFile, t.saved
+	file, saved, plan := t.sessionFile, t.saved, t.planning
 	t.mu.Unlock()
 	t.rec.mark("reconnecting", map[string]any{"left": len(r.Left), "anyway": r.Anyway})
 
@@ -665,8 +730,9 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	}
 	p, err := t.launch(ctx, resume, h)
 	var state json.RawMessage
+	var planLost string
 	if err == nil {
-		if state, err = t.callOn(ctx, p, "get_state", nil); err != nil {
+		if state, planLost, err = t.takeOver(ctx, p, plan); err != nil {
 			p.stop()
 			t.settleRun(p, true)
 		}
@@ -675,7 +741,7 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	t.reconnecting = false
 	if err != nil {
 		// The session is the one to go on with, whatever that omp said of its own.
-		t.sessionFile, t.saved = file, saved
+		t.sessionFile, t.saved, t.planning = file, saved, plan
 	}
 	if err != nil || t.closed {
 		closed := t.closed
@@ -694,8 +760,8 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	fresh := t.sessionFile != file
 	t.proc, t.stopped = p, false
 	t.mu.Unlock()
-	t.rec.mark("reconnected", map[string]any{"newSession": fresh})
-	t.sink.Restarted(t.ID, state, fresh)
+	t.rec.mark("reconnected", map[string]any{"newSession": fresh, "planLost": planLost})
+	t.sink.Restarted(t.ID, state, fresh, planLost)
 	go t.supervise(p, done)
 	return nil
 }
@@ -795,7 +861,7 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 		if !sleep(t.ctx, delay) {
 			return
 		}
-		np, state, fresh, err := t.relaunch()
+		np, state, fresh, planLost, err := t.relaunch()
 		if err != nil {
 			if t.ctx.Err() != nil {
 				return
@@ -816,8 +882,8 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 		}
 		t.proc = np
 		t.mu.Unlock()
-		t.rec.mark("restarted", map[string]any{"newSession": fresh})
-		t.sink.Restarted(t.ID, state, fresh)
+		t.rec.mark("restarted", map[string]any{"newSession": fresh, "planLost": planLost})
+		t.sink.Restarted(t.ID, state, fresh, planLost)
 		p = np
 	}
 }
@@ -829,10 +895,19 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 // which is to go on by itself: only then omp switches to the session. A session
 // without a file yet cannot be reopened, so omp starts a new one (fresh). On
 // another machine the file cannot be looked at: omp opens a session without
-// one as an empty session, which is a new one too.
-func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
-	// Now: the new omp reports a session of its own as it starts.
-	file := t.SessionFile()
+// one as an empty session, which is a new one too. planLost is as in Sink.
+func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLost string, err error) {
+	// Now: the new omp reports a session and a mode of its own as it starts.
+	t.mu.Lock()
+	file, saved, plan := t.sessionFile, t.saved, t.planning
+	t.mu.Unlock()
+	defer func() {
+		if err != nil {
+			t.mu.Lock()
+			t.sessionFile, t.saved, t.planning = file, saved, plan
+			t.mu.Unlock()
+		}
+	}()
 	fresh = file == ""
 	if !fresh && t.Host == "" {
 		_, statErr := os.Stat(file)
@@ -844,7 +919,7 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err err
 	}
 	p, err = t.launch(t.ctx, resume, hostStart{})
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, "", err
 	}
 	if !fresh && resume == "" {
 		data, err := t.callOn(t.ctx, p, "switch_session", map[string]any{"sessionPath": file})
@@ -858,13 +933,13 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err err
 		}
 		if err != nil {
 			p.stop()
-			return nil, nil, false, fmt.Errorf("reopening %s: %w", file, err)
+			return nil, nil, false, "", fmt.Errorf("reopening %s: %w", file, err)
 		}
 	}
-	state, err = t.callOn(t.ctx, p, "get_state", nil)
+	state, planLost, err = t.takeOver(t.ctx, p, plan)
 	if err != nil {
 		p.stop()
-		return nil, nil, false, err
+		return nil, nil, false, "", err
 	}
 	if !fresh && t.Host != "" {
 		var s struct {
@@ -872,7 +947,7 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err err
 		}
 		fresh = json.Unmarshal(state, &s) == nil && s.MessageCount != nil && *s.MessageCount == 0
 	}
-	return p, state, fresh, nil
+	return p, state, fresh, planLost, nil
 }
 
 // stop gives up restarting after reason and reports the tab closed.
@@ -896,7 +971,14 @@ func (t *Tab) pump(p *process) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	timer.Stop()
-	armed := false
+	armed := len(p.early) > 0
+	for _, frame := range p.early {
+		out.add(frame, time.Now())
+	}
+	p.early = nil
+	if armed {
+		timer.Reset(flushInterval)
+	}
 	send := func(batch []json.RawMessage) {
 		if len(batch) == 0 {
 			return

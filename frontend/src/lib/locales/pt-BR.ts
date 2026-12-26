@@ -1030,6 +1030,7 @@ const ptBR: Record<Key, string> = {
   'plan.goal': 'O objetivo impede o modo de plano',
   'plan.busy': 'O modo de plano espera a resposta terminar',
   'plan.failed': 'Não foi possível mudar o modo de plano',
+  'plan.lost': 'O modo de plano estava ligado e não voltou com o omp: está desligado, e o agente pode alterar arquivos. O pipa não enviou nada. Para continuar o planejamento, ligue-o em Modo antes de enviar uma mensagem.',
   'plan.mark.on': 'Modo de plano ligado',
   'plan.mark.off': 'Modo de plano desligado',
   'dirs.title': 'Pastas da conversa',

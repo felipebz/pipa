@@ -99,6 +99,14 @@ test('a restart that cut a reply offers to try again, names the tool left withou
   expect(retries()).toHaveLength(1)
 })
 
+test('a restart that plan mode did not come back from says so last, and sends nothing', async () => {
+  tab.handle({ type: 'agent_start' })
+  tab.onRestarting(1, 3, 'omp exited: signal: terminated')
+  await tab.onRestarted({}, false, 'Plan mode is disabled.')
+  expect(tab.transcript.messages.at(-1)).toMatchObject({ role: 'error', content: 'plan.lost\n\nPlan mode is disabled.' })
+  expect(retries()).toEqual([])
+})
+
 test('an omp that stopped the reply as it ended: the tool it stopped is named, one that ended before is not', async () => {
   Object.assign(session, { messages: [user, batch, result('c1', 'built'), result('c2', '[aborted]', true)], entries: chain(['user'], ['assistant', 'tool', 2], ['toolResult'], ['toolResult'], ['assistant', 'aborted']) })
   tab.handle({ type: 'agent_start' })

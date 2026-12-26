@@ -1048,6 +1048,7 @@ const en = {
   'plan.goal': 'The objective prevents plan mode',
   'plan.busy': 'Plan mode waits for the reply to end',
   'plan.failed': 'Could not change plan mode',
+  'plan.lost': 'Plan mode was on and did not come back with omp: it is off, and the agent can change files. pipa sent nothing. To go on planning, turn it on under Mode before you send a message.',
   'plan.mark.on': 'Plan mode on',
   'plan.mark.off': 'Plan mode off',
   'dirs.title': 'Conversation folders',

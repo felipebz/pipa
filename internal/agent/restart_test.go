@@ -39,6 +39,8 @@ func TestMain(m *testing.M) {
 //   - crashsoon: exits with status 4 right after answering get_state
 //   - unread: on "crash", logs that its output was not read and exits with
 //     status 1, as omp does when too much of it waits
+//   - plandies: exits with status 5 when told /plan on
+//   - noplan: refuses /plan on
 //   - noconfig: exits with status 2 before ready when given --config, as
 //     an omp without overlays would; serves otherwise
 //
@@ -48,7 +50,9 @@ func TestMain(m *testing.M) {
 // switching a running process to a session whose goal is active goes on
 // with it: the fake writes goal-turn-n. set_session_name writes the name to
 // name-n and, with PIPA_FAKE_SIBLING set, moves the session there as omp
-// does when another process owns it.
+// does when another process owns it. /plan on and /plan off work as omp's do,
+// and plan mode is off in each new process; the prompts it gets are added to
+// prompts-n, and while the file hold-plan is there /plan on waits.
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
 // config-<profile>.yml and logs each run to config-calls; see fakeConfig.
@@ -100,12 +104,14 @@ func fakeOmp(plan, dir string) int {
 		session = os.Args[i+1]
 	}
 	logins := fakeLogins{dir: dir, profile: profile}
+	planning := false
 	for in.Scan() {
 		var cmd struct {
 			ID           string `json:"id"`
 			Type         string `json:"type"`
 			SessionPath  string `json:"sessionPath"`
 			Name         string `json:"name"`
+			Message      string `json:"message"`
 			ProviderID   string `json:"providerId"`
 			CredentialID int64  `json:"credentialId"`
 			Value        string `json:"value"`
@@ -142,10 +148,35 @@ func fakeOmp(plan, dir string) int {
 			}
 			fmt.Fprintln(os.Stderr, "fake omp: boom")
 			return 3
+		case "prompt":
+			log, _ := os.OpenFile(filepath.Join(dir, fmt.Sprintf("prompts-%d", n)), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			fmt.Fprintln(log, cmd.Message)
+			log.Close()
+			said := ""
+			switch {
+			case cmd.Message == "/plan on" && mode == "plandies":
+				return 5
+			case cmd.Message == "/plan on" && mode == "noplan":
+				said = "Plan mode is disabled."
+			case cmd.Message == "/plan on":
+				for _, err := os.Stat(filepath.Join(dir, "hold-plan")); err == nil; _, err = os.Stat(filepath.Join(dir, "hold-plan")) {
+					time.Sleep(5 * time.Millisecond)
+				}
+				planning, said = true, "Plan mode on."
+			case cmd.Message == "/plan off":
+				planning, said = false, "Plan mode off."
+			case strings.HasPrefix(cmd.Message, "/plan "):
+				planning = true
+			}
+			if said != "" {
+				send(`{"type":"notice","level":"info","message":"before it"}`)
+				send(fmt.Sprintf(`{"type":"command_output","text":%q}`, said))
+				data = `{"agentInvoked":false}`
+			}
 		case "ping":
 			send(`{"type":"notice","level":"info","message":"pong"}`)
 		case "get_state":
-			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q,"model":%s}`, session, name, cmp.Or(os.Getenv("PIPA_FAKE_MODEL"), "null"))
+			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q,"model":%s,"planModeEnabled":%t}`, session, name, cmp.Or(os.Getenv("PIPA_FAKE_MODEL"), "null"), planning)
 		case "switch_session":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switch-%d", n)), []byte(cmd.SessionPath), 0o644)
 			session = cmd.SessionPath
@@ -163,7 +194,7 @@ func fakeOmp(plan, dir string) int {
 			}
 		}
 		if count := os.Getenv("PIPA_FAKE_MESSAGES"); count != "" && cmd.Type == "get_state" {
-			data = fmt.Sprintf(`{"sessionFile":%q,"messageCount":%s}`, session, count)
+			data = fmt.Sprintf(`{"sessionFile":%q,"messageCount":%s,"planModeEnabled":%t}`, session, count, planning)
 		}
 		send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":true,"data":%s}`, cmd.ID, cmd.Type, data))
 		if mode == "crashsoon" && cmd.Type == "get_state" {
@@ -408,6 +439,7 @@ type event struct {
 	reason     string
 	state      string
 	newSession bool
+	planLost   string
 }
 
 // testSink collects what a tab reports.
@@ -430,8 +462,8 @@ func (s *testSink) Restarting(_ string, attempt, max int, reason string) {
 	s.events <- event{kind: "restarting", attempt: attempt, max: max, reason: reason}
 }
 
-func (s *testSink) Restarted(_ string, state json.RawMessage, newSession bool) {
-	s.events <- event{kind: "restarted", state: string(state), newSession: newSession}
+func (s *testSink) Restarted(_ string, state json.RawMessage, newSession bool, planLost string) {
+	s.events <- event{kind: "restarted", state: string(state), newSession: newSession, planLost: planLost}
 }
 
 func (s *testSink) Closed(_ string, reason string) {

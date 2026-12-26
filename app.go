@@ -48,6 +48,8 @@ type TabRestarted struct {
 	Tab        string          `json:"tab"`
 	State      json.RawMessage `json:"state"`
 	NewSession bool            `json:"newSession"`
+	// PlanLost says why plan mode, on in the omp before, is now off; "" when it is not lost.
+	PlanLost string `json:"planLost"`
 }
 
 // TabInfo describes a freshly opened tab.
@@ -612,8 +614,8 @@ func (e eventSink) Restarting(tabID string, attempt, max int, reason string) {
 	e.emit("omp:restarting", TabRestarting{Tab: tabID, Attempt: attempt, Max: max, Reason: reason})
 }
 
-func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool) {
-	e.emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession})
+func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool, planLost string) {
+	e.emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession, PlanLost: planLost})
 }
 
 func (e eventSink) Closed(tabID string, reason string) {
