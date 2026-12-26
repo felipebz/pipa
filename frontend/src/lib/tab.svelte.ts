@@ -9,6 +9,7 @@ import { fromContent, promptParams, type Attachment, type ImageContent } from '.
 import { Draft } from './draft.svelte'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
+import { hostErrorText } from './hostError'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
@@ -1485,11 +1486,12 @@ export class TabState {
   onClosed(reason: string) {
     this.restarting = null
     this.lostReply = false
+    if (this.host) reason = hostErrorText(reason, this.host, this.cwd)
     this.closed = reason || t('app.exited')
     this.stopped()
     const ev = this.tracker.stopped(reason)
     if (ev) this.onAttention(ev)
-    addNote(this.transcript, 'error', reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+    addNote(this.transcript, 'error', this.host ? reason : reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
   }
 
   /** Starts omp again in this tab after it stopped for good. */

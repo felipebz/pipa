@@ -147,7 +147,7 @@ func fakeOmp(plan, dir string) int {
 			if goalActive(session) {
 				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("goal-turn-%d", n)), nil, 0o644)
 			}
-		case "set_event_filter", "set_subagent_subscription":
+		case "set_event_filter", "set_subagent_subscription", "abort":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", cmd.Type, n)), in.Bytes(), 0o644)
 		case "set_session_name":
 			name = strings.TrimSpace(cmd.Name)

@@ -1962,6 +1962,9 @@ test('a tab on another machine comes back there, and is saved as it was', async 
   go.overrides.Sessions = async () => [{ file: '/there/a.jsonl', cwd: '/srv/app', title: 'Here', modified: new Date().toISOString(), preview: '', profile: '', family: [] }]
   app = mount(App, { target: document.body })
   await settle()
+  expect(open).not.toHaveBeenCalled()
+  button(document, 'host.connect')!.click()
+  await settle()
   expect(open).toHaveBeenCalledWith('/srv/app', '/there/a.jsonl', '', '', 'box')
   expect(document.querySelector('.head .path')?.textContent).toContain('box:')
   expect(document.querySelector('nav.side')?.textContent).toContain('Here')

@@ -6,7 +6,7 @@ export class Lists {
   sessions = $state<any[]>([])
   /** the last read of the conversations failed: the list is the one before, if any */
   error = $state('')
-  recent = $state<{ dir: string; profile: string }[]>([])
+  recent = $state<{ host: string; dir: string; profile: string }[]>([])
   profiles = $state<Profile[]>([])
 
   /** More than the default profile to choose from. */
@@ -24,8 +24,7 @@ export class Lists {
       this.error = errorText(e)
     }
     try {
-      // Nothing opens a folder on another machine yet.
-      this.recent = ((await svc.RecentProjects()) ?? []).filter((r) => !r.host)
+      this.recent = (await svc.RecentProjects()) ?? []
     } catch {
       this.recent = []
     }

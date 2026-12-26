@@ -28,7 +28,7 @@ test('a right click on a conversation of the folder, open or saved, offers its f
   ]
   app = mount(FolderScreen, {
     target: document.body,
-    props: { dir: '/w', home: '/home', sessions, openFiles: new Set(['/s/open.jsonl']), multiProfile: false, canGoBack: false, onNew: () => {}, onOpen: () => {}, onOpenResult: () => {}, onBack: () => {} },
+    props: { dir: '/w', home: '/home', sessions, openFiles: new Set(['/s/open.jsonl']), multiProfile: false, canGoBack: false, onNew: () => {}, onOpenHost: () => {}, onOpen: () => {}, onOpenResult: () => {}, onBack: () => {} },
   })
   await tick()
   flushSync()

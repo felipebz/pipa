@@ -112,7 +112,7 @@ function expectInnerRing(button: HTMLElement) {
   expect((hi + 0.05) / (lo + 0.05), `${s.outlineColor} on ${s.backgroundColor}`).toBeGreaterThanOrEqual(3)
 }
 
-const folderProps = { dir: '/work/proj', home: '/work', sessions: [], openFiles: new Set<string>(), multiProfile: false, canGoBack: true, onNew: () => {}, onOpen: () => {}, onOpenResult: () => {}, onBack: () => {} }
+const folderProps = { dir: '/work/proj', home: '/work', sessions: [], openFiles: new Set<string>(), multiProfile: false, canGoBack: true, onNew: () => {}, onOpenHost: () => {}, onOpen: () => {}, onOpenResult: () => {}, onBack: () => {} }
 
 describe.each([100, 125])('a primary button at %i percent', (scale) => {
   test('the composer’s Send reached with Tab shows a ring inside it', async () => {
@@ -132,8 +132,8 @@ describe.each([100, 125])('a primary button at %i percent', (scale) => {
     await page.viewport(965, 625)
     await show(FolderScreen, folderProps)
     const button = find('.btn.primary')
-    // The filter has the focus; the button comes before it.
-    await userEvent.keyboard('{Shift>}{Tab}{Tab}{/Shift}')
+    // The filter has the focus; the button comes before it, with two more between.
+    await userEvent.keyboard('{Shift>}{Tab}{Tab}{Tab}{/Shift}')
     await settle()
     expect(document.activeElement).toBe(button)
     expectInnerRing(button)

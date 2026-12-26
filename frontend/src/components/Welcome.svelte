@@ -7,7 +7,7 @@
   /** Where pipa's README says how to install omp. */
   const INSTALL_URL = 'https://github.com/felipebz/pipa#requirements'
 
-  type Recent = { dir: string; profile: string }
+  type Recent = { host: string; dir: string; profile: string }
   let {
     recent,
     home,
@@ -15,6 +15,7 @@
     onLogin,
     omp,
     onOpenFolder,
+    onOpenHost,
     onOpenProject,
     onLocateOmp,
     onRetryOmp,
@@ -28,6 +29,8 @@
     /** omp did not answer: the executable tried, where it came from, the system's error */
     omp: { path: string; from: string; error: string } | null
     onOpenFolder: () => void
+    /** a conversation on another machine */
+    onOpenHost: () => void
     onOpenProject: (r: Recent) => void
     onLocateOmp: () => void
     onRetryOmp: () => void
@@ -63,15 +66,16 @@
         </details>
       </section>
     {/if}
-    {#if error}<p class="err">{error}</p>{/if}
+    {#if error}<p class="err selectable">{error}</p>{/if}
     {#if onLogin}<button class="btn primary" onclick={onLogin}>{t('noModel.login')}</button>{/if}
     <button class={['btn big', { primary: !omp }]} onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
+    <button class="link other" onclick={onOpenHost}>{t('host.other')}</button>
     {#if recent.length}
       <div class="section">{t('welcome.recent')}</div>
-      {#each recent as r (r.dir)}
+      {#each recent as r (`${r.host}:${r.dir}`)}
         <button class="proj" onclick={() => onOpenProject(r)}>
           <span class="nm">{basename(r.dir)}</span>
-          <span class="faint mono ellipsis">{shortPath(r.dir, home)}</span>
+          <span class="faint mono ellipsis">{r.host ? `${r.host}:${r.dir}` : shortPath(r.dir, home)}</span>
           {#if r.profile}<span class="pb"><ProfileBadge name={r.profile} /></span>{/if}
         </button>
       {/each}
@@ -100,7 +104,12 @@
   }
   .big {
     height: 36px;
-    margin: 10px 0 18px;
+    margin: 10px 0 8px;
+  }
+  .other {
+    display: block;
+    margin: 0 0 18px;
+    font-size: var(--fs-sm);
   }
   .big kbd {
     border-color: color-mix(in srgb, currentColor 30%, transparent);

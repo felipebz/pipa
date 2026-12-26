@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"sync"
@@ -25,6 +26,13 @@ type child struct {
 	out    *relay
 	// exited closes once the process is reaped.
 	exited chan struct{}
+	// remote: the child is an ssh, and omp ends on its host by itself once its
+	// input closes; hurry, closed, cuts that short.
+	remote    bool
+	hurry     chan struct{}
+	hurryOnce sync.Once
+	// forced: the ssh was ended before it said that omp had. For after wait.
+	forced bool
 
 	stopOnce sync.Once
 	// stopped closes once the teardown is over; err is then why the process survived it, if it did.
@@ -33,12 +41,15 @@ type child struct {
 }
 
 // connect runs cmd and waits until it is ready. On an error nothing of it is
-// left. Closing the client ends the process, as closeChild does.
-func connect(ctx context.Context, cmd *exec.Cmd) (*child, *omprpc.Client, error) {
-	c, err := startChild(cmd)
+// left. Closing the client ends the process, as closeChild does. hello is what
+// comes before omp's output on a host, nil for an omp here.
+func connect(ctx context.Context, cmd *exec.Cmd, hello *greeting) (*child, *omprpc.Client, error) {
+	c, err := startChild(cmd, hello)
 	if err != nil {
 		return nil, nil, err
 	}
+	// A start given up waits for nobody.
+	defer context.AfterFunc(ctx, c.now)()
 	client, err := omprpc.NewClient(ctx, c.out, c)
 	if err != nil {
 		return nil, nil, errors.Join(err, c.wait())
@@ -48,7 +59,7 @@ func connect(ctx context.Context, cmd *exec.Cmd) (*child, *omprpc.Client, error)
 
 // startChild runs cmd between two pipes and reaps it in the background. The
 // pipes are plain files: reaping never closes stdout under the relay.
-func startChild(cmd *exec.Cmd) (*child, error) {
+func startChild(cmd *exec.Cmd, hello *greeting) (*child, error) {
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -60,7 +71,11 @@ func startChild(cmd *exec.Cmd) (*child, error) {
 		return nil, err
 	}
 	cmd.Stdin, cmd.Stdout = stdinR, stdoutW
-	ownGroup(cmd)
+	if hello == nil {
+		ownGroup(cmd)
+	} else {
+		ownSession(cmd)
+	}
 	// Bounds Wait when a descendant keeps the stderr pipe open.
 	cmd.WaitDelay = stopGrace
 	err = cmd.Start()
@@ -71,7 +86,12 @@ func startChild(cmd *exec.Cmd) (*child, error) {
 		_ = stdoutR.Close()
 		return nil, err
 	}
-	c := &child{cmd: cmd, stdin: stdinW, stdout: stdoutR, out: newRelay(stdoutR), exited: make(chan struct{}), stopped: make(chan struct{})}
+	var out io.Reader = stdoutR
+	if hello != nil {
+		hello.src = out
+		out = hello
+	}
+	c := &child{cmd: cmd, stdin: stdinW, stdout: stdoutR, out: newRelay(out), exited: make(chan struct{}), stopped: make(chan struct{}), remote: hello != nil, hurry: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
 		close(c.exited)
@@ -89,6 +109,14 @@ func (c *child) Close() error {
 		_ = c.stdin.Close()
 		go func() {
 			defer close(c.stopped)
+			if c.remote {
+				select {
+				case <-c.exited:
+				case <-c.hurry:
+				case <-time.After(hostGrace):
+				}
+				c.forced = !c.exitedWithin(0)
+			}
 			c.err = c.terminate()
 			// What it had written goes to the SDK still, for as long.
 			select {
@@ -101,6 +129,9 @@ func (c *child) Close() error {
 	})
 	return nil
 }
+
+// now has the child's end not wait for its host.
+func (c *child) now() { c.hurryOnce.Do(func() { close(c.hurry) }) }
 
 // wait returns once the child ended, with why it did not, if it did not. It
 // is for after Close.

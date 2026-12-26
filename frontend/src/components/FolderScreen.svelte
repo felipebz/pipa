@@ -19,6 +19,7 @@
     multiProfile,
     canGoBack,
     onNew,
+    onOpenHost,
     onOpen,
     onOpenResult,
     onBack,
@@ -33,6 +34,8 @@
     /** a tab is open to go back to */
     canGoBack: boolean
     onNew: () => void
+    /** a conversation on another machine */
+    onOpenHost: () => void
     onOpen: (s: any) => void
     /** opens a conversation at a message the search found */
     onOpenResult: (s: SessionSummary, hit: SearchHit, query: string) => void
@@ -100,6 +103,7 @@
     <div class="actions">
       <button class="btn primary" onclick={onNew}>{t('folder.new')} <kbd>Ctrl T</kbd></button>
       {#if canGoBack}<button class="btn" onclick={onBack}>{t('folder.back')} <kbd>Esc</kbd></button>{/if}
+      <button class="link" onclick={onOpenHost}>{t('host.other')}</button>
     </div>
     <div class="section">{t('folder.conversations', { n: sessions.length })}</div>
     <input class="filter" placeholder={t('sidebar.filter')} bind:value={filter} onkeydown={key} {@attach focusOnMount} />

@@ -18,7 +18,7 @@ import (
 // background, as the SDK does. first waits for the output's first line.
 func runChild(t *testing.T, script string) (c *child, first func() string, all chan []byte) {
 	t.Helper()
-	c, err := startChild(exec.Command("sh", "-c", script))
+	c, err := startChild(exec.Command("sh", "-c", script), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestChildOutputArrivesWholeAfterItsEnd(t *testing.T) {
 }
 
 func TestChildThatDoesNotRun(t *testing.T) {
-	if _, err := startChild(exec.Command("/nonexistent/omp")); err == nil {
+	if _, err := startChild(exec.Command("/nonexistent/omp"), nil); err == nil {
 		t.Fatal("it ran")
 	}
 	c, first, _ := runChild(t, `echo up; exec 1>&-; cat >/dev/null`)

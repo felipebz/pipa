@@ -71,7 +71,7 @@ func StartAccounts(ctx context.Context, opts Options, ui func(request json.RawMe
 	}
 	// --no-ui keeps extensions headless: the only UI requests are the login's.
 	args := append([]string{"--mode", "rpc", "--no-session", "--no-ui"}, opts.ExtraArgs...)
-	p, err := startProcess(ctx, exe, args, os.TempDir(), env)
+	p, err := startProcess(ctx, exe, args, os.TempDir(), env, nil)
 	if err != nil {
 		return nil, err
 	}

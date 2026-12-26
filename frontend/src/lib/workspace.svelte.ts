@@ -3,6 +3,7 @@ import { errorText, svc, type DroppedTab, type TabInfo } from './bridge'
 import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
 import { noModel } from './noModel'
+import { hostError, hostErrorText } from './hostError'
 import { TabState, reloadFreeTabs } from './tab.svelte'
 import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
@@ -24,7 +25,7 @@ export type WorkspaceDeps = {
 }
 
 /** A tab being opened: omp starting and, for a saved conversation, reading it. */
-export type Opening = { cwd: string; file: string; title: string }
+export type Opening = { cwd: string; file: string; title: string; host: string }
 
 /**
  * The open tabs and which one shows, the frames for them, and their saving:
@@ -71,10 +72,11 @@ export class Workspace {
     // starts omp again on its session once nothing runs in it: a reply in
     // progress would be lost.
     $effect(() => reloadFreeTabs(this.tabs))
-    // A reopened tab starts its omp the first time it shows.
+    // A reopened tab starts its omp the first time it shows; one on another
+    // machine waits for the user to connect.
     $effect(() => {
       const tab = this.active
-      if (tab?.dormant && !this.opening && !this.wakeFailed[tab.id]) untrack(() => void this.wake(tab))
+      if (tab?.dormant && !tab.host && !this.opening && !this.wakeFailed[tab.id]) untrack(() => void this.wake(tab))
     })
   }
 
@@ -174,7 +176,7 @@ export class Workspace {
   /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
   private async wake(tab: TabState) {
     const s = tab.dormant!
-    this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title })
+    this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title, host: tab.host })
     try {
       const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '')
       const woken = this.adopt(r)
@@ -191,7 +193,7 @@ export class Workspace {
       if (s.session) await woken.loadHistory()
       else void woken.refresh()
     } catch (e) {
-      this.wakeFailed = { ...this.wakeFailed, [tab.id]: errorText(e) }
+      this.wakeFailed = { ...this.wakeFailed, [tab.id]: hostErrorText(errorText(e), tab.host, s.cwd) }
     } finally {
       this.endOpening()
       this.d.refreshLists()
@@ -201,6 +203,14 @@ export class Workspace {
   retryWake(tab: TabState) {
     const { [tab.id]: _, ...rest } = this.wakeFailed
     this.wakeFailed = rest
+  }
+
+  /** Connects a reopened tab to its machine: the user asked. */
+  async connect(tab: TabState) {
+    while (this.opening) await this.openEnded
+    if (!tab.dormant || !this.find(tab.id)) return
+    this.retryWake(tab)
+    await this.wake(tab)
   }
 
   /**
@@ -237,7 +247,7 @@ export class Workspace {
     // now: the draft in the composer is the active tab's until the new tab shows.
     const prev = this.active
     const replace = !!sessionFile && !!prev && !prev.dormant && this.d.untouched(prev)
-    this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd) })
+    this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd), host })
     this.d.report('')
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host)
@@ -249,7 +259,10 @@ export class Workspace {
       if (replace && prev!.host === tab.host && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
       this.failedOpen = null
     } catch (e) {
-      const error = errorText(e)
+      const raw = errorText(e)
+      // Given up by the user: nothing to say.
+      if (hostError(raw)?.reason === 'cancelled') return
+      const error = hostErrorText(raw, host, cwd)
       this.failedOpen = noModel(error) && !host ? { cwd, file: sessionFile, profile, approval } : null
       this.d.report(error)
     } finally {

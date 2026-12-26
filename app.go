@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -99,9 +98,10 @@ type OmpService struct {
 	launches launches
 	// exports are the pages ExportSession wrote (exportsession.go).
 	exports map[string]bool
-	// hostOmp is the executable that runs omp on a host. Nothing sets it yet
-	// but the tests: a tab on another machine does not open without it.
-	hostOmp func(host string) (string, error)
+	// ssh is the program that reaches other machines, for the tests; "" for the system's.
+	ssh string
+	// cancelOpen ends the OpenTab in progress, if any (CancelOpen).
+	cancelOpen context.CancelFunc
 }
 
 func NewOmpService() *OmpService {
@@ -173,7 +173,7 @@ func (s *OmpService) Profiles() []agent.Profile {
 // sessionFile it resumes that session, in the profile that saved it.
 // approval is the tab's own approval mode, "" for its profile's. host is the
 // machine it runs on, "" for this one: cwd and sessionFile are then paths
-// there, which are not looked at here.
+// there, which are not looked at here; cwd may be one from the home ("~/src").
 func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (TabInfo, error) {
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
@@ -196,7 +196,11 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (
 		approval = s.state.sessionApproval(onHost(host, sessionFile))
 	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.mu.Lock()
+	s.cancelOpen = cancel
+	s.mu.Unlock()
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
@@ -214,24 +218,39 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (
 		s.state.setSessionApproval(onHost(host, tab.SessionFile()), approval)
 	}
 	s.mu.Lock()
+	s.cancelOpen = nil
 	s.tabs[id] = tab
 	if host == "" {
 		s.indexes[id] = []*fileindex.Index{fileindex.New(cwd)}
 	}
 	s.mu.Unlock()
-	s.state.addRecent(onHost(host, cwd), tab.Profile)
-	return TabInfo{ID: id, Host: host, Cwd: cwd, Profile: tab.Profile, State: trimState(state)}, nil
+	s.state.addRecent(onHost(host, tab.Cwd), tab.Profile)
+	return TabInfo{ID: id, Host: host, Cwd: tab.Cwd, Profile: tab.Profile, State: trimState(state)}, nil
+}
+
+// CancelOpen gives up the tab being opened: its OpenTab fails.
+func (s *OmpService) CancelOpen() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancelOpen != nil {
+		s.cancelOpen()
+	}
+}
+
+// SSHHosts lists the names of hosts in the user's ssh config, to suggest.
+func (s *OmpService) SSHHosts() []string {
+	return agent.SSHHosts()
 }
 
 // checkOpen checks what a tab is asked to open on, and returns the executable
-// that runs its omp and the profile that saved the session, nil when that is
+// that runs its omp, ssh for a host's, and the profile that saved the session, nil when that is
 // not known. Only this machine's folder and session are looked at.
 func (s *OmpService) checkOpen(host, cwd, sessionFile string) (string, *agent.Profile, error) {
 	if host != "" {
 		if !agent.ValidHost(host) {
 			return "", nil, fmt.Errorf("invalid host: %q", host)
 		}
-		if !path.IsAbs(cwd) {
+		if !agent.ValidHostDir(cwd) {
 			return "", nil, fmt.Errorf("not a folder: %s", cwd)
 		}
 		if sessionFile != "" {
@@ -239,10 +258,10 @@ func (s *OmpService) checkOpen(host, cwd, sessionFile string) (string, *agent.Pr
 				return "", nil, err
 			}
 		}
-		if s.hostOmp == nil {
-			return "", nil, errors.New("conversations on another machine cannot be opened yet")
+		if s.ssh != "" {
+			return s.ssh, nil, nil
 		}
-		exe, err := s.hostOmp(host)
+		exe, err := agent.FindSSH()
 		return exe, nil, err
 	}
 	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {

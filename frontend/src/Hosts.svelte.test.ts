@@ -1,0 +1,192 @@
+// @vitest-environment happy-dom
+// A conversation on another machine, in the window: opened from the form, back
+// after a restart, and stopped by a lost connection.
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { flushSync, mount, tick, unmount } from 'svelte'
+
+const go = vi.hoisted(() => {
+  const overrides: Record<string, (...args: any[]) => Promise<unknown>> = {}
+  const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
+  const emit = { closed: (_tab: string, _reason: string) => {} }
+  return { overrides, svc, emit }
+})
+vi.mock('./lib/bridge', async (original) => {
+  const off = () => () => {}
+  const names = Object.keys(await original<Record<string, unknown>>())
+  return {
+    ...Object.fromEntries(names.filter((n) => n.startsWith('on')).map((n) => [n, off])),
+    svc: go.svc,
+    call: async (_tab: string, command: string) => (command === 'get_state' ? { sessionFile: '/r/a.jsonl' } : null),
+    respond: async () => {},
+    onClosed: (fn: (tab: string, reason: string) => void) => {
+      go.emit.closed = fn
+      return () => {}
+    },
+    errorText: (e: unknown) => String(e),
+  }
+})
+
+import App from './App.svelte'
+import { setLocale } from './lib/i18n.svelte'
+
+let app: Record<string, unknown> | null = null
+let opened: string[][] = []
+
+beforeEach(() => {
+  setLocale('en')
+  opened = []
+  for (const k of Object.keys(go.overrides)) delete go.overrides[k]
+  go.overrides.Info = async () => ({ home: '/home/me' })
+  go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true } })
+  go.overrides.SSHHosts = async () => ['box', 'build']
+  go.overrides.OpenTab = async (...args: string[]) => {
+    opened.push(args)
+    return { id: `tab-${opened.length}`, host: args[4], cwd: args[0].replace('~', '/home/there'), profile: args[2], state: { sessionFile: args[1] || '/r/a.jsonl' } }
+  }
+  go.overrides.Messages = async () => [{ role: 'user', content: 'what came before', timestamp: 1 }]
+  go.overrides.StartOmpUpdates = async () => ({ disabled: false, running: '', target: '', last: null })
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
+})
+afterEach(() => {
+  if (app) unmount(app)
+  app = null
+  document.body.innerHTML = ''
+})
+
+async function settle() {
+  for (let i = 0; i < 10; i++) {
+    await tick()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  flushSync()
+}
+const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!
+const page = () => document.body.textContent ?? ''
+function type(label: string, value: string) {
+  const input = [...document.querySelectorAll('label')].find((l) => l.textContent?.trim() === label)!.querySelector('input')!
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  flushSync()
+  return input
+}
+
+async function openForm() {
+  app = mount(App, { target: document.body })
+  await settle()
+  button('On another machine…').click()
+  await settle()
+}
+
+test('the form opens a conversation there, in the folder given', async () => {
+  await openForm()
+  button('Connect').click()
+  await settle()
+  // Nothing typed: said, and nothing opened.
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('ssh config')
+  expect(opened).toEqual([])
+  button('box').click()
+  type('Folder on that machine', 'src/app')
+  button('Connect').click()
+  await settle()
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('starting with')
+  type('Folder on that machine', ' ~ ')
+  button('Connect').click()
+  await settle()
+  expect(opened).toEqual([['~', '', '', '', 'box']])
+  expect(document.querySelector('textarea')).toBeTruthy()
+})
+
+test('a failed connection says what to do, and the form comes back as it was', async () => {
+  go.overrides.OpenTab = async () => {
+    throw new Error('host(folder): sh: cd: no such directory')
+  }
+  await openForm()
+  type('Machine', 'me@box')
+  type('Folder on that machine', "~/it's here")
+  button('Connect').click()
+  await settle()
+  expect(document.querySelector('.err')?.textContent).toBe("The folder ~/it's here could not be opened on me@box. Check its path and permissions there.\n\nsh: cd: no such directory")
+  button('On another machine…').click()
+  await settle()
+  expect([...document.querySelectorAll<HTMLInputElement>('form input')].map((i) => i.value)).toEqual(['me@box', "~/it's here", ''])
+})
+
+test('no login here is offered for a machine without a model', async () => {
+  go.overrides.OpenTab = async () => {
+    throw new Error('host(model): Error: No default model selected. Use /login')
+  }
+  await openForm()
+  type('Machine', 'box')
+  type('Folder on that machine', '/srv')
+  button('Connect').click()
+  await settle()
+  expect(page()).toContain('log in to an account with /login')
+  expect(button('Log in to an account')).toBeUndefined()
+})
+
+test('a connection in progress can be cancelled, which is no error', async () => {
+  let fail = (_: Error) => {}
+  go.overrides.OpenTab = () => new Promise((_, reject) => (fail = reject))
+  go.overrides.CancelOpen = async () => fail(new Error('host(cancelled): context canceled'))
+  await openForm()
+  type('Machine', 'box')
+  type('Folder on that machine', '/srv')
+  button('Connect').click()
+  await settle()
+  expect(document.querySelector('.opening')?.textContent).toContain('Connecting to box…')
+  button('Cancel').click()
+  await settle()
+  expect(document.querySelector('.opening')).toBeNull()
+  expect(document.querySelector('.err')).toBeNull()
+})
+
+test('a recent folder there opens there', async () => {
+  go.overrides.RecentProjects = async () => [
+    { host: 'box', dir: '/srv/app', profile: 'work' },
+    { host: '', dir: '/srv/app', profile: '' },
+  ]
+  app = mount(App, { target: document.body })
+  await settle()
+  const rows = [...document.querySelectorAll<HTMLButtonElement>('.proj')]
+  expect(rows.map((r) => r.querySelector('.ellipsis')?.textContent)).toEqual(['box:/srv/app', '/srv/app'])
+  rows[0].click()
+  await settle()
+  expect(opened).toEqual([['/srv/app', '', 'work', '', 'box']])
+})
+
+test('a tab back on another machine connects only when asked', async () => {
+  go.overrides.RestoreTabs = async () => ({ tabs: [{ host: 'box', cwd: '/srv/app', profile: '', session: '/r/a.jsonl', title: 'Old one' }], active: 0, dropped: [] })
+  let refuse = true
+  const open = go.overrides.OpenTab
+  go.overrides.OpenTab = async (...args: string[]) => {
+    if (refuse) throw new Error('host(unreachable): ssh: connect to host box port 22: Connection refused')
+    return open(...args)
+  }
+  app = mount(App, { target: document.body })
+  await settle()
+  expect(page()).toContain('This conversation is on box.')
+  expect(document.querySelector('.away [role=alert]')).toBeNull()
+  button('Connect').click()
+  await settle()
+  expect(document.querySelector('.away [role=alert]')?.textContent).toContain('Could not connect to box.')
+  refuse = false
+  button('Connect').click()
+  await settle()
+  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box']])
+  expect(page()).toContain('what came before')
+})
+
+test('a lost connection keeps the conversation, says omp may be running, and offers no restart', async () => {
+  await openForm()
+  type('Machine', 'box')
+  type('Folder on that machine', '/srv')
+  button('Connect').click()
+  await settle()
+  go.emit.closed('tab-1', 'host(lost): Timeout, server box not responding.')
+  await settle()
+  expect(page()).toContain('The connection to box was lost.')
+  expect(page()).toContain('omp may still be running there')
+  expect(page()).toContain('Timeout, server box not responding.')
+  expect(button('Reopen')).toBeUndefined()
+  expect(document.querySelector('textarea')?.disabled).toBe(true)
+})

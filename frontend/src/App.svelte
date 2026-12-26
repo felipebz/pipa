@@ -43,6 +43,7 @@
   import FolderScreen from './components/FolderScreen.svelte'
   import BranchTree from './components/BranchTree.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
+  import HostDialog from './components/HostDialog.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import McpDialog from './components/McpDialog.svelte'
   import PluginsDialog from './components/PluginsDialog.svelte'
@@ -87,6 +88,10 @@
   let picking = $state<{ folder: string; initial: string } | null>(null)
   /** a folder just opened, showing its conversations before anything starts */
   let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
+  /** the machine and folder being asked for */
+  let askingHost = $state(false)
+  /** those last asked for: a failed connection is tried again without typing them */
+  let lastPlace = $state({ host: '', dir: '', profile: '' })
   let info = $state<Partial<AppInfo>>({})
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
@@ -270,6 +275,12 @@
     await lists.refreshProfiles()
     if (lists.multiProfile) picking = { folder: dir, initial }
     else await workspace.open(dir, '', initial)
+  }
+
+  function openOnHost(p: typeof lastPlace) {
+    askingHost = false
+    lastPlace = p
+    void workspace.open(p.dir, '', p.profile, '', p.host)
   }
 
   function newConversation() {
@@ -545,13 +556,22 @@
         multiProfile={lists.multiProfile}
         canGoBack={!!active}
         onNew={newConversation}
+        onOpenHost={() => (askingHost = true)}
         onOpen={(s) => workspace.open(s.cwd, s.file, s.profile)}
         onOpenResult={openResult}
         onBack={() => (chooser = null)}
       />
     {:else if active?.dormant}
       <!-- A reopened tab starting its omp: the opening overlay shows; a failed start waits here for a retry. -->
-      {#if workspace.wakeFailed[active.id]}
+      {#if active.host}
+        <div class="away">
+          <div class="title ellipsis">{active.title}</div>
+          <div class="faint mono ellipsis">{active.host}:{active.cwd}</div>
+          <p class="dim">{t('host.dormant', { host: active.host })}</p>
+          {#if workspace.wakeFailed[active.id]}<p class="err selectable" role="alert">{workspace.wakeFailed[active.id]}</p>{/if}
+          <button class="btn primary" onclick={() => void workspace.connect(active)}>{t('host.connect')}</button>
+        </div>
+      {:else if workspace.wakeFailed[active.id]}
         <div class="closed wake">
           <span class="selectable">{t('restore.failed', { error: workspace.wakeFailed[active.id] })}</span>
           {#if noModel(workspace.wakeFailed[active.id])}<button class="btn primary" onclick={() => logIn(active.dormant?.profile ?? '')}>{t('noModel.login')}</button>{/if}
@@ -594,8 +614,12 @@
             </div>
           {:else if active.closed}
             <div class="closed">
-              <span>{t('app.processExited')}</span>
-              <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
+              {#if active.host}
+                <span>{t('host.stopped', { host: active.host })}</span>
+              {:else}
+                <span>{t('app.processExited')}</span>
+                <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
+              {/if}
             </div>
           {/if}
           {#key active.id}<Composer tab={active} home={info.home ?? ''} onOpenSubagent={openSubagent} />{/key}
@@ -634,7 +658,8 @@
         onLogin={noModel(globalError) && workspace.failedOpen ? () => logIn(workspace.failedOpen!.profile) : null}
         omp={info.ompError ? { path: info.ompPath ?? '', from: info.ompFrom ?? '', error: info.ompError } : null}
         onOpenFolder={openFolder}
-        onOpenProject={(r) => chooseIn(r.dir, r.profile)}
+        onOpenHost={() => (askingHost = true)}
+        onOpenProject={(r) => (r.host ? openOnHost(r) : chooseIn(r.dir, r.profile))}
         onLocateOmp={locateOmp}
         onRetryOmp={retryOmp}
         onOpenUrl={(url) => void svc.OpenURL(url)}
@@ -658,6 +683,7 @@
         onCancel={() => (picking = null)}
       />
     {/if}
+    {#if askingHost}<HostDialog initial={lastPlace} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
     {#if treeOpen && active && !active.dormant && !chooser}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
@@ -705,8 +731,13 @@
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
       <div class="opening" role="status">
         <Kite size={22} flying />
-        <div class="title ellipsis">{workspace.opening.file ? t('app.openingConversation', { title: workspace.opening.title }) : t('app.starting')}</div>
-        <div class="faint mono small ellipsis">{shortPath(workspace.opening.cwd, info.home ?? '')}</div>
+        <div class="title ellipsis">{workspace.opening.host ? t('host.connecting', { host: workspace.opening.host }) : workspace.opening.file ? t('app.openingConversation', { title: workspace.opening.title }) : t('app.starting')}</div>
+        {#if workspace.opening.host}
+          <div class="faint mono small ellipsis">{workspace.opening.host}:{workspace.opening.cwd}</div>
+          <button class="btn" onclick={() => void svc.CancelOpen()}>{t('host.cancel')}</button>
+        {:else}
+          <div class="faint mono small ellipsis">{shortPath(workspace.opening.cwd, info.home ?? '')}</div>
+        {/if}
       </div>
     {/if}
     {#if active && !chooser}
@@ -824,6 +855,17 @@
   }
   .closed.wake {
     margin: auto;
+  }
+  .away {
+    margin: auto;
+    width: 520px;
+    max-width: calc(100% - 40px);
+    text-align: center;
+  }
+  .away .err {
+    color: var(--err);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .restarting {
     max-width: 804px;

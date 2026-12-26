@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,15 +56,16 @@ type Sink interface {
 type Options struct {
 	ID string
 	// Host is the machine omp runs on, "" for this one. Cwd and Resume are then
-	// paths there: nothing here looks at them on this disk.
+	// paths there: nothing here looks at them on this disk. Cwd may start at
+	// the home there ("~/src"); the tab's is the path it stands for.
 	Host       string
 	Cwd        string
-	Executable string   // omp binary; "omp" when empty, which a Host does not take
+	Executable string   // omp binary, "omp" when empty; for a Host, the ssh that reaches it
 	ExtraArgs  []string // passed after the mode flags
 	// Profile is the omp profile, "" for the default. A --profile in
 	// ExtraArgs wins over it.
 	Profile   string
-	Env       []string // added to the process environment
+	Env       []string // added to omp's environment
 	RecordDir string   // when set, the tab's traffic is recorded there
 	// ConfigOverlay is an omp config file passed with --config, over the
 	// user's config. An omp that will not start with it runs without it. It is
@@ -115,6 +117,7 @@ type Tab struct {
 type process struct {
 	client  *omprpc.Client
 	child   *child
+	hello   *greeting // nil for an omp here
 	stderr  *stderrTail
 	tree    *processTree
 	started time.Time
@@ -133,8 +136,11 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 		if !ValidHost(opts.Host) {
 			return nil, fmt.Errorf("invalid host: %q", opts.Host)
 		}
+		if !ValidHostDir(opts.Cwd) {
+			return nil, fmt.Errorf("not a folder: %q", opts.Cwd)
+		}
 		if opts.Executable == "" {
-			return nil, fmt.Errorf("no way to run omp on %s", opts.Host)
+			return nil, &HostError{Kind: HostNoSSH}
 		}
 		opts.ConfigOverlay = ""
 	}
@@ -162,6 +168,10 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 		t.cancel()
 		rec.close()
 		return nil, err
+	}
+	if t.Host != "" {
+		_, t.Cwd = p.hello.status()
+		t.opts.Cwd = t.Cwd
 	}
 	t.proc = p
 	go t.supervise(p, t.done)
@@ -219,11 +229,17 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	}
 	// Extensions' setTitle reaches RPC hosts only when asked for: the tab shows it as its name.
 	env := append(slices.Clip(t.opts.Env), "PI_RPC_EMIT_TITLE=1")
-	dir := t.opts.Cwd
+	args = append(args, t.opts.ExtraArgs...)
+	var p *process
+	var err error
 	if t.opts.Host != "" {
-		dir = "" // a folder of the other machine
+		hello := &greeting{mark: newMark()}
+		// Else omp leaves the home for a temporary folder, and the tab would name the wrong one.
+		args = append(args, "--allow-home")
+		p, err = startProcess(ctx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args)), "", nil, hello)
+	} else {
+		p, err = startProcess(ctx, exe, args, t.opts.Cwd, env, nil)
 	}
-	p, err := startProcess(ctx, exe, append(args, t.opts.ExtraArgs...), dir, env)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +256,9 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 }
 
 // startProcess runs omp with args in dir, env added to pipa's, until it is
-// ready, in a process tree that ends with it.
-func startProcess(ctx context.Context, exe string, args []string, dir string, env []string) (*process, error) {
+// ready, in a process tree that ends with it. With hello, exe is an ssh, which
+// runs omp on a host, and an error is a HostError.
+func startProcess(ctx context.Context, exe string, args []string, dir string, env []string, hello *greeting) (*process, error) {
 	cmd, err := winexec.Command(context.Background(), exe, args...)
 	if err != nil {
 		return nil, fmt.Errorf("omp failed to start: %w", err)
@@ -249,6 +266,9 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 	cmd.Dir = dir
 	cmd.Env = append(sysenv.Environ(), env...)
 	stderr := &stderrTail{}
+	if hello != nil {
+		stderr.mark = hello.mark
+	}
 	cmd.Stderr = stderr
 	HideConsole(cmd)
 
@@ -258,9 +278,22 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 	}
 	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	child, client, err := connect(startCtx, cmd)
+	child, client, err := connect(startCtx, cmd, hello)
 	if err != nil {
 		tree.close()
+		if hello != nil {
+			if startCtx.Err() != nil {
+				err = startCtx.Err()
+			}
+			said, _ := hello.status()
+			tail := stderr.lastLines(20)
+			if said == "" {
+				hello.mu.Lock()
+				tail = strings.TrimSpace(tail + "\n" + hello.heard)
+				hello.mu.Unlock()
+			}
+			return nil, startError(err, said, tail)
+		}
 		if tail := stderr.lastLines(20); tail != "" {
 			return nil, fmt.Errorf("omp failed to start: %w\n%s", err, errorFirst(tail))
 		}
@@ -275,7 +308,7 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 		tree.close()
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	return &process{client: client, child: child, stderr: stderr, tree: tree, started: time.Now()}, nil
+	return &process{client: client, child: child, hello: hello, stderr: stderr, tree: tree, started: time.Now()}, nil
 }
 
 // Call sends one command and returns its response data. It fails at once
@@ -460,6 +493,9 @@ func (t *Tab) Restart() error {
 		return ErrTabClosed
 	case !t.stopped:
 		return errors.New("omp is already running")
+	case t.Host != "":
+		// The omp before may still run there, on the same conversation.
+		return ErrStopped
 	}
 	t.stopped = false
 	t.done = make(chan struct{})
@@ -468,7 +504,8 @@ func (t *Tab) Restart() error {
 }
 
 // Close stops the process, cancels a restart in progress and waits for both.
-// The process stopping because of Close is never restarted.
+// The process stopping because of Close is never restarted. On a host, what
+// omp is running ends first: a command outlives the omp that ran it there.
 func (t *Tab) Close() {
 	t.mu.Lock()
 	if t.closed {
@@ -480,6 +517,11 @@ func (t *Tab) Close() {
 	t.mu.Unlock()
 	t.cancel()
 	if p != nil {
+		if t.Host != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), hostAbort)
+			_, _ = t.callOn(ctx, p, "abort", nil)
+			cancel()
+		}
 		// The supervisor sees the end of the stream and finishes the teardown.
 		_ = p.close()
 	}
@@ -490,7 +532,9 @@ func (t *Tab) Close() {
 
 // supervise relays p's frames until it ends and restarts it after a crash;
 // with p nil it starts with a restart (Restart). It closes done when the tab
-// closes or omp cannot be restarted.
+// closes or omp cannot be restarted. On a host omp starts again only when
+// asked for and known to have ended there: after a connection lost, two would
+// go on with one conversation.
 func (t *Tab) supervise(p *process, done chan struct{}) {
 	defer close(done)
 	manual := p == nil
@@ -508,16 +552,18 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			if closed {
 				return
 			}
+			if t.Host != "" && !(relaunch && p.endedThere()) {
+				t.stop(p.endError().Error())
+				return
+			}
 			if relaunch {
 				// Asked for, as Restart is: at once, and not a failure.
 				t.rec.mark("relaunch", map[string]any{"approvalMode": t.ApprovalMode()})
 				failures, manual, reason = 0, true, ""
 			} else {
-				// omp says it only in its log, which another machine keeps.
-				if t.Host == "" {
-					if why := deliveryFailure(t.Profile, p.child.cmd.Process.Pid, p.started); why != "" {
-						reason += "\n" + why
-					}
+				// omp says it only in its log.
+				if why := deliveryFailure(t.Profile, p.child.cmd.Process.Pid, p.started); why != "" {
+					reason += "\n" + why
 				}
 				t.rec.mark("crash", map[string]any{"reason": reason})
 				if time.Since(p.started) >= stableAfter {
@@ -548,6 +594,10 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			}
 			reason = err.Error()
 			t.rec.mark("restart_failed", map[string]any{"error": reason})
+			if t.Host != "" {
+				t.stop(reason)
+				return
+			}
 			continue
 		}
 		t.mu.Lock()
@@ -711,12 +761,21 @@ func sleep(ctx context.Context, d time.Duration) bool {
 type stderrTail struct {
 	mu  sync.Mutex
 	buf []byte
+	// mark, when not "", is the line after which the output is omp's: what
+	// came before it is dropped.
+	mark string
 }
 
 func (s *stderrTail) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.buf = append(s.buf, p...)
+	if s.mark != "" {
+		if i := bytes.Index(s.buf, []byte(s.mark+"\n")); i >= 0 {
+			s.buf = append(s.buf[:0], s.buf[i+len(s.mark)+1:]...)
+			s.mark = ""
+		}
+	}
 	if len(s.buf) > 8192 {
 		s.buf = s.buf[len(s.buf)-8192:]
 	}

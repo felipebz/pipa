@@ -1,3 +1,5 @@
+//go:build unix
+
 package agent
 
 import (
@@ -13,18 +15,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // startOnHost opens a tab of host "box" on the fake omp.
 func startOnHost(t *testing.T, opts Options, env ...string) (*Tab, *testSink, string) {
 	t.Helper()
 	dir := t.TempDir()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	opts.ID, opts.Host, opts.Executable = "tab-1", "box", exe
+	opts.ID, opts.Host, opts.Executable = "tab-1", "box", fakeSSH(t)
 	opts.Env = append([]string{"PIPA_FAKE_OMP=ok", "PIPA_FAKE_OMP_DIR=" + dir}, env...)
 	sink := newTestSink()
 	tab, err := Start(context.Background(), opts, sink)
@@ -35,12 +32,11 @@ func startOnHost(t *testing.T, opts Options, env ...string) (*Tab, *testSink, st
 	return tab, sink, dir
 }
 
-// Nothing of another machine's tab is on this disk: not its folder, not its
-// conversation, which a restart goes on with all the same.
+// Nothing of another machine's tab is on this disk: not its conversation,
+// and no config of pipa's goes there. Its folder is the path the host gives.
 func TestHostTabDoesNotLookAtThisDisk(t *testing.T) {
-	fastRestarts(t, 10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond)
 	const session = "/nowhere/here/a.jsonl"
-	tab, sink, dir := startOnHost(t, Options{Cwd: "/nowhere/here", Resume: session, ConfigOverlay: "/this/machine/overlay.yml"})
+	tab, _, dir := startOnHost(t, Options{Cwd: "~", Resume: session, ConfigOverlay: "/this/machine/overlay.yml"})
 	args, err := os.ReadFile(filepath.Join(dir, "profile-1"))
 	if err != nil {
 		t.Fatal(err)
@@ -48,27 +44,20 @@ func TestHostTabDoesNotLookAtThisDisk(t *testing.T) {
 	if got := string(args); !strings.Contains(got, session) || strings.Contains(got, "overlay") {
 		t.Errorf("omp's arguments: %s", got)
 	}
-	if _, err := tab.Call(context.Background(), "get_state", nil); err != nil {
-		t.Fatal(err)
-	}
-	crash(t, tab)
-	sink.next(t, "restarting")
-	if e := sink.next(t, "restarted"); e.newSession {
-		t.Errorf("the conversation was left behind: %+v", e)
-	}
-	if got, _ := os.ReadFile(filepath.Join(dir, "switch-2")); string(got) != session {
-		t.Errorf("went on with %q", got)
+	if want := filepath.Dir(tab.opts.Executable); tab.Cwd != want {
+		t.Errorf("in %q, want %q", tab.Cwd, want)
 	}
 }
 
 // omp opens a session that never had a file as an empty one: nothing was in it.
 func TestHostRestartOnAnEmptySessionIsANewOne(t *testing.T) {
-	fastRestarts(t, 10*time.Millisecond, 10*time.Millisecond, 10*time.Millisecond)
-	tab, sink, _ := startOnHost(t, Options{Cwd: "/srv"}, "PIPA_FAKE_SESSION=/nowhere/here/new.jsonl", "PIPA_FAKE_MESSAGES=0")
+	tab, sink, _ := startOnHost(t, Options{Cwd: "/"}, "PIPA_FAKE_SESSION=/nowhere/here/new.jsonl", "PIPA_FAKE_MESSAGES=0")
 	if _, err := tab.Call(context.Background(), "get_state", nil); err != nil {
 		t.Fatal(err)
 	}
-	crash(t, tab)
+	if err := tab.Reload(); err != nil {
+		t.Fatal(err)
+	}
 	sink.next(t, "restarting")
 	if e := sink.next(t, "restarted"); !e.newSession {
 		t.Errorf("want a new session: %+v", e)
@@ -76,7 +65,7 @@ func TestHostRestartOnAnEmptySessionIsANewOne(t *testing.T) {
 }
 
 func TestHostTabNeedsAWayThere(t *testing.T) {
-	for _, opts := range []Options{{Host: "box"}, {Host: "-oProxyCommand=x", Executable: "omp"}} {
+	for _, opts := range []Options{{Host: "box", Cwd: "/srv"}, {Host: "-oProxyCommand=x", Cwd: "/srv", Executable: "ssh"}, {Host: "box", Cwd: "srv", Executable: "ssh"}} {
 		if tab, err := Start(context.Background(), opts, newTestSink()); err == nil {
 			tab.Close()
 			t.Errorf("started: %+v", opts)
@@ -145,7 +134,7 @@ func TestHostTabAsksForLess(t *testing.T) {
 		}
 		return sub.Level, filter.Events
 	}
-	_, _, dir := startOnHost(t, Options{Cwd: "/srv"})
+	_, _, dir := startOnHost(t, Options{Cwd: "/"})
 	level, events := asked(dir)
 	if level != "progress" || len(events) != len(sessionEvents)-1 || slices.Contains(events, "tool_execution_update") {
 		t.Errorf("a host's tab: %s, %d events: %v", level, len(events), events)

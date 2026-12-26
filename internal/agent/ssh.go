@@ -1,0 +1,293 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/felipebz/pipa/internal/sysenv"
+)
+
+// A tab on another machine runs the system's ssh, which reads its own config:
+// pipa passes the host's name and nothing it worked out from it. The remote
+// command, a line for whatever shell the user has there, finds omp and
+// becomes it.
+
+// Why a tab on a host did not start, or stopped. The UI has a text for each.
+const (
+	HostNoSSH       = "ssh"         // no ssh program on this machine
+	HostUnreachable = "unreachable" // no connection to the host
+	HostAuth        = "auth"        // the host refused the user
+	HostUnknown     = "unknown"     // the host's key is not in known_hosts
+	HostChanged     = "changed"     // the host's key is not the one in known_hosts
+	HostNoFolder    = "folder"      // the folder cannot be entered there
+	HostNoOmp       = "omp"         // omp is not in the PATH there
+	HostNoModel     = "model"       // omp has no model to start with there
+	HostTimeout     = "timeout"     // it took too long to be ready
+	HostCancelled   = "cancelled"   // the user gave up
+	HostFailed      = "failed"      // anything else: Detail is all there is
+	HostLost        = "lost"        // the connection went; omp may still run there
+	HostEnded       = "ended"       // omp itself ended there
+)
+
+// HostError is one of those, with what ssh or omp said of it.
+type HostError struct {
+	Kind   string
+	Detail string
+}
+
+func (e *HostError) Error() string {
+	return "host(" + e.Kind + "): " + e.Detail
+}
+
+const (
+	// hostGrace is how long a host's omp has to end once its input closed,
+	// before ssh is ended without knowing what became of it.
+	hostGrace = 5 * time.Second
+	// hostAbort bounds the end of what omp is running there, before that.
+	hostAbort = 3 * time.Second
+)
+
+// FindSSH is the system's ssh program.
+func FindSSH() (string, error) {
+	exe, err := sysenv.LookPath("ssh")
+	if err != nil && runtime.GOOS == "windows" {
+		p := filepath.Join(os.Getenv("SystemRoot"), "System32", "OpenSSH", "ssh.exe")
+		if st, statErr := os.Stat(p); statErr == nil && !st.IsDir() {
+			return p, nil
+		}
+	}
+	if err != nil {
+		return "", &HostError{Kind: HostNoSSH, Detail: err.Error()}
+	}
+	return exe, nil
+}
+
+// ValidHostDir reports whether dir can be a folder on a host: an absolute
+// path, or one from the user's home there ("~", "~/src").
+func ValidHostDir(dir string) bool {
+	if strings.ContainsFunc(dir, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return false
+	}
+	return path.IsAbs(dir) || dir == "~" || strings.HasPrefix(dir, "~/")
+}
+
+// sshArgs is ssh's command line to run command on host. What it sets is what
+// a program at the other end of two pipes needs, over the user's config.
+func sshArgs(host, command string) []string {
+	return []string{
+		"-T",
+		// Nobody is there to answer.
+		"-o", "BatchMode=yes",
+		// A connection gone silent ends within a minute.
+		"-o", "ServerAliveInterval=15",
+		"-o", "ServerAliveCountMax=3",
+		"-o", "ConnectTimeout=20",
+		// A connection shared with the user's terminals would end with this one, and them with it.
+		"-o", "ControlMaster=no",
+		// ssh refuses a command beside the config's own.
+		"-o", "RemoteCommand=none",
+		"--", host, command,
+	}
+}
+
+// shQuote is s as one word of a POSIX shell.
+func shQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
+}
+
+// loginQuote is s as one word of any login shell: fish reads a backslash
+// between single quotes as an escape before a quote or another one, and csh
+// one between double quotes as itself, so none is left in either.
+func loginQuote(s string) string {
+	return "'" + strings.NewReplacer("'", `'"'"'`, `\`, `'\\'`).Replace(s) + "'"
+}
+
+// remoteCommand is the command sshd gives the user's shell there: a script for
+// sh that enters dir, with the environment of the login shell and env over it,
+// and becomes omp with args.
+//
+// The rc files build the PATH omp is in, and set the keys of its accounts;
+// many do so for an interactive shell alone. That shell only prints its
+// environment, between marks, with no input: what the files print is left
+// out, and one that starts another shell finds nothing to read.
+//
+// The script says how it went in a line of its own, after mark, on stdout:
+// "ok" and the folder's path, or what is missing. No echo is given a
+// backslash: some shells' expand them.
+func remoteCommand(mark, dir string, env, args []string) string {
+	word := shQuote(dir)
+	if rest, ok := strings.CutPrefix(dir, "~"); ok {
+		word = `"$HOME"` + shQuote(rest)
+	}
+	lines := []string{
+		// What came before on stderr is not the script's either.
+		`echo ` + mark + ` >&2`,
+		`say() { echo; printf %s "` + mark + ` $1"; echo; }`,
+		`q='exec sh -c "printf ` + mark + `; export -p; printf ` + mark + `"'`,
+		`s=${SHELL:-/bin/sh}`,
+		`e=$("$s" -l -i -c "$q" </dev/null 2>/dev/null)`,
+		// tcsh takes -l alone, and reads its rc files anyway.
+		`case $e in *` + mark + `*` + mark + `*) ;; *) e=$("$s" -c "$q" </dev/null 2>/dev/null) ;; esac`,
+		`case $e in *` + mark + `*` + mark + `*) e=${e#*` + mark + `}; eval "${e%%` + mark + `*}" ;; esac`,
+		`PATH=$PATH:$HOME/.bun/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.omp/bin`,
+		`export PATH`,
+		`cd ` + word + ` || { say ` + HostNoFolder + `; exit 1; }`,
+		`command -v omp >/dev/null || { say ` + HostNoOmp + `; exit 1; }`,
+	}
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		lines = append(lines, "export "+k+"="+shQuote(v))
+	}
+	words := []string{"exec", "omp"}
+	for _, a := range args {
+		words = append(words, shQuote(a))
+	}
+	lines = append(lines, `say "ok $PWD"`, strings.Join(words, " "))
+	return "exec sh -c " + loginQuote(strings.Join(lines, "; "))
+}
+
+// newMark is a word nothing else prints.
+func newMark() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("pipa%x", b)
+}
+
+// greeting reads the output of a remote command from after its script's line
+// on: what came before, which the shell's files print, is dropped.
+type greeting struct {
+	mark string
+	src  io.Reader
+
+	rest []byte
+
+	mu sync.Mutex
+	// said is what the script said: "ok", or what is missing; "" while it has not.
+	said string
+	// dir is the path of the folder omp runs in there.
+	dir string
+	// heard is the end of what came instead of the script's line, once the
+	// output is over: an account with no shell says so there.
+	heard string
+}
+
+func (g *greeting) Read(p []byte) (int, error) {
+	for {
+		if said, _ := g.status(); said == "ok" {
+			if len(g.rest) > 0 {
+				n := copy(p, g.rest)
+				g.rest = g.rest[n:]
+				return n, nil
+			}
+			return g.src.Read(p)
+		} else if said != "" {
+			return 0, io.EOF
+		}
+		n, err := g.src.Read(p)
+		g.rest = append(g.rest, p[:n]...)
+		g.look()
+		if said, _ := g.status(); said == "" && err != nil {
+			g.mu.Lock()
+			g.heard = strings.TrimSpace(string(g.rest))
+			g.mu.Unlock()
+			return 0, err
+		}
+	}
+}
+
+// look takes the script's line out of rest, if it is whole there.
+func (g *greeting) look() {
+	start := []byte("\n" + g.mark + " ")
+	i := bytes.Index(g.rest, start)
+	if i < 0 {
+		// Its beginning may be there, and the end is kept to be told.
+		if n := len(g.rest) - 2048; n > 0 {
+			g.rest = append(g.rest[:0], g.rest[n:]...)
+		}
+		return
+	}
+	line, after, ok := bytes.Cut(g.rest[i+len(start):], []byte("\n"))
+	if !ok {
+		return
+	}
+	said, dir, _ := strings.Cut(string(line), " ")
+	g.rest = after
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.said, g.dir = said, dir
+}
+
+func (g *greeting) status() (said, dir string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.said, g.dir
+}
+
+var (
+	noModelRe     = regexp.MustCompile(`(?i)No default model selected|No models available`)
+	unreachableRe = regexp.MustCompile(`(?i)Could not resolve hostname|Connection refused|Connection timed out|Operation timed out|No route to host|Network is (?:unreachable|down)|Host is down|Connection (?:closed|reset) by|kex_exchange_identification|banner exchange|not responding`)
+	authRe        = regexp.MustCompile(`Permission denied|Too many authentication failures|No supported authentication methods|No more authentication methods`)
+)
+
+// startError is why omp did not start on a host, from err, how the start
+// ended, what the script there said and the end of the output for errors.
+func startError(err error, said, tail string) *HostError {
+	kind := HostFailed
+	switch {
+	case errors.Is(err, context.Canceled):
+		kind = HostCancelled
+	case said == HostNoFolder, said == HostNoOmp:
+		kind = said
+	case said == "ok" && noModelRe.MatchString(tail):
+		kind = HostNoModel
+	case errors.Is(err, context.DeadlineExceeded):
+		kind = HostTimeout
+	case said != "":
+	case strings.Contains(tail, "REMOTE HOST IDENTIFICATION HAS CHANGED"), strings.Contains(tail, "REVOKED HOST KEY"):
+		kind = HostChanged
+	case strings.Contains(tail, "Host key verification failed"):
+		kind = HostUnknown
+	case authRe.MatchString(tail):
+		kind = HostAuth
+	case unreachableRe.MatchString(tail):
+		kind = HostUnreachable
+	}
+	detail := errorFirst(tail)
+	if detail == "" && kind != HostNoOmp {
+		detail = err.Error()
+	}
+	return &HostError{Kind: kind, Detail: detail}
+}
+
+// endError is why a host's omp that had started is gone. ssh ends with 255
+// for itself, and else with the status of what it ran.
+func (p *process) endError() *HostError {
+	p.stop()
+	e := &HostError{Kind: HostLost, Detail: errorFirst(p.stderr.lastLines(20))}
+	if p.endedThere() {
+		e.Kind = HostEnded
+		if e.Detail == "" {
+			e.Detail = p.child.cmd.ProcessState.String()
+		}
+	}
+	return e
+}
+
+// endedThere reports whether omp is known to have ended on its host: ssh
+// brought its exit status back.
+func (p *process) endedThere() bool {
+	st := p.child.cmd.ProcessState
+	return st != nil && st.Exited() && st.ExitCode() != 255 && !p.child.forced
+}

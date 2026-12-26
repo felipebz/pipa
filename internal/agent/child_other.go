@@ -11,6 +11,9 @@ import (
 // Windows the processTree ends what omp started.
 func ownGroup(*exec.Cmd) {}
 
+// ownSession leaves it too: HideConsole gives the command a console nobody sees.
+func ownSession(*exec.Cmd) {}
+
 // terminate kills the child; processTree ends its descendants.
 func (c *child) terminate() error {
 	if c.exitedWithin(0) {
