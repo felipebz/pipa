@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.0](https://github.com/felipebz/pipa/compare/v0.5.0...v0.6.0) (2026-12-26)
+
+
+### Features
+
+* opening pipa again brings up the window already open ([f43ebf1](https://github.com/felipebz/pipa/commit/f43ebf1ffe0486a36635feb8cadc340d9ef272f1))
+* pipa tells you when a new version of itself is out ([f846023](https://github.com/felipebz/pipa/commit/f84602313255479843909e97bed79191beed8a73))
+* the Windows taskbar icon shows how many tabs need you ([60b98a6](https://github.com/felipebz/pipa/commit/60b98a6e5442acae9ab79fc484e95215b418ad65))
+
+
+### Bug Fixes
+
+* a long loop in a command no longer makes omp stop ([f9ea726](https://github.com/felipebz/pipa/commit/f9ea7267ebb3a7e7cef8661e50dc2ca1127581af))
+* the Windows Task Manager shows pipa by its name ([4d82235](https://github.com/felipebz/pipa/commit/4d8223576406d2a0a8298f5b53d029885148a3bd))
+
+
+### Performance Improvements
+
+* streaming replies, subagents and idle tabs take far less CPU and memory ([83ab159](https://github.com/felipebz/pipa/commit/83ab159dc1da5b8315cc426a2122da0cd1d4e07b))
+
 ## [0.5.0](https://github.com/felipebz/pipa/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
