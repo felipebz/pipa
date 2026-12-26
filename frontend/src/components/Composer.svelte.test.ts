@@ -301,8 +301,8 @@ test('the / list keeps the command chosen with the arrows in view, its descripti
   type(ta, '/')
   await settle()
   const rows = () => [...document.querySelectorAll<HTMLElement>('.slash .srow')]
-  // Every match is listed (/btw and the 30): the last one is past the edge of its box.
-  expect(rows()).toHaveLength(31)
+  // Every match is listed (/btw, /new and the 30): the last one is past the edge of its box.
+  expect(rows()).toHaveLength(32)
   const first = rows().find((r) => r.querySelector('.syntax')?.textContent === '/cmd00[a|b]')!
   expect(first.querySelector('.desc')?.textContent).toBe('does thing 0')
   const seen: Element[] = []
@@ -310,8 +310,8 @@ test('the / list keeps the command chosen with the arrows in view, its descripti
     seen.push(this)
   })
   key(ta, 'ArrowUp')
-  expect(rows()[30].classList.contains('sel')).toBe(true)
-  expect(seen.at(-1)).toBe(rows()[30])
+  expect(rows()[31].classList.contains('sel')).toBe(true)
+  expect(seen.at(-1)).toBe(rows()[31])
   key(ta, 'ArrowDown')
   expect(seen.at(-1)).toBe(rows()[0])
   spy.mockRestore()

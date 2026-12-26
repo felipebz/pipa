@@ -176,9 +176,11 @@
   }
 
   // /btw is pipa's: it opens the side questions panel, and asks what follows it there.
+  // /new too: omp has it in its terminal only, and would take it here for a message.
   // The rest is omp's catalog, as it is: nothing hidden or sent elsewhere.
   const btwCommand = $derived<SlashCommand>({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
-  const catalog = $derived<SlashCommand[]>([btwCommand, ...tab.commands.filter((c: SlashCommand) => c.name !== 'btw' && !(tab.accounts && REFUSED.includes(c.name)))])
+  const newCommand = $derived<SlashCommand>({ name: 'new', description: t('app.newSessionHint') })
+  const catalog = $derived<SlashCommand[]>([btwCommand, newCommand, ...tab.commands.filter((c: SlashCommand) => c.name !== 'btw' && c.name !== 'new' && !(tab.accounts && REFUSED.includes(c.name)))])
   const slashL = $derived(slashList(text, catalog))
   const slash = $derived<(SlashCommand | SlashSubcommand)[]>(slashL?.items ?? [])
   /** the command's input hint, shown after "/name " while nothing follows */
@@ -396,6 +398,14 @@
       setDraft('')
       tab.sideRequest = 'btw'
       if (btw[1]?.trim()) void tab.askBtw(btw[1])
+      return
+    }
+    if (typed === '/new' && !images.length && !files.length) {
+      history.unshift({ text, chips })
+      histPos = -1
+      parked = null
+      setDraft('')
+      void tab.newSession()
       return
     }
     // "/mcp" alone opens the servers screen, which runs omp's /mcp commands itself; with an argument it goes to omp.

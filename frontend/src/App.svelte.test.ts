@@ -178,6 +178,104 @@ test('the saved tabs come back in order; only the one on show starts its omp', a
   expect(started).toHaveLength(2)
 })
 
+describe('starting over in the tab', () => {
+  const FIRST = '/s/a.jsonl'
+  const dividers = () => (document.body.textContent ?? '').split('plan.mark.off').length - 1
+  const shown = () => document.querySelector('.user')?.textContent?.includes('hello') ?? false
+  const frame = () => go.emit.frames('tab-1', [{ type: 'session_info_update' }])
+  /** what omp's get_state answers now, and the answers held back */
+  let now: Record<string, unknown>
+  let held: (() => void)[] | null
+
+  /** A tab with a conversation; reply is what new_session gives, once omp did what it says. */
+  async function show(plan: boolean, reply: () => unknown) {
+    held = null
+    go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/a', profile: '', session: FIRST, title: 'Alpha' }], active: 0, dropped: [] })
+    go.overrides.StartupFolders = async () => []
+    app = mount(App, { target: document.body })
+    await settle()
+    now = { sessionFile: FIRST, planModeEnabled: plan }
+    Object.defineProperty(go.states, 'tab-1', {
+      configurable: true,
+      get: () => {
+        const answer = now
+        return held ? new Promise((r) => held!.push(() => r(answer))) : answer
+      },
+    })
+    Object.defineProperty(go.replies, 'new_session', { configurable: true, enumerable: true, get: reply })
+    frame()
+    await settle()
+    expect(shown()).toBe(true)
+    expect(dividers()).toBe(0)
+  }
+  async function startOver(how: string) {
+    if (how === 'button') [...document.querySelectorAll<HTMLButtonElement>('.head button')].find((b) => b.textContent?.trim() === 'app.newSession')!.click()
+    else {
+      const ta = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+      ta.value = '/new'
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+      await settle()
+      ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+      await settle()
+      if (ta.value) ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    }
+    await settle()
+  }
+  const left = () => {
+    now = { sessionFile: '/s/new.jsonl', planModeEnabled: false }
+  }
+  afterEach(() => delete go.states['tab-1'])
+
+  for (const how of ['button', '/new'])
+    for (const plan of [true, false]) {
+      const name = `${how}, plan mode ${plan ? 'on' : 'off'}`
+      test(`${name}: the state read before the new conversation shows`, async () => {
+        await show(plan, () => {
+          left()
+          frame()
+          return new Promise((r) => setTimeout(() => r({ cancelled: false }), 20))
+        })
+        await startOver(how)
+        await new Promise((r) => setTimeout(r, 30))
+        await settle()
+        expect([shown(), dividers()]).toEqual([false, plan ? 1 : 0])
+        expect(go.prompts.filter((p) => p.message === '/new')).toEqual([])
+        frame()
+        await settle()
+        expect(dividers()).toBe(plan ? 1 : 0)
+      })
+
+      test(`${name}: the state read after, an older answer last`, async () => {
+        await show(plan, () => {
+          left()
+          return { cancelled: false }
+        })
+        held = []
+        frame()
+        await settle()
+        await startOver(how)
+        expect([shown(), dividers()]).toEqual([false, 0])
+        const answers = held
+        held = null
+        for (const answer of answers.reverse()) {
+          answer()
+          await settle()
+        }
+        expect([shown(), dividers()]).toEqual([false, plan ? 1 : 0])
+      })
+    }
+
+  test.each(['button', '/new'])('%s, cancelled by an extension: the conversation goes on as it is', async (how) => {
+    await show(true, () => {
+      frame()
+      return { cancelled: true }
+    })
+    await startOver(how)
+    expect([shown(), dividers()]).toEqual([true, 0])
+    expect(go.sent.filter((c) => c === 'new_session')).toHaveLength(1)
+  })
+})
+
 test('a conversation whose plan mode did not come back says so, woken or opened', async () => {
   const open = go.overrides.OpenTab
   go.overrides.OpenTab = async (...args: unknown[]) => ({ ...((await open(...args)) as object), planLost: 'Plan mode is disabled.' })

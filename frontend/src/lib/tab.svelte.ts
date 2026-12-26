@@ -210,6 +210,8 @@ export class TabState {
   private dropped: Dropped | null = null
   /** a reply was running when omp stopped: the restart note says it was lost */
   private lostReply = false
+  /** a new conversation was asked for and has not taken this one's place yet */
+  private startingOver = false
   /** the calls that were running when omp ended */
   private cutRuns: ToolRun[] = []
   /** the note of a reply cut short that omp can try again (retryTurn); null once the conversation went on */
@@ -780,8 +782,11 @@ export class TabState {
   /** Reads omp's state; load: after opening, a branch move or a restart, not a change seen live. */
   async refresh(load = false) {
     const loopSeq = this.loopSeq
+    const asked = this.transcript
     try {
       const next = await call(this.id, 'get_state')
+      // Of a conversation being left, or left since: the one that took its place is read after it shows.
+      if (this.startingOver || this.transcript !== asked) return
       // omp sends no event for plan mode: a change seen live leaves its divider where the conversation is.
       const planned = this.state?.planModeEnabled
       const planning = next?.planModeEnabled
@@ -1677,14 +1682,25 @@ export class TabState {
     this.subagents.abortRunning()
   }
 
+  /** Starts a new conversation in the tab, unless an extension of omp cancels it. */
   async newSession() {
-    const r = (await this.command('new_session')) as any
-    if (r && !r.cancelled) {
-      this.retryNote = null
-      this.transcript = newTranscript()
-      this.subagents.clear()
-      void this.loadEntries(true)
+    if (this.startingOver) return
+    this.startingOver = true
+    try {
+      const r = (await call(this.id, 'new_session')) as { cancelled?: boolean } | null
+      if (r && !r.cancelled) {
+        this.retryNote = null
+        this.transcript = newTranscript()
+        this.subagents.clear()
+        void this.loadEntries(true)
+      }
+    } catch (e) {
+      this.toast('error', errorText(e))
+    } finally {
+      this.startingOver = false
     }
+    // Only now: what changed with the conversation, plan mode off, is told in the new one.
+    void this.refresh()
   }
 }
 
