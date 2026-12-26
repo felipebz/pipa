@@ -11,8 +11,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
-// wailsNotifier uses Wails' notification service (toasts on Windows) and
-// flashes the taskbar button for attention.
+// wailsNotifier uses Wails' notification service (toasts on Windows), flashes
+// the taskbar button for attention and shows the count over its icon.
 type wailsNotifier struct {
 	svc *notifications.NotificationService
 	win *application.WebviewWindow
@@ -61,7 +61,11 @@ func (n *wailsNotifier) attention(on bool) {
 	n.win.Flash(on)
 }
 
-func (n *wailsNotifier) badge(int) {}
+func (n *wailsNotifier) badge(count int) {
+	if err := setTaskbarBadge(n.win, count); err != nil {
+		log.Printf("taskbar count: %v", err)
+	}
+}
 
 func (n *wailsNotifier) raise(string) {
 	if n.win.IsMinimised() {
