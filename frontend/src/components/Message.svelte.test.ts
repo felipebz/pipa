@@ -408,3 +408,30 @@ test.each([
   expect(document.querySelector('.facts .model')?.textContent).toBe('m')
   expect(document.querySelector('.facts time')).not.toBeNull()
 })
+
+test('a prompt shows when it was sent, live and reopened, before its actions; one without a time shows none', () => {
+  const sent = new Date(2025, 0, 3, 8, 5).getTime()
+  const prompt = { role: 'user', content: 'question', timestamp: sent }
+  const live = newTranscript()
+  applyEvent(live, { type: 'message_start', messageId: 'u', message: prompt })
+  applyEvent(live, { type: 'message_end', messageId: 'u', message: prompt })
+  const tab = { tree: { entryOf: () => 'e1', siblings: () => null }, branchBlock: null } as unknown as TabState
+  const show = (msg: Msg, tab?: TabState) => {
+    if (app) unmount(app)
+    app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab } })
+    flushSync()
+    return document.querySelector<HTMLTimeElement>('.uactions time')
+  }
+  for (const msg of [live.messages[0], fromHistory([prompt]).messages[0]]) {
+    const time = show(msg, tab)
+    expect(time?.dateTime).toBe(new Date(sent).toISOString())
+    expect(time?.textContent).toContain('2025')
+    expect(time?.title).toBe(new Date(sent).toLocaleString('en'))
+    expect(time?.nextElementSibling?.textContent).toBe('branch.edit')
+  }
+  // In a subagent's transcript, or before its entry is known: the time alone.
+  expect(show(fromHistory([prompt]).messages[0])).not.toBeNull()
+  expect(document.querySelector('.uactions button')).toBeNull()
+  expect(show(fromHistory([{ role: 'user', content: 'question' }]).messages[0], tab)).toBeNull()
+  expect(document.querySelectorAll('.uactions button')).toHaveLength(3)
+})

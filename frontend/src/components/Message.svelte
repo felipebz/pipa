@@ -265,7 +265,7 @@
             <span class="rest">
               {#if msg.usage?.output}<span>· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
               {#if rate}<span class="rate" title={msg.ttft ? t('message.tookFirst', { time: duration(msg.duration), first: duration(msg.ttft) }) : t('message.took', { time: duration(msg.duration) })}>· {t('message.rate', { n: rate })}</span>{/if}
-              {#if msg.timestamp}<time datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
+              {#if msg.timestamp}{@render time('· ')}{/if}
             </span>
           </span>
           {#if origin && tab?.tree.entryOf(origin)}
@@ -341,14 +341,20 @@
 <!-- A button's name, whose end leaves when the row is narrow. -->
 {#snippet name(full: string, short: string)}{#if full.startsWith(short)}{short}<span class="end">{full.slice(short.length)}</span>{:else}{full}{/if}{/snippet}
 
-<!-- Below a turn's start: edit (a typed prompt only), retry and fork on hover, and its branches. -->
+<!-- When the message was sent, the full date in its hint. -->
+{#snippet time(before: string)}<time class="faint" datetime={new Date(msg.timestamp!).toISOString()} title={new Date(msg.timestamp!).toLocaleString(i18n.locale)}>{before}{stamp(msg.timestamp!)}</time>{/snippet}
+
+<!-- Below a turn's start: its time, edit (a typed prompt only), retry and fork on hover, and its branches. -->
 {#snippet turnActions(editable: boolean)}
-  {#if entry}
+  {#if entry || msg.timestamp}
     <div class="uactions">
       <span class="hover">
-        {#if editable}<button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.edit(msg)}>{t('branch.edit')}</button>{/if}
-        <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(msg)}>{t('branch.retry')}</button>
-        <button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>
+        {#if msg.timestamp}{@render time('')}{/if}
+        {#if entry}
+          {#if editable}<button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.edit(msg)}>{t('branch.edit')}</button>{/if}
+          <button class="chip" disabled={!!block} title={block ?? t('branch.retry')} onclick={() => tab!.retry(msg)}>{@render name(t('branch.retry'), t('branch.retryShort'))}</button>
+          <button class="chip" disabled={!!block} title={block ?? t('branch.fork')} onclick={fork}>{@render name(t('branch.fork'), t('branch.forkShort'))}</button>
+        {/if}
       </span>
       {#if sib && sib.ids.length > 1}
         <span class="sibs">
@@ -450,9 +456,27 @@
     min-height: 24px;
     font-size: var(--fs-xs);
   }
+  /* As a block: a chip's flex would drop the space before the end of its name. */
+  .uactions .chip {
+    display: block;
+    flex: none;
+  }
+  .uactions .sibs {
+    flex: none;
+  }
+  /* Short of room, a long date gives way, not the buttons. */
+  .uactions time {
+    min-width: 0;
+    margin-right: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .uactions .hover {
     display: flex;
+    align-items: center;
     gap: 2px;
+    min-width: 0;
+    white-space: nowrap;
     opacity: 0;
     transition: opacity 0.12s;
   }
@@ -658,11 +682,12 @@
   /* One line: short of room, the buttons take their short names, then the facts give way,
      the model's name first. The factor is so large that what comes later loses no fraction
      of a pixel, which would put an ellipsis on it. In em: it follows the interface's size. */
-  .meta {
+  .meta,
+  .uactions {
     container-type: inline-size;
   }
   @container (max-width: 48em) {
-    .meta .end {
+    .end {
       display: none;
     }
   }

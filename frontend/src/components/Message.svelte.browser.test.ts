@@ -157,3 +157,35 @@ describe.each(['en', 'pt-BR'] as Locale[])('the row of a reply in %s', (locale) 
     }
   })
 })
+
+describe.each(['en', 'pt-BR'] as Locale[])('the row under a prompt in %s', (locale) => {
+  beforeEach(() => setLocale(locale))
+  afterEach(() => {
+    document.body.style.width = ''
+    setLocale('en')
+  })
+
+  test.each([900, 640, 520, 400])('in %i px has its time and whole buttons on one line, under the mouse alone', async (width) => {
+    document.body.style.width = `${width}px`
+    const msg: Msg = { key: 'u1', role: 'user', streaming: false, content: 'question', timestamp: new Date(2025, 11, 28, 20, 45).getTime() }
+    const tab = { tree: { entryOf: () => 'e1', siblings: () => ({ ids: ['a', 'b'], index: 1 }) }, branchBlock: null } as unknown as TabState
+    await userEvent.hover(before)
+    app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab } })
+    flushSync()
+    const row = document.querySelector<HTMLElement>('.uactions')!
+    const time = row.querySelector('time')!
+    expect(seen(time)).toBe(0)
+    await userEvent.hover(document.querySelector('.prompt')!)
+    await expect.poll(() => seen(time)).toBe(1)
+    const box = row.getBoundingClientRect()
+    expect(box.height).toBeLessThan(30)
+    for (const el of [time, ...row.querySelectorAll('button')]) {
+      const r = el.getBoundingClientRect()
+      expect(r.left).toBeGreaterThanOrEqual(box.left - 0.5)
+      expect(r.right).toBeLessThanOrEqual(box.right + 0.5)
+      expect(r.height).toBeLessThan(30)
+      if (el !== time || width > 400) expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth)
+    }
+    expect(time.getBoundingClientRect().width).toBeGreaterThan(40)
+  })
+})
