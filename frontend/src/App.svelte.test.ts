@@ -67,6 +67,7 @@ vi.mock('./lib/bridge', () => {
       return () => go.searchers.delete(fn)
     },
     onFocusChanged: off,
+    onSSHQuestion: off,
     onFilesDropped: (fn: (files: unknown[]) => void) => {
       go.emit.dropped = fn
       return () => {}

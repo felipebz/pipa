@@ -7,7 +7,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: any[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
-  const emit = { closed: (_tab: string, _reason: string) => {} }
+  const emit = { closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {} }
   return { overrides, svc, emit }
 })
 vi.mock('./lib/bridge', async (original) => {
@@ -20,6 +20,11 @@ vi.mock('./lib/bridge', async (original) => {
     respond: async () => {},
     onClosed: (fn: (tab: string, reason: string) => void) => {
       go.emit.closed = fn
+      return () => {}
+    },
+    onSSHQuestion: (asked: (q: unknown) => void, over: (id: number) => void) => {
+      go.emit.asked = asked
+      go.emit.over = over
       return () => {}
     },
     errorText: (e: unknown) => String(e),
@@ -189,4 +194,48 @@ test('a lost connection keeps the conversation, says omp may be running, and off
   expect(page()).toContain('Timeout, server box not responding.')
   expect(button('Reopen')).toBeUndefined()
   expect(document.querySelector('textarea')?.disabled).toBe(true)
+})
+
+test('what ssh asks shows in its words, one at a time, and only the answer goes back', async () => {
+  const answers: unknown[][] = []
+  go.overrides.OpenTab = () => new Promise(() => {})
+  go.overrides.AnswerSSH = async (...args: unknown[]) => void answers.push(args)
+  await openForm()
+  type('Machine', 'box')
+  type('Folder on that machine', '/srv')
+  button('Connect').click()
+  await settle()
+  const text = "The authenticity of host 'box (10.0.0.2)' can't be established.\nED25519 key fingerprint is SHA256:abc/def.\nAre you sure you want to continue connecting (yes/no/[fingerprint])? "
+  go.emit.asked({ id: 1, host: 'box', kind: 'key', text, again: false })
+  go.emit.asked({ id: 2, host: 'box', kind: 'password', text: "me@box's password: ", again: true })
+  await settle()
+  const shown = () => document.querySelector('[role=alertdialog]')!
+  expect(shown().querySelector('pre')?.textContent).toBe("The authenticity of host 'box (10.0.0.2)' can't be established.\nED25519 key fingerprint is SHA256:abc/def.")
+  // Enter by reflex trusts nobody.
+  expect(document.activeElement?.textContent).toBe('Cancel')
+  button('Trust and connect').click()
+  await settle()
+  const input = shown().querySelector('input')!
+  expect([input.type, document.activeElement === input]).toEqual(['password', true])
+  expect(shown().textContent).toContain('not accepted')
+  input.value = 'hunter2'
+  shown().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await settle()
+  expect(document.querySelector('[role=alertdialog]')).toBeNull()
+  expect(input.value).toBe('')
+  // Cancelled, and taken back by ssh.
+  go.emit.asked({ id: 3, host: 'box', kind: 'passphrase', text: "Enter passphrase for key 'k': ", again: false })
+  await settle()
+  ;[...shown().querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!.click()
+  await settle()
+  go.emit.asked({ id: 4, host: 'box', kind: 'secret', text: 'Code: ', again: false })
+  await settle()
+  go.emit.over(4)
+  await settle()
+  expect(document.querySelector('[role=alertdialog]')).toBeNull()
+  expect(answers).toEqual([
+    [1, 'yes', true],
+    [2, 'hunter2', true],
+    [3, '', false],
+  ])
 })

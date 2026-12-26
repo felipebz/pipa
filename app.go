@@ -100,6 +100,8 @@ type OmpService struct {
 	exports map[string]bool
 	// ssh is the program that reaches other machines, for the tests; "" for the system's.
 	ssh string
+	// sshQuestions holds what the ssh of a tab being opened asks (sshask.go).
+	sshQuestions sshQuestions
 	// cancelOpen ends the OpenTab in progress, if any (CancelOpen).
 	cancelOpen context.CancelFunc
 }
@@ -204,7 +206,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host)}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
 	}

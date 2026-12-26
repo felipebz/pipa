@@ -85,11 +85,13 @@ func ValidHostDir(dir string) bool {
 
 // sshArgs is ssh's command line to run command on host. What it sets is what
 // a program at the other end of two pipes needs, over the user's config.
-func sshArgs(host, command string) []string {
-	return []string{
-		"-T",
-		// Nobody is there to answer.
-		"-o", "BatchMode=yes",
+// asks: somebody is there to answer ssh.
+func sshArgs(host, command string, asks bool) []string {
+	args := []string{"-T"}
+	if !asks {
+		args = append(args, "-o", "BatchMode=yes")
+	}
+	return append(args,
 		// A connection gone silent ends within a minute.
 		"-o", "ServerAliveInterval=15",
 		"-o", "ServerAliveCountMax=3",
@@ -99,7 +101,7 @@ func sshArgs(host, command string) []string {
 		// ssh refuses a command beside the config's own.
 		"-o", "RemoteCommand=none",
 		"--", host, command,
-	}
+	)
 }
 
 // shQuote is s as one word of a POSIX shell.

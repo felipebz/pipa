@@ -234,7 +234,7 @@ var (
 		"Sessions", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
 		"OpenURL", "WindowFocused", "RequestAttention", "SetPending", "CloseSeen", "Quit",
 		"LoginProviders", "LoginAccounts", "Login", "LoginRespond", "Logout", "CloseAccounts", "StartLogin", "SendLoginInput", "StopLogin",
-		"CancelOpen", "SSHHosts", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
+		"CancelOpen", "SSHHosts", "AnswerSSH", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
 		"CheckPipaUpdate", "DismissPipaUpdate", "StartOmpUpdates", "OmpUpdateStatus", "CheckOmpUpdate", "InstallOmpUpdate", "OmpAutoUpdate", "SetOmpAutoUpdate",
 	}
 )

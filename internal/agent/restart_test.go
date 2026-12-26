@@ -14,11 +14,16 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felipebz/pipa/internal/askpass"
 )
 
 // TestMain turns the test binary into a fake omp when PIPA_FAKE_OMP is set,
 // so the restart tests run real processes on every OS.
 func TestMain(m *testing.M) {
+	if askpass.Asking() {
+		os.Exit(askpass.Main(os.Args[1:]))
+	}
 	if plan := os.Getenv("PIPA_FAKE_OMP"); plan != "" {
 		os.Exit(fakeOmp(plan, os.Getenv("PIPA_FAKE_OMP_DIR")))
 	}

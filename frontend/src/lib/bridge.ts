@@ -12,6 +12,7 @@ import {
   type SavedTabs,
   type SearchBatch,
   type SearchScope,
+  type SSHQuestion,
   type TabInfo,
 } from '../../bindings/github.com/felipebz/pipa'
 import type { SearchHit, SearchResult, SessionSummary, UpdateCheck } from '../../bindings/github.com/felipebz/pipa/internal/agent'
@@ -59,6 +60,12 @@ export function onRestarted(fn: (tab: string, state: unknown, newSession: boolea
   return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession))
 }
 
+/** Something the ssh of a tab being opened asks; `over` takes it back. */
+export function onSSHQuestion(asked: (q: SSHQuestion) => void, over: (id: number) => void): () => void {
+  const offs = [Events.On('pipa:ssh-question', (ev) => asked(ev.data)), Events.On('pipa:ssh-question-over', (ev) => over(ev.data.id))]
+  return () => offs.forEach((off) => off())
+}
+
 /** The user tries to close the window; the UI decides whether to quit. */
 export function onCloseRequested(fn: () => void): () => void {
   return Events.On('pipa:close-requested', () => fn())
@@ -94,7 +101,7 @@ export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
 
-export type { AppInfo, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
+export type { AppInfo, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedFile[]) => void): () => void {

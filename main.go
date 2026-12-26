@@ -3,8 +3,10 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 	"time"
 
+	"github.com/felipebz/pipa/internal/askpass"
 	"github.com/felipebz/pipa/internal/sysenv"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -31,6 +33,10 @@ func init() {
 }
 
 func main() {
+	// ssh runs pipa again to ask something of the pipa that started it.
+	if askpass.Asking() {
+		os.Exit(askpass.Main(os.Args[1:]))
+	}
 	svc := NewOmpService()
 	app := application.New(application.Options{
 		Name:        "pipa",

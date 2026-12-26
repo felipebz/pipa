@@ -14,10 +14,12 @@
     onLaunched,
     onFocusChanged,
     onSessionsChanged,
+    onSSHQuestion,
     errorText,
     type AppInfo,
     type SearchHit,
     type SessionSummary,
+    type SSHQuestion,
   } from './lib/bridge'
   import { TabState, type CloseRisk } from './lib/tab.svelte'
   import { Workspace } from './lib/workspace.svelte'
@@ -44,6 +46,7 @@
   import BranchTree from './components/BranchTree.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
   import HostDialog from './components/HostDialog.svelte'
+  import SSHDialog from './components/SSHDialog.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import McpDialog from './components/McpDialog.svelte'
   import PluginsDialog from './components/PluginsDialog.svelte'
@@ -92,6 +95,8 @@
   let askingHost = $state(false)
   /** those last asked for: a failed connection is tried again without typing them */
   let lastPlace = $state({ host: '', dir: '', profile: '' })
+  /** what ssh waits for an answer to, the first first */
+  let sshQuestions = $state<SSHQuestion[]>([])
   let info = $state<Partial<AppInfo>>({})
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
@@ -194,6 +199,8 @@
     const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
+    const sshOver = (id: number) => (sshQuestions = sshQuestions.filter((q) => q.id !== id))
+    const offSSH = onSSHQuestion((q) => sshQuestions.push(q), sshOver)
     const offLaunched = onLaunched(() => void workspace.openLaunched())
     const offFocus = onFocusChanged(refreshFocus)
     window.addEventListener('focus', refreshFocus)
@@ -225,6 +232,7 @@
       offClose()
       offActivate()
       offLaunched()
+      offSSH()
       offFocus()
       window.removeEventListener('focus', refreshFocus)
       window.removeEventListener('blur', refreshFocus)
@@ -739,6 +747,9 @@
           <div class="faint mono small ellipsis">{shortPath(workspace.opening.cwd, info.home ?? '')}</div>
         {/if}
       </div>
+    {/if}
+    {#if sshQuestions.length}
+      {#key sshQuestions[0].id}<SSHDialog question={sshQuestions[0]} onDone={() => sshQuestions.shift()} />{/key}
     {/if}
     {#if active && !chooser}
       <div class={['dropzone', { show: dragging }]}>

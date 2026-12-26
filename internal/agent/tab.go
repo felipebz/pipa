@@ -26,6 +26,8 @@ import (
 var (
 	restartDelays = []time.Duration{time.Second, 3 * time.Second, 10 * time.Second}
 	stableAfter   = time.Minute
+	// startTimeout is how long omp has to be ready.
+	startTimeout = time.Minute
 )
 
 var (
@@ -75,6 +77,11 @@ type Options struct {
 	// resume does: a goal that was running comes back paused. Restarts switch
 	// to the tab's session instead.
 	Resume string
+	// Ask answers what the ssh of a Host asks as it connects, now or when omp
+	// starts again: the answer, or false to give the connection up. Its ctx
+	// ends when ssh no longer waits. Without it ssh asks nothing, and what
+	// needs an answer fails.
+	Ask func(ctx context.Context, q SSHQuestion) (string, bool)
 	// ApprovalMode is the tab's own tools.approvalMode (--approval-mode),
 	// over its profile's; "" for the profile's. SetApprovalMode changes it.
 	ApprovalMode string
@@ -236,7 +243,12 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 		hello := &greeting{mark: newMark()}
 		// Else omp leaves the home for a temporary folder, and the tab would name the wrong one.
 		args = append(args, "--allow-home")
-		p, err = startProcess(ctx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args)), "", nil, hello)
+		sshCtx, sshEnv, end, sshErr := sshSession(ctx, t.opts.Ask)
+		if sshErr != nil {
+			return nil, sshErr
+		}
+		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args), t.opts.Ask != nil), "", sshEnv, hello)
+		end()
 	} else {
 		p, err = startProcess(ctx, exe, args, t.opts.Cwd, env, nil)
 	}
@@ -276,14 +288,18 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 	if err != nil {
 		return nil, fmt.Errorf("omp failed to start: %w", err)
 	}
-	startCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
+	startCtx := ctx
+	if hello == nil { // sshSession has its own
+		var cancel context.CancelFunc
+		startCtx, cancel = context.WithTimeout(ctx, startTimeout)
+		defer cancel()
+	}
 	child, client, err := connect(startCtx, cmd, hello)
 	if err != nil {
 		tree.close()
 		if hello != nil {
 			if startCtx.Err() != nil {
-				err = startCtx.Err()
+				err = context.Cause(startCtx)
 			}
 			said, _ := hello.status()
 			tail := stderr.lastLines(20)

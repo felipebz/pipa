@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/felipebz/pipa/internal/askpass"
 )
 
 func script(t *testing.T, path, body string) string {
@@ -280,11 +282,102 @@ func TestClosingAHostTabEndsWhatRunsFirst(t *testing.T) {
 // What pipa's own environment holds stays here.
 func TestTheEnvironmentStaysHere(t *testing.T) {
 	t.Setenv("PIPA_SECRET", "s3cr3t")
-	args := sshArgs("box", remoteCommand("M", "/srv", []string{"OMP_PROFILE="}, []string{"--mode", "rpc-ui"}))
+	args := sshArgs("box", remoteCommand("M", "/srv", []string{"OMP_PROFILE="}, []string{"--mode", "rpc-ui"}), false)
 	if s := strings.Join(args, " "); strings.Contains(s, "PIPA_SECRET") || strings.Contains(s, "SendEnv") {
 		t.Error(s)
 	}
 	if i := slices.Index(args, "--"); i < 0 || args[i+1] != "box" || len(args) != i+3 {
 		t.Errorf("the host's place: %q", args)
+	}
+}
+
+// asking is fakeSSH behind the questions of a login.
+func asking(t *testing.T) string {
+	t.Helper()
+	return script(t, filepath.Join(t.TempDir(), "ssh"), `case "$*" in *BatchMode*) echo 'Permission denied (password).' >&2; exit 255;; esac
+[ "$SSH_ASKPASS_REQUIRE" = force ] || exit 255
+[ "$("$SSH_ASKPASS" "The authenticity of host 'box' can't be established.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? ")" = yes ] || { echo 'Host key verification failed.' >&2; exit 255; }
+for i in 1 2 3; do
+  if [ "$("$SSH_ASKPASS" "me@box's password: ")" = 'p4ss "word"' ]; then unset SSH_ASKPASS; exec '`+fakeSSH(t)+`' "$@"; fi
+done
+echo 'me@box: Permission denied (password).' >&2; exit 255`)
+}
+
+func TestSSHQuestions(t *testing.T) {
+	ssh, rec, dir := asking(t), t.TempDir(), t.TempDir()
+	start := func(answers ...string) ([]SSHQuestion, error) {
+		var asked []SSHQuestion
+		tab, err := Start(context.Background(), Options{ID: "tab-1", Host: "box", Cwd: "/", Executable: ssh, RecordDir: rec, Env: []string{"PIPA_FAKE_OMP=ok", "PIPA_FAKE_OMP_DIR=" + dir},
+			Ask: func(_ context.Context, q SSHQuestion) (string, bool) {
+				asked = append(asked, q)
+				a := answers[min(len(asked), len(answers))-1]
+				return a, a != ""
+			}}, newTestSink())
+		if err == nil {
+			tab.Close()
+		}
+		return asked, err
+	}
+	asked, err := start("yes", "wrong", `p4ss "word"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 3 || asked[0].Kind != AskKey || asked[1].Kind != AskPassword || asked[1].Again || !asked[2].Again {
+		t.Errorf("asked %+v", asked)
+	}
+	if asked, err := start("yes", "wrong"); hostKind(err) != HostAuth || len(asked) != 4 {
+		t.Errorf("%d questions: %v", len(asked), err)
+	}
+	// Left without an answer, the connection is given up: nothing else is asked.
+	if asked, err := start("yes", ""); hostKind(err) != HostCancelled || len(asked) != 2 {
+		t.Errorf("%d questions: %v", len(asked), err)
+	}
+	files, _ := filepath.Glob(filepath.Join(rec, "*"))
+	launched, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(files) == 0 || len(launched) == 0 {
+		t.Fatal("nothing was recorded")
+	}
+	for _, f := range append(files, launched...) {
+		if b, _ := os.ReadFile(f); strings.Contains(string(b), "p4ss") {
+			t.Errorf("%s has the password: %s", f, b)
+		}
+	}
+}
+
+// The user may take longer to answer than omp has to start.
+func TestAnsweringTakesNoStartTime(t *testing.T) {
+	old := startTimeout
+	startTimeout = 1500 * time.Millisecond
+	t.Cleanup(func() { startTimeout = old })
+	answers := func(_ context.Context, q SSHQuestion) (string, bool) {
+		if q.Kind == AskKey {
+			time.Sleep(2 * startTimeout)
+			return "yes", true
+		}
+		return `p4ss "word"`, true
+	}
+	tab, err := Start(context.Background(), Options{Host: "box", Cwd: "/", Executable: asking(t), Env: []string{"PIPA_FAKE_OMP=ok", "PIPA_FAKE_OMP_DIR=" + t.TempDir()}, Ask: answers}, newTestSink())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab.Close()
+	stuck := script(t, filepath.Join(t.TempDir(), "ssh"), `exec sleep 60`)
+	if _, err := Start(context.Background(), Options{Host: "box", Cwd: "/", Executable: stuck, Ask: answers}, newTestSink()); hostKind(err) != HostTimeout {
+		t.Errorf("stuck: %v", err)
+	}
+}
+
+func TestAskKind(t *testing.T) {
+	for want, q := range map[string]askpass.Question{
+		AskPassphrase: {Prompt: "Enter passphrase for key '/home/me/.ssh/id': "},
+		AskPassword:   {Prompt: "(me@box) Password: "},
+		AskSecret:     {Prompt: "(me@box) Verification code: "},
+		AskConfirm:    {Prompt: "Allow use of key id?", Hint: "confirm"},
+		AskNotice:     {Prompt: "Confirm user presence for key ED25519-SK", Hint: "none"},
+	} {
+		if got := askKind(q); got != want {
+			t.Errorf("%q: %s, want %s", q.Prompt, got, want)
+		}
 	}
 }

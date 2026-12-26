@@ -44,6 +44,12 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 > [!WARNING]
 > The Windows files are not signed, so SmartScreen warns that it "protected your PC" the first time. Click **More info**, then **Run anyway**.
 
+## On another machine
+
+**On another machine…**, under **Open folder…**, starts a conversation whose omp runs on a machine you reach with `ssh`, in a folder there and with the accounts it already has. It uses the system's `ssh` and your `~/.ssh/config`; omp has to be installed there, in the `PATH` of your shell. pipa shows what `ssh` asks (a new machine's key, a passphrase, a password) and keeps none of the answers.
+
+If the connection drops, the tab stops and keeps what had arrived; omp may still be running there. Reconnecting from the tab is not available yet, nor is anything that needs the machine's files here: changes, `@` mentions, opening a file.
+
 ## Shortcuts
 
 | Shortcut | Action |
