@@ -13,7 +13,7 @@ vi.mock('../lib/bridge', () => ({
 }))
 
 import Message from './Message.svelte'
-import { t } from '../lib/i18n.svelte'
+import { setLocale, t, type Locale } from '../lib/i18n.svelte'
 import { newTranscript, type Msg } from '../lib/transcript'
 import type { TabState } from '../lib/tab.svelte'
 
@@ -33,9 +33,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function show(content: unknown[], stopReason: string) {
+async function show(content: unknown[], stopReason: string, more: Partial<Msg> = {}) {
   const prompt: Msg = { key: 'u1', role: 'user', streaming: false, content: 'question' }
-  const reply: Msg = { key: 'a1', role: 'assistant', streaming: false, stopReason, content }
+  const reply: Msg = { key: 'a1', role: 'assistant', streaming: false, stopReason, content, ...more }
   const transcript = newTranscript()
   transcript.messages = [prompt, reply]
   const tab = { tree: { entryOf: () => 'e1', siblings: () => null }, branchBlock: null } as unknown as TabState
@@ -98,4 +98,62 @@ test('a reply that ended normally does not say it was interrupted', async () => 
   await show([TEXT], 'stop')
   expect(actions().map((b) => b.textContent)).toEqual([t('message.copy'), t('branch.retry'), t('branch.fork')])
   expect(interrupted()).toBeUndefined()
+})
+
+describe.each(['en', 'pt-BR'] as Locale[])('the row of a reply in %s', (locale) => {
+  const facts = { model: 'claude-opus-5-6-with-a-long-name', usage: { output: 820 }, duration: 13_200, ttft: 800, timestamp: Date.now() }
+  const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth
+  /** on the row's own line, not wrapped out of sight */
+  const shown = (el: HTMLElement) => el.getBoundingClientRect().top < el.parentElement!.getBoundingClientRect().bottom - 2
+  beforeEach(() => setLocale(locale))
+  afterEach(() => {
+    document.body.style.width = ''
+    setLocale('en')
+  })
+
+  test.each([
+    [900, 'stop', true],
+    [900, 'aborted', false],
+    [640, 'stop', true],
+    [640, 'aborted', false],
+    [520, 'stop', true],
+    [520, 'aborted', false],
+    [440, 'stop', true],
+    [440, 'aborted', false],
+    [400, 'stop', true],
+    [400, 'aborted', false],
+  ])('in %i px (%s) stays on one line, its buttons whole and its speed on show', async (width, stopReason, rated) => {
+    document.body.style.width = `${width}px`
+    await show([TEXT], stopReason, facts)
+    expect(reply().querySelector('.meta')!.getBoundingClientRect().height).toBeLessThan(30)
+    const right = reply().getBoundingClientRect().right
+    for (const b of actions()) {
+      expect(b.getBoundingClientRect().right).toBeLessThanOrEqual(right + 0.5)
+      expect(cut(b)).toBe(false)
+    }
+    expect(actions()[1].innerText).toBe(t(width > 600 ? 'branch.retry' : 'branch.retryShort'))
+    const rate = reply().querySelector<HTMLElement>('.rate')
+    expect(!!rate && shown(rate) && !cut(rate)).toBe(rated)
+  })
+
+  test('the model gives way before the speed does', async () => {
+    document.body.style.width = '640px'
+    await show([TEXT], 'stop', facts)
+    expect(cut(reply().querySelector<HTMLElement>('.model')!)).toBe(true)
+    const rate = reply().querySelector<HTMLElement>('.rate')!
+    expect(rate.textContent).toBe('· 62 tok/s')
+    expect(cut(rate)).toBe(false)
+    expect(shown(rate)).toBe(true)
+  })
+
+  test('short of room for them all, the facts leave whole, the time first', async () => {
+    for (let width = 640; width >= 260; width -= 20) {
+      document.body.style.width = `${width}px`
+      await show([TEXT], 'stop', facts)
+      const items = [...reply().querySelectorAll<HTMLElement>('.rest > *')].map(shown)
+      expect(items).toEqual([...items].sort((a, b) => Number(b) - Number(a)))
+      unmount(app!)
+      app = null
+    }
+  })
 })

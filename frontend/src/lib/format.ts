@@ -7,6 +7,17 @@ export function tokens(n: number | undefined | null): string {
   return String(n)
 }
 
+/**
+ * Output tokens per second over a reply's duration, rounded; '' without either or
+ * below 100 ms, where a rate means nothing. The formula and the cut are omp's (outputRate).
+ */
+export function tokenRate(output: number | undefined | null, ms: number | undefined | null): string {
+  if (!output || !ms || !(output > 0) || !(ms >= 100)) return ''
+  const rate = (output * 1000) / ms
+  if (!Number.isFinite(rate)) return ''
+  return rate < 9.95 ? rate.toFixed(1) : String(Math.round(rate))
+}
+
 export function money(n: number | undefined | null): string {
   if (!n) return '$0'
   if (n < 0.01) return '<$0.01'

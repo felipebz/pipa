@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { flushSync, mount, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
-  t: (key: string) => key,
+  t: (key: string, params?: Record<string, unknown>) => (/^message\.(rate|took)/.test(key) ? `${key} ${Object.values(params ?? {}).join(' ')}` : key),
   tn: (key: string) => key,
   has: () => false,
   i18n: { locale: 'en' },
@@ -11,7 +11,7 @@ vi.mock('../lib/i18n.svelte', () => ({
 vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
 
 import Message from './Message.svelte'
-import { addShell, fromHistory, newTranscript, settleShell, type Msg } from '../lib/transcript'
+import { addShell, applyEvent, fromHistory, newTranscript, settleShell, type Msg } from '../lib/transcript'
 import { SessionTree } from '../lib/branches'
 import type { TabState } from '../lib/tab.svelte'
 
@@ -365,4 +365,46 @@ test('a running shell command offers Cancel, which asks omp to abort it; a cance
   const html = shellCard(t.messages[0], { abortShell })
   expect(html).toContain('shell.cancelled')
   expect(html).not.toContain('shell.cancel<')
+})
+
+// The speed of a reply, after its tokens: from what omp's message says of it.
+const answer = (over: Record<string, unknown> = {}) => ({
+  role: 'assistant', content: [{ type: 'text', text: 'the answer' }], model: 'm', timestamp: 1000, stopReason: 'stop',
+  usage: { input: 10, output: 820 }, duration: 13_200, ttft: 800, ...over,
+})
+function speed(msg: Msg) {
+  if (app) unmount(app)
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript() } })
+  flushSync()
+  return document.querySelector<HTMLElement>('.facts .rate')
+}
+const reopened = (over?: Record<string, unknown>) => speed(fromHistory([answer(over)]).messages[0])
+
+test('a reply shows its speed right after its tokens once it ended, live and reopened alike', () => {
+  const live = newTranscript()
+  applyEvent(live, { type: 'message_start', messageId: 'a', message: { ...answer(), content: [] } })
+  applyEvent(live, { type: 'message_update', messageId: 'a', message: answer() }, true)
+  expect(speed(live.messages[0])).toBeNull()
+  applyEvent(live, { type: 'message_end', messageId: 'a', message: answer() })
+  for (const el of [speed(live.messages[0]), reopened()]) {
+    expect(el?.textContent).toBe('· message.rate 62')
+    expect(el?.title).toBe('message.tookFirst 13s 800ms')
+    expect(el?.previousElementSibling?.textContent).toBe('· message.tokens')
+  }
+})
+
+test('without the time to its first token, the hint gives the duration alone', () => {
+  expect(reopened({ ttft: undefined })?.title).toBe('message.took 13s')
+})
+
+test.each([
+  ['without a duration', { duration: undefined }],
+  ['too short to tell', { duration: 99 }],
+  ['without tokens', { usage: { output: 0 } }],
+  ['interrupted', { stopReason: 'aborted' }],
+  ['ended by an error', { stopReason: 'error' }],
+])('a reply %s shows no speed, and keeps the rest of its line', (_name, over) => {
+  expect(reopened(over)).toBeNull()
+  expect(document.querySelector('.facts .model')?.textContent).toBe('m')
+  expect(document.querySelector('.facts time')).not.toBeNull()
 })

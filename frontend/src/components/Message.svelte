@@ -13,7 +13,7 @@
   import type { Msg, Transcript } from '../lib/transcript'
   import { i18n, t, tn } from '../lib/i18n.svelte'
   import type { Subagent, TabState } from '../lib/tab.svelte'
-  import { contentText, duration, stamp, tokens } from '../lib/format'
+  import { contentText, duration, stamp, tokenRate, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
   import { MAGIC_KEYWORDS, keywordParts } from '../lib/magicKeywords'
   import { promptParts } from '../lib/prompt'
@@ -61,6 +61,8 @@
   const userText = $derived(msg.role === 'user' ? contentText(msg.content) : '')
   /** a reply's text, what its Copy takes */
   const replyText = $derived(contentText(msg.content))
+  /** its speed; not one cut short, whose tokens may be counted in part */
+  const rate = $derived(msg.streaming || msg.stopReason === 'aborted' || msg.stopReason === 'error' ? '' : tokenRate(msg.usage?.output, msg.duration))
   // Fenced and inline code show as code; the rest as typed, with model mentions
   // as chips. The template keeps a prompt's parts on one line: the prompt keeps
   // its white space, so any between tags would show.
@@ -258,12 +260,17 @@
         {#if msg.stopReason === 'aborted'}<span class="warn">{t('message.aborted')}</span>{/if}
         <span class="hover">
           {#if replyText}<button class={['chip', { fail: copied && !copied.ok }]} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>{/if}
-          {#if msg.model}<span class="faint">{msg.model}</span>{/if}
-          {#if msg.usage?.output}<span class="faint">· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
-          {#if msg.timestamp}<time class="faint" datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
+          <span class="facts faint">
+            {#if msg.model}<span class="model" title={msg.model}>{msg.model}</span>{/if}
+            <span class="rest">
+              {#if msg.usage?.output}<span>· {t('message.tokens', { n: tokens(msg.usage.output) })}</span>{/if}
+              {#if rate}<span class="rate" title={msg.ttft ? t('message.tookFirst', { time: duration(msg.duration), first: duration(msg.ttft) }) : t('message.took', { time: duration(msg.duration) })}>· {t('message.rate', { n: rate })}</span>{/if}
+              {#if msg.timestamp}<time datetime={new Date(msg.timestamp).toISOString()} title={new Date(msg.timestamp).toLocaleString(i18n.locale)}>· {stamp(msg.timestamp)}</time>{/if}
+            </span>
+          </span>
           {#if origin && tab?.tree.entryOf(origin)}
-            <button class="chip" disabled={!!block} title={block ?? ''} onclick={() => tab!.retry(origin)}>{t('branch.retry')}</button>
-            {#if entry}<button class="chip" disabled={!!block} title={block ?? ''} onclick={fork}>{t('branch.fork')}</button>{/if}
+            <button class="chip" disabled={!!block} title={block ?? t('branch.retry')} onclick={() => tab!.retry(origin)}>{@render name(t('branch.retry'), t('branch.retryShort'))}</button>
+            {#if entry}<button class="chip" disabled={!!block} title={block ?? t('branch.fork')} onclick={fork}>{@render name(t('branch.fork'), t('branch.forkShort'))}</button>{/if}
           {/if}
         </span>
       </div>
@@ -330,6 +337,9 @@
     <div class="sys-body selectable">{contentText(msg.content)}</div>
   </details>
 {/if}
+
+<!-- A button's name, whose end leaves when the row is narrow. -->
+{#snippet name(full: string, short: string)}{#if full.startsWith(short)}{short}<span class="end">{full.slice(short.length)}</span>{:else}{full}{/if}{/snippet}
 
 <!-- Below a turn's start: edit (a typed prompt only), retry and fork on hover, and its branches. -->
 {#snippet turnActions(editable: boolean)}
@@ -641,8 +651,56 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     opacity: 0;
     transition: opacity 0.15s;
+  }
+  /* One line: short of room, the buttons take their short names, then the facts give way,
+     the model's name first. The factor is so large that what comes later loses no fraction
+     of a pixel, which would put an ellipsis on it. In em: it follows the interface's size. */
+  .meta {
+    container-type: inline-size;
+  }
+  @container (max-width: 48em) {
+    .meta .end {
+      display: none;
+    }
+  }
+  .meta .warn {
+    flex: none;
+  }
+  .meta .chip:first-child {
+    flex: none;
+  }
+  .meta .chip:not(:first-child) {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .facts {
+    display: flex;
+    flex-shrink: 1000000;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .facts .model {
+    flex-shrink: 1000000;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* What does not fit wraps to a second line, out of sight: each leaves whole, the last first. */
+  .rest {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 6px;
+    min-width: 0;
+    height: 1.5em;
+    line-height: 1.5;
+    overflow: hidden;
   }
   .assistant:hover .meta .hover,
   .meta:focus-within .hover {

@@ -17,6 +17,9 @@ export interface Msg {
   model?: string
   provider?: string
   usage?: any
+  /** how long a reply took to come, and to its first token, in ms */
+  duration?: number
+  ttft?: number
   stopReason?: string
   errorMessage?: string
   timestamp?: number
@@ -178,6 +181,8 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     model: m?.model,
     provider: m?.provider,
     usage: m?.usage,
+    duration: m?.duration,
+    ttft: m?.ttft,
     stopReason: m?.stopReason,
     errorMessage: m?.errorMessage,
     timestamp: m?.timestamp,
