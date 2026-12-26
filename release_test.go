@@ -28,7 +28,7 @@ func TestPackagesShareTheVersion(t *testing.T) {
 			FileVersion    string `json:"file_version"`
 			ProductVersion string `json:"product_version"`
 		} `json:"fixed"`
-		Info map[string]struct{ FileVersion, ProductVersion string } `json:"info"`
+		Info map[string]struct{ FileVersion, ProductVersion, FileDescription string } `json:"info"`
 	}
 	if err := json.Unmarshal([]byte(read("build/windows/info.json")), &info); err != nil {
 		t.Fatal(err)
@@ -39,5 +39,9 @@ func TestPackagesShareTheVersion(t *testing.T) {
 			t.Errorf("build/windows/info.json: %v, want %q", got, version)
 			break
 		}
+	}
+	// The Task Manager calls the app by it; Wails' update:build-assets writes the description there.
+	if d := info.Info["0409"].FileDescription; d != "pipa" {
+		t.Errorf("build/windows/info.json: FileDescription %q, want the app's name", d)
 	}
 }

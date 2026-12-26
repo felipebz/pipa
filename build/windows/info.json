@@ -8,10 +8,10 @@
 			"FileVersion": "0.5.0",
 			"ProductVersion": "0.5.0",
 			"CompanyName": "felipebz",
-			"FileDescription": "Desktop client for oh-my-pi",
+			"FileDescription": "pipa",
 			"LegalCopyright": "© 2026, felipebz",
 			"ProductName": "pipa",
-			"Comments": "This is a comment"
+			"Comments": "Desktop client for oh-my-pi"
 		}
 	}
 }
