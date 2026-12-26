@@ -99,6 +99,8 @@
   let focused = $state(true)
 
   const active = $derived(workspace.active)
+  /** the tab on show when it is on this machine: the settings are this machine's */
+  const here = $derived(active?.host ? undefined : active)
   /** the tab whose toasts show: none while a folder's conversations or a reopened tab starting show instead */
   const toastTab = $derived(!chooser && active && !active.dormant ? active : null)
 
@@ -691,11 +693,11 @@
       <Settings
         {info}
         section={settingsDialog.section}
-        profile={active?.profile ?? ''}
-        tabId={active && !active.dormant ? active.id : ''}
+        profile={here?.profile ?? ''}
+        tabId={here && !here.dormant ? here.id : ''}
         onUsage={active && !active.dormant && active.usage.available() ? showUsage : undefined}
         onOmpChanged={() => void retryOmp()}
-        onConfigWritten={() => workspace.readApproval(active?.profile ?? '')}
+        onConfigWritten={() => workspace.readApproval(here?.profile ?? '')}
         onClose={closeSettings}
       />
     {/if}

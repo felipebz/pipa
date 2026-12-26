@@ -201,7 +201,7 @@
   let popLeft = $state(0)
   // Neither means anything to a shell, where user@host and HEAD^ are its own.
   const modelToken = $derived(tab.blocked || shell ? null : modelTokenAt(text, caret))
-  const mention = $derived(tab.blocked || shell || modelToken ? null : mentionAt(text, caret))
+  const mention = $derived(tab.blocked || tab.host || shell || modelToken ? null : mentionAt(text, caret))
   const mentionOpen = $derived(!!mention && dismissed !== mention.start && hits.length > 0)
   const modelOpen = $derived(!!modelToken && dismissed !== modelToken.start && options.length > 0)
   const popStart = $derived(modelOpen ? modelToken!.start : mentionOpen ? mention!.start : null)
@@ -330,7 +330,7 @@
   const magic = $derived.by(() => {
     if (!prompting) return []
     const placed = chipsText === text ? chips : []
-    return keywordRanges(text, keywordsOn(tab.profile)).filter((r) => !placed.some((c) => r.from < c.end && r.to > c.start))
+    return keywordRanges(text, keywordsOn(tab.host ? null : tab.profile)).filter((r) => !placed.some((c) => r.from < c.end && r.to > c.start))
   })
   /** each keyword the text has, once */
   const magicFound = $derived([...new Set(magic.map((r) => r.keyword))])

@@ -97,6 +97,8 @@ type OmpService struct {
 	pipaCheck sync.Mutex
 	// launches holds the folders of the command lines (instance.go).
 	launches launches
+	// exports are the pages ExportSession wrote (exportsession.go).
+	exports map[string]bool
 	// hostOmp is the executable that runs omp on a host. Nothing sets it yet
 	// but the tests: a tab on another machine does not open without it.
 	hostOmp func(host string) (string, error)
@@ -277,12 +279,15 @@ func (s *OmpService) CloseTab(id string) {
 // IndexDirs lists the folders added to a tab's conversation for @ mentions,
 // beside the tab's own, and forgets those no longer among them. A folder on
 // another machine is not listed: that would reach the host.
-func (s *OmpService) IndexDirs(id string, dirs []string) {
+func (s *OmpService) IndexDirs(id string, dirs []string) error {
+	if _, err := s.localTab(id); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := s.indexes[id]
 	if len(old) == 0 {
-		return
+		return nil
 	}
 	next := old[:1:1]
 	for _, dir := range dirs {
@@ -296,6 +301,7 @@ func (s *OmpService) IndexDirs(id string, dirs []string) {
 		}
 	}
 	s.indexes[id] = next
+	return nil
 }
 
 // MentionCandidates lists the files and folders of a tab's folder that match
@@ -303,6 +309,9 @@ func (s *OmpService) IndexDirs(id string, dirs []string) {
 // forward slashes; and those of the folders added to the conversation, each
 // with its folder as Root.
 func (s *OmpService) MentionCandidates(id, query string) ([]fileindex.Match, error) {
+	if _, err := s.localTab(id); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	indexes := s.indexes[id]
 	s.mu.Unlock()
@@ -344,9 +353,13 @@ func (s *OmpService) ApprovalMode(id string) (ApprovalInfo, error) {
 }
 
 // approvalInfo reads tab's mode; an omp that cannot say leaves Profile "",
-// with why in Error.
+// with why in Error. A profile on another machine cannot be read from here.
 func approvalInfo(tab *agent.Tab) ApprovalInfo {
 	info := ApprovalInfo{Own: tab.ApprovalMode()}
+	if tab.Host != "" {
+		info.Error = errOnHost(tab).Error()
+		return info
+	}
 	mode, err := tab.ProfileApprovalMode(context.Background())
 	if err != nil {
 		info.Error = err.Error()
@@ -393,7 +406,7 @@ func (s *OmpService) SetMcpOAuth(id, scope, name string, oauth agent.McpOAuth) e
 }
 
 func (s *OmpService) mcpConfigPath(id, scope string) (string, error) {
-	tab, err := s.tab(id)
+	tab, err := s.localTab(id)
 	if err != nil {
 		return "", err
 	}
@@ -404,7 +417,7 @@ func (s *OmpService) mcpConfigPath(id, scope string) (string, error) {
 
 // Plugins is what omp plugin list --json prints for the tab: see agent.Tab.Plugins.
 func (s *OmpService) Plugins(id string) (string, error) {
-	tab, err := s.tab(id)
+	tab, err := s.localTab(id)
 	if err != nil {
 		return "", err
 	}
@@ -433,7 +446,7 @@ func (s *OmpService) SetTabApprovalMode(id, mode string) error {
 // reads the tab's mode back: a project config over the profile's keeps its
 // own value.
 func (s *OmpService) SetProfileApprovalMode(id, mode string) (ApprovalInfo, error) {
-	tab, err := s.tab(id)
+	tab, err := s.localTab(id)
 	if err != nil {
 		return ApprovalInfo{}, err
 	}
@@ -482,11 +495,15 @@ func (s *OmpService) Messages(id string) (json.RawMessage, error) {
 	return json.Marshal(msgs)
 }
 
-// SubagentTranscript returns the messages of subagent id of the saved
-// session in sessionFile, in the shape of get_messages. It serves subagents
-// of a reopened conversation, which the tab's omp process never ran.
-func (s *OmpService) SubagentTranscript(sessionFile, id string) (json.RawMessage, error) {
-	msgs, err := agent.SubagentMessages(sessionFile, id)
+// SubagentTranscript returns the messages of subagent sub of the saved
+// session in sessionFile, the one tab id has open, in the shape of
+// get_messages. It serves subagents of a reopened conversation, which the
+// tab's omp process never ran.
+func (s *OmpService) SubagentTranscript(id, sessionFile, sub string) (json.RawMessage, error) {
+	if _, err := s.localTab(id); err != nil {
+		return nil, err
+	}
+	msgs, err := agent.SubagentMessages(sessionFile, sub)
 	if err != nil {
 		return nil, err
 	}
@@ -508,6 +525,23 @@ func (s *OmpService) OpenURL(url string) error {
 		return errors.New("only http(s) links can be opened")
 	}
 	return openURL(url)
+}
+
+// localTab is tab id when what it names is on this machine. It is the one
+// place that keeps a tab on another machine off this disk: a path of it may
+// exist here too, and be something else. Every method the UI calls for a tab
+// that reads, writes, opens or runs anything here goes through it; the tests
+// hold each of them to that (TestEveryMethodIsSafeOnAHost).
+func (s *OmpService) localTab(id string) (*agent.Tab, error) {
+	tab, err := s.tab(id)
+	if err == nil && tab.Host != "" {
+		return nil, errOnHost(tab)
+	}
+	return tab, err
+}
+
+func errOnHost(tab *agent.Tab) error {
+	return fmt.Errorf("not available in a conversation on another machine (%s)", tab.Host)
 }
 
 func (s *OmpService) tab(id string) (*agent.Tab, error) {

@@ -5,21 +5,21 @@
   // eval cell calls) shows the request's own text first, then the call it runs in.
   import type { ToolRun } from '../lib/transcript'
   import { editPreview, evalCells, toolLabel, toolSummary } from '../lib/tools'
-  import { highlight, langForPath } from '../lib/markdown'
+  import { highlight, langForPath, type TabOrigin } from '../lib/markdown'
   import { taskItems } from '../lib/permission'
   import { t } from '../lib/i18n.svelte'
-  import { openHint, openTarget, targetOf } from '../lib/open'
+  import { openable, openHint, openTarget, targetOf } from '../lib/open'
   import DiffView from './DiffView.svelte'
   import Markdown from './Markdown.svelte'
 
-  let { run, nested, cwd, onFail }: { run: ToolRun; nested?: string; cwd: string; onFail?: (message: string) => void } = $props()
+  let { run, nested, tab, cwd, onFail }: { run: ToolRun; nested?: string; tab: TabOrigin; cwd: string; onFail?: (message: string) => void } = $props()
 
   const args = $derived(run.args && typeof run.args === 'object' ? run.args : {})
   const path = $derived(run.name === 'edit' ? toolSummary('edit', args) : typeof args.path === 'string' ? args.path : '')
   const lang = $derived(langForPath(path))
   const diff = $derived(run.name === 'edit' && typeof args.input === 'string' ? editPreview(args.input) : null)
-  const target = $derived(run.name === 'edit' ? targetOf('edit', path) : null)
-  const open = $derived(onFail && target ? (line: number, e: MouseEvent) => openTarget(cwd, target, { line }, e, onFail) : undefined)
+  const target = $derived(run.name === 'edit' ? openable(tab, targetOf('edit', path)) : null)
+  const open = $derived(onFail && target ? (line: number, e: MouseEvent) => openTarget(tab, cwd, target, { line }, e, onFail) : undefined)
   const cells = $derived(run.name === 'eval' ? evalCells(args, undefined, '') : [])
   const tasks = $derived(run.name === 'task' ? taskItems(args) : [])
 </script>

@@ -10,9 +10,9 @@ vi.mock('../lib/bridge', () => ({
   call: vi.fn(async () => ({})),
   errorText: String,
   svc: {
-    ExistingFiles: async (_: string[], targets: string[]) => Object.fromEntries(targets.filter((t) => disk.has(t)).map((t) => [t, { base: '/w', path: `/w/${t}`, dir: false }])),
-    ReadText: async (t: string) => disk.get(t.slice('/w/'.length)),
-    ReadImage: async (_: string, t: string) => ({ error: '', mimeType: 'image/svg+xml', data: btoa(disk.get(t)!) }),
+    ExistingFiles: async (_tab: string, _: string[], targets: string[]) => Object.fromEntries(targets.filter((t) => disk.has(t)).map((t) => [t, { base: '/w', path: `/w/${t}`, dir: false }])),
+    ReadText: async (_tab: string, t: string) => disk.get(t.slice('/w/'.length)),
+    ReadImage: async (_tab: string, _: string, t: string) => ({ error: '', mimeType: 'image/svg+xml', data: btoa(disk.get(t)!) }),
   },
 }))
 
@@ -41,7 +41,7 @@ const frames = async (n = 3) => {
 async function open(address: string, line?: number) {
   link.focus()
   const otherwise = vi.fn()
-  await viewer.open({ base: '/w', address, line, otherwise })
+  await viewer.open({ tab: { id: 'tab-1', host: '' }, base: '/w', address, line, otherwise })
   await tick()
   await frames()
   expect(otherwise).not.toHaveBeenCalled()
@@ -162,7 +162,7 @@ test('another file takes its place, from its start and with the focus', async ()
   disk.set('a.md', `${'text\n\n'.repeat(200)}`).set('b.md', `# B\n\n${'text\n\n'.repeat(200)}`)
   await open('a.md')
   el('dialog .body').scrollTop = 2000
-  await viewer.open({ base: '/w', address: 'b.md', otherwise: () => {} })
+  await viewer.open({ tab: { id: 'tab-1', host: '' }, base: '/w', address: 'b.md', otherwise: () => {} })
   await tick()
   await frames()
   expect(document.querySelectorAll('dialog').length).toBe(1)

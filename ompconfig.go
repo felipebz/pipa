@@ -22,17 +22,17 @@ func (s *OmpService) ompOptions(profile string) (agent.Options, error) {
 // and a scope: "user" (its config.yml) or "project" (the folder of the tab
 // tabID, "" for none: that scope is refused).
 func (s *OmpService) OmpConfig(tabID, profile, scope string) (agent.ConfigList, error) {
-	opts, err := s.ompOptions(profile)
-	if err != nil {
-		return agent.ConfigList{}, err
-	}
 	dir := ""
 	if scope == "project" {
-		t, err := s.tab(tabID)
+		t, err := s.localTab(tabID)
 		if err != nil {
 			return agent.ConfigList{}, err
 		}
 		dir = t.Cwd
+	}
+	opts, err := s.ompOptions(profile)
+	if err != nil {
+		return agent.ConfigList{}, err
 	}
 	return agent.ListConfig(context.Background(), opts, dir, scope)
 }

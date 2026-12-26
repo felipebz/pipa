@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Files shown in a conversation open in the editor at their line.
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 const go = vi.hoisted(() => {
@@ -16,7 +16,7 @@ const go = vi.hoisted(() => {
     OpenPath: async (...a: unknown[]) => void calls.push(['OpenPath', ...a]),
     OpenURL: async (...a: unknown[]) => void calls.push(['OpenURL', ...a]),
     // existing are whole paths; one ending in / is a folder. An address is read as resolveLink does (links.go).
-    ExistingFiles: async (bases: string[], paths: string[]) => {
+    ExistingFiles: async (_tab: string, bases: string[], paths: string[]) => {
       calls.push(['ExistingFiles', bases, paths])
       const at = (path: string) => (state.existing.includes(path) ? { path, dir: false } : state.existing.includes(`${path}/`) ? { path, dir: true } : null)
       const out: Record<string, { base: string; path: string; dir: boolean }> = {}
@@ -51,10 +51,13 @@ import type { ToolRun } from '../lib/transcript'
 
 let app: Record<string, unknown> | null = null
 let failures: string[] = []
+/** the machine the conversation runs on, '' for this one */
+let host = ''
 /** the folders added to the conversation */
 let dirs = $state<string[]>([])
 beforeEach(() => {
   dirs = []
+  host = ''
   go.calls.length = 0
   go.state.existing = []
   go.state.editorFails = false
@@ -67,7 +70,7 @@ afterEach(() => {
 })
 
 async function show(component: any, props: Record<string, unknown>) {
-  const links = conversationFiles(() => '/w', () => dirs, (m) => failures.push(m))
+  const links = conversationFiles(() => ({ id: 'tab-1', host }), () => '/w', () => dirs, (m) => failures.push(m))
   app = mount(component, { target: document.body, props, context: new Map([[conversationLinks, links]]) })
   await settle()
 }
@@ -91,13 +94,13 @@ test('a read opens where it starts reading; Ctrl+click shows the file instead', 
   await show(ToolCard, { run: run('read', { path: 'src/a.go:50-60' }, 'package a') })
   click(el('.head .file-link'))
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/w', 'src/a.go', 50, 0]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/w', 'src/a.go', 50, 0]])
   // The card did not open or close: the click was the file's.
   expect(el('.body')).toBeNull()
   go.calls.length = 0
   click(el('.head .file-link'), { ctrlKey: true })
   await settle()
-  expect(opened()).toEqual([['OpenPath', '/w', 'src/a.go']])
+  expect(opened()).toEqual([['OpenPath', 'tab-1', '/w', 'src/a.go']])
 })
 
 test('an edit opens at its first change, and each diff line at its place in the new file', async () => {
@@ -109,9 +112,9 @@ test('an edit opens at its first change, and each diff line at its place in the 
   click(numbers[3])
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w', 'src/a.go', 3, 0],
-    ['OpenInEditor', '/w', 'src/a.go', 3, 0],
-    ['OpenInEditor', '/w', 'src/a.go', 4, 0],
+    ['OpenInEditor', 'tab-1', '/w', 'src/a.go', 3, 0],
+    ['OpenInEditor', 'tab-1', '/w', 'src/a.go', 3, 0],
+    ['OpenInEditor', 'tab-1', '/w', 'src/a.go', 4, 0],
   ])
 })
 
@@ -124,8 +127,8 @@ test('a grep line opens at its line, from the folder grep ran in', async () => {
   click(el('.listing .path'))
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w/sub', 'src/a.go', 9, 0],
-    ['OpenInEditor', '/w/sub', 'src/a.go', 4, 0],
+    ['OpenInEditor', 'tab-1', '/w/sub', 'src/a.go', 9, 0],
+    ['OpenInEditor', 'tab-1', '/w/sub', 'src/a.go', 4, 0],
   ])
 })
 
@@ -139,7 +142,7 @@ test('a compiler error in shell output opens there, once the file is found', asy
   expect([...document.querySelectorAll('.out')].at(-1)!.textContent).toContain('vendor/x.go:3:1: gone')
   click(refs[0])
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/w', './cmd/main.go', 12, 5]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/w', './cmd/main.go', 12, 5]])
 })
 
 test('inline code naming a file of the conversation opens it; other code stays text', async () => {
@@ -151,7 +154,7 @@ test('inline code naming a file of the conversation opens it; other code stays t
   expect(go.calls.find((c) => c[0] === 'ExistingFiles')).toEqual(['ExistingFiles', ['/w'], ['src/a.go', 'nope.go']])
   click(named[0])
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/w', 'src/a.go', 12, 0]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/w', 'src/a.go', 12, 0]])
 })
 
 test('when the editor fails, the failure shows and the file shows in its folder', async () => {
@@ -160,8 +163,8 @@ test('when the editor fails, the failure shows and the file shows in its folder'
   click(el('.head .file-link'))
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w', 'b.go', 0, 0],
-    ['OpenPath', '/w', 'b.go'],
+    ['OpenInEditor', 'tab-1', '/w', 'b.go', 0, 0],
+    ['OpenPath', 'tab-1', '/w', 'b.go'],
   ])
   expect(failures).toEqual(['editor.failed {"error":"code: not found"}'])
 })
@@ -175,7 +178,7 @@ test.each([
   await show(ToolCard, { run: call })
   click(el('.head .file-link'))
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/w', 'src/a.go', 0, 0]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/w', 'src/a.go', 0, 0]])
 })
 
 test('a page a read fetched opens in the browser, and its lines are no links', async () => {
@@ -212,8 +215,8 @@ test("one of omp's own places opens the file behind it, at the line", async () =
   click([...document.querySelectorAll<HTMLElement>('.diff .ln.open')][1])
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w', '/skills/demo/SKILL.md', 6, 0],
-    ['OpenInEditor', '/w', '/skills/demo/SKILL.md', 7, 0],
+    ['OpenInEditor', 'tab-1', '/w', '/skills/demo/SKILL.md', 6, 0],
+    ['OpenInEditor', 'tab-1', '/w', '/skills/demo/SKILL.md', 7, 0],
   ])
 })
 
@@ -221,7 +224,7 @@ test("an edit of one of omp's own places opens the file its result names", async
   await show(ToolCard, { run: run('edit', { input: '@@:open local://plan.md\n' }, 'ok', { diff: ' 2|a\n+3|new', path: '/s/local/plan.md' }) })
   click(el('.head .file-link'))
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/w', '/s/local/plan.md', 3, 0]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/w', '/s/local/plan.md', 3, 0]])
 })
 
 test.each([
@@ -250,8 +253,8 @@ test('a file omp found elsewhere opens there, from the card and from its lines',
   click(numbers[2])
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w', '/w/web/out/sheets/a.txt', 5, 0],
-    ['OpenInEditor', '/w', '/w/web/out/sheets/a.txt', 7, 0],
+    ['OpenInEditor', 'tab-1', '/w', '/w/web/out/sheets/a.txt', 5, 0],
+    ['OpenInEditor', 'tab-1', '/w', '/w/web/out/sheets/a.txt', 7, 0],
   ])
 })
 
@@ -259,7 +262,7 @@ test('a Windows path is a file', async () => {
   await show(ToolCard, { run: run('read', { path: 'C:\\src\\a.go:50-60' }, 'package a') })
   click(el('.head .file-link'))
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/w', 'C:\\src\\a.go', 50, 0]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/w', 'C:\\src\\a.go', 50, 0]])
 })
 
 const code = () => [...document.querySelectorAll<HTMLElement>('code.file-ref')].map((c) => [c.textContent, c.title.split('\n')[0]])
@@ -280,11 +283,11 @@ test('a path is looked for in the folder, then in those added to the conversatio
   click(links[1])
   await settle()
   expect(opened()).toEqual([
-    ['OpenInEditor', '/w', 'both.go', 0, 0],
-    ['OpenInEditor', '/lib', 'src/only.go', 3, 0],
-    ['OpenInEditor', '/lib', 'twice.go', 0, 0],
-    ['OpenLink', '/lib', 'docs', 0, 0],
-    ['OpenLink', '/lib', 'src/only.go', 0, 0],
+    ['OpenInEditor', 'tab-1', '/w', 'both.go', 0, 0],
+    ['OpenInEditor', 'tab-1', '/lib', 'src/only.go', 3, 0],
+    ['OpenInEditor', 'tab-1', '/lib', 'twice.go', 0, 0],
+    ['OpenLink', 'tab-1', '/lib', 'docs', 0, 0],
+    ['OpenLink', 'tab-1', '/lib', 'src/only.go', 0, 0],
   ])
 })
 
@@ -313,11 +316,11 @@ test.each([
   expect(el('a').title).toBe(file)
   click(el('a'))
   await settle()
-  expect(opened()).toEqual([['OpenLink', '/w', opens, line, col]])
+  expect(opened()).toEqual([['OpenLink', 'tab-1', '/w', opens, line, col]])
   go.calls.length = 0
   click(el('a'), { ctrlKey: true })
   await settle()
-  expect(opened()).toEqual([['OpenPath', '/w', opens]])
+  expect(opened()).toEqual([['OpenPath', 'tab-1', '/w', opens]])
 })
 
 test.each([
@@ -331,7 +334,7 @@ test.each([
   expect(el('a').title).toBe(file.replace(/\/$/, ''))
   click(el('a'))
   await settle()
-  expect(opened()).toEqual([['OpenLink', '/w', opens, 0, 0]])
+  expect(opened()).toEqual([['OpenLink', 'tab-1', '/w', opens, 0, 0]])
 })
 
 test('a link to a file of an added folder keeps its line', async () => {
@@ -341,7 +344,7 @@ test('a link to a file of an added folder keeps its line', async () => {
   expect(el('a').title).toBe('/lib/src/only.go')
   click(el('a'))
   await settle()
-  expect(opened()).toEqual([['OpenLink', '/lib', 'src/only.go', 7, 0]])
+  expect(opened()).toEqual([['OpenLink', 'tab-1', '/lib', 'src/only.go', 7, 0]])
 })
 
 test('a link to a file not there yet is looked for again at the click, and says what fails', async () => {
@@ -351,8 +354,8 @@ test('a link to a file not there yet is looked for again at the click, and says 
   click(el('a'))
   await settle()
   expect(opened()).toEqual([
-    ['OpenLink', '/w', 'src/new.go', 7, 0],
-    ['OpenPath', '/w', 'src/new.go'],
+    ['OpenLink', 'tab-1', '/w', 'src/new.go', 7, 0],
+    ['OpenPath', 'tab-1', '/w', 'src/new.go'],
   ])
   expect(failures).toEqual(['message.linkFailed {"error":"code: not found"}'])
 })
@@ -381,7 +384,7 @@ test('an image and a file named in output are found in an added folder too', asy
   dirs = ['/lib']
   go.state.existing = ['/lib/shot.png', '/lib/x_test.go']
   await show(Markdown, { text: '![a shot](shot.png)' })
-  expect(go.calls.filter((c) => c[0] === 'ReadImage')).toEqual([['ReadImage', '/lib', 'shot.png']])
+  expect(go.calls.filter((c) => c[0] === 'ReadImage')).toEqual([['ReadImage', 'tab-1', '/lib', 'shot.png']])
   unmount(app!)
   await show(ToolCard, { run: { ...run('bash', { command: 'go test' }, 'x_test.go:7: no'), id: 'another' } })
   click(el('.head'))
@@ -390,5 +393,62 @@ test('an image and a file named in output are found in an added folder too', asy
   go.calls.length = 0
   click(el('.out .ref'))
   await settle()
-  expect(opened()).toEqual([['OpenInEditor', '/lib', 'x_test.go', 7, 0]])
+  expect(opened()).toEqual([['OpenInEditor', 'tab-1', '/lib', 'x_test.go', 7, 0]])
+})
+
+// The same paths exist here: in a conversation on another machine they are other files.
+describe('a conversation on another machine', () => {
+  beforeEach(() => {
+    host = 'box'
+    go.state.existing = ['src/a.go', '/abs/app.go', 'shot.png']
+  })
+  const elsewhere = 'host.files {"host":"box"}'
+
+  test.each(['src/a.go:3', '/abs/app.go', 'file:///abs/app.go', 'shot.png'])('a link to a file opens nothing here, and says why: %s', async (href) => {
+    await show(Markdown, { text: `[it](${href})` })
+    for (const ctrlKey of [false, true]) {
+      document.querySelector('a')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey }))
+      await settle()
+    }
+    expect(go.calls).toEqual([])
+    expect(failures).toEqual([elsewhere, elsewhere])
+  })
+
+  test('a web page opens as ever', async () => {
+    await show(Markdown, { text: '[it](https://example.com/a)' })
+    document.querySelector('a')!.click()
+    await settle()
+    expect(go.calls).toEqual([['OpenURL', 'https://example.com/a']])
+    expect(failures).toEqual([])
+  })
+
+  test('code and output that name files stay text, and an image says where it is', async () => {
+    await show(Markdown, { text: 'See `src/a.go`.\n\n<img src="shot.png">' })
+    expect(document.querySelector('code.file-ref')).toBeNull()
+    expect(document.body.textContent).toContain('message.imageOnHost')
+    expect(go.calls).toEqual([])
+  })
+
+  test("a tool's file is no link; the page it read is", async () => {
+    await show(ToolCard, { run: { id: 'c1', name: 'read', args: { path: 'src/a.go' }, status: 'done' } })
+    expect(document.querySelector('.file-link')).toBeNull()
+    unmount(app!)
+    await show(ToolCard, { run: { id: 'c2', name: 'read', args: { path: 'https://example.com/a' }, status: 'done' } })
+    document.querySelector<HTMLButtonElement>('.file-link')!.click()
+    await settle()
+    expect(go.calls).toEqual([['OpenURL', 'https://example.com/a']])
+  })
+
+  test('a running command says its output comes at the end, until it does; one here does not', async () => {
+    const run = (over = {}) => ({ run: { id: 'c1', name: 'bash', args: { command: 'make' }, status: 'running', ...over } })
+    await show(ToolCard, run())
+    expect(document.body.textContent).toContain('tool.outputAtEnd')
+    unmount(app!)
+    await show(ToolCard, run({ status: 'done', result: { content: [{ type: 'text', text: 'built' }] } }))
+    expect(document.body.textContent).not.toContain('tool.outputAtEnd')
+    unmount(app!)
+    host = ''
+    await show(ToolCard, run())
+    expect(document.body.textContent).not.toContain('tool.outputAtEnd')
+  })
 })

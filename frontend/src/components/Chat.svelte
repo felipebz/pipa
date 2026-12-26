@@ -14,12 +14,12 @@
   import Kite from './Kite.svelte'
   import Tail from './Tail.svelte'
   import RetryNote from './RetryNote.svelte'
-  import { thinkingProfile } from '../lib/thinking.svelte'
+  import { thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string) => void } = $props()
-  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
-  setContext<() => string>(thinkingProfile, () => tab.profile)
+  setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))
 
   let scroller = $state<HTMLDivElement>()
   const pin = new Pin()

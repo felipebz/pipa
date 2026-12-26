@@ -2,8 +2,15 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -74,5 +81,82 @@ func TestHostTabNeedsAWayThere(t *testing.T) {
 			tab.Close()
 			t.Errorf("started: %+v", opts)
 		}
+	}
+}
+
+// set_event_filter names what passes: an event the SDK gains and this list
+// does not would never reach a tab on another machine.
+func TestSessionEventsAreAllTheSDKKnows(t *testing.T) {
+	out, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/can1357/oh-my-pi/sdk/go/omp-rpc").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(strings.TrimSpace(string(out)), "wire.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The cases by which the SDK tells an agent event from another.
+	var known []string
+	for _, d := range file.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "decodeFrom" || fn.Recv == nil {
+			continue
+		}
+		star, _ := fn.Recv.List[0].Type.(*ast.StarExpr)
+		if star == nil || star.X.(*ast.Ident).Name != "RpcAgentEvent" {
+			continue
+		}
+		ast.Inspect(fn, func(n ast.Node) bool {
+			if c, ok := n.(*ast.CaseClause); ok {
+				for _, e := range c.List {
+					name, _ := strconv.Unquote(e.(*ast.BasicLit).Value)
+					known = append(known, name)
+				}
+			}
+			return true
+		})
+	}
+	listed := slices.Sorted(slices.Values(sessionEvents))
+	slices.Sort(known)
+	if len(known) == 0 || !slices.Equal(known, listed) {
+		t.Errorf("events of the SDK:\n%v\nlisted in events.go:\n%v", known, listed)
+	}
+}
+
+func TestHostTabAsksForLess(t *testing.T) {
+	asked := func(dir string) (level string, events []string) {
+		t.Helper()
+		var sub struct{ Level string }
+		var filter struct {
+			Events         []string
+			MessageUpdates string
+		}
+		for name, v := range map[string]any{"set_subagent_subscription-1": &sub, "set_event_filter-1": &filter} {
+			b, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(b, v); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if filter.MessageUpdates != "delta" {
+			t.Errorf("message updates: %q", filter.MessageUpdates)
+		}
+		return sub.Level, filter.Events
+	}
+	_, _, dir := startOnHost(t, Options{Cwd: "/srv"})
+	level, events := asked(dir)
+	if level != "progress" || len(events) != len(sessionEvents)-1 || slices.Contains(events, "tool_execution_update") {
+		t.Errorf("a host's tab: %s, %d events: %v", level, len(events), events)
+	}
+	for _, want := range []string{"agent_start", "message_update", "tool_execution_end", "queue_update", "notice"} {
+		if !slices.Contains(events, want) {
+			t.Errorf("%s is left out", want)
+		}
+	}
+	_, _, dir = startFake(t, "ok")
+	if level, events := asked(dir); level != "events" || events != nil {
+		t.Errorf("a tab here: %s, %v", level, events)
 	}
 }

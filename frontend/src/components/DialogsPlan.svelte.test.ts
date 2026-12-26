@@ -9,7 +9,7 @@ vi.mock('../lib/i18n.svelte', () => ({
   i18n: { locale: 'en' },
 }))
 const bridge = vi.hoisted(() => ({
-  ReadText: vi.fn(async (_path: string) => ''),
+  ReadText: vi.fn(async (_tab: string, _path: string) => ''),
   OpenInEditor: vi.fn(async () => {}),
   OpenPath: vi.fn(async () => {}),
 }))
@@ -32,7 +32,7 @@ afterEach(() => {
 })
 
 async function show() {
-  const tab = $state({ ui: [request], title: 'My tab', cwd: '/work', approvalTargetOf: () => null, answer: vi.fn(), requestDrafts: new Map(), toast: vi.fn() })
+  const tab = $state({ id: 'tab-1', host: '', ui: [request], title: 'My tab', cwd: '/work', approvalTargetOf: () => null, answer: vi.fn(), requestDrafts: new Map(), toast: vi.fn() })
   app = mount(Dialogs, { target: document.body, props: { tab: tab as typeof tab & TabState } })
   flushSync()
   for (let i = 0; i < 5; i++) await tick()
@@ -45,7 +45,7 @@ describe('plan approval', () => {
   test('shows the whole plan read from its file, under its name, with the options translated and approval first', async () => {
     bridge.ReadText.mockResolvedValueOnce(PLAN)
     await show()
-    expect(bridge.ReadText).toHaveBeenCalledWith(request.planFilePath)
+    expect(bridge.ReadText).toHaveBeenCalledWith('tab-1', request.planFilePath)
     expect(document.querySelector('.title')?.textContent).toBe('plan.approve {"slug":"demo"}')
     const plan = document.querySelector('.scroll > .preview.plan')!
     // All of it, as markdown: the part past omp's preview too.
@@ -82,6 +82,6 @@ describe('plan approval', () => {
   test('"Open in editor" opens the plan file as a clickable path does', async () => {
     await show()
     document.querySelector<HTMLButtonElement>('.actions .btn')!.click()
-    expect(bridge.OpenInEditor).toHaveBeenCalledWith('', request.planFilePath, 0, 0)
+    expect(bridge.OpenInEditor).toHaveBeenCalledWith('tab-1', '', request.planFilePath, 0, 0)
   })
 })

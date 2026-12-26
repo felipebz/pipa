@@ -425,6 +425,31 @@ describe('subagents', () => {
     expect(svc.SubagentTranscript).not.toHaveBeenCalled()
   })
 
+  test('on another machine a transcript is read through omp, each time it opens and when the subagent ends', async () => {
+    vi.mocked(svc.SubagentTranscript).mockClear()
+    const said = (text: string) => ({ messages: [{ role: 'assistant', content: [{ type: 'text', text }] }] })
+    let answer = said('one')
+    const answers = vi.mocked(call).getMockImplementation()!
+    vi.mocked(call).mockImplementation(async (_tab, command) => (command === 'get_subagent_messages' ? answer : null))
+    const tab = new TabState('tab-1', '/srv', { sessionFile: '/there/a.jsonl' }, '', 'box')
+    const read = () => tab.subagents.byId.Scout.transcript.messages.map((m) => m.content)
+    tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', index: 0, status: 'started' } })
+    tab.subagents.selected = 'Scout'
+    await tab.subagents.loadTranscript('Scout')
+    expect(read()).toEqual([said('one').messages[0].content])
+    answer = said('two')
+    await tab.subagents.loadTranscript('Scout')
+    expect(read()).toEqual([said('two').messages[0].content])
+    answer = said('three')
+    tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', index: 0, status: 'completed' } })
+    await vi.waitFor(() => expect(read()).toEqual([said('three').messages[0].content]))
+    // Neither one of a reopened conversation: its folder is there.
+    tab.subagents.byId.Scout.fromHistory = true
+    await tab.subagents.loadTranscript('Scout')
+    expect(svc.SubagentTranscript).not.toHaveBeenCalled()
+    vi.mocked(call).mockImplementation(answers)
+  })
+
   test('reopening a conversation restores its subagents from history', async () => {
     const tab = await play('reopen-subagents')
     expect(tab.transcript.messages.length).toBe(6)
@@ -446,7 +471,7 @@ describe('subagents', () => {
     const saved = savedTranscript('subagents', 'MapRoutes')
     vi.mocked(svc.SubagentTranscript).mockResolvedValueOnce(saved)
     await tab.subagents.loadTranscript('MapRoutes')
-    expect(svc.SubagentTranscript).toHaveBeenCalledWith(tab.state.sessionFile, 'MapRoutes')
+    expect(svc.SubagentTranscript).toHaveBeenCalledWith(tab.id, tab.state.sessionFile, 'MapRoutes')
     expect(call).not.toHaveBeenCalledWith('tab-1', 'get_subagent_messages', expect.anything())
     expect(tab.subagents.byId.MapRoutes.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
     expect(saved.length).toBe(2)
@@ -1847,7 +1872,7 @@ describe('a conversation\'s name once compaction cut its start', () => {
     expect(tab.title).toBe('a later question')
     await tab.refresh()
     await vi.waitFor(() => expect(tab.title).toBe('Act as a principal designer'))
-    expect(svc.SessionTitle).toHaveBeenCalledWith('/s/a.jsonl')
+    expect(svc.SessionTitle).toHaveBeenCalledWith(tab.id, '/s/a.jsonl')
   })
 
   test('a name omp saved comes first; another session starts over; a session without a name yet asks again', async () => {

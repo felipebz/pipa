@@ -211,7 +211,7 @@
     <div class="section">{tr('sidebar.open')}</div>
     <div class="group tabs" bind:this={openList}>
       {#each tabs as t (t.id)}
-        <div class={['item', { active: t.id === active }]} role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, t.state?.sessionFile ?? t.dormant?.session)} onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
+        <div class={['item', { active: t.id === active }]} role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, t.localSession, t.dormant ? '' : t.id)} onclick={() => onSelect(t.id)} onkeydown={(e) => pressed(e) && onSelect(t.id)}>
           <StatusDot state={t.phase} />
           <div class="txt">
             <div class="head-row">

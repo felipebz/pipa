@@ -14,16 +14,16 @@
   import { elapsed, isRunning, statusLabel } from '../lib/subagents.svelte'
   import Markdown from './Markdown.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
-  import { thinkingProfile } from '../lib/thinking.svelte'
+  import { thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
 
   let {
     tab,
     selected = $bindable(null),
     onClose,
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
-  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
-  setContext<() => string>(thinkingProfile, () => tab.profile)
+  setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))
 
   const list = $derived(tab.subagents.list)
   const current = $derived<Subagent | undefined>(selected ? tab.subagents.byId[selected] : undefined)
@@ -105,8 +105,9 @@
           <div>
             <MessageList messages={shown} transcript={current.transcript} {lazy} root={scroller} />
             {#if current.transcript.messages.length === 0}
-              <div class="faint small pad">{isRunning(current) ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
+              <div class="faint small pad">{isRunning(current) && !tab.host ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
             {/if}
+            {#if tab.host && running}<div class="faint small pad" role="status">{t('subagents.onHost')}</div>{/if}
           </div>
         </div>
         <SearchBar messages={shown} {lazy} root={scroller} claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />

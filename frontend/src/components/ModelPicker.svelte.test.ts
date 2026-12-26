@@ -22,7 +22,7 @@ const go = vi.hoisted(() => ({
   rows: null as Record<string, unknown>[] | null,
   svc: {
     ModelRoles: vi.fn(async (_tab: string, _profile: string): Promise<{ profile: Record<string, unknown>; project: Record<string, unknown> }> => ({ profile: {}, project: {} })),
-    SetModelRoles: vi.fn(async (_profile: string, _roles: Record<string, string>) => {}),
+    SetModelRoles: vi.fn(async (_tab: string, _profile: string, _roles: Record<string, string>) => {}),
     Models: vi.fn(async (_profile: string): Promise<unknown[]> => []),
   },
 }))
@@ -280,7 +280,7 @@ describe('the default of new conversations', () => {
     expect(line()?.textContent).toContain('models.startAuto')
     line()!.querySelector('button')!.click()
     await settled()
-    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-5' })
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('tab-1', 'work', { default: 'a/opus-5' })
     expect(line()).toBeNull()
   })
 
@@ -289,7 +289,7 @@ describe('the default of new conversations', () => {
     const command = vi.spyOn(tab, 'command')
     line()!.querySelector('button')!.click()
     await settled()
-    expect(go.svc.SetModelRoles.mock.calls).toEqual([['work', { default: 'a/opus-6:high' }]])
+    expect(go.svc.SetModelRoles.mock.calls).toEqual([['tab-1', 'work', { default: 'a/opus-6:high' }]])
     expect(line()).toBeNull()
     expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([['info', 'models.defaultSet']])
     // The conversation has its model already: nothing is asked of it.
@@ -304,7 +304,7 @@ describe('the default of new conversations', () => {
     expect(line()).not.toBeNull()
     line()!.querySelector('button')!.click()
     await settled()
-    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-6' })
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('tab-1', 'work', { default: 'a/opus-6' })
     expect(tab.toasts.map((x) => [x.level, x.text])).toEqual([
       ['error', 'Error: read-only'],
       ['info', 'models.defaultSetLost'],
@@ -317,7 +317,7 @@ describe('the default of new conversations', () => {
     line()!.querySelector('button')!.click()
     await settled()
     expect(call).toHaveBeenLastCalledWith('tab-1', 'get_model_picker', { query: 'a/opus-6', limit: 80 })
-    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-6:off' })
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('tab-1', 'work', { default: 'a/opus-6:off' })
   })
 
   test('the project\'s default is told, without the button: writing the profile\'s would not change it', async () => {

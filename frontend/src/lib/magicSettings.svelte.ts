@@ -7,8 +7,9 @@ import { MAGIC_KEYWORDS, type MagicKeyword } from './magicKeywords'
 const settings = $state<Record<string, Record<string, boolean | undefined>>>({})
 const asked = new Set<string>()
 
-/** The keywords omp applies in profile; reads the settings the first time. */
-export function keywordsOn(profile: string): readonly MagicKeyword[] {
+/** The keywords omp applies in profile (null: on another machine, whose settings are not read); reads the settings the first time. */
+export function keywordsOn(profile: string | null): readonly MagicKeyword[] {
+  if (profile === null) return MAGIC_KEYWORDS
   if (!asked.has(profile)) void read(profile).catch(() => {})
   const s = settings[profile]
   if (!s) return MAGIC_KEYWORDS

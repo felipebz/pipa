@@ -19,7 +19,7 @@
 
   const fail = (message: string) => (viewer.failure = message)
   // Relative links and images start from the file's folder, not the conversation's.
-  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => dirname(file.path), () => [], fail))
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => file.tab, () => dirname(file.path), () => [], fail))
 
   const close = () => viewer.close()
   const tooLong = $derived(file.text.length > MAX_RENDERED)
@@ -31,11 +31,11 @@
   }
   async function showInFolder() {
     viewer.failure = ''
-    await svc.ShowInFolder(file.path).catch((e) => fail(errorText(e)))
+    await svc.ShowInFolder(file.tab.id, file.path).catch((e) => fail(errorText(e)))
   }
   function openInEditor() {
     viewer.failure = ''
-    openFile(file.base, file.path, file, undefined, fail)
+    openFile(file.tab, file.base, file.path, file, undefined, fail)
   }
 
   /** Goes to the start or the end. For a few frames: the end moves as the parts of a long text come near and are not as tall as guessed. */

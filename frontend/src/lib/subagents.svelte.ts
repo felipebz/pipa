@@ -18,6 +18,8 @@ export type SubagentsDeps = {
   sessionFile: () => string
   /** a saved subagent's messages, read from the session folder */
   transcriptOf: (sessionFile: string, id: string) => Promise<unknown>
+  /** their omp runs on another machine: their events do not come, only how they are doing */
+  remote: boolean
 }
 
 export const isRunning = (s: Subagent) => s.status === 'started' || s.status === 'running'
@@ -54,6 +56,8 @@ export class Subagents {
   selected = $state<string | null>(null)
   /** the instruction being written to each subagent, by id: each has its own, kept with the tab */
   steers = $state<Record<string, Steer>>({})
+  /** the reads of a transcript asked for: one that answers after a later one is dropped */
+  private reads = 0
 
   constructor(private d: SubagentsDeps) {}
 
@@ -191,6 +195,8 @@ export class Subagents {
   /** subagent_lifecycle: a subagent started or ended. */
   lifecycle(p: any) {
     this.upsert(p)
+    // Nothing told the open transcript what it did since it was read.
+    if (this.d.remote && this.selected === p.id && !isRunning(this.byId[p.id])) void this.loadTranscript(p.id)
   }
 
   /** subagent_progress: what a subagent is at; it runs until its lifecycle says otherwise. */
@@ -210,16 +216,19 @@ export class Subagents {
   /**
    * Loads a subagent's transcript from disk when no live events were seen:
    * through omp for the subagents it ran, from the session folder for the
-   * ones of a reopened conversation.
+   * ones of a reopened conversation. One on another machine is read anew each
+   * time it is asked for, all through omp: its session folder is there.
    */
   async loadTranscript(id: string) {
     const s = this.byId[id]
-    if (!s || s.transcript.messages.length > 0) return
+    if (!s || (!this.d.remote && s.transcript.messages.length > 0)) return
+    const mine = ++this.reads
     try {
-      const messages = s.fromHistory
-        ? ((await this.d.transcriptOf(this.d.sessionFile(), id)) as any[])
-        : ((await this.d.call(this.d.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
-      if (messages?.length) s.transcript = fromHistory(messages)
+      const messages =
+        s.fromHistory && !this.d.remote
+          ? ((await this.d.transcriptOf(this.d.sessionFile(), id)) as any[])
+          : ((await this.d.call(this.d.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
+      if (messages?.length && (!this.d.remote || mine === this.reads)) s.transcript = fromHistory(messages)
     } catch {
       /* not available */
     }

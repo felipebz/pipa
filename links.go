@@ -14,12 +14,15 @@ import (
 	"unicode/utf8"
 )
 
-// OpenPath opens a local file a link in a reply points to: target is the
-// link as written, a path relative to base (the conversation's folder), an
-// absolute path or a file:// URL. Documents open in their default app,
-// folders in the file manager; anything else, which could run code, is only
-// shown in its folder.
-func (s *OmpService) OpenPath(base, target string) error {
+// OpenPath opens a local file a link in a reply of tab id points to: target
+// is the link as written, a path relative to base (the conversation's
+// folder), an absolute path or a file:// URL. Documents open in their default
+// app, folders in the file manager; anything else, which could run code, is
+// only shown in its folder.
+func (s *OmpService) OpenPath(id, base, target string) error {
+	if _, err := s.localTab(id); err != nil {
+		return err
+	}
 	path, info, err := statLink(base, target)
 	if err != nil {
 		return err
@@ -27,10 +30,13 @@ func (s *OmpService) OpenPath(base, target string) error {
 	return openPath(path, info)
 }
 
-// OpenLink opens the file a link in a reply points to, target as in OpenPath,
-// at the line and column the link names (1-based; 0 for none): in the editor
-// when inEditor says so, else as OpenPath does.
-func (s *OmpService) OpenLink(base, target string, line, col int) error {
+// OpenLink opens the file a link in a reply points to, id and target as in
+// OpenPath, at the line and column the link names (1-based; 0 for none): in
+// the editor when inEditor says so, else as OpenPath does.
+func (s *OmpService) OpenLink(id, base, target string, line, col int) error {
+	if _, err := s.localTab(id); err != nil {
+		return err
+	}
 	path, info, err := statLink(base, target)
 	if err != nil {
 		return err
@@ -87,12 +93,15 @@ func isTextFile(path string) bool {
 	return isText(head[:n])
 }
 
-// ReadText reads a text file the UI shows whole, as the plan an approval asks
-// about: target is an absolute path or a file:// URL. A network path is
-// refused without being touched, and so are a binary file, one larger than
-// omp reads and one that is not UTF-8: the error is what readOne says
+// ReadText reads a text file the UI shows whole for tab id, as the plan an
+// approval asks about: target is an absolute path or a file:// URL. A network
+// path is refused without being touched, and so are a binary file, one larger
+// than omp reads and one that is not UTF-8: the error is what readOne says
 // ("network", "unreadable"), "binary" or "encoding".
-func (s *OmpService) ReadText(target string) (string, error) {
+func (s *OmpService) ReadText(id, target string) (string, error) {
+	if _, err := s.localTab(id); err != nil {
+		return "", err
+	}
 	path, err := resolveLink("", target)
 	if networkPath(target, path) {
 		return "", errors.New("network")
@@ -119,11 +128,18 @@ func (s *OmpService) ReadText(target string) (string, error) {
 	return string(b), nil
 }
 
-// ReadImage reads an image a reply shows inline (<img src="...">): target
-// as in OpenPath. The result is a DroppedFile, with Error set when the file
-// is missing, too large, not an image or on the network. SVG is taken by its extension, as
-// content sniffing reads it as XML.
-func (s *OmpService) ReadImage(base, target string) DroppedFile {
+// ReadImage reads an image a reply shows inline (<img src="...">): id and
+// target as in OpenPath. The result is a DroppedFile, with Error set when the
+// file is missing, too large, not an image or on the network. SVG is taken by
+// its extension, as content sniffing reads it as XML.
+func (s *OmpService) ReadImage(id, base, target string) (DroppedFile, error) {
+	if _, err := s.localTab(id); err != nil {
+		return DroppedFile{}, err
+	}
+	return readImage(base, target), nil
+}
+
+func readImage(base, target string) DroppedFile {
 	path, err := resolveLink(base, target)
 	if err != nil {
 		return DroppedFile{Name: target, Error: "unreadable"}

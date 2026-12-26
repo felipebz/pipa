@@ -179,10 +179,13 @@ func regularFile(base, target string) (string, os.FileInfo, error) {
 	return path, info, err
 }
 
-// OpenInEditor opens a file at a line and column (1-based; 0 for none) in the
-// editor chosen in the settings, run without a shell from base, the tab's
-// folder. Without an editor, the file opens as a link to it does.
-func (s *OmpService) OpenInEditor(base, target string, line, col int) error {
+// OpenInEditor opens a file tab id names at a line and column (1-based; 0 for
+// none) in the editor chosen in the settings, run without a shell from base,
+// the tab's folder. Without an editor, the file opens as a link to it does.
+func (s *OmpService) OpenInEditor(id, base, target string, line, col int) error {
+	if _, err := s.localTab(id); err != nil {
+		return err
+	}
 	path, info, err := regularFile(base, target)
 	if err != nil {
 		return err
@@ -280,12 +283,19 @@ type FoundFile struct {
 	Dir  bool   `json:"dir"`
 }
 
-// ExistingFiles tells which targets are files or folders, resolved as links
-// are against the first of bases that has them: what is worth making a link
-// to open, and what it opens. It runs with no click, on paths a reply names,
-// so network paths and folders are left out without touching them; a click
-// still opens one (OpenInEditor).
-func (s *OmpService) ExistingFiles(bases, targets []string) map[string]FoundFile {
+// ExistingFiles tells which targets a reply of tab id names are files or
+// folders, resolved as links are against the first of bases that has them:
+// what is worth making a link to open, and what it opens. It runs with no
+// click, so network paths and folders are left out without touching them; a
+// click still opens one (OpenInEditor).
+func (s *OmpService) ExistingFiles(id string, bases, targets []string) (map[string]FoundFile, error) {
+	if _, err := s.localTab(id); err != nil {
+		return nil, err
+	}
+	return existingFiles(bases, targets), nil
+}
+
+func existingFiles(bases, targets []string) map[string]FoundFile {
 	out := map[string]FoundFile{}
 	find := func(t, base, path string) bool {
 		if networkPath(t, path) {

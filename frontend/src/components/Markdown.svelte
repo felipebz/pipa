@@ -9,7 +9,7 @@
   import { getContext, untrack } from 'svelte'
   import { renderMarkdown, markdownClick, conversationLinks, hrefOf, isLocal, loadedSvgs, type ConversationLinks, type FoundPath, type Rendered } from '../lib/markdown'
   import { svc } from '../lib/bridge'
-  import { t } from '../lib/i18n.svelte'
+  import { t, type Key } from '../lib/i18n.svelte'
   import { drawDiagrams } from '../lib/mermaid'
   import { linkRefs, parseFileRef, type FileRef } from '../lib/filerefs'
   import { fileHint } from '../lib/open'
@@ -66,11 +66,13 @@
   })
   // <img> of a file of the conversation: read through the backend, as the page cannot load local files.
   async function readImage(src: string): Promise<string> {
+    const from = conversation?.tab()
+    if (from?.host) throw new Error('host')
     const base = (await conversation?.existing([src]))?.get(src)?.base || (conversation?.cwd() ?? '')
     const key = `${base}\0${src}`
     let url = readImages.get(key)
     if (!url) {
-      url = svc.ReadImage(base, src).then((r) => {
+      url = svc.ReadImage(from?.id ?? '', base, src).then((r) => {
         if (r.error) throw new Error(r.error)
         return `data:${r.mimeType};base64,${r.data}`
       })
@@ -89,7 +91,8 @@
           const reason = (e as Error).message
           // A path on another machine is not read: the image is just not there.
           if (reason === 'network') return img.remove()
-          const key = reason === 'notImage' ? 'message.imageNotImage' : reason === 'tooLarge' ? 'message.imageTooLarge' : 'message.imageUnreadable'
+          const reasons: Record<string, Key> = { host: 'message.imageOnHost', notImage: 'message.imageNotImage', tooLarge: 'message.imageTooLarge' }
+          const key = reasons[reason] ?? 'message.imageUnreadable'
           const note = document.createElement('span')
           note.className = 'inline-img-failed'
           note.textContent = t('message.imageFailed', { path: src, reason: t(key) })

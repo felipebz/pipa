@@ -31,7 +31,7 @@
   import { markText } from '../lib/context'
   import { CONTINUATION } from '../lib/goal'
   import { isBtwInject, startsTurn } from '../lib/transcript'
-  import { thinkingHidden, thinkingProfile } from '../lib/thinking.svelte'
+  import { thinkingHidden, thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
   import { cardJobs, resultOf } from '../lib/jobs'
   import { jobStatus } from '../lib/jobs.svelte'
 
@@ -74,15 +74,15 @@
 
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   function openMentioned(path: string) {
-    if (conversation) svc.OpenPath(conversation.cwd(), path).catch((e) => conversation.fail(t('message.linkFailed', { error: errorText(e) })))
+    conversation?.mentioned(path)
   }
 
   // Thinking starts folded; a click opens or folds it for good. Folded while
   // it streams, its summary follows the last line of it. With omp's
   // thinkingTitles a block has short titles of the work, one per line, which
   // its titles field says: the last one stays in the summary once it ended.
-  const profileOf = getContext<(() => string) | undefined>(thinkingProfile)
-  const hideThinking = $derived(thinkingHidden(profileOf?.() ?? ''))
+  const profileOf = getContext<ThinkingProfile | undefined>(thinkingProfile)
+  const hideThinking = $derived(thinkingHidden(profileOf ? profileOf() : ''))
   function toggledThinking(): Map<string, boolean> {
     let m = thinkingToggled.get(transcript)
     if (!m) thinkingToggled.set(transcript, (m = new Map()))

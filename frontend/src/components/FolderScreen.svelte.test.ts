@@ -38,7 +38,7 @@ test('a right click on a conversation of the folder, open or saved, offers its f
     const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 })
     rows[i].dispatchEvent(e)
     expect(e.defaultPrevented).toBe(true)
-    expect(sessionMenu.at).toEqual({ file, x: 10, y: 20 })
+    expect(sessionMenu.at).toEqual({ file, tab: '', x: 10, y: 20 })
     sessionMenu.hide()
   }
 })

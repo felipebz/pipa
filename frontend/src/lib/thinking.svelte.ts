@@ -4,14 +4,18 @@
 // that cannot say shows the thinking.
 import { svc } from './bridge'
 
-/** The context key of a conversation's profile, as `() => string`. */
+/** A conversation's profile; null for one on another machine, whose settings are not read. */
+export type ThinkingProfile = () => string | null
+
+/** The context key of a conversation's ThinkingProfile. */
 export const thinkingProfile = Symbol('thinkingProfile')
 
 const hidden = $state<Record<string, boolean>>({})
 const asked = new Set<string>()
 
 /** Whether replies in profile hide their thinking; reads the setting the first time. */
-export function thinkingHidden(profile: string): boolean {
+export function thinkingHidden(profile: string | null): boolean {
+  if (profile === null) return false
   if (!asked.has(profile)) void readHideThinking(profile).catch(() => {})
   return hidden[profile] ?? false
 }

@@ -15,7 +15,7 @@ func TestIndexDirs(t *testing.T) {
 	app, lib := filepath.Join(ws, "app"), filepath.Join(ws, "my lib")
 	writeIn(t, app, "main.go", "")
 	writeIn(t, lib, "main.go", "")
-	s := &OmpService{indexes: map[string][]*fileindex.Index{"tab": {fileindex.New(app)}}}
+	s := &OmpService{tabs: localTabs(), indexes: map[string][]*fileindex.Index{"tab": {fileindex.New(app)}}}
 	roots := func() []string {
 		var out []string
 		for _, ix := range s.indexes["tab"] {
@@ -49,8 +49,11 @@ func TestIndexDirs(t *testing.T) {
 		t.Errorf("found once removed: %+v", got)
 	}
 	// Of a tab closed meanwhile, nothing is kept.
+	s.tabs["tab"] = nil // it has no omp to end
 	s.CloseTab("tab")
-	s.IndexDirs("tab", []string{lib})
+	if err := s.IndexDirs("tab", []string{lib}); err == nil {
+		t.Error("a closed tab was listed")
+	}
 	if len(s.indexes) != 0 {
 		t.Errorf("a closed tab has %d listings", len(s.indexes))
 	}

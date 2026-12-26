@@ -20,6 +20,8 @@ export type DraftDeps = {
   toast: (level: string, text: string) => void
   /** the model's input kinds, as get_state last gave them; undefined when omp did not say */
   modelInput: () => unknown
+  /** the machine the tab runs on, '' for this one */
+  host: string
 }
 
 /** What the next message holds before it is sent: its text, images and files. */
@@ -65,7 +67,8 @@ export class Draft {
 
   /**
    * Adds files the Go side read (dropped, picked, pasted from a file manager): images; text
-   * files, and binary or too large ones by path only. One that fails is told, and the rest goes on.
+   * files, and binary or too large ones by path only, which an omp on another machine would
+   * look for there. One that fails is told, and the rest goes on.
    */
   async attachDropped(files: DroppedFile[]) {
     const images: File[] = []
@@ -78,7 +81,8 @@ export class Draft {
         } catch {
           this.refuseImage(f.name, 'unreadable')
         }
-      } else this.files.push({ name: f.name, size: f.size, path: f.path, ...(f.kind === 'path' ? { pathOnly: true } : {}) })
+      } else if (this.d.host) this.d.toast('error', t('composer.file.host', { name: f.name, host: this.d.host }))
+      else this.files.push({ name: f.name, size: f.size, path: f.path, ...(f.kind === 'path' ? { pathOnly: true } : {}) })
     }
     await this.attachImages(images)
   }

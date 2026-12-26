@@ -113,7 +113,7 @@ func (n *nestedRepos) forget(id string) {
 // dirs are the folders added to the conversation: the repositories they are
 // in, or have under them, are listed too, each once.
 func (s *OmpService) Changes(id string, dirs []string) (ChangeList, error) {
-	t, err := s.tab(id)
+	t, err := s.localTab(id)
 	if err != nil {
 		return ChangeList{}, err
 	}
@@ -384,7 +384,7 @@ func (s *OmpService) RevertFile(id, repo, path, print string) error {
 // repo opens the tab's repository, or one that the last Changes listed beside
 // it: no other folder is taken.
 func (s *OmpService) repo(id, dir string) (*changes.Repo, error) {
-	t, err := s.tab(id)
+	t, err := s.localTab(id)
 	if err != nil {
 		return nil, err
 	}

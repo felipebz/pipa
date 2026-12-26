@@ -115,12 +115,12 @@ func TestRegularFile(t *testing.T) {
 	if _, _, err := regularFile(dir, "missing.go"); err == nil {
 		t.Error("a missing file opened")
 	}
-	s := &OmpService{state: &persisted{}}
-	if err := s.OpenInEditor(dir, ".", 1, 1); err == nil {
+	s := &OmpService{tabs: localTabs(), state: &persisted{}}
+	if err := s.OpenInEditor("tab", dir, ".", 1, 1); err == nil {
 		t.Error("OpenInEditor took a folder")
 	}
 	want := map[string]FoundFile{"a b.go": {Base: dir, Path: file}, ".": {Base: dir, Path: dir, Dir: true}, file: {Path: file}}
-	if got := s.ExistingFiles([]string{dir}, []string{"a b.go", "missing.go", ".", file}); !reflect.DeepEqual(got, want) {
+	if got := existingFiles([]string{dir}, []string{"a b.go", "missing.go", ".", file}); !reflect.DeepEqual(got, want) {
 		t.Errorf("existing: %+v", got)
 	}
 }
@@ -133,9 +133,8 @@ func TestExistingFilesOfSeveralFolders(t *testing.T) {
 	for _, name := range []string{"app/both.go", "lib #1/both.go", "lib #1/src/only.go", "lib #1/twice.go", "other/twice.go"} {
 		writeIn(t, ws, name, "")
 	}
-	s := &OmpService{state: &persisted{}}
 	app, lib, other := at("app"), at("lib #1"), at("other")
-	got := s.ExistingFiles([]string{app, lib, other}, []string{"both.go", "src/only.go", "twice.go", "none.go"})
+	got := existingFiles([]string{app, lib, other}, []string{"both.go", "src/only.go", "twice.go", "none.go"})
 	want := map[string]FoundFile{
 		"both.go":     {Base: app, Path: at("app/both.go")},
 		"src/only.go": {Base: lib, Path: at("lib #1/src/only.go")},
@@ -162,11 +161,10 @@ func TestExistingFilesSkipsNetworkPaths(t *testing.T) {
 		return os.Stat(p)
 	}
 	t.Cleanup(func() { statFile = os.Stat })
-	s := &OmpService{state: &persisted{}}
 	want := map[string]FoundFile{"a.go": {Base: dir, Path: filepath.Join(dir, "a.go")}}
 	// An added folder on a share is passed over, whichever comes first.
 	bases := []string{`\\host\share`, "//host/share", dir}
-	if got := s.ExistingFiles(bases, append(slices.Clone(networkTargets), "a.go")); !reflect.DeepEqual(got, want) {
+	if got := existingFiles(bases, append(slices.Clone(networkTargets), "a.go")); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v", got)
 	}
 	if !reflect.DeepEqual(looked, []string{filepath.Join(dir, "a.go")}) {
@@ -174,7 +172,7 @@ func TestExistingFilesSkipsNetworkPaths(t *testing.T) {
 	}
 	// A folder on a share: relative names resolve onto it and are skipped too.
 	looked = nil
-	if got := s.ExistingFiles([]string{`\\host\share`}, []string{"a.go"}); len(got) != 0 || len(looked) != 0 {
+	if got := existingFiles([]string{`\\host\share`}, []string{"a.go"}); len(got) != 0 || len(looked) != 0 {
 		t.Errorf("share folder: %+v, looked up %q", got, looked)
 	}
 	// Local file: URLs still count.
@@ -186,14 +184,13 @@ func TestExistingFilesSkipsNetworkPaths(t *testing.T) {
 // Inline images are read with no click: a network path is neither read nor
 // looked up, and the image does not show.
 func TestReadImageSkipsNetworkPaths(t *testing.T) {
-	s := &OmpService{state: &persisted{}}
 	for _, target := range networkTargets {
-		if got := s.ReadImage(t.TempDir(), target); got.Error != "network" || got.Data != "" {
+		if got := readImage(t.TempDir(), target); got.Error != "network" || got.Data != "" {
 			t.Errorf("%s: %+v", target, got)
 		}
 	}
 	// unreadable on Linux, where \\host\share is no folder at all
-	if got := s.ReadImage(`\\host\share`, "a.png"); got.Error == "" || got.Data != "" {
+	if got := readImage(`\\host\share`, "a.png"); got.Error == "" || got.Data != "" {
 		t.Errorf("share folder: %+v", got)
 	}
 	dir := t.TempDir()
@@ -201,7 +198,7 @@ func TestReadImageSkipsNetworkPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.png"), png, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.ReadImage(dir, "a.png"); got.Error != "" || got.MimeType != "image/png" {
+	if got := readImage(dir, "a.png"); got.Error != "" || got.MimeType != "image/png" {
 		t.Errorf("local image: %+v", got)
 	}
 }

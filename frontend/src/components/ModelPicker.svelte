@@ -103,7 +103,7 @@
       }
       const model = models.find((m) => m.selector === selector) ?? { selector, name: here.name || here.id, thinking: null }
       const { values, lost } = switchRoles(roles.profile ?? {}, ['default'], model, models)
-      await svc.SetModelRoles(tab.profile, values)
+      await svc.SetModelRoles(tab.id, tab.profile, values)
       roles = { ...roles, profile: { ...roles.profile, ...values } }
       tab.toast('info', t(lost.length ? 'models.defaultSetLost' : 'models.defaultSet', { model: model.name, level: lost[0]?.level ?? '' }))
     } catch (e) {

@@ -25,9 +25,13 @@ func (s *OmpService) Sessions(limit int) []agent.SessionSummary {
 	return s.sessions.List(limit)
 }
 
-// SessionTitle is what the list calls the conversation in the file.
-func (s *OmpService) SessionTitle(file string) string {
-	return agent.SessionTitle(file)
+// SessionTitle is what the list calls the conversation in the file, the one
+// tab id has open.
+func (s *OmpService) SessionTitle(id, file string) (string, error) {
+	if _, err := s.localTab(id); err != nil {
+		return "", err
+	}
+	return agent.SessionTitle(file), nil
 }
 
 // RenameSession gives a saved conversation a title and returns the title as

@@ -428,13 +428,20 @@ export function sanitize(html: string): string {
   return purifier.sanitize(html)
 }
 
+/** The tab a conversation is in, and the machine that one runs on ("" for this one). */
+export interface TabOrigin {
+  readonly id: string
+  readonly host: string
+}
+
 /**
- * Context key for the conversation a reply belongs to: its folder, which
- * relative file links resolve against, and where to report a link that
+ * Context key for the conversation a reply belongs to: its tab, its folder,
+ * which relative file links resolve against, and where to report a link that
  * cannot open.
  */
 export const conversationLinks = Symbol('conversationLinks')
 export interface ConversationLinks {
+  tab(): TabOrigin
   cwd(): string
   fail(message: string): void
   /**
@@ -445,6 +452,8 @@ export interface ConversationLinks {
   open(path: string, at: { line?: number; col?: number }, e?: MouseEvent | KeyboardEvent, base?: string, image?: string): void
   /** Follows a link to a file or folder, by its address: what it opens in depends on what is there. */
   follow(address: string, at: { line?: number; col?: number }, e: MouseEvent, base?: string): void
+  /** Opens a file a prompt mentions, as a link to it does. */
+  mentioned(path: string): void
   /** Where these paths lead, absolute or relative to the folder, or else to one added to it; those that lead nowhere are left out. */
   existing(paths: string[]): Promise<Map<string, FoundPath>>
 }

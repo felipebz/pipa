@@ -83,13 +83,28 @@ type SessionEntries struct {
 // response, and a long session passes omp's transport limit (64 MiB): the call
 // fails. So the entries come from the session file, read whole once and then
 // from where the last read stopped; get_entries only adds those omp has not
-// written yet, and the leaf, which the file does not say.
+// written yet, and the leaf, which the file does not say. The file of a tab on
+// another machine is not here: its entries all come from get_entries.
 func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
 	tab, err := s.tab(id)
 	if err != nil {
 		return SessionEntries{}, err
 	}
 	ctx := context.Background()
+	getEntries := func(after string) (json.RawMessage, error) {
+		var params any
+		if after != "" {
+			params = map[string]any{"since": after}
+		}
+		return tab.Call(ctx, "get_entries", params)
+	}
+	if tab.Host != "" {
+		raw, err := getEntries(since)
+		if err != nil {
+			return SessionEntries{}, err
+		}
+		return trimEntries(raw)
+	}
 	// The session the tab holds now: a new, switched or forked one changes it.
 	if _, err := tab.Call(ctx, "get_state", nil); err != nil {
 		return SessionEntries{}, err
@@ -101,13 +116,7 @@ func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
 		s.entryLogs[id] = l
 	}
 	s.mu.Unlock()
-	all, err := l.read(tab.SessionFile(), func(after string) (json.RawMessage, error) {
-		var params any
-		if after != "" {
-			params = map[string]any{"since": after}
-		}
-		return tab.Call(ctx, "get_entries", params)
-	})
+	all, err := l.read(tab.SessionFile(), getEntries)
 	if err != nil || since == "" {
 		return all, err
 	}

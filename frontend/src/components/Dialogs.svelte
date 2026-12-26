@@ -28,7 +28,7 @@
     planText = undefined
     if (!path) return
     let live = true
-    svc.ReadText(path).then(
+    svc.ReadText(tab.id, path).then(
       (text) => live && (planText = text),
       () => live && (planText = null),
     )
@@ -516,7 +516,7 @@
         {/each}
       </div>
       <div class="actions">
-        <button class="btn ghost" onclick={() => planPath && openFile('', planPath, {}, undefined, (m) => tab.toast('error', m))}>{t('plan.openEditor')}</button>
+        <button class="btn ghost" disabled={!!tab.host} onclick={() => planPath && openFile(tab, '', planPath, {}, undefined, (m) => tab.toast('error', m))}>{t('plan.openEditor')}</button>
       </div>
     {:else if req.method === 'select'}
       <div class="title">{req.approval ? t('dialog.permission') : t('dialog.choose')}</div>
@@ -524,7 +524,7 @@
       <div class="scroll">
         {#if target}
           {#if !target.nested}<div class="text selectable">{requestHead(req.title ?? '')}</div>{/if}
-          <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} cwd={tab.cwd} onFail={(m) => tab.toast('error', m)} />
+          <ApprovalPreview run={target.run} nested={target.nested ? req.title : undefined} {tab} cwd={tab.cwd} onFail={(m) => tab.toast('error', m)} />
         {:else}
           <div class="text selectable">{req.title}</div>
         {/if}

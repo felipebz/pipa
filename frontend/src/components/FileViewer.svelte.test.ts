@@ -17,13 +17,13 @@ const go = vi.hoisted(() => {
     return out.join('/')
   }
   const svc = {
-    ExistingFiles: async (bases: string[], targets: string[]) => {
+    ExistingFiles: async (_tab: string, bases: string[], targets: string[]) => {
       const out: Record<string, unknown> = {}
       for (const t of targets) for (const base of [...bases].reverse()) if (disk.has(resolve(base, t))) out[t] = { base, path: resolve(base, t), dir: false }
       return out
     },
-    ReadText: async (t: string) => disk.get(resolve('', t))!,
-    ReadImage: async (base: string, t: string) => (disk.has(resolve(base, t)) ? { error: '', mimeType: 'image/png', data: btoa(resolve(base, t)) } : { error: 'unreadable' }),
+    ReadText: async (_tab: string, t: string) => disk.get(resolve('', t))!,
+    ReadImage: async (_tab: string, base: string, t: string) => (disk.has(resolve(base, t)) ? { error: '', mimeType: 'image/png', data: btoa(resolve(base, t)) } : { error: 'unreadable' }),
     OpenInEditor: said('OpenInEditor'),
     OpenLink: said('OpenLink'),
     OpenPath: said('OpenPath'),
@@ -72,7 +72,7 @@ async function settle() {
 async function show(component: any, props: Record<string, unknown>) {
   const chat = document.body.appendChild(document.createElement('div'))
   chat.id = 'chat'
-  mounted.push(mount(component, { target: chat, props, context: new Map([[conversationLinks, conversationFiles(() => '/w', () => ['/lib'], (m) => void go.calls.push(['fail', m]))]]) }))
+  mounted.push(mount(component, { target: chat, props, context: new Map([[conversationLinks, conversationFiles(() => ({ id: 'tab-1', host: '' }), () => '/w', () => ['/lib'], (m) => void go.calls.push(['fail', m]))]]) }))
   mounted.push(mount(FileViewerHost, { target: document.body }))
   await settle()
 }
@@ -102,9 +102,9 @@ test('a link and inline code open the viewer; Ctrl+click and other types go on a
   await click(link)
   expect(el('dialog')).toBeNull()
   expect(go.calls).toEqual([
-    ['OpenPath', '/w', 'docs/a.md'],
-    ['OpenPath', '/lib', 'n.txt'],
-    ['OpenLink', '/w', './app.go', 3, 0],
+    ['OpenPath', 'tab-1', '/w', 'docs/a.md'],
+    ['OpenPath', 'tab-1', '/lib', 'n.txt'],
+    ['OpenLink', 'tab-1', '/w', './app.go', 3, 0],
   ])
 })
 
@@ -136,7 +136,7 @@ test('relative links and images start from the folder of the file, and a link sh
   await click(code)
   await click(web)
   expect(go.calls).toEqual([
-    ['OpenLink', '/w/docs', '../app.go', 7, 0],
+    ['OpenLink', 'tab-1', '/w/docs', '../app.go', 7, 0],
     ['OpenURL', 'https://example.com/'],
   ])
   await click(b)
@@ -180,8 +180,8 @@ test('the buttons: source and rendered, the editor at the line, the folder', asy
   await click(button('export.show'))
   // The editor takes an address, the folder a path.
   expect(go.calls).toEqual([
-    ['OpenInEditor', '/w', '/w/C%23/a.md', 3, 0],
-    ['ShowInFolder', '/w/C#/a.md'],
+    ['OpenInEditor', 'tab-1', '/w', '/w/C%23/a.md', 3, 0],
+    ['ShowInFolder', 'tab-1', '/w/C#/a.md'],
   ])
 })
 
@@ -211,7 +211,7 @@ test('the image a read returned shows once its file is gone, and says so', async
   await show(Markdown, { text: '[a](out/shots/a.png)' })
   await click(el('#chat a'))
   expect(el('dialog')).toBeNull()
-  expect(go.calls).toEqual([['OpenLink', '/w', 'out/shots/a.png', 0, 0]])
+  expect(go.calls).toEqual([['OpenLink', 'tab-1', '/w', 'out/shots/a.png', 0, 0]])
 })
 
 test('an empty file says it is empty', async () => {

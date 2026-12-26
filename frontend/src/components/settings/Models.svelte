@@ -156,7 +156,7 @@
   async function save(role: string, next: Record<string, string>, note = ''): Promise<boolean> {
     busy = true
     try {
-      await svc.SetModelRoles(profile, next)
+      await svc.SetModelRoles('', profile, next)
       // What omp shows now, or is being asked, is from before the change.
       reading++
       current = false

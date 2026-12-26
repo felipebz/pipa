@@ -3,6 +3,7 @@
 // the place of the one shown.
 import { svc } from './bridge'
 import { asAddress, decoded } from './filerefs'
+import type { TabOrigin } from './markdown'
 import { basename } from './paths'
 import { splitText, type SplitText } from './textChunks'
 
@@ -26,6 +27,8 @@ const MAX_LINES = 1_000_000
 export const MAX_RENDERED = 512 * 1024
 
 export interface ViewedFile {
+  /** the tab that names it */
+  tab: TabOrigin
   kind: ViewKind
   name: string
   /** the whole path */
@@ -44,6 +47,7 @@ export interface ViewedFile {
 }
 
 export interface ViewRequest {
+  tab: TabOrigin
   base: string
   address: string
   line?: number
@@ -54,15 +58,15 @@ export interface ViewRequest {
   otherwise: () => void
 }
 
-async function read({ base, address, line, col, image }: ViewRequest): Promise<ViewedFile | null> {
+async function read({ tab, base, address, line, col, image }: ViewRequest): Promise<ViewedFile | null> {
   const kind = viewKind(address)
   // Paths on the network are left out of this without being looked up.
-  const at = (await svc.ExistingFiles([base], [address]))?.[address]
+  const at = (await svc.ExistingFiles(tab.id, [base], [address]))?.[address]
   if (!kind || at?.dir) return null
   const path = at?.path ?? decoded(address)
-  const file: ViewedFile = { kind, name: basename(path), path, base, line, col, svg: /\.svg$/i.test(path), gone: false, text: '' }
+  const file: ViewedFile = { tab, kind, name: basename(path), path, base, line, col, svg: /\.svg$/i.test(path), gone: false, text: '' }
   if (kind === 'image') {
-    const r = await svc.ReadImage(base, address)
+    const r = await svc.ReadImage(tab.id, base, address)
     if (!r.error) file.src = `data:${r.mimeType};base64,${r.data}`
     else if (!at && r.error === 'unreadable' && image) Object.assign(file, { src: image, gone: true })
     else return null
@@ -73,7 +77,7 @@ async function read({ base, address, line, col, image }: ViewRequest): Promise<V
     return file
   }
   if (!at) return null
-  file.text = await svc.ReadText(asAddress(at.path))
+  file.text = await svc.ReadText(tab.id, asAddress(at.path))
   file.source = splitText(file.text)
   return file.source.lines > MAX_LINES ? null : file
 }

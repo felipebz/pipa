@@ -24,9 +24,9 @@ const PNG = (() => {
 const image = (name: string, data: string): DroppedFile => ({ name, kind: 'image', mimeType: 'image/png', data, path: '', size: data.length, error: '' })
 const notes: DroppedFile = { name: 'notes.txt', kind: 'text', mimeType: '', data: '', path: '/work/notes.txt', size: 5, error: '' }
 
-async function attach(files: DroppedFile[]) {
+async function attach(files: DroppedFile[], host = '') {
   const toasts: string[] = []
-  const draft = new Draft({ toast: (_level, text) => toasts.push(text), modelInput: () => ['text', 'image'] })
+  const draft = new Draft({ toast: (_level, text) => toasts.push(text), modelInput: () => ['text', 'image'], host })
   await draft.attachDropped(files)
   return { toasts, images: draft.images.map((i) => ({ ...i })), files: draft.files.map((f) => f.path) }
 }
@@ -53,4 +53,11 @@ test.each([
     images: [{ mimeType: 'image/png', data: PNG, name: 'shot.png' }],
     files: ['/work/notes.txt'],
   })
+})
+
+test('a file goes by its path, which another machine does not have: only the image is attached there', async () => {
+  const got = await attach([image('shot.png', PNG), notes], 'box')
+  expect(got.images).toHaveLength(1)
+  expect(got.files).toEqual([])
+  expect(got.toasts).toHaveLength(1)
 })

@@ -9,7 +9,7 @@
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
   import { diffStats, editPaths, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
-  import { fileHint, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
+  import { fileHint, openable, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { dataUrl } from '../lib/images'
@@ -68,6 +68,8 @@
   const found = $derived(name === 'find' && status !== 'error' ? findResult(details) : undefined)
   const keywords = $derived(Array.isArray(args.grep_keywords) ? args.grep_keywords.filter((k: unknown): k is string => typeof k === 'string' && !!k) : [])
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
+  /** the tool runs on another machine: its files are there, and its output comes at its end */
+  const remote = $derived(!!conversation?.tab().host)
   // A file a search found, relative to the folder omp searched from.
   function openFound(path: string, at: FileAt, e: MouseEvent) {
     conversation?.open(path, at, e, found?.cwd ?? details?.cwd)
@@ -94,11 +96,11 @@
           ? { address: args.path, line: undefined }
           : null,
   )
-  const target = $derived(named && targetOf(name, named.address, details))
+  const target = $derived(named && openable(conversation?.tab(), targetOf(name, named.address, details)))
   function openAt(line: number | undefined, e: MouseEvent) {
     if (!target || !conversation) return
     if ('file' in target) conversation.open(target.file, { line }, e, undefined, name === 'read' ? shots[0] : undefined)
-    else openTarget(conversation.cwd(), target, {}, e, conversation.fail)
+    else openTarget(conversation.tab(), conversation.cwd(), target, {}, e, conversation.fail)
   }
   // The lines shown open too, but only those of a file on the disk.
   const onLine = $derived(conversation && target && 'file' in target ? openAt : undefined)
@@ -283,6 +285,7 @@
         {:else}
           <pre class="out mono cmd"><code class="hljs searchable">{@html highlight(args.command ?? '', 'bash')}</code></pre>
         {/if}
+        {#if remote && status === 'running' && !output}<div class="later" role="status">{t('tool.outputAtEnd')}</div>{/if}
         {#if output || exitCode != null}
           <div class="out-head mono">
             <span>{t('tool.shellOutput')}</span>
@@ -310,11 +313,11 @@
               <div class="file">
                 <span class="bar" style:--s={h.score}></span>
                 <span class="score">{h.score.toFixed(2)}</span>
-                <button class="path ellipsis" title={h.path} onclick={(e) => openFound(h.path, { line: h.ranges[0]?.start }, e)}><span class="dir">{h.dir}</span><span class="name">{h.file}</span></button>
+                <button class="path ellipsis" disabled={remote} title={h.path} onclick={(e) => openFound(h.path, { line: h.ranges[0]?.start }, e)}><span class="dir">{h.dir}</span><span class="name">{h.file}</span></button>
                 <span class="seen">{tn('tool.findSeen', h.seen)}{#if h.partial}<span title={t('tool.findPartialFile')}>{' · ' + t('tool.findPartial')}</span>{/if}</span>
               </div>
               {#each h.ranges as r, i (i)}
-                <div class="range"><button class="lines" onclick={(e) => openFound(h.path, { line: r.start }, e)}>:{r.lines}</button><code class="snippet hljs ellipsis">{@html highlight(r.snippet, hl)}</code></div>
+                <div class="range"><button class="lines" disabled={remote} onclick={(e) => openFound(h.path, { line: r.start }, e)}>:{r.lines}</button><code class="snippet hljs ellipsis">{@html highlight(r.snippet, hl)}</code></div>
               {/each}
             </div>
           {/each}
@@ -322,8 +325,8 @@
             <div class="out-head mono"><span>{t('tool.findLiteral')}</span></div>
             {#each found.literal as l, i (i)}
               <div class="literal mono">
-                <button class="path ellipsis" title={l.path} onclick={(e) => openFound(l.path, { line: l.line }, e)}><span class="dir">{l.dir}</span><span class="name">{l.file}</span></button>
-                <button class="lines" onclick={(e) => openFound(l.path, { line: l.line }, e)}>:{l.line}</button>
+                <button class="path ellipsis" disabled={remote} title={l.path} onclick={(e) => openFound(l.path, { line: l.line }, e)}><span class="dir">{l.dir}</span><span class="name">{l.file}</span></button>
+                <button class="lines" disabled={remote} onclick={(e) => openFound(l.path, { line: l.line }, e)}>:{l.line}</button>
                 <code class="snippet hljs ellipsis">{@html highlight(l.snippet, langForPath(l.file))}</code>
               </div>
             {/each}
@@ -343,6 +346,7 @@
           </div>
         </div>
       {:else if name === 'eval'}
+        {#if remote && status === 'running' && !output}<div class="later" role="status">{t('tool.outputAtEnd')}</div>{/if}
         {#each cells as cell, i (i)}
           {const out = $derived(tail(cell.output))}
           {#if cells.length > 1}<div class="out-head mono"><span>{cell.title || `#${i + 1}`}</span></div>{/if}
@@ -381,11 +385,11 @@
                 {const hl = $derived(langForPath(f.file))}
                 <div class="hit mono">
                   <div class="file">
-                    <button class="path ellipsis" title={f.path} onclick={(e) => openFound(f.path, { line: Number(f.lines.find((l) => l)?.num) || undefined }, e)}><span class="dir">{f.dir}</span><span class="name">{f.file}</span></button>
+                    <button class="path ellipsis" disabled={remote} title={f.path} onclick={(e) => openFound(f.path, { line: Number(f.lines.find((l) => l)?.num) || undefined }, e)}><span class="dir">{f.dir}</span><span class="name">{f.file}</span></button>
                   </div>
                   {#each f.lines as l, i (i)}
                     {#if l}
-                      <div class={['range', { ctx: !l.match }]}><button class="lines" onclick={(e) => openFound(f.path, { line: Number(l.num) }, e)}>{l.num}</button><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
+                      <div class={['range', { ctx: !l.match }]}><button class="lines" disabled={remote} onclick={(e) => openFound(f.path, { line: Number(l.num) }, e)}>{l.num}</button><code class="snippet hljs ellipsis">{@html highlight(l.text, hl)}</code></div>
                     {:else}
                       <div class="range"><span class="lines">⋮</span></div>
                     {/if}
@@ -824,6 +828,11 @@
   }
   .find .out-head {
     padding: 8px 0 2px;
+  }
+  .later {
+    margin: 6px 0;
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
   }
   .note {
     margin-top: 6px;

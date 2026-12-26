@@ -118,11 +118,13 @@
             onclick={() => choice && thisTab(choice)}>{t('approval.thisTab')}</button
           >
         </div>
-        <div class="extra">
-          <button class="btn ghost profile" disabled={!choice || saving} title={t('approval.profileHint')} onclick={() => choice && profileDefault(choice)}>
-            {tab.profile ? t('approval.profile', { profile: tab.profile }) : t('approval.profileNone')}
-          </button>
-        </div>
+        {#if !tab.host}
+          <div class="extra">
+            <button class="btn ghost profile" disabled={!choice || saving} title={t('approval.profileHint')} onclick={() => choice && profileDefault(choice)}>
+              {tab.profile ? t('approval.profile', { profile: tab.profile }) : t('approval.profileNone')}
+            </button>
+          </div>
+        {/if}
         {#if tab.approval.info.own}
           <div class="extra">
             <span class="faint small">{t('approval.ownNote')}</span>

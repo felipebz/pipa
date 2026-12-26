@@ -176,7 +176,7 @@
   }
 
   function openInEditor(path: string, line: number | undefined, e: MouseEvent) {
-    openFile(repo && !current?.agent ? tab.changes.status!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
+    openFile(tab, repo && !current?.agent ? tab.changes.status!.root : tab.cwd, path, { line }, e, (m) => tab.toast('error', m))
   }
 
   /** what failed last, shown in the panel by what it was about; cleared by the next try */

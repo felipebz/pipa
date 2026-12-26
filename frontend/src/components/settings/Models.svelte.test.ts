@@ -21,7 +21,7 @@ const go = vi.hoisted(() => {
       model('b', 'paint-2', 'Paint 2', null, 'image'),
       model('b', 'voice', 'Voice', null, 'tts'),
     ]),
-    SetModelRoles: vi.fn(async (_profile: string, roles: Record<string, string>) => {
+    SetModelRoles: vi.fn(async (_tab: string, _profile: string, roles: Record<string, string>) => {
       if (state.refuse) throw new Error(state.refuse)
       for (const [role, value] of Object.entries(roles)) {
         if (value) state.profile[role] = value
@@ -113,11 +113,11 @@ test("the levels are the model's own and its default; a choice is written with t
   select.value = 'low'
   select.dispatchEvent(new Event('change', { bubbles: true }))
   await settle()
-  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { plan: 'a/opus-5:low' })
+  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { plan: 'a/opus-5:low' })
   select.value = ''
   select.dispatchEvent(new Event('change', { bubbles: true }))
   await settle()
-  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { plan: 'a/opus-5' })
+  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { plan: 'a/opus-5' })
 })
 
 test('a new model asks about the roles on the same old one before it writes; in all, each keeps its level and the lost ones are told', async () => {
@@ -127,7 +127,7 @@ test('a new model asks about the roles on the same old one before it writes; in 
   expect(which('default')).toEqual(['Opus 6', 'a/opus-6'])
   expect(go.svc.SetModelRoles).not.toHaveBeenCalled()
   await press('default', 'Trocar em todos')
-  expect(go.svc.SetModelRoles.mock.calls).toEqual([['work', { default: 'a/opus-6', plan: 'a/opus-6:high', slow: 'a/opus-6' }]])
+  expect(go.svc.SetModelRoles.mock.calls).toEqual([['', 'work', { default: 'a/opus-6', plan: 'a/opus-6:high', slow: 'a/opus-6' }]])
   expect(role('default').querySelector('.ask')).toBeNull()
   expect(role('default').textContent).toContain('Opus 6 não tem o nível que estava em slow (max)')
   expect(which('plan')).toEqual(['Opus 6', 'a/opus-6'])
@@ -138,10 +138,10 @@ test('or only in this one; a role that shares its model with none is not asked a
   await show()
   await pick('plan', 'Opus 6')
   await press('plan', 'Só este')
-  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { plan: 'a/opus-6:high' })
+  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { plan: 'a/opus-6:high' })
   expect(which('default')).toEqual(['Opus 5', 'a/opus-5'])
   await pick('commit', 'Opus 6')
-  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { commit: 'a/opus-6' })
+  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { commit: 'a/opus-6' })
   expect(go.svc.SetModelRoles).toHaveBeenCalledTimes(2)
 })
 
@@ -157,7 +157,7 @@ test('a role left without a model keeps its line: "automatic" once omp shows its
   try {
     await show()
     await press('slow', 'Remover modelo')
-    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { slow: '' })
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { slow: '' })
     expect(which('slow')).toEqual(['não definido'])
     expect(level('slow')).toBeNull()
     // omp still has the old value the first time it is asked, and the next one its own choice.
@@ -170,7 +170,7 @@ test('a role left without a model keeps its line: "automatic" once omp shows its
     await settle()
     expect(which('slow')).toEqual(['automático', 'a/opus-6'])
     await pick('slow', 'Opus 5')
-    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { slow: 'a/opus-5' })
+    expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { slow: 'a/opus-5' })
   } finally {
     vi.useRealTimers()
   }
@@ -211,7 +211,7 @@ test('"auto" and "off" are levels where the tab\'s omp shows them: told from the
   expect([...level('default')!.options].map((o) => o.textContent)).toEqual(['padrão do modelo', 'auto', 'off', 'low', 'high', 'max'])
   await pick('default', 'Opus 6')
   await press('default', 'Trocar em todos')
-  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { default: 'a/opus-6', plan: 'a/opus-6:auto', slow: 'a/opus-6' })
+  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { default: 'a/opus-6', plan: 'a/opus-6:auto', slow: 'a/opus-6' })
   expect(role('default').textContent).toContain('default (off) e slow (max)')
 })
 
@@ -241,7 +241,7 @@ test('a role whose model is not for chat is offered models of the same kind only
   await press('image', 'Remover modelo')
   expect(await offered('image')).toEqual(['Paint 1', 'Paint 2'])
   await pick('image', 'Paint 2')
-  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('work', { image: 'b/paint-2' })
+  expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('', 'work', { image: 'b/paint-2' })
 })
 
 test('a value that is not one model opens no list: its text, and the way to edit it as text', async () => {
@@ -292,7 +292,7 @@ test('a new role is named, then given a model; the name is checked as omp does',
   await settle()
   ;[...role('fast_2').querySelectorAll<HTMLElement>('.row')].find((r) => r.textContent?.includes('Opus 6'))!.click()
   await settle()
-  expect(go.svc.SetModelRoles.mock.calls).toEqual([['work', { fast_2: 'a/opus-6' }]])
+  expect(go.svc.SetModelRoles.mock.calls).toEqual([['', 'work', { fast_2: 'a/opus-6' }]])
   expect(which('fast_2')).toEqual(['Opus 6', 'a/opus-6'])
 })
 

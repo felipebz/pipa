@@ -5,7 +5,7 @@ const go = vi.hoisted(() => {
   /** what is on the disk, by whole path: a text, or an image as `image:…` */
   const disk = new Map<string, string>()
   const svc = {
-    ExistingFiles: vi.fn(async (bases: string[], targets: string[]) => {
+    ExistingFiles: vi.fn(async (_tab: string, bases: string[], targets: string[]) => {
       const out: Record<string, { base: string; path: string; dir: boolean }> = {}
       for (const target of targets) {
         const name = decodeURIComponent(target.replace(/[?#].*/, ''))
@@ -14,12 +14,12 @@ const go = vi.hoisted(() => {
       }
       return out
     }),
-    ReadText: vi.fn(async (target: string) => {
+    ReadText: vi.fn(async (_tab: string, target: string) => {
       const text = disk.get(decodeURIComponent(target))!
       if (text.startsWith('error:')) throw new Error(text.slice(6))
       return text
     }),
-    ReadImage: vi.fn(async (base: string, target: string) => {
+    ReadImage: vi.fn(async (_tab: string, base: string, target: string) => {
       if (target.startsWith('//')) return { error: 'network' }
       const name = decodeURIComponent(target)
       const file = disk.get(/^(\/|[A-Z]:)/.test(name) ? name : `${base}/${name}`)
@@ -46,7 +46,7 @@ beforeEach(() => {
 /** Opens a file; whether it went the usual way instead. */
 async function open(address: string, req: Partial<ViewRequest> = {}): Promise<boolean> {
   const otherwise = vi.fn()
-  await viewer.open({ base: '/w', address, otherwise, ...req })
+  await viewer.open({ tab: { id: 'tab-1', host: '' }, base: '/w', address, otherwise, ...req })
   return otherwise.mock.calls.length > 0
 }
 

@@ -114,15 +114,15 @@ func TestOpenLinkAtItsLine(t *testing.T) {
 	if err := os.Chmod(editor, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s := &OmpService{state: &persisted{Editor: &EditorChoice{Preset: "custom", Command: `"` + editor + `" {line} {col} {file}`}}}
-	if err := s.OpenLink(dir, "C%23/my%20app.cs", 42, 5); err != nil {
+	s := &OmpService{tabs: localTabs(), state: &persisted{Editor: &EditorChoice{Preset: "custom", Command: `"` + editor + `" {line} {col} {file}`}}}
+	if err := s.OpenLink("tab", dir, "C%23/my%20app.cs", 42, 5); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(editor + ".log")
 	if want := "42 5 " + filepath.Join(dir, "C#", "my app.cs"); strings.TrimSpace(string(got)) != want {
 		t.Errorf("the editor got %q, want %q", got, want)
 	}
-	if err := s.OpenLink(dir, "none.go", 1, 0); err == nil || !strings.HasPrefix(err.Error(), "not found: ") {
+	if err := s.OpenLink("tab", dir, "none.go", 1, 0); err == nil || !strings.HasPrefix(err.Error(), "not found: ") {
 		t.Errorf("a missing file: %v", err)
 	}
 }
@@ -140,14 +140,13 @@ func TestReadImage(t *testing.T) {
 	must(os.WriteFile(filepath.Join(dir, "build", "appicon.png"), png, 0o644))
 	must(os.WriteFile(filepath.Join(dir, "draw.svg"), svg, 0o644))
 	must(os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hello"), 0o644))
-	s := &OmpService{}
 	for _, c := range []struct{ target, mime, err string }{
 		{"build/appicon.png", "image/png", ""},
 		{"draw.svg", "image/svg+xml", ""},
 		{"notes.txt", "", "notImage"},
 		{"missing.png", "", "unreadable"},
 	} {
-		got := s.ReadImage(dir, c.target)
+		got := readImage(dir, c.target)
 		if got.MimeType != c.mime || got.Error != c.err || (c.err == "" && got.Data == "") {
 			t.Errorf("ReadImage(%q) = %s %q %d bytes; want %s %q", c.target, got.MimeType, got.Error, len(got.Data), c.mime, c.err)
 		}
@@ -165,8 +164,7 @@ func TestReadImageIsBounded(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "big.svg"), big, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := &OmpService{}
-	if got := s.ReadImage(dir, "big.svg"); got.Error != "tooLarge" || got.Data != "" {
+	if got := readImage(dir, "big.svg"); got.Error != "tooLarge" || got.Data != "" {
 		t.Errorf("big.svg: %q, %d bytes", got.Error, len(got.Data))
 	}
 	if runtime.GOOS == "windows" {
@@ -175,7 +173,7 @@ func TestReadImageIsBounded(t *testing.T) {
 	if err := os.Symlink("/dev/zero", filepath.Join(dir, "zero.svg")); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.ReadImage(dir, "zero.svg"); got.Error != "unreadable" || got.Data != "" {
+	if got := readImage(dir, "zero.svg"); got.Error != "unreadable" || got.Data != "" {
 		t.Errorf("zero.svg: %q, %d bytes", got.Error, len(got.Data))
 	}
 }
@@ -190,15 +188,15 @@ func TestReadText(t *testing.T) {
 	if err := os.WriteFile(bin, []byte{0, 1, 2, 0, 3}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := &OmpService{}
-	if got, err := s.ReadText(plan); err != nil || got != "# Plan\n\n1. Do it.\n" {
+	s := &OmpService{tabs: localTabs()}
+	if got, err := s.ReadText("tab", plan); err != nil || got != "# Plan\n\n1. Do it.\n" {
 		t.Errorf("ReadText(plan) = %q, %v", got, err)
 	}
 	latin, utf16, bom := filepath.Join(dir, "latin.txt"), filepath.Join(dir, "utf16.txt"), filepath.Join(dir, "bom.txt")
 	writeIn(t, dir, "latin.txt", "caf\xe9\n")
 	writeIn(t, dir, "utf16.txt", "\xff\xfea\x00\n\x00")
 	writeIn(t, dir, "bom.txt", "\ufeffcafé\n")
-	if got, err := s.ReadText(bom); err != nil || got != "café\n" {
+	if got, err := s.ReadText("tab", bom); err != nil || got != "café\n" {
 		t.Errorf("ReadText(bom) = %q, %v", got, err)
 	}
 	for _, c := range []struct{ target, err string }{
@@ -211,7 +209,7 @@ func TestReadText(t *testing.T) {
 		{"//server/share/plan.md", "network"},
 		{"file://server/share/plan.md", "network"},
 	} {
-		if _, err := s.ReadText(c.target); err == nil || err.Error() != c.err {
+		if _, err := s.ReadText("tab", c.target); err == nil || err.Error() != c.err {
 			t.Errorf("ReadText(%q) error = %v; want %s", c.target, err, c.err)
 		}
 	}

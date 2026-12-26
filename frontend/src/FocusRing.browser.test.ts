@@ -210,9 +210,9 @@ describe('a field that has the focus looks different', () => {
   })
 
   test('the instruction for a subagent', async () => {
-    const subagents = new Subagents({ id: 'tab-1', call: async () => null, toast: () => {}, looping: () => false, sessionFile: () => '', transcriptOf: async () => [] })
+    const subagents = new Subagents({ id: 'tab-1', call: async () => null, toast: () => {}, looping: () => false, sessionFile: () => '', transcriptOf: async () => [], remote: false })
     subagents.upsert({ id: 'Scout', agent: 'task', status: 'running' })
-    const tab = { id: 'tab-1', cwd: '/work', dirs: { extra: [] }, subagents, transcript: newTranscript(), awaitingApproval: new Set(), ui: [], reachRequest: () => {}, toast: () => {} }
+    const tab = { id: 'tab-1', host: '', cwd: '/work', dirs: { extra: [] }, subagents, transcript: newTranscript(), awaitingApproval: new Set(), ui: [], reachRequest: () => {}, toast: () => {} }
     await show(SubagentPanel, { tab: tab as never, selected: 'Scout', onClose: () => {} })
     await expectFocusShows(find('.steer input'))
   })

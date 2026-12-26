@@ -340,7 +340,7 @@ export class TabState {
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
       changed: () => {
-        void svc.IndexDirs(this.id, this.dirs.extra)
+        if (!this.host) svc.IndexDirs(this.id, this.dirs.extra).catch(() => {})
         this.changes.refresh()
       },
     })
@@ -351,7 +351,7 @@ export class TabState {
     })
     this.mcp = new McpState({
       outputs: this.outputs,
-      closed: () => this.blocked || !!this.dormant,
+      closed: () => this.blocked || !!this.dormant || !!this.host,
       commands: () => this.commands,
       ...restartFrom('mcp'),
       pairs: {
@@ -365,7 +365,7 @@ export class TabState {
     })
     this.plugins = new PluginsState({
       outputs: this.outputs,
-      closed: () => this.blocked || !!this.dormant,
+      closed: () => this.blocked || !!this.dormant || !!this.host,
       commands: () => this.commands,
       ...restartFrom('plugins'),
       installed: () => svc.Plugins(id),
@@ -377,8 +377,8 @@ export class TabState {
       state: () => this.state,
       refresh: () => this.refresh(),
       toast: (level, text, url, action) => this.toast(level, text, url, action),
-      openFile: (path) => svc.OpenInEditor(this.cwd, path, 0, 0),
-      setRoleModel: (model) => svc.SetModelRoles(this.profile, { advisor: model }),
+      openFile: (path) => svc.OpenInEditor(id, this.cwd, path, 0, 0),
+      setRoleModel: (model) => svc.SetModelRoles(id, this.profile, { advisor: model }),
     })
     this.subagents = new Subagents({
       id,
@@ -386,19 +386,21 @@ export class TabState {
       toast: (level, text) => this.toast(level, text),
       looping: () => this.looping,
       sessionFile: () => this.state?.sessionFile ?? '',
-      transcriptOf: (file, sub) => svc.SubagentTranscript(file, sub),
+      transcriptOf: (file, sub) => svc.SubagentTranscript(id, file, sub),
+      remote: !!host,
     })
     this.changes = new ChangeTracker({
       id,
       cwd,
       working: () => this.working,
-      dormant: () => !!this.dormant,
+      dormant: () => !!this.dormant || !!this.host,
       transcripts: () => [this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)],
       dirs: () => this.dirs.extra,
     })
     this.draft = new Draft({
       toast: (level, text) => this.toast(level, text),
       modelInput: () => this.state?.model?.input,
+      host,
     })
     this.approval = new ApprovalModeState({
       id,
@@ -771,14 +773,14 @@ export class TabState {
    * while it has no name (a new session's file appears with its first message).
    */
   private async loadFileTitle(file?: string) {
-    if (!file) return
+    if (!file || this.host) return
     if (file !== this.fileTitleOf) {
       this.fileTitleOf = file
       this.fileTitle = ''
     } else if (this.fileTitle || this.fileTitleLoading) return
     this.fileTitleLoading = true
     try {
-      const title = await svc.SessionTitle(file)
+      const title = await svc.SessionTitle(this.id, file)
       if (this.fileTitleOf === file) this.fileTitle = (title ?? '').split('\n')[0].trim()
     } catch {
       /* the list's name is only a better one than the first message here */
@@ -1399,10 +1401,11 @@ export class TabState {
   /**
    * omp's Fast mode, from get_state: on for the model family (enabled), in
    * effect for the requests (active), and whether the model takes it
-   * (supported; an omp without the field says nothing, taken as no).
+   * (supported; an omp without the field says nothing, taken as no). None on
+   * another machine: its requests go through the auth gateway, which drops it.
    */
   get fast(): { enabled: boolean; active: boolean; supported: boolean } {
-    const s = this.state ?? {}
+    const s = this.host ? {} : (this.state ?? {})
     return { enabled: s.fastModeEnabled === true, active: s.fastModeActive === true, supported: s.fastModeSupported === true }
   }
 

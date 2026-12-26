@@ -104,7 +104,7 @@ test('the WATCHDOG.yml warnings come ahead of the answer: a toast, with the file
   expect(toast.text).toContain('/home/u/agent/WATCHDOG.yml: failed to parse YAML')
   expect(toast.action?.label).toContain('"file":"WATCHDOG.yml"')
   toast.action!.run()
-  expect(svc.OpenInEditor).toHaveBeenCalledWith('/w', '/home/u/agent/WATCHDOG.yml', 0, 0)
+  expect(svc.OpenInEditor).toHaveBeenCalledWith('tab-1', '/w', '/home/u/agent/WATCHDOG.yml', 0, 0)
 })
 
 test('a warning that names no file is shown as it is, with nothing to open', async () => {
@@ -147,7 +147,7 @@ test('giving the role a model writes it, then turns the advisor on again so it t
   const done = tab.advisor.chooseModel('fake/fake-model')
   await answer(tab, 'Advisor enabled.')
   expect(await done).toBe(true)
-  expect(svc.SetModelRoles).toHaveBeenCalledWith('', { advisor: 'fake/fake-model' })
+  expect(svc.SetModelRoles).toHaveBeenCalledWith('tab-1', '', { advisor: 'fake/fake-model' })
   expect(sent()).toEqual(['/advisor on'])
   expect(tab.advisor.overview.advisors[0].status).toBe('running')
 })

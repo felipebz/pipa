@@ -33,9 +33,12 @@
       <button class="btn small" role="menuitem" disabled={off} title={tab.dirs.block ?? t('dirs.removeHint', { dir })} aria-label={t('dirs.removeHint', { dir })} onclick={() => void tab.dirs.remove(dir)}>{t('dirs.remove')}</button>
     </div>
   {/each}
-  <div class="add" title={tab.dirs.block}>
-    <button class="item" role="menuitem" disabled={off} title={tab.dirs.block ?? t('dirs.addHint')} onclick={onAdd}>{t('dirs.add')}</button>
-  </div>
+  <!-- The folder picker shows this machine's. -->
+  {#if !tab.host}
+    <div class="add" title={tab.dirs.block}>
+      <button class="item" role="menuitem" disabled={off} title={tab.dirs.block ?? t('dirs.addHint')} onclick={onAdd}>{t('dirs.add')}</button>
+    </div>
+  {/if}
 </div>
 
 <style>

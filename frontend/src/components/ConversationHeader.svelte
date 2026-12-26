@@ -49,6 +49,8 @@
    */
   type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
   const changesCount = $derived(tab.changes.count)
+  /** A tab on another machine has no changes panel: its repository is there. */
+  const hasChanges = $derived(!tab.host)
   const headOrder = $derived.by<HeadItem[]>(() => {
     const subs = tab.subagents.list.length
     const statuses = !!tab.usage.limit || Object.keys(tab.statuses).length > 0
@@ -56,11 +58,11 @@
       'newSession',
       'tree',
       'btw',
-      ...(changesCount ? [] : (['changes'] as const)),
+      ...(changesCount || !hasChanges ? [] : (['changes'] as const)),
       ...(subs ? [] : (['subagents'] as const)),
       'bell',
       ...(statuses ? (['statuses'] as const) : []),
-      ...(changesCount ? (['changes'] as const) : []),
+      ...(changesCount && hasChanges ? (['changes'] as const) : []),
       ...(subs ? (['subagents'] as const) : []),
     ]
   })
@@ -134,7 +136,7 @@
   /** the menu of the conversation's folders: the tab it is open for, and where */
   let dirsAt = $state<{ tab: string; x: number; y: number } | null>(null)
   /** With folders added, "+N" has the way to add one; without, it is an item of "⋯". */
-  const addInMenu = $derived(tab.dirs.offered && !tab.dirs.extra.length)
+  const addInMenu = $derived(!tab.host && tab.dirs.offered && !tab.dirs.extra.length)
 
   function openDirs(e: MouseEvent) {
     const at = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -201,7 +203,7 @@
   {#if (!headOut.has('tree') || !headOut.has('newSession')) && (!headOut.has('btw') || !headOut.has('changes') || !headOut.has('subagents'))}<span class="sep" aria-hidden="true"></span>{/if}
   <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
   {#if !headOut.has('btw')}{@render chip(actions.btw)}{/if}
-  {#if !headOut.has('changes')}{@render chip(actions.changes)}{/if}
+  {#if hasChanges && !headOut.has('changes')}{@render chip(actions.changes)}{/if}
   {#if !headOut.has('subagents')}{@render chip(actions.subagents)}{/if}
   {#key tab.id}
     <ApprovalMenu {tab} {onProfileChanged} />

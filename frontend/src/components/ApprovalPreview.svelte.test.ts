@@ -41,48 +41,48 @@ function show(component: any, props: Record<string, unknown>, context?: Map<unkn
 
 describe('approval preview', () => {
   test('edit: the diff the card shows', () => {
-    const text = show(ApprovalPreview, { run: call('edit'), cwd: '/work' })
+    const text = show(ApprovalPreview, { run: call('edit'), tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(text('.file')).toBe('notes.txt')
     expect(text('.dl.d .tx')).toContain('return "hello"')
     expect(text('.dl.a .tx')).toContain('return "hello, world"')
   })
 
   test('edit: the file and its lines open in the editor', () => {
-    show(ApprovalPreview, { run: call('edit'), cwd: '/work', onFail: () => {} })
+    show(ApprovalPreview, { run: call('edit'), tab: { id: 'tab-1', host: '' }, cwd: '/work', onFail: () => {} })
     document.querySelector<HTMLButtonElement>('.file .open')!.click()
-    expect(svc.OpenInEditor).toHaveBeenCalledWith('/work', 'notes.txt', 1, 0)
+    expect(svc.OpenInEditor).toHaveBeenCalledWith('tab-1', '/work', 'notes.txt', 1, 0)
   })
 
   test("edit: one of omp's own places is plain text, as where its file is is not known yet", () => {
     const run: ToolRun = { id: 'e', name: 'edit', status: 'pending', args: { input: '[local://plan.md#A1B2]\nPUT 3.=3:\n+new\n' } }
-    const text = show(ApprovalPreview, { run, cwd: '/work', onFail: () => {} })
+    const text = show(ApprovalPreview, { run, tab: { id: 'tab-1', host: '' }, cwd: '/work', onFail: () => {} })
     expect(text('.file')).toBe('local://plan.md')
     expect(document.querySelector('.diff')).not.toBeNull()
     expect(document.querySelector('button')).toBeNull()
   })
 
   test('write: the path and the content', () => {
-    const text = show(ApprovalPreview, { run: call('write'), cwd: '/work' })
+    const text = show(ApprovalPreview, { run: call('write'), tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(text('.file')).toBe('notes.txt')
     expect(text('pre.code')).toContain('func hello() string {')
   })
 
   test('bash: the whole command, wrapped, and where it runs', () => {
-    const text = show(ApprovalPreview, { run: call('bash'), cwd: '/work' })
+    const text = show(ApprovalPreview, { run: call('bash'), tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(text('.file')).toBe('permission.in {"dir":"/work"}')
     expect(text('pre.code.wrap')).toBe('$ ls -la && echo done')
   })
 
   test('a call inside eval: the request first, then the code it runs in', () => {
     const nested = requests.find((r) => r.parentToolCallId)!
-    const text = show(ApprovalPreview, { run: call('eval'), nested: nested.title, cwd: '/work' })
+    const text = show(ApprovalPreview, { run: call('eval'), nested: nested.title, tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(text('.asked pre')).toBe('Allow tool: write\nPath: inner.txt\nContent:\nfrom eval\n')
     expect(text('.asked + .label')).toBe('permission.inside {"tool":"eval"}')
     expect(text('pre.code')).toContain('await tool.write(')
   })
 
   test('task: a warning, then each subagent and its task as Markdown', () => {
-    const text = show(ApprovalPreview, { run: call('task'), cwd: '/work' })
+    const text = show(ApprovalPreview, { run: call('task'), tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(text('.warn')).toBe('permission.taskWarning')
     expect(text('.label')).toBe('permission.taskContext')
     expect(text('.prose .md')?.trim()).toBe('Sample project for testing the GUI.')
@@ -100,7 +100,7 @@ describe('approval preview', () => {
       status: 'pending',
       args: { tasks: [{ name: 'Fix', agent: 'implementer', model: 'fast', effort: 'hi', isolated: true, steps: ['Read **main.go**', 'Fix it'] }] },
     }
-    show(ApprovalPreview, { run, cwd: '/work' })
+    show(ApprovalPreview, { run, tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(document.querySelector('.task .file')!.textContent!.replace(/\s+/g, ' ').trim()).toBe(
       'Fix · implementer · fast · permission.taskEffort {"effort":"hi"} · permission.taskIsolated',
     )
@@ -109,7 +109,7 @@ describe('approval preview', () => {
   })
 
   test('other tools: their arguments', () => {
-    const text = show(ApprovalPreview, { run: { id: 'r', name: 'browser', status: 'pending', args: { url: 'https://example.com' } }, cwd: '/work' })
+    const text = show(ApprovalPreview, { run: { id: 'r', name: 'browser', status: 'pending', args: { url: 'https://example.com' } }, tab: { id: 'tab-1', host: '' }, cwd: '/work' })
     expect(JSON.parse(text('pre.code')!)).toEqual({ url: 'https://example.com' })
   })
 })
@@ -119,7 +119,7 @@ describe('approval dialog', () => {
     ({
       ui: [req],
       title: 'My tab',
-      cwd: '/work',
+      tab: { id: 'tab-1', host: '' }, cwd: '/work',
       approvalTargetOf: () => (run ? { run, nested: false } : null),
       answer: vi.fn(),
       requestDrafts: new Map(),

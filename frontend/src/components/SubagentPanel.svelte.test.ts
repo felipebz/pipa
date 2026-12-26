@@ -17,7 +17,7 @@ import type { Subagent, TabState } from '../lib/tab.svelte'
 import { Subagents } from '../lib/subagents.svelte'
 
 /** The tab as the panel reads it: a field it starts reading fails the check here. */
-type PanelTab = Pick<TabState, 'id' | 'cwd' | 'transcript' | 'awaitingApproval' | 'ui' | 'reachRequest' | 'toast'> & {
+type PanelTab = Pick<TabState, 'id' | 'host' | 'cwd' | 'transcript' | 'awaitingApproval' | 'ui' | 'reachRequest' | 'toast'> & {
   subagents: Pick<Subagents, 'byId' | 'list' | 'running' | 'loadTranscript' | 'steers' | 'typeSteer' | 'sendSteer' | 'dropSteer' | 'cancel'>
   dirs: Pick<TabState['dirs'], 'extra'>
 }
@@ -30,7 +30,7 @@ afterEach(() => {
 })
 
 /** The subagents of a tab whose omp answers nothing. */
-const subagentsOf = (id: string) => new Subagents({ id, call, toast: vi.fn(), looping: () => false, sessionFile: () => '', transcriptOf: async () => [] })
+const subagentsOf = (id: string) => new Subagents({ id, call, toast: vi.fn(), looping: () => false, sessionFile: () => '', transcriptOf: async () => [], remote: false })
 
 function panel(sub: Partial<Subagent>, taskArgs: unknown) {
   const s = { id: 'Fixer', agent: 'implementer', index: 0, status: 'completed', transcript: newTranscript(), startedAt: 0, parentToolCallId: 'call_task', ...sub } as Subagent
@@ -40,6 +40,7 @@ function panel(sub: Partial<Subagent>, taskArgs: unknown) {
   subagents.byId = { [s.id]: s }
   const tab: PanelTab = {
     id: 'tab-1',
+    host: '',
     cwd: '/work',
     dirs: { extra: [] },
     subagents,
@@ -88,7 +89,7 @@ describe('an instruction for a subagent', () => {
   function liveTab(id: string): PanelTab & { subagents: Subagents } {
     const subagents = subagentsOf(id)
     for (const name of ['Scout', 'Docs']) subagents.upsert({ id: name, agent: 'task', status: 'running' })
-    return { id, cwd: '/work', dirs: { extra: [] }, subagents, transcript: newTranscript(), awaitingApproval: new Set(), ui: [], reachRequest: vi.fn(), toast: vi.fn() }
+    return { id, host: '', cwd: '/work', dirs: { extra: [] }, subagents, transcript: newTranscript(), awaitingApproval: new Set(), ui: [], reachRequest: vi.fn(), toast: vi.fn() }
   }
   /** The panel on a subagent of a tab; show() moves it to another, as the list and the tabs do. */
   function open(tab: PanelTab, selected: string) {
@@ -182,4 +183,20 @@ describe('an instruction for a subagent', () => {
     flushSync()
     expect(field()).toBeNull()
   })
+})
+
+test('a subagent running on another machine says that its transcript is not live', () => {
+  const show = (host: string) => {
+    const subagents = subagentsOf('tab-1')
+    subagents.upsert({ id: 'Scout', agent: 'task', status: 'running' })
+    const tab = { id: 'tab-1', host, cwd: '/work', dirs: { extra: [] }, subagents, transcript: newTranscript(), awaitingApproval: new Set<string>(), ui: [], reachRequest: vi.fn(), toast: vi.fn() } satisfies PanelTab
+    app = mount(SubagentPanel, { target: document.body, props: { tab: tab as unknown as TabState, selected: 'Scout', onClose: () => {} } })
+    flushSync()
+    const text = document.body.textContent
+    unmount(app)
+    app = null
+    return text
+  }
+  expect(show('box')).toContain('subagents.onHost')
+  expect(show('')).not.toContain('subagents.onHost')
 })

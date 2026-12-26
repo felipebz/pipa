@@ -228,13 +228,11 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 		return nil, err
 	}
 
-	// Full subagent events power the live transcript in the subagent panel;
-	// delta projection keeps the main stream small.
-	if _, err := t.callOn(ctx, p, "set_subagent_subscription", map[string]any{"level": "events"}); err != nil {
-		p.stop()
-		return nil, err
+	_, err = t.callOn(ctx, p, "set_subagent_subscription", map[string]any{"level": subagentLevel(t.Host)})
+	if err == nil {
+		_, err = t.callOn(ctx, p, "set_event_filter", eventFilter(t.Host))
 	}
-	if _, err := t.callOn(ctx, p, "set_event_filter", map[string]any{"events": nil, "messageUpdates": "delta"}); err != nil {
+	if err != nil {
 		p.stop()
 		return nil, err
 	}

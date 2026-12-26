@@ -32,8 +32,8 @@ async function settle() {
   flushSync()
 }
 
-function show(extra: string[] | null, commands = ['dirs', 'add-dir', 'remove-dir']) {
-  tab = new TabState('t', '/home/me/app', {})
+function show(extra: string[] | null, commands = ['dirs', 'add-dir', 'remove-dir'], host = '') {
+  tab = new TabState('t', '/home/me/app', {}, '', host)
   tab.handle({ type: 'available_commands_update', commands: commands.map((name) => ({ name })) })
   tab.dirs.list = extra && { main: '/home/me/app', extra }
   const add = vi.spyOn(tab.dirs, 'add').mockResolvedValue()
@@ -131,4 +131,12 @@ test('the list belongs to its tab, and Esc closes it', () => {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
   flushSync()
   expect(menu()).toBeNull()
+})
+
+test('a tab on another machine names it, and offers nothing that would act on this one', () => {
+  show([], ['dirs', 'add-dir', 'remove-dir', 'mcp', 'plugins', 'marketplace'], 'box')
+  expect(document.querySelector('.path')?.textContent?.trim()).toBe('box:~/app')
+  expect(item(document, 'changes.title')).toBeUndefined()
+  expect(item(document, 'app.subagents')).toBeDefined()
+  expect(more()).toBeNull()
 })
