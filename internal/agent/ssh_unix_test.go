@@ -96,7 +96,7 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 			run := func(where string) (*greeting, string, string) {
 				t.Helper()
 				g := &greeting{mark: newMark()}
-				cmd := exec.Command(shell, "-c", remoteCommand(g.mark, where, []string{"OMP_PROFILE=p q'"}, args, false))
+				cmd := exec.Command(shell, "-c", remoteCommand(g.mark, where, []string{"OMP_PROFILE=p q'"}, args, hostStart{}, false))
 				cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell}
 				cmd.Stdin = strings.NewReader("the input\n")
 				stderr := &stderrTail{mark: g.mark}
@@ -125,7 +125,7 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 			script(t, filepath.Join(home, "op t", "omp"), `case "$1" in models) echo '{"provider":"a"}'; echo '{"provider": "b"}';; config) printf '{\n"value": ["c"]\n}\n';; *) printf '%s\n' "$@"; for a; do :; done; cat "$a" "${a%/*}/lend.ts" "${a%/*}/gateway.json"; umask; cat;; esac`)
 			g = &greeting{mark: newMark(), lend: &Gateway{Port: 9, Token: "T", Providers: []string{"a"}}, tunnel: newTunnel(9)}
 			g.tunnel.look([]byte("Allocated port 12 for remote forward to 127.0.0.1:9"))
-			cmd := exec.Command(shell, "-c", remoteCommand(g.mark, "~", nil, []string{"x"}, true))
+			cmd := exec.Command(shell, "-c", remoteCommand(g.mark, "~", nil, []string{"x"}, hostStart{}, true))
 			cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell, "TMPDIR=" + home}
 			in, _ := cmd.StdinPipe()
 			lent, _ := cmd.StdoutPipe()
@@ -166,14 +166,14 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 
 // omp's output may come in any pieces, and the line that starts it too.
 func TestGreetingInPieces(t *testing.T) {
-	const out = "motd M ok\nM\n\nM ok /srv/a b\n{\"type\":\"ready\"}\nM ok x\n"
+	const out = "motd M ok\nM\n\nM clear\n\nM ok box/1 /srv/a b\n{\"type\":\"ready\"}\nM ok x\n"
 	for size := 1; size <= len(out); size++ {
 		g := &greeting{mark: "M", src: &pieces{out, size}}
 		var rest bytes.Buffer
 		if _, err := rest.ReadFrom(g); err != nil {
 			t.Fatal(err)
 		}
-		if said, dir := g.status(); said != "ok" || dir != "/srv/a b" || rest.String() != "{\"type\":\"ready\"}\nM ok x\n" {
+		if said, dir := g.status(); said != "ok" || dir != "/srv/a b" || g.machine != "box/1" || !g.cleared || rest.String() != "{\"type\":\"ready\"}\nM ok x\n" {
 			t.Fatalf("by %d: %q %q %q", size, said, dir, rest.String())
 		}
 	}
@@ -315,7 +315,7 @@ func TestClosingAHostTabEndsWhatRunsFirst(t *testing.T) {
 // What pipa's own environment holds stays here.
 func TestTheEnvironmentStaysHere(t *testing.T) {
 	t.Setenv("PIPA_SECRET", "s3cr3t")
-	args := sshArgs("box", remoteCommand("M", "/srv", []string{"OMP_PROFILE="}, []string{"--mode", "rpc-ui"}, false), false, nil)
+	args := sshArgs("box", remoteCommand("M", "/srv", []string{"OMP_PROFILE="}, []string{"--mode", "rpc-ui"}, hostStart{}, false), false, nil)
 	if s := strings.Join(args, " "); strings.Contains(s, "PIPA_SECRET") || strings.Contains(s, "SendEnv") {
 		t.Error(s)
 	}

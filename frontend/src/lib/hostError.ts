@@ -3,7 +3,7 @@
 // omp said. Each reason has a text with what to do about it.
 import { t } from './i18n.svelte'
 
-const REASONS = ['ssh', 'unreachable', 'auth', 'unknown', 'changed', 'folder', 'omp', 'model', 'timeout', 'cancelled', 'failed', 'lost', 'ended', 'accounts', 'noaccounts', 'tunnel', 'exposed'] as const
+const REASONS = ['ssh', 'unreachable', 'auth', 'unknown', 'changed', 'folder', 'omp', 'model', 'timeout', 'cancelled', 'failed', 'lost', 'ended', 'accounts', 'noaccounts', 'tunnel', 'exposed', 'other', 'nocheck', 'alive'] as const
 export type HostReason = (typeof REASONS)[number]
 
 /** The reason and the words of ssh or omp in an error; null for an error that is not about the host. */
@@ -11,6 +11,12 @@ export function hostError(error: string): { reason: HostReason; detail: string }
   const m = /host\((\w+)\): ?([\s\S]*)$/.exec(error)
   const reason = REASONS.find((r) => r === m?.[1])
   return reason ? { reason, detail: m![2].trim() } : null
+}
+
+/** The omp before may go on there: opening the conversation all the same is the user's to decide. */
+export function unsure(error: string): boolean {
+  const reason = hostError(error)?.reason
+  return reason === 'other' || reason === 'nocheck' || reason === 'alive'
 }
 
 /** The error as shown: what happened and the next step, then what ssh or omp said. Any other error stays as it is. */

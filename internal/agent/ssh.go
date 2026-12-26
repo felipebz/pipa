@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -45,6 +46,12 @@ const (
 	HostNoAccounts = "noaccounts" // there is none, or none with a model
 	HostNoTunnel   = "tunnel"     // the host does not let ssh open a port on it
 	HostExposed    = "exposed"    // it opens it to other machines
+
+	// The omp before may go on with the conversation (remoteEnd): omp starts
+	// only when told to all the same.
+	HostOther   = "other"   // another machine answered, or one that cannot be told from another
+	HostNoCheck = "nocheck" // its processes cannot be looked at
+	HostAlive   = "alive"   // Detail did not end
 )
 
 // HostError is one of those, with what ssh or omp said of it.
@@ -139,9 +146,13 @@ func loginQuote(s string) string {
 // "ok" and the folder's path, or what is missing. No echo is given a
 // backslash: some shells' expand them.
 //
+// It ends what goes on from before first, with left (remoteEnd), and says
+// which machine it is with the "ok" (remoteMachine). An unsaved session is
+// resumed if it has a file after all.
+//
 // With lend, omp gets its models from pipa's machine (remoteLend), and the
 // script stays to take away what it was given.
-func remoteCommand(mark, dir string, env, args []string, lend bool) string {
+func remoteCommand(mark, dir string, env, args []string, h hostStart, lend bool) string {
 	word := shQuote(dir)
 	if rest, ok := strings.CutPrefix(dir, "~"); ok {
 		word = `"$HOME"` + shQuote(rest)
@@ -161,6 +172,10 @@ func remoteCommand(mark, dir string, env, args []string, lend bool) string {
 		`cd ` + word + ` || { say ` + HostNoFolder + `; exit 1; }`,
 		`command -v omp >/dev/null || { say ` + HostNoOmp + `; exit 1; }`,
 	}
+	lines = append(lines, remoteMachine)
+	if len(h.left) > 0 {
+		lines = append(lines, remoteEnd(h.left, h.anyway)...)
+	}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
 		lines = append(lines, "export "+k+"="+shQuote(v))
@@ -170,13 +185,27 @@ func remoteCommand(mark, dir string, env, args []string, lend bool) string {
 		words = append(words, shQuote(a))
 	}
 	run := strings.Join(words, " ")
+	if h.unsaved != "" {
+		lines = append(lines, `set --`, `[ -f `+shQuote(h.unsaved)+` ] && set -- --resume `+shQuote(h.unsaved))
+		run += ` "$@"`
+	}
 	if lend {
 		lines = append(lines, remoteLend()...)
-		lines = append(lines, `say "ok $PWD"`, `trap : HUP INT TERM`, run+` -e "$d/lend.ts" --config "$d/config.yml"`, `c=$?`, `rm -rf "$d"`, `exit $c`)
+		lines = append(lines, `say "ok $here $PWD"`, `trap : HUP INT TERM`, run+` -e "$d/lend.ts" --config "$d/config.yml"`, `c=$?`, `rm -rf "$d"`, `exit $c`)
 	} else {
-		lines = append(lines, `say "ok $PWD"`, "exec "+run)
+		lines = append(lines, `say "ok $here $PWD"`, "exec "+run)
 	}
 	return "exec sh -c " + loginQuote(strings.Join(lines, "; "))
+}
+
+// hostStart is what a start on a host has beside omp's own arguments.
+type hostStart struct {
+	// left are the runs that may go on there on the same conversation: they
+	// end first. anyway: omp starts even when that is not sure.
+	left   []Run
+	anyway bool
+	// unsaved is a session nothing was seen saved in: omp refuses a file that is not there.
+	unsaved string
 }
 
 // newMark is a word nothing else prints.
@@ -204,8 +233,14 @@ type greeting struct {
 	said string
 	// failed is why it did not get what it asked for.
 	failed *HostError
-	// dir is the path of the folder omp runs in there.
+	// dir is the path of the folder omp runs in there, or more on what is missing.
 	dir string
+	// machine is the host's, as a Run has it.
+	machine string
+	// cleared: the script ended the runs before.
+	cleared bool
+	// nothing: the start failed, and nothing of it can be on the host.
+	nothing bool
 	// heard is the end of what came instead of the script's line, once the
 	// output is over: an account with no shell says so there.
 	heard string
@@ -251,11 +286,21 @@ func (g *greeting) look() {
 	if !ok {
 		return
 	}
-	said, dir, _ := strings.Cut(string(line), " ")
+	said, more, _ := strings.Cut(string(line), " ")
 	g.rest = after
+	if said == "clear" {
+		g.mu.Lock()
+		g.cleared = true
+		g.mu.Unlock()
+		g.look()
+		return
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.said, g.dir = said, dir
+	if said == "ok" {
+		g.machine, more, _ = strings.Cut(more, " ")
+	}
+	g.said, g.dir = said, strings.TrimSpace(more)
 }
 
 // send gives the script what it asked for, and goes on to its next line.
@@ -300,14 +345,19 @@ var (
 )
 
 // startError is why omp did not start on a host, from err, how the start
-// ended, what the script there said and the end of the output for errors.
-func startError(err error, said, tail string) *HostError {
+// ended, what the script there said, with more on it, and the end of the output for errors.
+func startError(err error, said, more, tail string) *HostError {
 	kind := HostFailed
 	switch {
 	case errors.Is(err, context.Canceled):
 		kind = HostCancelled
-	case said == HostNoFolder, said == HostNoOmp:
-		kind = said
+	case said == HostNoFolder, said == HostNoOmp, said == HostNoCheck:
+		return &HostError{Kind: said, Detail: errorFirst(tail)}
+	case said == HostOther:
+		name, _, _ := strings.Cut(more, "/")
+		return &HostError{Kind: said, Detail: name}
+	case said == HostAlive:
+		return &HostError{Kind: said, Detail: more}
 	case said == "ok" && strings.Contains(tail, "pipa: the tunnel is open"):
 		return &HostError{Kind: HostExposed}
 	case said == "ok" && gatewayRe.MatchString(tail):
@@ -355,6 +405,10 @@ func (p *process) endError() *HostError {
 // endedThere reports whether omp is known to have ended on its host: ssh
 // brought its exit status back.
 func (p *process) endedThere() bool {
-	st := p.child.cmd.ProcessState
-	return st != nil && st.Exited() && st.ExitCode() != 255 && !p.child.forced
+	return exitedThere(p.child.cmd) && !p.child.forced
+}
+
+func exitedThere(ssh *exec.Cmd) bool {
+	st := ssh.ProcessState
+	return st != nil && st.Exited() && st.ExitCode() != 255
 }

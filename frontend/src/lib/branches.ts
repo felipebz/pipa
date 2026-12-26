@@ -17,6 +17,8 @@ export interface Entry {
   /** message timestamp in ms, the one get_messages carries */
   msgTime?: number
   attribution?: string
+  /** why a message does not end its turn: it calls tools, its call was lost with omp, or omp says the turn was cut */
+  open?: string
   /** a custom message entry's type (btw-inject) */
   customType?: string
   text?: string
@@ -130,6 +132,23 @@ export class SessionTree {
     const out = new Map<string, Mark[]>()
     for (const f of found.sort((a, b) => a.pos - b.pos)) out.set(f.at, [...(out.get(f.at) ?? []), f.mark])
     return out
+  }
+
+  /**
+   * What the end of an omp cut short, as the session has it: a command it was
+   * running or its reply; null for a turn that ended, or that the user stopped.
+   */
+  cut(): 'command' | 'reply' | null {
+    let marked = false
+    for (const id of this.path) {
+      const e = this.byId.get(id)
+      if (e?.type !== 'message') continue
+      if (e.open === 'cut') marked = true
+      else if (e.open === 'tool' || e.open === 'lost') return 'command'
+      else if (marked || e.role === 'user' || e.role === 'toolResult') return 'reply'
+      else if (e.role === 'assistant') return null
+    }
+    return null
   }
 
   /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */

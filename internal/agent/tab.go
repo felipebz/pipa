@@ -4,6 +4,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,6 +83,13 @@ type Options struct {
 	// ends when ssh no longer waits. Without it ssh asks nothing, and what
 	// needs an answer fails.
 	Ask func(ctx context.Context, q SSHQuestion) (string, bool)
+	// Runs is told of each omp started on a Host.
+	Runs RunLog
+	// Left are the runs before on the session to Resume on a Host, which end
+	// before omp starts. When that is not sure the start fails with HostOther,
+	// HostNoCheck or HostAlive, unless Anyway.
+	Left   []Run
+	Anyway bool
 	// Gateway is where a Host's omp gets its models from, nil for its own accounts.
 	Gateway *Gateway
 	// ApprovalMode is the tab's own tools.approvalMode (--approval-mode),
@@ -110,14 +118,18 @@ type Tab struct {
 	proc *process
 	// stopped: omp could not be restarted and no supervisor runs.
 	stopped bool
-	closed  bool
+	// reconnecting: Reconnect is under way, on a stopped tab.
+	reconnecting bool
+	closed       bool
 	// noOverlay: omp would not start with the config overlay; restarts skip it.
 	noOverlay bool
 	// relaunching: the process ends because SetApprovalMode asked for a new
 	// one, not because it crashed.
 	relaunching bool
-	// sessionFile is the last session omp reported, for restarts.
+	// sessionFile is the last session omp reported, for restarts, and saved
+	// whether it had messages.
 	sessionFile string
+	saved       bool
 	// done closes when the current supervisor ends.
 	done chan struct{}
 }
@@ -127,6 +139,7 @@ type process struct {
 	client  *omprpc.Client
 	child   *child
 	hello   *greeting // nil for an omp here
+	run     Run       // on a host
 	stderr  *stderrTail
 	tree    *processTree
 	started time.Time
@@ -152,6 +165,9 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 			return nil, &HostError{Kind: HostNoSSH}
 		}
 		opts.ConfigOverlay = ""
+		if opts.Runs == nil {
+			opts.Runs = noRuns{}
+		}
 	}
 	profile, fromArgs := ProfileArg(opts.ExtraArgs)
 	if !fromArgs {
@@ -172,7 +188,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	}
 	t := &Tab{ID: opts.ID, Host: opts.Host, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
-	p, err := t.launch(ctx, opts.Resume)
+	p, err := t.launch(ctx, opts.Resume, hostStart{left: opts.Left, anyway: opts.Anyway})
 	if err != nil {
 		t.cancel()
 		rec.close()
@@ -192,7 +208,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 // ready with the config overlay, it runs again without it: an older omp
 // without --config, or a setting it rejects, still opens the tab (its goals
 // do not continue on their own).
-func (t *Tab) launch(ctx context.Context, resume string) (*process, error) {
+func (t *Tab) launch(ctx context.Context, resume string, h hostStart) (*process, error) {
 	t.mu.Lock()
 	overlay := t.opts.ConfigOverlay
 	if t.noOverlay {
@@ -200,12 +216,12 @@ func (t *Tab) launch(ctx context.Context, resume string) (*process, error) {
 	}
 	mode := t.opts.ApprovalMode
 	t.mu.Unlock()
-	p, err := t.start(ctx, overlay, resume, mode)
+	p, err := t.start(ctx, overlay, resume, mode, h)
 	if err == nil || overlay == "" || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
 		return p, err
 	}
 	t.rec.mark("overlay-dropped", map[string]any{"overlay": overlay, "error": err.Error()})
-	p, err = t.start(ctx, "", resume, mode)
+	p, err = t.start(ctx, "", resume, mode, h)
 	if err == nil {
 		t.mu.Lock()
 		t.noOverlay = true
@@ -215,8 +231,8 @@ func (t *Tab) launch(ctx context.Context, resume string) (*process, error) {
 }
 
 // start runs one omp process, with the config overlay, the session to
-// resume and the approval mode when they are not "".
-func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process, error) {
+// resume and the approval mode when they are not "". h is for a host.
+func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostStart) (*process, error) {
 	exe := t.opts.Executable
 	if exe == "" {
 		exe = "omp"
@@ -249,12 +265,30 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 		}
 		// Else omp leaves the home for a temporary folder, and the tab would name the wrong one.
 		args = append(args, "--allow-home")
+		run := newRun()
+		env = append(env, runEnv+"="+run.ID)
 		sshCtx, sshEnv, end, sshErr := sshSession(ctx, t.opts.Ask)
 		if sshErr != nil {
 			return nil, sshErr
 		}
-		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args, lend != nil), t.opts.Ask != nil, lend), "", sshEnv, hello)
+		session := cmp.Or(resume, h.unsaved)
+		// Before: pipa may be killed while omp starts there.
+		t.opts.Runs.Keep(run, session)
+		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args, h, lend != nil), t.opts.Ask != nil, lend), "", sshEnv, hello)
 		end()
+		for _, r := range h.left {
+			if hello.cleared {
+				t.opts.Runs.Drop(r.ID)
+			}
+		}
+		if err != nil && hello.nothing {
+			t.opts.Runs.Drop(run.ID)
+		}
+		if err == nil {
+			run.Machine = hello.machine
+			p.run = run
+			t.opts.Runs.Keep(run, session)
+		}
 	} else {
 		p, err = startProcess(ctx, exe, args, t.opts.Cwd, env, nil)
 	}
@@ -271,9 +305,24 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	}
 	if err != nil {
 		p.stop()
+		t.settleRun(p, true)
 		return nil, err
 	}
 	return p, nil
+}
+
+// settleRun is for after p, of a host, was stopped: what the next start on
+// the conversation has to end. asked: it ended because pipa told it to, after
+// what it was running.
+func (t *Tab) settleRun(p *process, asked bool) {
+	switch {
+	case t.Host == "" || !p.endedThere():
+	case asked:
+		t.opts.Runs.Drop(p.run.ID)
+	default:
+		p.run.Gone = true
+		t.opts.Runs.Keep(p.run, t.SessionFile())
+	}
 }
 
 // settleModel waits for omp to have the gateway's list of models, and gives it
@@ -335,11 +384,12 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 			if startCtx.Err() != nil {
 				err = context.Cause(startCtx)
 			}
-			said, _ := hello.status()
+			said, more := hello.status()
 			if failed := hello.failure(); failed != nil {
 				if failed.Detail == "" {
 					failed.Detail = stderr.lastLines(20)
 				}
+				hello.nothing = true
 				return nil, failed
 			}
 			tail := stderr.lastLines(20)
@@ -348,10 +398,16 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 				tail = strings.TrimSpace(tail + "\n" + hello.heard)
 				hello.mu.Unlock()
 			}
-			failed := startError(err, said, tail)
+			failed := startError(err, said, more, tail)
 			failed.Detail = hello.lend.hide(failed.Detail)
 			if hello.lend != nil && failed.Kind == HostNoModel {
 				failed.Kind = HostNoAccounts
+			}
+			switch failed.Kind {
+			case HostAuth, HostUnknown, HostChanged, HostNoTunnel:
+				hello.nothing = true
+			default:
+				hello.nothing = said != "" && said != "ok" || exitedThere(cmd)
 			}
 			return nil, failed
 		}
@@ -399,12 +455,17 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 	}
 	if err == nil && command == "get_state" {
 		var s struct {
-			SessionFile string `json:"sessionFile"`
+			SessionFile  string `json:"sessionFile"`
+			MessageCount int    `json:"messageCount"`
 		}
 		if json.Unmarshal(data, &s) == nil {
 			t.mu.Lock()
-			t.sessionFile = s.SessionFile
+			moved := t.sessionFile != s.SessionFile
+			t.sessionFile, t.saved = s.SessionFile, s.MessageCount > 0
 			t.mu.Unlock()
+			if moved && t.Host != "" {
+				t.opts.Runs.Keep(p.run, s.SessionFile)
+			}
 		}
 	}
 	return data, err
@@ -555,13 +616,99 @@ func (t *Tab) Restart() error {
 	case !t.stopped:
 		return errors.New("omp is already running")
 	case t.Host != "":
-		// The omp before may still run there, on the same conversation.
+		// The omp before may still run there: Reconnect ends it.
 		return ErrStopped
 	}
 	t.stopped = false
 	t.done = make(chan struct{})
 	go t.supervise(nil, t.done)
 	return nil
+}
+
+// Reconnection is what a stopped tab of a Host connects again with.
+type Reconnection struct {
+	Gateway *Gateway
+	// Left and Anyway are as in Options.
+	Left   []Run
+	Anyway bool
+}
+
+// Reconnect starts omp again on the host of a tab that stopped, on its
+// session, once what was left there of the one before ended; the sink hears of
+// it as Restarted. omp resumes the session as it starts, as for a tab opened
+// on it: nothing in it goes on by itself. On an error the tab stays stopped.
+func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
+	t.mu.Lock()
+	switch {
+	case t.closed:
+		t.mu.Unlock()
+		return ErrTabClosed
+	case t.Host == "" || !t.stopped || t.reconnecting:
+		t.mu.Unlock()
+		return errors.New("omp is already running")
+	}
+	t.reconnecting = true
+	t.opts.Gateway = r.Gateway
+	// Close waits for it.
+	done := make(chan struct{})
+	t.done = done
+	file, saved := t.sessionFile, t.saved
+	t.mu.Unlock()
+	t.rec.mark("reconnecting", map[string]any{"left": len(r.Left), "anyway": r.Anyway})
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(t.ctx, cancel)()
+	h := hostStart{left: r.Left, anyway: r.Anyway}
+	resume := file
+	if !saved {
+		resume, h.unsaved = "", file
+	}
+	p, err := t.launch(ctx, resume, h)
+	var state json.RawMessage
+	if err == nil {
+		if state, err = t.callOn(ctx, p, "get_state", nil); err != nil {
+			p.stop()
+			t.settleRun(p, true)
+		}
+	}
+	t.mu.Lock()
+	t.reconnecting = false
+	if err != nil {
+		// The session is the one to go on with, whatever that omp said of its own.
+		t.sessionFile, t.saved = file, saved
+	}
+	if err != nil || t.closed {
+		closed := t.closed
+		t.mu.Unlock()
+		if err == nil {
+			p.stop()
+			t.settleRun(p, true)
+		}
+		close(done)
+		if closed {
+			return ErrTabClosed
+		}
+		t.rec.mark("reconnect_failed", map[string]any{"error": err.Error()})
+		return err
+	}
+	fresh := t.sessionFile != file
+	t.proc, t.stopped = p, false
+	t.mu.Unlock()
+	t.rec.mark("reconnected", map[string]any{"newSession": fresh})
+	t.sink.Restarted(t.ID, state, fresh)
+	go t.supervise(p, done)
+	return nil
+}
+
+// Live is the run of the omp that serves the tab now, "" while none does.
+func (t *Tab) Live() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.proc == nil {
+		return ""
+	}
+	return t.proc.run.ID
 }
 
 // Close stops the process, cancels a restart in progress and waits for both.
@@ -610,6 +757,7 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			closed, relaunch := t.closed, t.relaunching
 			t.relaunching = false
 			t.mu.Unlock()
+			t.settleRun(p, closed || relaunch)
 			if closed {
 				return
 			}
@@ -682,7 +830,7 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
 	// Now: the new omp reports a session of its own as it starts.
 	file := t.SessionFile()
-	p, err = t.launch(t.ctx, "")
+	p, err = t.launch(t.ctx, "", hostStart{})
 	if err != nil {
 		return nil, nil, false, err
 	}

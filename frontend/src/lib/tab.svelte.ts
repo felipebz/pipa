@@ -9,7 +9,7 @@ import { fromContent, promptParams, type Attachment, type ImageContent } from '.
 import { Draft } from './draft.svelte'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
-import { hostErrorText } from './hostError'
+import { hostError, hostErrorText, unsure } from './hostError'
 import { lentError, lentProfile } from './lent'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { ChangeTracker } from './changes.svelte'
@@ -140,6 +140,9 @@ export const TODO_HIDE_MS = 60_000
 /** How long omp may take to cancel the user's shell command before it is ended without its answer. */
 const SHELL_WAIT_MS = 2000
 
+/** What was going on when the connection to a host was lost: a turn, a command of its, or one apart from it (the user's, a background job); partial: some of the turn is on screen. */
+type Dropped = { busy: boolean; command: boolean; alone: boolean; partial: boolean }
+
 /**
  * Where a conversation stands: a request waits for you; omp stopped or the
  * turn failed; it runs; messages wait their turn; it finished and you have
@@ -198,6 +201,12 @@ export class TabState {
   closed = $state<string | null>(null)
   /** omp stopped and a restart is under way; reason is empty for a manual one */
   restarting = $state<{ attempt: number; max: number; reason: string } | null>(null)
+  /** a stopped tab on another machine is being connected again */
+  reconnecting = $state(false)
+  /** the omp before may go on there: only the user can say to open the conversation all the same */
+  unsure = $state(false)
+  /** what was going on when the connection to the host was lost */
+  private dropped: Dropped | null = null
   /** a reply was running when omp stopped: the restart note says it was lost */
   private lostReply = false
   /** the omp that just ended did so with too much of its output unread */
@@ -1466,6 +1475,11 @@ export class TabState {
 
   /** A new omp serves the tab: reload what it knows, as when reopening a conversation. */
   async onRestarted(state: unknown, newSession: boolean) {
+    const dropped = this.dropped
+    this.dropped = null
+    this.closed = null
+    this.unsure = false
+    const queue = this.queue
     const lost = this.lostReply
     const unread = this.unread
     const change = this.approval.takeChange()
@@ -1484,6 +1498,7 @@ export class TabState {
     void this.loadCommands()
     const before = this.transcript
     await this.loadHistory()
+    if (dropped) return this.reconnected(dropped, before, queue, newSession && hadMessages)
     if (lost && this.transcript !== before) keepTail(this.transcript, before)
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null
@@ -1498,8 +1513,45 @@ export class TabState {
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
   }
 
+  /** Connected again to the host: what became of what was going on, once the conversation is read from there. */
+  private reconnected(dropped: Dropped, before: Transcript, queue: TabState['queue'], fresh: boolean) {
+    const cut = this.tree.cut()
+    const seen = new Set(before.messages.map((m) => `${m.role} ${m.timestamp}`))
+    const news = this.transcript.messages.filter((m) => !seen.has(`${m.role} ${m.timestamp}`))
+    // The queue went with omp: what it had not given the agent is the user's to send again.
+    const given = news.filter((m) => m.role === 'user').map((m) => contentText(m.content))
+    const waiting = [...queue.steering, ...queue.followUp].filter((text) => !given.includes(text))
+    if (waiting.length) this.draft.restore(waiting, [], false)
+    if (this.transcript !== before && (cut || !news.length)) keepTail(this.transcript, before)
+    addNote(this.transcript, 'info', t(dropped.busy && !cut && (news.length || dropped.partial) ? 'host.reconnectedEnded' : 'host.reconnected', { host: this.host }))
+    this.noteCut(dropped)
+    if (waiting.length) addNote(this.transcript, 'info', t('host.queueBack'))
+    if (fresh) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
+  }
+
+  /** Says what the end of the omp before cut short on the host, if anything. */
+  noteCut(dropped?: Dropped) {
+    const cut = this.tree.cut()
+    const command = cut === 'command' || dropped?.alone || (cut && dropped?.command)
+    if (cut || command) addNote(this.transcript, 'error', t(command ? 'host.cutCommand' : 'host.cutReply', { host: this.host }))
+  }
+
+  /** Why connecting again failed: the tab stays stopped, with what is on screen. */
+  onReconnectFailed(error: string) {
+    if (hostError(error)?.reason === 'cancelled') return
+    this.unsure = unsure(error)
+    const text = hostErrorText(error, this.host, this.cwd)
+    this.closed = text
+    const last = this.transcript.messages.at(-1)
+    if (last?.role !== 'error' || last.content !== text) addNote(this.transcript, 'error', text)
+  }
+
   /** omp stopped and could not be restarted. */
   onClosed(reason: string) {
+    if (this.host) {
+      const calls = Object.values(this.transcript.tools).some((r) => r.status === 'pending' || r.status === 'running')
+      this.dropped = { busy: this.busy, command: calls, alone: this.shellRunning || !!this.jobs.running, partial: calls || this.transcript.messages.some((m) => m.streaming) }
+    }
     this.restarting = null
     this.lostReply = false
     if (this.host) reason = hostErrorText(reason, this.host, this.cwd)

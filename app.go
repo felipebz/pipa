@@ -186,8 +186,9 @@ func (s *OmpService) Profiles() []agent.Profile {
 // approval is the tab's own approval mode, "" for its profile's. host is the
 // machine it runs on, "" for this one: cwd and sessionFile are then paths
 // there, which are not looked at here; cwd may be one from the home ("~/src").
-// accounts are those it uses there (lend.go), "" for that machine's.
-func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts string) (TabInfo, error) {
+// accounts are those it uses there (lend.go), "" for that machine's. anyway
+// opens a conversation there even if the omp before may go on with it (ReconnectTab).
+func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts string, anyway bool) (TabInfo, error) {
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
 	}
@@ -224,7 +225,7 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Gateway: lend}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: anyway, Gateway: lend}, eventSink{s})
 	if err != nil {
 		s.endLease(id)
 		return TabInfo{}, err

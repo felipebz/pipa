@@ -3,7 +3,7 @@ import { errorText, svc, type DroppedTab, type TabInfo } from './bridge'
 import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
 import { noModel } from './noModel'
-import { hostError, hostErrorText } from './hostError'
+import { hostError, hostErrorText, unsure } from './hostError'
 import { TabState, reloadFreeTabs } from './tab.svelte'
 import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
@@ -25,7 +25,8 @@ export type WorkspaceDeps = {
 }
 
 /** A tab being opened: omp starting and, for a saved conversation, reading it. */
-export type Opening = { cwd: string; file: string; title: string; host: string }
+// A tab connecting again (`tab`) shows it itself.
+export type Opening = { cwd: string; file: string; title: string; host: string; tab?: string }
 
 /**
  * The open tabs and which one shows, the frames for them, and their saving:
@@ -54,6 +55,8 @@ export class Workspace {
   private endOpen = () => {}
   /** why a reopened tab failed to start, by tab id: it waits for a retry */
   wakeFailed = $state<Record<string, string>>({})
+  /** the reopened tabs whose omp before may go on there, by tab id: they open all the same only if told to */
+  wakeUnsure = $state<Record<string, boolean>>({})
   /** the open that failed for want of a model to start omp with: it runs again once an account is logged in */
   failedOpen = $state<{ cwd: string; file: string; profile: string; approval: string } | null>(null)
   /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
@@ -174,11 +177,11 @@ export class Workspace {
   }
 
   /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
-  private async wake(tab: TabState) {
+  private async wake(tab: TabState, anyway = false) {
     const s = tab.dormant!
     this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title, host: tab.host })
     try {
-      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '', s.accounts ?? '')
+      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '', s.accounts ?? '', anyway)
       const woken = this.adopt(r)
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
@@ -190,9 +193,12 @@ export class Workspace {
       }
       this.tabs[i] = woken
       if (this.activeId === tab.id) this.activeId = woken.id
-      if (s.session) await woken.loadHistory()
-      else void woken.refresh()
+      if (s.session) {
+        await woken.loadHistory()
+        if (woken.host) woken.noteCut()
+      } else void woken.refresh()
     } catch (e) {
+      this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: unsure(errorText(e)) }
       this.wakeFailed = { ...this.wakeFailed, [tab.id]: hostErrorText(errorText(e), tab.host, s.cwd) }
     } finally {
       this.endOpening()
@@ -205,12 +211,31 @@ export class Workspace {
     this.wakeFailed = rest
   }
 
-  /** Connects a reopened tab to its machine: the user asked. */
-  async connect(tab: TabState) {
+  /** Connects a reopened tab to its machine: the user asked. anyway: even if the omp before may go on there. */
+  async connect(tab: TabState, anyway = false) {
     while (this.opening) await this.openEnded
     if (!tab.dormant || !this.find(tab.id)) return
     this.retryWake(tab)
-    await this.wake(tab)
+    await this.wake(tab, anyway)
+  }
+
+  /** Connects a tab again whose connection was lost, with what it shows; anyway is as in connect. */
+  async reconnect(tab: TabState, anyway = false) {
+    if (tab.reconnecting) return
+    tab.reconnecting = true
+    while (this.opening) await this.openEnded
+    let opening = false
+    try {
+      if (!tab.closed || !this.find(tab.id)) return
+      this.startOpening({ cwd: tab.cwd, file: '', title: tab.title, host: tab.host, tab: tab.id })
+      opening = true
+      await svc.ReconnectTab(tab.id, tab.accounts, anyway)
+    } catch (e) {
+      tab.onReconnectFailed(errorText(e))
+    } finally {
+      tab.reconnecting = false
+      if (opening) this.endOpening()
+    }
   }
 
   /**
@@ -250,7 +275,7 @@ export class Workspace {
     this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd), host })
     this.d.report('')
     try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts)
+      const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
       const tab = this.adopt(r)
       this.tabs.push(tab)
       this.activeId = tab.id

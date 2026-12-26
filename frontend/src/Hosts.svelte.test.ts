@@ -7,7 +7,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: any[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
-  const emit = { closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {}, frames: (_tab: string, _frames: unknown[]) => {}, gateway: (_tabs: string[], _up: boolean, _detail: string) => {} }
+  const emit = { closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {}, frames: (_tab: string, _frames: unknown[]) => {}, gateway: (_tabs: string[], _up: boolean, _detail: string) => {}, restarted: (_tab: string, _state: unknown, _fresh: boolean) => {} }
   return { overrides, svc, emit }
 })
 vi.mock('./lib/bridge', async (original) => {
@@ -20,6 +20,10 @@ vi.mock('./lib/bridge', async (original) => {
     respond: async () => {},
     onClosed: (fn: (tab: string, reason: string) => void) => {
       go.emit.closed = fn
+      return () => {}
+    },
+    onRestarted: (fn: (tab: string, state: unknown, fresh: boolean) => void) => {
+      go.emit.restarted = fn
       return () => {}
     },
     onFrames: (fn: (tab: string, frames: unknown[]) => void) => {
@@ -105,7 +109,7 @@ test('the form opens a conversation there, in the folder given', async () => {
   type('Folder on that machine', ' ~ ')
   button('Connect').click()
   await settle()
-  expect(opened).toEqual([['~', '', '', '', 'box', '']])
+  expect(opened).toEqual([['~', '', '', '', 'box', '', false]])
   expect(document.querySelector('textarea')).toBeTruthy()
 })
 
@@ -164,7 +168,7 @@ test('a recent folder there opens there', async () => {
   expect(rows.map((r) => r.querySelector('.ellipsis')?.textContent)).toEqual(['box:/srv/app', '/srv/app'])
   rows[0].click()
   await settle()
-  expect(opened).toEqual([['/srv/app', '', 'work', '', 'box', '']])
+  expect(opened).toEqual([['/srv/app', '', 'work', '', 'box', '', false]])
 })
 
 test('a tab back on another machine connects only when asked', async () => {
@@ -185,11 +189,11 @@ test('a tab back on another machine connects only when asked', async () => {
   refuse = false
   button('Connect').click()
   await settle()
-  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', '']])
+  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', '', false]])
   expect(page()).toContain('what came before')
 })
 
-test('a lost connection keeps the conversation, says omp may be running, and offers no restart', async () => {
+test('a lost connection keeps the conversation, and says omp may be running', async () => {
   await openForm()
   type('Machine', 'box')
   type('Folder on that machine', '/srv')
@@ -273,12 +277,12 @@ test('the accounts here are offered where they can be used, and come back as cho
   type('Folder on that machine', '/srv')
   button('Connect').click()
   await settle()
-  expect(opened).toEqual([['/srv', '', '', '', 'box', 'here']])
+  expect(opened).toEqual([['/srv', '', '', '', 'box', 'here', false]])
   expect(document.querySelector('.head .path')?.textContent).toContain('accounts here')
   // A new conversation from it, too.
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
   await settle()
-  expect(opened[1]).toEqual(['/srv', '', '', '', 'box', 'here'])
+  expect(opened[1]).toEqual(['/srv', '', '', '', 'box', 'here', false])
 })
 
 test('each omp profile here has accounts of its own to choose', async () => {
@@ -305,7 +309,7 @@ const failed = (errorMessage: string) => [
 
 test('trouble with the accounts here is said to be here, and Fast and Slow are not offered', async () => {
   await openLent('here:work')
-  expect(opened).toEqual([['/srv/app', '', '', '', 'box', 'here:work']])
+  expect(opened).toEqual([['/srv/app', '', '', '', 'box', 'here:work', false]])
   expect(document.querySelector('.bar .fast')).toBeNull()
   expect(document.querySelector('.bar .slow')).toBeNull()
   go.emit.frames('tab-1', failed('401 Your authentication token has expired.'))
@@ -346,7 +350,7 @@ test('a tab back on another machine connects with the accounts it had', async ()
   await settle()
   button('Connect').click()
   await settle()
-  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', 'here']])
+  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', 'here', false]])
 })
 
 test.each([
@@ -371,4 +375,115 @@ test.each([
   button('On another machine…').click()
   await settle()
   expect(chosen()).toBe('here')
+})
+
+async function dropped(reason = 'host(lost): Timeout, server box not responding.') {
+  await openForm()
+  type('Machine', 'box')
+  type('Folder on that machine', '/srv')
+  button('Connect').click()
+  await settle()
+  const composer = document.querySelector('textarea')!
+  composer.value = 'half a thought'
+  composer.dispatchEvent(new Event('input', { bubbles: true }))
+  go.emit.frames('tab-1', [
+    { type: 'agent_start' },
+    { type: 'message_start', message: { role: 'user', content: 'go', timestamp: 5 } },
+    { type: 'message_end', message: { role: 'user', content: 'go', timestamp: 5 } },
+    { type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: 'half a rep' }], timestamp: 6 } },
+    { type: 'queue_update', steering: ['given to the agent'], followUp: ['never given'] },
+  ])
+  await settle()
+  go.emit.closed('tab-1', reason)
+  await settle()
+}
+const MSG = (role: string, text: string, timestamp: number, more = {}) => ({ role, content: [{ type: 'text', text }], timestamp, ...more })
+const ENTRIES = (...of: [string, number, string?][]) => async () => ({ entries: of.map(([role, msgTime, open], i) => ({ id: `e${i}`, parentId: i ? `e${i - 1}` : '', type: 'message', time: '', role, msgTime, open })), leafId: `e${of.length - 1}` })
+const times = (text: string) => page().split(text).length - 1
+
+test('a tab connects again only when asked, keeps the draft and what is on screen, and says what was interrupted', async () => {
+  const asked: unknown[][] = []
+  let finish = () => {}
+  go.overrides.ReconnectTab = (...args) => new Promise<void>((resolve) => (asked.push(args), (finish = resolve)))
+  await dropped()
+  expect(asked).toEqual([])
+  button('Reconnect').click()
+  await settle()
+  expect(asked).toEqual([['tab-1', '', false]])
+  expect(page()).toContain('Connecting to box…')
+  expect(page()).toContain('half a rep')
+  go.overrides.Messages = async () => [MSG('user', 'go', 5), MSG('user', 'given to the agent', 7)]
+  go.overrides.Entries = ENTRIES(['user', 5], ['user', 7], ['assistant', 8, 'cut'])
+  go.emit.restarted('tab-1', { sessionFile: '/r/a.jsonl' }, false)
+  finish()
+  await settle()
+  expect(page()).toContain('Connected to box again.')
+  expect(page()).toContain('The reply in progress was interrupted')
+  expect(times('half a rep')).toBe(1)
+  expect(button('Reconnect')).toBeUndefined()
+  const composer = document.querySelector('textarea')!
+  expect(composer.disabled).toBe(false)
+  expect(composer.value).toContain('half a thought')
+  expect(composer.value).toContain('never given')
+  expect(composer.value).not.toContain('given to the agent')
+})
+
+test('a reply omp finished there after the connection was lost shows once', async () => {
+  go.overrides.ReconnectTab = async () => {
+    go.overrides.Messages = async () => [MSG('user', 'go', 5), MSG('assistant', 'half a reply, and the rest', 6, { stopReason: 'stop' })]
+    go.overrides.Entries = ENTRIES(['user', 5], ['assistant', 6])
+    go.emit.restarted('tab-1', { sessionFile: '/r/a.jsonl' }, false)
+  }
+  await dropped()
+  button('Reconnect').click()
+  await settle()
+  expect(times('half a rep')).toBe(1)
+  expect(page()).toContain('half a reply, and the rest')
+  expect(page()).toContain('omp finished the reply there')
+  expect(page()).not.toContain('was interrupted')
+})
+
+test.each([
+  ['other', 'now answers as another machine'],
+  ['nocheck', 'cannot look at the processes'],
+  ['alive', 'could not be ended'],
+])('not sure that the omp before ended (%s): the user decides', async (reason, text) => {
+  const asked: unknown[][] = []
+  go.overrides.ReconnectTab = async (...args) => {
+    asked.push(args)
+    if (!args[2]) throw new Error(`host(${reason}): make (12)`)
+    go.emit.restarted('tab-1', { sessionFile: '/r/a.jsonl' }, false)
+  }
+  await dropped()
+  expect(button('Open anyway')).toBeUndefined()
+  button('Reconnect').click()
+  await settle()
+  expect(page()).toContain(text)
+  expect(page()).toContain('the conversation may split in two')
+  button('Try again').click()
+  await settle()
+  button('Open anyway').click()
+  await settle()
+  expect(asked.map((a) => a[2])).toEqual([false, false, true])
+  expect(page()).toContain('Connected to box again.')
+})
+
+test('a reopened tab is as careful, and says what the end of pipa interrupted', async () => {
+  go.overrides.RestoreTabs = async () => ({ tabs: [{ host: 'box', cwd: '/srv/app', profile: '', session: '/r/a.jsonl', title: 'Old one' }], active: 0, dropped: [] })
+  go.overrides.Entries = ENTRIES(['user', 1], ['assistant', 2, 'tool'], ['toolResult', 3, 'lost'], ['assistant', 4, 'cut'])
+  const open = go.overrides.OpenTab
+  go.overrides.OpenTab = async (...args) => {
+    if (!args[6]) throw new Error('host(other): remote')
+    return open(...args)
+  }
+  app = mount(App, { target: document.body })
+  await settle()
+  button('Connect').click()
+  await settle()
+  expect(page()).toContain('the conversation may split in two')
+  expect(button('Try again')).toBeTruthy()
+  button('Open anyway').click()
+  await settle()
+  expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', '', true]])
+  expect(page()).toContain('A command was interrupted')
 })

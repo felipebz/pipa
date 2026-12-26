@@ -272,3 +272,18 @@ func TestEntryLogBoundsALongLine(t *testing.T) {
 		t.Errorf("offset %d of %d, end %q", l.offset, st.Size(), l.end)
 	}
 }
+
+func TestEntriesSayWhatWasCutShort(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"stop"}}`:                                                                                                    "",
+		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"toolUse"}}`:                                                                                                 "tool",
+		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Request was aborted"}}`:                                                            "",
+		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Previous OMP process exited before completing the turn."}}`:                        "cut",
+		`{"id":"a","type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"ok"}]}}`:                                                                                            "",
+		`{"id":"a","type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"Previous OMP process exited before this tool returned; its outcome is unknown."}],"isError":true}}`: "lost",
+	} {
+		if s, ok := summarize([]byte(raw)); !ok || s.Open != want {
+			t.Errorf("%s: %q", raw, s.Open)
+		}
+	}
+}

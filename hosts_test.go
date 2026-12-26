@@ -150,10 +150,10 @@ func TestOpenTabOnAHost(t *testing.T) {
 	if err := os.Mkdir(cwd, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.OpenTab("~/it's $HOME", session, "", "", "", ""); err == nil {
+	if _, err := s.OpenTab("~/it's $HOME", session, "", "", "", "", false); err == nil {
 		t.Fatal("opened on this machine")
 	}
-	info, err := s.OpenTab("~/it's $HOME", session, "", "write", "box", "")
+	info, err := s.OpenTab("~/it's $HOME", session, "", "write", "box", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestOpenTabRefusesABadHost(t *testing.T) {
 		{"box", "/srv", "a.jsonl"},
 		{"box", "/srv", "/s/notes.txt"},
 	} {
-		if _, err := s.OpenTab(c.cwd, c.session, "", "", c.host, ""); err == nil {
+		if _, err := s.OpenTab(c.cwd, c.session, "", "", c.host, "", false); err == nil {
 			t.Errorf("opened: %+v", c)
 		}
 	}
@@ -193,7 +193,7 @@ func TestOpenTabWithoutSSH(t *testing.T) {
 	s := hostService(t, "/s/a.jsonl")
 	s.ssh = ""
 	t.Setenv("PATH", t.TempDir())
-	if _, err := s.OpenTab("/", "", "", "", "box", ""); err == nil || !strings.HasPrefix(err.Error(), "host(ssh): ") {
+	if _, err := s.OpenTab("/", "", "", "", "box", "", false); err == nil || !strings.HasPrefix(err.Error(), "host(ssh): ") {
 		t.Errorf("%v", err)
 	}
 }
@@ -206,7 +206,7 @@ func TestCancelOpen(t *testing.T) {
 	}
 	failed := make(chan error, 1)
 	go func() {
-		_, err := s.OpenTab("/", "", "", "", "box", "")
+		_, err := s.OpenTab("/", "", "", "", "box", "", false)
 		failed <- err
 	}()
 	for {
@@ -226,7 +226,7 @@ func TestCancelOpen(t *testing.T) {
 func TestAHostsConversationIsNotTheOneHere(t *testing.T) {
 	file := session(t, t.TempDir(), "a.jsonl")
 	s := hostService(t, file)
-	if _, err := s.OpenTab("/", "", "", "", "box", ""); err != nil {
+	if _, err := s.OpenTab("/", "", "", "", "box", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if tab := s.tabWithSession(file); tab != nil {
@@ -260,7 +260,7 @@ var (
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
-		"OpenTab", "CloseTab", "RestartTab", "ReloadTab", "Call", "Messages", "Entries", "Respond",
+		"OpenTab", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "Call", "Messages", "Entries", "Respond",
 		"ApprovalMode", "SetTabApprovalMode", "Notify", "Withdraw",
 	}
 	// These belong to the window: no tab, and no path a conversation names.
@@ -289,7 +289,7 @@ func TestEveryMethodIsSafeOnAHost(t *testing.T) {
 	// A file that is here too, under the same name.
 	file := session(t, t.TempDir(), "a.jsonl")
 	s := hostService(t, file)
-	info, err := s.OpenTab("/", "", "", "", "box", "")
+	info, err := s.OpenTab("/", "", "", "", "box", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

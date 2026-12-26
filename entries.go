@@ -32,6 +32,10 @@ type EntrySummary struct {
 	Role        string `json:"role,omitempty"`
 	MsgTime     int64  `json:"msgTime,omitempty"`
 	Attribution string `json:"attribution,omitempty"`
+	// Open is why a message is not the end of its turn, for what its role does
+	// not tell: "tool", it calls tools; "lost", a call whose omp ended before
+	// it did; "cut", what omp writes after a turn its end cut short.
+	Open string `json:"open,omitempty"`
 	// CustomType belongs to a custom message entry, which get_messages carries
 	// as role "custom" with the entry's timestamp in milliseconds.
 	CustomType string `json:"customType,omitempty"`
@@ -296,10 +300,12 @@ type rawEntry struct {
 	Type      string  `json:"type"`
 	Timestamp string  `json:"timestamp"`
 	Message   struct {
-		Role        string          `json:"role"`
-		Timestamp   int64           `json:"timestamp"`
-		Attribution string          `json:"attribution"`
-		RichText    json.RawMessage `json:"richText"`
+		Role         string          `json:"role"`
+		Timestamp    int64           `json:"timestamp"`
+		Attribution  string          `json:"attribution"`
+		RichText     json.RawMessage `json:"richText"`
+		StopReason   string          `json:"stopReason"`
+		ErrorMessage string          `json:"errorMessage"`
 	} `json:"message"`
 	Summary     string          `json:"summary"`
 	Content     json.RawMessage `json:"content"`
@@ -346,8 +352,17 @@ func summarize(raw []byte) (EntrySummary, bool) {
 	case "message":
 		m := e.Message
 		s.Role, s.MsgTime, s.Attribution = m.Role, m.Timestamp, m.Attribution
+		switch {
+		case m.StopReason == "toolUse":
+			s.Open = "tool"
+		case m.StopReason == "aborted" && strings.HasPrefix(m.ErrorMessage, "Previous OMP process exited"):
+			s.Open = "cut"
+		}
 		// A tool's result is no point of the tree, and most of a session's bytes.
 		if m.Role == "toolResult" {
+			if len(raw) < 4096 && bytes.Contains(raw, []byte("Previous OMP process exited before this tool returned")) {
+				s.Open = "lost"
+			}
 			break
 		}
 		var c struct {

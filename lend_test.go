@@ -48,7 +48,7 @@ func TestOpenTabWithTheAccountsHere(t *testing.T) {
 	s := lendingService(t)
 	open := func(accounts string) TabInfo {
 		t.Helper()
-		info, err := s.OpenTab("/", "", "", "", "box", accounts)
+		info, err := s.OpenTab("/", "", "", "", "box", accounts, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,12 +96,12 @@ func loadedAccounts(t *testing.T, s *OmpService) map[string]string {
 func TestAccountsHereThatCannotBeUsed(t *testing.T) {
 	s := lendingService(t)
 	for _, c := range []struct{ host, accounts string }{{"", "here"}, {"box", "there"}, {"box", "here:../x"}, {"box", "here:-x"}} {
-		if _, err := s.OpenTab("/", "", "", "", c.host, c.accounts); err == nil || !strings.HasPrefix(err.Error(), "unknown accounts") {
+		if _, err := s.OpenTab("/", "", "", "", c.host, c.accounts, false); err == nil || !strings.HasPrefix(err.Error(), "unknown accounts") {
 			t.Errorf("%+v: %v", c, err)
 		}
 	}
 	t.Setenv("PIPA_OMP", "/nowhere/omp")
-	if _, err := s.OpenTab("/", "", "", "", "box", "here"); err == nil || !strings.HasPrefix(err.Error(), "host(accounts): ") {
+	if _, err := s.OpenTab("/", "", "", "", "box", "here", false); err == nil || !strings.HasPrefix(err.Error(), "host(accounts): ") {
 		t.Errorf("no omp here: %v", err)
 	}
 	if len(s.leases) != 0 || len(s.HostAccounts().Last) != 0 {

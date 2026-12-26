@@ -50,7 +50,7 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 
 **Accounts** says whose models it uses: that machine's, or, on Linux, this machine's. With this machine's, pipa runs omp's auth gateway here while such a tab is connected, and the models reach the other machine through the same `ssh` connection: no credential goes there, only a token that serves for nothing but asking those models for replies and is revoked with that machine's last tab. Its `sshd` has to allow remote forwarding (`AllowTcpForwarding`). Fast and Slow have no effect in these tabs, and only the accounts and API keys omp keeps itself are lent: not keys from the environment, nor the providers of `models.yml`.
 
-If the connection drops, the tab stops and keeps what had arrived; omp may still be running there. Reconnecting from the tab is not available yet, nor is anything that needs the machine's files here: changes, `@` mentions, opening a file.
+If the connection drops, the tab stops with what had arrived, and **Reconnect** goes on from there. omp may still be running on that machine, and two on one conversation would split it: pipa first ends the one it had started, with the commands it left running, and no other omp of yours. The same goes for a conversation reopened later, even after pipa itself was killed. When it cannot be sure that omp ended, it says why and asks. A reply or a command cut short is said, and nothing is sent again by itself. What needs the machine's files here is not available yet: changes, `@` mentions, opening a file.
 
 ## Shortcuts
 

@@ -106,7 +106,7 @@ func remoteLend() []string {
 		`o=$(omp config get disabledProviders --json </dev/null 2>/dev/null | tr -d '\n')`,
 		`u=$(umask); umask 077`,
 		`t=$XDG_RUNTIME_DIR; [ -d "$t" ] && [ -w "$t" ] || t=${TMPDIR:-/tmp}`,
-		`d=$(mktemp -d "$t/pipa-XXXXXX") || exit 1`,
+		`d=$(mktemp -d "$t/pipa-$` + runEnv + `-XXXXXX") || exit 1`,
 		`say "send $p $o"`,
 		`read -r a b c`,
 		`dd bs=1 count="$a" of="$d/lend.ts" 2>/dev/null`,

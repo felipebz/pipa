@@ -587,7 +587,11 @@
           <div class="faint mono ellipsis">{active.host}:{active.cwd}</div>
           <p class="dim">{t('host.dormant', { host: active.host })}</p>
           {#if workspace.wakeFailed[active.id]}<p class="err selectable" role="alert">{workspace.wakeFailed[active.id]}</p>{/if}
-          <button class="btn primary" onclick={() => void workspace.connect(active)}>{t('host.connect')}</button>
+          <button class="btn primary" onclick={() => void workspace.connect(active)}>{t(workspace.wakeUnsure[active.id] ? 'host.tryAgain' : 'host.connect')}</button>
+          {#if workspace.wakeUnsure[active.id]}
+            <button class="btn" onclick={() => void workspace.connect(active, true)}>{t('host.openAnyway')}</button>
+            <p class="faint">{t('host.anywayHint')}</p>
+          {/if}
         </div>
       {:else if workspace.wakeFailed[active.id]}
         <div class="closed wake">
@@ -632,8 +636,13 @@
             </div>
           {:else if active.closed}
             <div class="closed">
-              {#if active.host}
-                <span>{t('host.stopped', { host: active.host })}</span>
+              {#if active.reconnecting}
+                <span role="status">{t('host.connecting', { host: active.host })}</span>
+                <button class="btn" onclick={() => void svc.CancelOpen()}>{t('host.cancel')}</button>
+              {:else if active.host}
+                <span>{t(active.unsure ? 'host.anywayHint' : 'host.stopped', { host: active.host })}</span>
+                <button class="btn primary" onclick={() => void workspace.reconnect(active)}>{t(active.unsure ? 'host.tryAgain' : 'host.reconnect')}</button>
+                {#if active.unsure}<button class="btn" onclick={() => void workspace.reconnect(active, true)}>{t('host.openAnyway')}</button>{/if}
               {:else}
                 <span>{t('app.processExited')}</span>
                 <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
@@ -745,7 +754,7 @@
         onClose={closeSettings}
       />
     {/if}
-    {#if workspace.opening}
+    {#if workspace.opening && !workspace.opening.tab}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
       <div class="opening" role="status">
         <Kite size={22} flying />
@@ -871,8 +880,11 @@
     justify-content: center;
     gap: 10px;
     color: var(--err);
-    padding: 6px;
+    padding: 6px 28px;
     font-size: var(--fs-sm);
+  }
+  .closed .btn {
+    flex: none;
   }
   .closed.wake {
     margin: auto;
