@@ -89,6 +89,8 @@ type OmpService struct {
 	loginTerm loginTerm
 	// updates checks for and installs omp's updates (update.go).
 	updates ompUpdates
+	// pipaCheck is held by a check for a new pipa (pipaupdate.go).
+	pipaCheck sync.Mutex
 	// launches holds the folders of the command lines (instance.go).
 	launches launches
 }

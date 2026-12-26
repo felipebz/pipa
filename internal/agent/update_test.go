@@ -48,7 +48,7 @@ func fakeUpdate(dir string, args []string) int {
 		return 1
 	}
 	latest := cmpOr(os.Getenv("PIPA_FAKE_LATEST"), current)
-	if compareVersions(latest, current) <= 0 {
+	if CompareVersions(latest, current) <= 0 {
 		fmt.Println("✓ Already up to date")
 		return 0
 	}
@@ -339,8 +339,8 @@ func TestCompareVersions(t *testing.T) {
 		{"19.8.0", "19.7.0-canary.3", 1},
 		{"20.0.0", "19.99.99", 1},
 	} {
-		if got := compareVersions(tc.a, tc.b); (got > 0) != (tc.want > 0) || (got < 0) != (tc.want < 0) {
-			t.Errorf("compareVersions(%s, %s) = %d, want sign %d", tc.a, tc.b, got, tc.want)
+		if got := CompareVersions(tc.a, tc.b); (got > 0) != (tc.want > 0) || (got < 0) != (tc.want < 0) {
+			t.Errorf("CompareVersions(%s, %s) = %d, want sign %d", tc.a, tc.b, got, tc.want)
 		}
 	}
 }

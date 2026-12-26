@@ -150,7 +150,7 @@ func (u Updater) Check(ctx context.Context) UpdateCheck {
 	newest, named := "", false
 	for _, v := range found {
 		named = named || v == current
-		if compareVersions(v, current) > 0 && (newest == "" || compareVersions(v, newest) > 0) {
+		if CompareVersions(v, current) > 0 && (newest == "" || CompareVersions(v, newest) > 0) {
 			newest = v
 		}
 	}
@@ -174,7 +174,7 @@ func (u Updater) Install(ctx context.Context, target string) UpdateCheck {
 	if err != nil {
 		return c.failed(err.Error())
 	}
-	if target != "" && compareVersions(before, target) >= 0 {
+	if target != "" && CompareVersions(before, target) >= 0 {
 		c.Result = UpdateCurrent
 		return c
 	}
@@ -273,9 +273,9 @@ func failureLine(out string, err error) string {
 	return err.Error()
 }
 
-// compareVersions orders X.Y.Z versions, a prerelease (X.Y.Z-tag) before
+// CompareVersions orders X.Y.Z versions, a prerelease (X.Y.Z-tag) before
 // its release.
-func compareVersions(a, b string) int {
+func CompareVersions(a, b string) int {
 	a, aPre, _ := strings.Cut(a, "-")
 	b, bPre, _ := strings.Cut(b, "-")
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")

@@ -5,7 +5,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 // The Go service's preferences, and what the dialog asked of it.
 const go = vi.hoisted(() => {
   const calls: [string, unknown?][] = []
-  const initial = () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto', command: '' } })
+  const initial = () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto', command: '' }, checkUpdates: true })
   let prefs = initial()
   const svc = {
     Preferences: async () => prefs,
@@ -21,6 +21,8 @@ const go = vi.hoisted(() => {
     ],
     OmpAutoUpdate: async () => false,
     SetOmpAutoUpdate: async (on: boolean) => void calls.push(['SetOmpAutoUpdate', on]),
+    CheckPipaUpdate: async (now: boolean) => (calls.push(['CheckPipaUpdate', now]), found),
+    OpenURL: async (url: string) => void calls.push(['OpenURL', url]),
     CheckOmpUpdate: async () => void calls.push(['CheckOmpUpdate']),
     InstallOmpUpdate: async () => void calls.push(['InstallOmpUpdate']),
     // omp's hideThinkingBlock, by profile; reads are kept apart from the writes.
@@ -40,6 +42,7 @@ const go = vi.hoisted(() => {
       titles[profile] = on
     },
   }
+  const found = { disabled: false, last: { at: 1, result: 'available', version: '9.1.0' }, notice: '9.1.0', url: 'https://example.test/v9.1.0' }
   const thinkingReads: string[] = []
   const hidden: Record<string, boolean> = {}
   const titles: Record<string, boolean> = {}
@@ -51,6 +54,7 @@ import Settings from './Settings.svelte'
 import { loadPrefs } from '../lib/prefs.svelte'
 import { setLocale } from '../lib/i18n.svelte'
 import { ompUpdates } from '../lib/ompUpdate.svelte'
+import { pipaUpdates } from '../lib/pipaUpdate.svelte'
 import { thinkingHidden } from '../lib/thinking.svelte'
 
 const INFO = { version: '0.1.0', ompVersion: '19.8.2', ompPath: '/bin/omp', configDir: '/cfg/pipa' }
@@ -62,6 +66,7 @@ beforeEach(async () => {
   go.reset()
   ompUpdates.status = { disabled: false, running: '', target: '', last: null }
   ompUpdates.error = ''
+  pipaUpdates.status = { disabled: true, last: null, notice: '', url: '' }
   closed = 0
   setLocale('en')
   await loadPrefs()
@@ -272,4 +277,31 @@ test('About: an omp of its own (PIPA_OMP) is neither checked nor updated', async
   await settle()
   expect(document.querySelector('.updates')).toBeNull()
   expect(document.querySelector('.content')?.textContent).toContain('PIPA_OMP is set')
+})
+
+test('About: a check for a new pipa now, the page of what it found, and the option', async () => {
+  section('About').click()
+  await settle()
+  // A development build does not check.
+  expect(document.querySelector('.content')?.textContent).toContain('Development build')
+  expect(box('set-check-updates')).toBeNull()
+
+  pipaUpdates.status = { disabled: false, last: { at: Date.now(), result: 'failed', message: 'GitHub: 403 Forbidden' }, notice: '', url: '' }
+  await settle()
+  expect(updates()).toContain('Failed')
+  expect(updates()).toContain('GitHub: 403 Forbidden')
+  expect(button('View on GitHub')).toBeUndefined()
+  button('Check now')!.click()
+  await settle()
+  expect(updates()).toContain('Version 9.1.0 available')
+  button('View on GitHub')!.click()
+  expect(box('set-check-updates').checked).toBe(true)
+  toggle(box('set-check-updates'))
+  await settle()
+  expect(go.calls).toEqual([
+    ['CheckPipaUpdate', true],
+    ['OpenURL', 'https://example.test/v9.1.0'],
+    ['SetPreferences', { checkUpdates: false }],
+    ['CheckPipaUpdate', false],
+  ])
 })

@@ -4,6 +4,8 @@
   import { t } from '../../lib/i18n.svelte'
   import { stamp } from '../../lib/format'
   import { ompUpdates } from '../../lib/ompUpdate.svelte'
+  import { pipaUpdates } from '../../lib/pipaUpdate.svelte'
+  import { prefs, setPrefs } from '../../lib/prefs.svelte'
   import type { SectionProps } from './sections'
   import Row from './Row.svelte'
   import Kite from '../Kite.svelte'
@@ -72,6 +74,14 @@
     }
   }
 
+  const own = $derived(pipaUpdates.status)
+  const ownText = $derived(pipaUpdates.checking ? t('settings.checking') : own.last ? `${outcome(own.last)} · ${stamp(own.last.at)}` : t('settings.neverChecked'))
+
+  async function setCheckUpdates(on: boolean) {
+    await setPrefs({ checkUpdates: on })
+    await pipaUpdates.check(false)
+  }
+
   const checkText = $derived(
     status.running === 'update'
       ? t('update.updating', { version: status.target })
@@ -104,6 +114,32 @@
   </dd>
 </dl>
 {#if error}<p class="error">{error}</p>{/if}
+
+<h3>{t('settings.pipaUpdates')}</h3>
+{#if own.disabled}
+  <p class="faint note">{t('settings.pipaUpdatesDisabled')}</p>
+{:else}
+  <div class="updates">
+    <Row label={t('settings.lastCheck')} description={ownText}>
+      {#snippet extra()}
+        {#if !pipaUpdates.checking && own.last?.result === 'failed' && own.last.message}
+          <p class="error mono selectable">{own.last.message}</p>
+        {/if}
+      {/snippet}
+      {#if pipaUpdates.checking}
+        <Kite size={12} flying />
+      {:else}
+        {#if own.url}
+          <button class="btn primary" onclick={() => pipaUpdates.open()}>{t('pipaUpdate.open')}</button>
+        {/if}
+        <button class="btn" onclick={() => void pipaUpdates.check()}>{t('settings.checkNow')}</button>
+      {/if}
+    </Row>
+    <Row id="set-check-updates" label={t('settings.checkUpdates')} description={t('settings.checkUpdatesHint')}>
+      <input id="set-check-updates" type="checkbox" checked={prefs.checkUpdates} onchange={(e) => void setCheckUpdates(e.currentTarget.checked)} />
+    </Row>
+  </div>
+{/if}
 
 <h3>{t('settings.updates')}</h3>
 {#if status.disabled}

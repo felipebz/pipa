@@ -53,6 +53,7 @@ beforeEach(() => {
   go.overrides.Info = async () => ({ home: '/home/me' })
   go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/w', profile: '', session: '/s/a.jsonl', title: 'Rollout' }], active: 0, dropped: [] })
   go.overrides.StartupFolders = async () => []
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
   go.overrides.OpenTab = async (cwd: string) => ({ id: 'tab-1', cwd, profile: '', state: { sessionFile: '/s/a.jsonl' } })
   go.overrides.Messages = async () => MESSAGES
   go.overrides.Sessions = async () => Array.from({ length: 40 }, (_, i) => ({ file: `/s/old-${i}.jsonl`, cwd: '/w', title: `Old conversation ${i + 1}`, preview: '', modified: '2026-01-01T00:00:00Z', model: '', size: 1, branches: 1 }))

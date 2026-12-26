@@ -79,6 +79,7 @@ beforeEach(async () => {
   go.overrides.Preferences = async () => ({ reopenTabs: true, notify: { enabled: false, done: false, waiting: false, error: false }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 })
   go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/work/proj', profile: '', session: '/s/a.jsonl', title: 'Cluster' }], active: 0, dropped: [] })
   go.overrides.StartupFolders = async () => []
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
   go.overrides.OpenTab = async (cwd: string) => ({ id: 'tab-1', cwd, profile: '', state: { sessionFile: '/s/a.jsonl', model: { provider: 'p', id: 'one', name: 'Model One' }, thinkingLevel: 'medium' } })
   go.overrides.Messages = async () => HISTORY
   go.overrides.StartOmpUpdates = async () => ({ disabled: true, running: '', target: '', last: null })

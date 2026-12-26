@@ -120,6 +120,7 @@ beforeEach(() => {
   }
   go.overrides.Messages = async () => [{ role: 'user', content: 'hello', timestamp: 1 }]
   go.overrides.StartOmpUpdates = async () => IDLE_UPDATES
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
 })
 
 afterEach(() => {
@@ -1580,6 +1581,34 @@ test('a version found earlier is offered; the notice installs it and, when that 
   await settle()
   expect(notice()).toBeNull()
   expect(document.querySelector('#settings-section')?.textContent).toBe('settings.about')
+})
+
+test('a new pipa is told about; its page opens in the browser, and closing the notice is kept', async () => {
+  const opened: string[] = []
+  const dismissed: string[] = []
+  const url = 'https://github.com/felipebz/pipa/releases/tag/v9.1.0'
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: { at: 1, result: 'available', version: '9.1.0' }, notice: '9.1.0', url })
+  go.overrides.OpenURL = async (u: string) => void opened.push(u)
+  go.overrides.DismissPipaUpdate = async (v: string) => void dismissed.push(v)
+  go.overrides.RestoreTabs = async () => ({ tabs: [], active: -1, dropped: [] })
+  go.overrides.StartupFolders = async () => []
+  app = mount(App, { target: document.body })
+  await settle()
+  expect(notice()?.textContent).toContain('pipaUpdate.available {"version":"9.1.0"}')
+  ;(notice()!.querySelector('.x') as HTMLElement).click()
+  await settle()
+  expect(notice()).toBeNull()
+  expect(dismissed).toEqual(['9.1.0'])
+
+  // At another start, its page: the notice goes, but not for good.
+  unmount(app!)
+  app = mount(App, { target: document.body })
+  await settle()
+  ;[...notice()!.querySelectorAll('button')].find((b) => b.textContent === 'pipaUpdate.open')!.click()
+  await settle()
+  expect(opened).toEqual([url])
+  expect(notice()).toBeNull()
+  expect(dismissed).toEqual(['9.1.0'])
 })
 
 describe('everyone can use it', () => {

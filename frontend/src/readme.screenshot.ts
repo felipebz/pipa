@@ -112,6 +112,7 @@ test('the README screenshot', async () => {
     Preferences: async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 }),
     RestoreTabs: async () => ({ tabs: [{ cwd: start.cwd, profile: '', session: SESSION, title: '' }], active: 0, dropped: [] }),
     StartupFolders: async () => [],
+    CheckPipaUpdate: async () => ({ disabled: false, last: null, notice: '', url: '' }),
     OpenTab: async (cwd: string) => ({ id: 'tab-1', cwd, profile: '', state: answer('get_state') }),
     Messages: async () => [],
     Sessions: async () => SAVED,

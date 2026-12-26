@@ -30,6 +30,10 @@ type persisted struct {
 	Editor *EditorChoice `json:"editor,omitempty"`
 	// OmpUpdate is the last omp update check (update.go), nil before the first.
 	OmpUpdate *agent.UpdateCheck `json:"ompUpdate,omitempty"`
+	// PipaUpdate is what the checks for a new pipa found (pipaupdate.go), nil before the first.
+	PipaUpdate *pipaUpdate `json:"pipaUpdate,omitempty"`
+	// CheckUpdates is nil until the option is first changed: on by default.
+	CheckUpdates *bool `json:"checkUpdates,omitempty"`
 	// OmpPath is the omp executable located in pipa, "" to look for one.
 	OmpPath string `json:"ompPath,omitempty"`
 	// UIScale and CodeScale are percents, 0 until first changed: 100.

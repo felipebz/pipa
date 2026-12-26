@@ -6,6 +6,7 @@ import {
   type DroppedFile,
   type DroppedTab,
   type OmpUpdateStatus,
+  type PipaUpdateStatus,
   type RestoredTabs,
   type SavedTab,
   type SavedTabs,
@@ -93,7 +94,7 @@ export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
 
-export type { AppInfo, DroppedFile, DroppedTab, OmpUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
+export type { AppInfo, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedFile[]) => void): () => void {

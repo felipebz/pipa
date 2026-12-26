@@ -46,6 +46,7 @@ beforeEach(() => {
   let opened = 0
   go.overrides.Info = async () => ({ locale: 'en', ompVersion: '1.2.3' })
   go.overrides.StartupFolders = async () => []
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
   go.overrides.OpenTab = async (cwd: string, session: string) => ({ id: `tab-${++opened}`, cwd, profile: '', state: { sessionFile: session } })
   go.overrides.Messages = async () => []
   go.overrides.Sessions = async () => SAVED

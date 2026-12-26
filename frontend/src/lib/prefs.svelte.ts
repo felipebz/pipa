@@ -18,12 +18,14 @@ export interface Preferences {
   uiScale: number
   /** code's size on top of the interface's, in percent */
   codeScale: number
+  /** pipa looks for new versions of itself */
+  checkUpdates: boolean
 }
 
 /** The sizes Settings offers, and the steps Ctrl+= and Ctrl+- go through. */
 export const SCALES = [90, 100, 110, 125]
 
-export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 })
+export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100, checkUpdates: true })
 
 export async function loadPrefs() {
   Object.assign(prefs, await svc.Preferences())

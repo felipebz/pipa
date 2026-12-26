@@ -55,6 +55,7 @@ beforeEach(() => {
   go.overrides.Info = async () => ({})
   go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: CWD, profile: '', session: '/s/a.jsonl', title: TITLE }], active: 0, dropped: [] })
   go.overrides.StartupFolders = async () => []
+  go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
   go.overrides.OpenTab = async (cwd: string) => ({ id: 'tab-1', cwd, profile: '', state: { sessionFile: '/s/a.jsonl' } })
   go.overrides.Messages = async () => [{ role: 'user', content: TITLE, timestamp: 1 }]
   go.overrides.StartOmpUpdates = async () => ({ disabled: true, running: '', target: '', last: null })

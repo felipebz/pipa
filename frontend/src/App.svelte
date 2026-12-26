@@ -22,6 +22,7 @@
   import { TabState, type CloseRisk } from './lib/tab.svelte'
   import { Workspace } from './lib/workspace.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
+  import { pipaUpdates } from './lib/pipaUpdate.svelte'
   import { dirname, samePath, shortPath } from './lib/paths'
   import { transferFiles } from './lib/files'
   import { Lists } from './lib/lists.svelte'
@@ -177,6 +178,7 @@
     void workspace.restore()
     void loadPrefs()
     void refreshFocus()
+    pipaUpdates.start()
     const offFrames = onFrames((id, frames) => workspace.route(id, frames))
     const offClosed = onClosed((id, reason) => workspace.find(id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => workspace.find(id)?.onRestarting(attempt, max, reason))
@@ -203,6 +205,7 @@
       offAccounts()
       offUpdated()
       ompUpdates.stop()
+      pipaUpdates.stop()
       offFrames()
       offClosed()
       offRestarting()

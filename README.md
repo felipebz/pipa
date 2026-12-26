@@ -31,6 +31,8 @@ Then download pipa from the [releases page](https://github.com/felipebz/pipa/rel
 
 The deb, rpm and Arch package use the system's GTK 4 and WebKitGTK 6.
 
+pipa asks GitHub once a day whether a new version of itself is out and tells you, without installing it; **Settings > About** turns that off.
+
 To check that a download was built by this repository's release workflow, from this source, use the [GitHub CLI](https://cli.github.com):
 
 ```sh

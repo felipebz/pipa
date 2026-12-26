@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The notices at the window's top right: omp's update, then the shown tab's toasts.
+  // The notices at the window's top right: omp's update, pipa's, then the shown tab's toasts.
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { svc } from '../lib/bridge'
   import { ompUpdates, type UpdateNotice } from '../lib/ompUpdate.svelte'
+  import { pipaUpdates } from '../lib/pipaUpdate.svelte'
   import { appToasts } from '../lib/appToasts.svelte'
   import Kite from './Kite.svelte'
 
@@ -31,7 +32,7 @@
   }
 </script>
 
-{#if ompUpdates.notice || appToasts.list.length || tab?.toasts.length}
+{#if ompUpdates.notice || pipaUpdates.notice || appToasts.list.length || tab?.toasts.length}
   <div class="toasts">
     {#if ompUpdates.notice}
       {const n = $derived(ompUpdates.notice)}
@@ -41,6 +42,13 @@
         {#if n.kind === 'available'}<button class="btn" onclick={() => void ompUpdates.install(true)}>{t('update.install')}</button>{/if}
         {#if n.kind === 'failed'}<button class="btn" onclick={onUpdateDetails}>{t('update.details')}</button>{/if}
         {#if n.kind !== 'updating'}<button class="x" onclick={() => ompUpdates.dismiss()} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>{/if}
+      </div>
+    {/if}
+    {#if pipaUpdates.notice}
+      <div class="toast" role="status">
+        <span class="selectable">{t('pipaUpdate.available', { version: pipaUpdates.notice })}</span>
+        <button class="btn" onclick={() => pipaUpdates.open()}>{t('pipaUpdate.open')}</button>
+        <button class="x" onclick={() => pipaUpdates.dismiss()} title={t('app.dismiss')} aria-label={t('app.dismiss')}>✕</button>
       </div>
     {/if}
     {#each appToasts.list as toast (toast.id)}
