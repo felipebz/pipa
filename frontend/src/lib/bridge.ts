@@ -68,6 +68,11 @@ export function onActivateTab(fn: (tab: string) => void): () => void {
   return Events.On('pipa:activate-tab', (ev) => fn(ev.data.tab))
 }
 
+/** pipa was launched again: the folders it was given wait in StartupFolders. */
+export function onLaunched(fn: () => void): () => void {
+  return Events.On('pipa:launched', () => fn())
+}
+
 /** The list of saved conversations changed on disk. */
 export function onSessionsChanged(fn: () => void): () => void {
   return Events.On('pipa:sessions', () => fn())

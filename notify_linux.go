@@ -10,10 +10,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// desktopID names pipa's .desktop file (io.github.felipebz.pipa.desktop, as
-// install:local and the packages install it), the window's application id.
-const desktopID = "io.github.felipebz.pipa"
-
 const (
 	notifyName  = "org.freedesktop.Notifications"
 	notifyPath  = "/org/freedesktop/Notifications"
@@ -179,8 +175,8 @@ func (n *linuxNotifier) forget(id uint32) {
 }
 
 // raise brings the window to the front. On Wayland the compositor only
-// lets a window take the focus with an activation token, here the one the
-// notification server handed over for the click.
+// lets a window take the focus with an activation token: the one the
+// notification server handed over for the click, or the one of a later launch.
 func (n *linuxNotifier) raise(token string) {
 	application.InvokeSync(func() {
 		if token != "" {

@@ -80,6 +80,7 @@ On Windows, nothing else: pipa uses the WebView2 runtime that ships with Windows
 wails3 build             # produces bin/pipa (bin\pipa.exe on Windows)
 ./bin/pipa               # reopens the tabs open at exit, or the start screen
 ./bin/pipa ~/src/proj    # also opens a conversation in that folder
+                         # with pipa already open, it opens there
 
 wails3 task linux:install:local      # ~/.local/bin/pipa, with an icon and a menu entry
 wails3 task windows:install:local    # %LOCALAPPDATA%\Programs\pipa, with a Start menu shortcut

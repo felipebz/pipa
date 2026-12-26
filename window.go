@@ -63,6 +63,7 @@ func (s *OmpService) showWindow(app *application.App, win *application.WebviewWi
 		win.Maximise()
 	}
 	win.Show()
+	close(s.launches.shown)
 }
 
 // rememberWindow keeps the window's size for the next run. A maximised

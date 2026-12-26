@@ -27,10 +27,10 @@ func init() {
 	application.RegisterEvent[SessionsChanged]("pipa:sessions")
 	application.RegisterEvent[SearchBatch]("pipa:search")
 	application.RegisterEvent[OmpUpdateStatus]("pipa:omp-update")
+	application.RegisterEvent[Launched]("pipa:launched")
 }
 
 func main() {
-	sysenv.Start()
 	svc := NewOmpService()
 	app := application.New(application.Options{
 		Name:        "pipa",
@@ -47,9 +47,12 @@ func main() {
 		// Wayland compositors match the window to its .desktop file (and icon)
 		// by this id; without it Wails uses org.wails.pipa.
 		Linux: application.LinuxOptions{
-			ApplicationID: "io.github.felipebz.pipa",
+			ApplicationID: desktopID,
 		},
+		// A later launch ends in New.
+		SingleInstance: svc.singleInstance(),
 	})
+	sysenv.Start()
 
 	// Hidden until the app starts and the screens are known: showWindow sizes
 	// it to the screen and the last run.

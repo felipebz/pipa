@@ -26,6 +26,7 @@ vi.mock('./lib/bridge', () => {
     onRestarted: off,
     onCloseRequested: off,
     onActivateTab: off,
+    onLaunched: off,
     onSessionsChanged: off,
     onSearch: off,
     onFocusChanged: off,

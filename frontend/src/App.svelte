@@ -11,6 +11,7 @@
     onFilesDropped,
     onCloseRequested,
     onActivateTab,
+    onLaunched,
     onFocusChanged,
     onSessionsChanged,
     errorText,
@@ -183,6 +184,7 @@
     const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
+    const offLaunched = onLaunched(() => void workspace.openLaunched())
     const offFocus = onFocusChanged(refreshFocus)
     window.addEventListener('focus', refreshFocus)
     window.addEventListener('blur', refreshFocus)
@@ -208,6 +210,7 @@
       offDropped()
       offClose()
       offActivate()
+      offLaunched()
       offFocus()
       window.removeEventListener('focus', refreshFocus)
       window.removeEventListener('blur', refreshFocus)

@@ -33,10 +33,7 @@ func newNotifier(app *application.App, win *application.WebviewWindow, activate 
 		if tab == "" || r.Response.UserInfo["run"] != n.run {
 			return
 		}
-		if win.IsMinimised() {
-			win.Restore()
-		}
-		win.Focus()
+		n.raise("")
 		activate(tab)
 	})
 	return n
@@ -65,3 +62,10 @@ func (n *wailsNotifier) attention(on bool) {
 }
 
 func (n *wailsNotifier) badge(int) {}
+
+func (n *wailsNotifier) raise(string) {
+	if n.win.IsMinimised() {
+		n.win.Restore()
+	}
+	n.win.Focus()
+}

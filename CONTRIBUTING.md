@@ -27,7 +27,7 @@ go run ./tools/fakemodel -agent-dir /tmp/omp-dev/agent &
 XDG_CONFIG_HOME=/tmp/omp-dev/config PI_CODING_AGENT_DIR=/tmp/omp-dev/agent PIPA_OMP_ARGS="--model fake/fake-model" ./bin/pipa /tmp/some-project
 ```
 
-`XDG_CONFIG_HOME` (`APPDATA` on Windows) keeps pipa's own settings apart: it saves the open tabs there, and a test run would replace yours.
+`XDG_CONFIG_HOME` (`APPDATA` on Windows) keeps pipa's own settings apart: it saves the open tabs there. Without it, `./bin/pipa` only brings up the pipa you have open: only one runs for each settings folder. The exception is `wails3 dev`, which runs beside it and shares its saved tabs unless you set this too.
 
 With named omp profiles, open the tab with the default one: `PI_CODING_AGENT_DIR` moves only that one.
 

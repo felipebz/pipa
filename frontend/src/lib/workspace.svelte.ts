@@ -44,6 +44,8 @@ export class Workspace {
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   // Frames for tabs that are still opening are held until the tab exists.
   private pending = new Map<string, any[]>()
+  /** settles when the last run's tabs are back, and the folders of the command line open */
+  private restoring: Promise<void> = Promise.resolve()
   /** the tab being opened */
   opening = $state<Opening | null>(null)
   /** settles when the open under way ends: an open asked for meanwhile waits for it */
@@ -128,7 +130,11 @@ export class Workspace {
    * started: the one on show starts now, the others when they first show.
    * Folders on the command line open after them.
    */
-  async restore() {
+  restore(): Promise<void> {
+    return (this.restoring = this.bringBack())
+  }
+
+  private async bringBack() {
     let failure = ''
     const r = await svc.RestoreTabs().catch((e) => ((failure = errorText(e)), null))
     const saved = r ? dormantTabs(r) : []
@@ -145,6 +151,12 @@ export class Workspace {
       this.savedTabs = JSON.stringify(snapshot(this.tabs, this.activeId))
       this.restored = true
     }
+  }
+
+  /** Opens the folders of a later launch, after the last run's tabs. */
+  async openLaunched() {
+    await this.restoring.catch(() => {})
+    for (const dir of (await svc.StartupFolders()) ?? []) await this.open(dir, '', await svc.FolderProfile(dir))
   }
 
   /** Shows a tab is opening; an open asked for meanwhile waits for endOpening. */

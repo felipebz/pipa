@@ -30,6 +30,11 @@ type FocusChanged struct {
 	Focused bool `json:"focused"`
 }
 
+// desktopID names pipa to the desktop: its .desktop file on Linux
+// (io.github.felipebz.pipa.desktop, as install:local and the packages install
+// it), the window's application id.
+const desktopID = "io.github.felipebz.pipa"
+
 // notifier is the platform side of attention.
 type notifier interface {
 	// notify shows a notification for a tab, in place of the tab's previous one.
@@ -40,6 +45,8 @@ type notifier interface {
 	attention(on bool)
 	// badge shows n on the taskbar entry where the desktop supports it; 0 hides it.
 	badge(n int)
+	// raise brings the window to the front, with the desktop's activation token where it gave one.
+	raise(token string)
 }
 
 // attach wires attention to the window: focus changes go to the UI and end

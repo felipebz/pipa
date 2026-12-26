@@ -89,6 +89,8 @@ type OmpService struct {
 	loginTerm loginTerm
 	// updates checks for and installs omp's updates (update.go).
 	updates ompUpdates
+	// launches holds the folders of the command lines (instance.go).
+	launches launches
 }
 
 func NewOmpService() *OmpService {
@@ -102,6 +104,10 @@ func NewOmpService() *OmpService {
 	}
 	if s.state.path != "" {
 		s.tabsFile.path = filepath.Join(filepath.Dir(s.state.path), "tabs.json")
+	}
+	s.launches.shown = make(chan struct{})
+	if dir, err := os.Getwd(); err == nil {
+		s.launches.add(foldersIn(os.Args[1:], dir))
 	}
 	s.sessions.Load(sessionsCache())
 	return s
@@ -135,25 +141,6 @@ func (s *OmpService) ServiceShutdown() error {
 	}
 	wg.Wait()
 	return nil
-}
-
-// StartupFolders returns the folders passed on the command line
-// (`pipa ~/src/project`), so they open as tabs at launch.
-func (s *OmpService) StartupFolders() []string {
-	var out []string
-	for _, arg := range os.Args[1:] {
-		if strings.HasPrefix(arg, "-") {
-			continue
-		}
-		abs, err := filepath.Abs(arg)
-		if err != nil {
-			continue
-		}
-		if st, err := os.Stat(abs); err == nil && st.IsDir() {
-			out = append(out, abs)
-		}
-	}
-	return out
 }
 
 // PickFolder asks for a project folder. title is the dialog title, in the

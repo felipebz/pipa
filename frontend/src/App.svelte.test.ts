@@ -15,7 +15,7 @@ const go = vi.hoisted(() => {
   /** the commands sent to omp, and the replies to some */
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {} }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {}, launched: () => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
   /** the messages sent, each with its tab, and who answers them */
@@ -57,6 +57,10 @@ vi.mock('./lib/bridge', () => {
       return () => {}
     },
     onActivateTab: off,
+    onLaunched: (fn: () => void) => {
+      go.emit.launched = fn
+      return () => {}
+    },
     onSessionsChanged: off,
     onSearch: (fn: (batch: unknown) => void) => {
       go.searchers.add(fn)
@@ -169,6 +173,35 @@ test('the saved tabs come back in order; only the one on show starts its omp', a
   ;(document.querySelectorAll('.side .item')[2] as HTMLElement).click()
   await settle()
   expect(started).toHaveLength(2)
+})
+
+test('pipa launched again opens its folders after the tabs of the last run, and none with no folder', async () => {
+  let folders: string[] = []
+  let back = (_: unknown) => {}
+  go.overrides.RestoreTabs = () => new Promise((resolve) => (back = resolve))
+  go.overrides.StartupFolders = async () => folders.splice(0)
+  go.overrides.FolderProfile = async (dir: string) => (dir === '/y' ? 'work' : '')
+  app = mount(App, { target: document.body })
+  await settle()
+  // Launched again while the last run's tabs are still coming back.
+  folders = ['/x']
+  go.emit.launched()
+  await settle()
+  expect(started).toEqual([])
+  back(SAVED)
+  await settle()
+  expect(started).toEqual([['/x', '', '', '']])
+  expect(sidebarTabs().slice(0, 3)).toEqual(['Alpha', 'tab.newConversation', 'Gamma'])
+  folders = ['/y', '/z']
+  go.emit.launched()
+  await settle()
+  expect(started.slice(1)).toEqual([
+    ['/y', '', 'work', ''],
+    ['/z', '', '', ''],
+  ])
+  go.emit.launched()
+  await settle()
+  expect(started).toHaveLength(3)
 })
 
 const NO_MODEL = new Error('omp failed to start: exit status 1\nNo default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model.')
