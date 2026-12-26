@@ -54,18 +54,15 @@ func TestTabOwnApprovalModeSurvivesCrashes(t *testing.T) {
 	if e := sink.next(t, "restarted"); e.newSession || !strings.Contains(e.state, "session.jsonl") {
 		t.Fatalf("restarted: %+v", e)
 	}
-	if got, want := launchedProfile(t, dir, 2), rpcArgs("--approval-mode", "always-ask"); !strings.HasSuffix(got, want) {
+	if got, want := launchedProfile(t, dir, 2), rpcArgs("--resume", session, "--approval-mode", "always-ask"); !strings.HasSuffix(got, want) {
 		t.Errorf("relaunch: %s, want %s", got, want)
-	}
-	if b, err := os.ReadFile(filepath.Join(dir, "switch-2")); err != nil || string(b) != session {
-		t.Fatalf("relaunch did not reopen the session: %q %v", b, err)
 	}
 
 	// A crash keeps it.
 	crash(t, tab)
 	sink.next(t, "restarting")
 	sink.next(t, "restarted")
-	if got, want := launchedProfile(t, dir, 3), rpcArgs("--approval-mode", "always-ask"); !strings.HasSuffix(got, want) {
+	if got, want := launchedProfile(t, dir, 3), rpcArgs("--resume", session, "--approval-mode", "always-ask"); !strings.HasSuffix(got, want) {
 		t.Errorf("restart after a crash: %s, want %s", got, want)
 	}
 
@@ -75,7 +72,7 @@ func TestTabOwnApprovalModeSurvivesCrashes(t *testing.T) {
 	}
 	sink.next(t, "restarting")
 	sink.next(t, "restarted")
-	if got, want := launchedProfile(t, dir, 4), rpcArgs(); !strings.HasSuffix(got, want) {
+	if got, want := launchedProfile(t, dir, 4), rpcArgs("--resume", session); !strings.HasSuffix(got, want) {
 		t.Errorf("back to the profile's: %s, want %s", got, want)
 	}
 	if tab.ApprovalMode() != "" {

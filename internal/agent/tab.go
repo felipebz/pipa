@@ -75,8 +75,7 @@ type Options struct {
 	// a file of this machine: a Host's omp runs without it.
 	ConfigOverlay string
 	// Resume is a session file omp opens as it starts (--resume), as its own
-	// resume does: a goal that was running comes back paused. Restarts switch
-	// to the tab's session instead.
+	// resume does: a goal that was running comes back paused.
 	Resume string
 	// Ask answers what the ssh of a Host asks as it connects, now or when omp
 	// starts again: the answer, or false to give the connection up. Its ctx
@@ -823,23 +822,31 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 	}
 }
 
-// relaunch starts omp again on the last session the tab knew. A session
+// relaunch starts omp again on the last session the tab knew. omp resumes it
+// as it starts, which closes a turn the end of the omp before cut short with
+// each of its tool calls, for /retry to go on with: a switch leaves the calls
+// out, and /retry then does nothing. A resume pauses a goal that was running,
+// which is to go on by itself: only then omp switches to the session. A session
 // without a file yet cannot be reopened, so omp starts a new one (fresh). On
 // another machine the file cannot be looked at: omp opens a session without
 // one as an empty session, which is a new one too.
 func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
 	// Now: the new omp reports a session of its own as it starts.
 	file := t.SessionFile()
-	p, err = t.launch(t.ctx, "", hostStart{})
-	if err != nil {
-		return nil, nil, false, err
-	}
 	fresh = file == ""
 	if !fresh && t.Host == "" {
 		_, statErr := os.Stat(file)
 		fresh = statErr != nil
 	}
-	if !fresh {
+	resume := ""
+	if !fresh && t.Host == "" && !goalRunning(file) {
+		resume = file
+	}
+	p, err = t.launch(t.ctx, resume, hostStart{})
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if !fresh && resume == "" {
 		data, err := t.callOn(t.ctx, p, "switch_session", map[string]any{"sessionPath": file})
 		if err == nil {
 			var r struct {
@@ -918,6 +925,25 @@ func (t *Tab) pump(p *process) {
 			}
 		}
 	}
+}
+
+// goalRunning reports whether a session's last mode change left a goal
+// running, as omp reads it when it opens the session.
+func goalRunning(file string) bool {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	// Inside a message the quotes are escaped.
+	at := bytes.LastIndex(b, []byte(`"type":"mode_change"`))
+	if at < 0 {
+		return false
+	}
+	line, _, _ := bytes.Cut(b[bytes.LastIndexByte(b[:at], '\n')+1:], []byte{'\n'})
+	var e struct {
+		Mode string `json:"mode"`
+	}
+	return json.Unmarshal(line, &e) == nil && e.Mode == "goal"
 }
 
 // close ends omp and its connection; the error says why omp survived it.

@@ -133,12 +133,12 @@ test('a message sent with the conversation scrolled up shows at its end, and the
   await atEnd()
 })
 
-test('Retry on a reply takes the view to the end of the conversation', async () => {
+test('Resending the prompt of a reply takes the view to the end of the conversation', async () => {
   await scrollUp()
   const view = scroller().getBoundingClientRect()
   const retry = [...document.querySelectorAll<HTMLButtonElement>('.meta button')].find((b) => {
     const r = b.getBoundingClientRect()
-    return b.textContent === 'Retry' && r.top >= view.top && r.bottom <= view.bottom - 60
+    return b.textContent === 'Resend as a new branch' && r.top >= view.top && r.bottom <= view.bottom - 60
   })!
   // omp rewinds past the prompt of that reply.
   const reply = Number(retry.closest<HTMLElement>('.msg')!.textContent!.match(/Step (\d+) checked/)![1])

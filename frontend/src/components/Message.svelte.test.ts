@@ -101,6 +101,23 @@ test('in a tab: the label opens the /btw panel, and it retries, forks and switch
   expect(tab.switchBranch).toHaveBeenCalledWith('u2')
 })
 
+test('a reply cut short offers to try again in its note alone, not while omp works', () => {
+  const tab = $state({ tree, branchBlock: null, retryNote: 'n1', busy: false, retryTurn: vi.fn() }) as unknown as TabState
+  const msg: Msg = { key: 'n1', role: 'error', streaming: false, content: 'cut short' }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab } })
+  const again = () => document.querySelector<HTMLButtonElement>('.note button')
+  expect(again()?.textContent).toBe('cut.retry')
+  again()!.click()
+  expect(tab.retryTurn).toHaveBeenCalledOnce()
+  tab.busy = true
+  flushSync()
+  expect(again()).toBeNull()
+  tab.busy = false
+  tab.retryNote = 'n2'
+  flushSync()
+  expect(again()).toBeNull()
+})
+
 test('copy says "copied" only once the clipboard has the text, and says it failed when not', async () => {
   let finish: (ok: boolean) => void = () => {}
   const writeText = vi.fn(() => new Promise<void>((resolve, reject) => (finish = (ok) => (ok ? resolve() : reject(new Error('denied'))))))

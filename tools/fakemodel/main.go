@@ -16,6 +16,8 @@
 //   - a message starting with "run <cmd>": a `bash` call running <cmd>
 //   - "runs <cmd> ;; <cmd> ;; ..." (at the start): one `bash` call per model
 //     call, in order, in the same reply
+//   - "together <cmd> ;; <cmd> ;; ..." (at the start): those `bash` calls in one
+//     model call, which omp runs as one batch
 //   - "write <path>" (at the start): a `write` call creating <path>; "long"
 //     in the message makes the content 120 lines
 //   - "edit <path>" (at the start): an `edit` call changing the file made by "write"
@@ -100,6 +102,8 @@ type reply struct {
 	text      string
 	tool      string
 	args      map[string]any
+	// more are the arguments of further calls of tool, in the same batch.
+	more []map[string]any
 }
 
 var (
@@ -644,6 +648,17 @@ func script(req chatRequest) reply {
 			}
 		}
 		return rep
+	case strings.HasPrefix(text, "together ") && offered["bash"]:
+		rep := reply{tool: "bash"}
+		for i, cmd := range strings.Split(strings.TrimPrefix(text, "together "), ";;") {
+			args := map[string]any{"command": strings.TrimSpace(cmd)}
+			if i == 0 {
+				rep.args = args
+			} else {
+				rep.more = append(rep.more, args)
+			}
+		}
+		return rep
 	case runRe.MatchString(text) && offered["bash"]:
 		return reply{tool: "bash", args: map[string]any{"command": runRe.FindStringSubmatch(text)[1]}}
 	case writeRe.MatchString(text) && offered["write"]:
@@ -809,6 +824,12 @@ func serve(w http.ResponseWriter, r *http.Request) {
 			if rep.slow {
 				time.Sleep(250 * time.Millisecond)
 			}
+		}
+		for i, more := range rep.more {
+			args, _ := json.Marshal(more)
+			send(chunk(map[string]any{"tool_calls": []any{map[string]any{
+				"index": i + 1, "id": fmt.Sprintf("call_%s_%d", rep.tool, time.Now().UnixNano()), "type": "function",
+				"function": map[string]any{"name": rep.tool, "arguments": string(args)}}}}, nil))
 		}
 		send(chunk(map[string]any{}, "tool_calls"))
 	} else {

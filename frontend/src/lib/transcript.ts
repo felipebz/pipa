@@ -413,8 +413,21 @@ export function keepTail(t: Transcript, before: Transcript) {
   }
   // A call that was saved without its result: the output that had arrived.
   for (const [call, run] of Object.entries(before.tools)) {
-    if (t.tools[call] && !t.tools[call].result && (run.result || run.partial)) t.tools[call] = run
+    const now = t.tools[call]
+    if (now && (!now.result || lostCall(now)) && (run.result || run.partial)) t.tools[call] = run
   }
+}
+
+/** A call whose omp ended before it did: its result is omp saying so. */
+function lostCall(run: ToolRun): boolean {
+  return !!run.result?.content?.[0]?.text?.startsWith?.('Previous OMP process exited before this tool returned')
+}
+
+/** The calls of the last batch that the end of omp left without an answer. */
+export function lostCalls(t: Transcript): ToolRun[] {
+  const calls = (m: Msg): any[] => (m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter((b: any) => b?.type === 'toolCall') : [])
+  const batch = t.messages.findLast((m) => calls(m).length)
+  return batch ? calls(batch).flatMap((b) => (t.tools[b.id] && lostCall(t.tools[b.id]) ? [t.tools[b.id]] : [])) : []
 }
 
 /** Appends a local note (command output, errors) to the conversation. */

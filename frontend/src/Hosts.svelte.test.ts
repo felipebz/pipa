@@ -419,6 +419,7 @@ test('a tab connects again only when asked, keeps the draft and what is on scree
   await settle()
   expect(page()).toContain('Connected to box again.')
   expect(page()).toContain('The reply in progress was interrupted')
+  expect(button('Try again')).toBeTruthy()
   expect(times('half a rep')).toBe(1)
   expect(button('Reconnect')).toBeUndefined()
   const composer = document.querySelector('textarea')!
@@ -426,6 +427,20 @@ test('a tab connects again only when asked, keeps the draft and what is on scree
   expect(composer.value).toContain('half a thought')
   expect(composer.value).toContain('never given')
   expect(composer.value).not.toContain('given to the agent')
+})
+
+test('a reply the omp there stopped as it ended is no reply it finished', async () => {
+  go.overrides.ReconnectTab = async () => {
+    go.overrides.Messages = async () => [MSG('user', 'go', 5)]
+    go.overrides.Entries = ENTRIES(['user', 5], ['assistant', 6, 'aborted'])
+    go.emit.restarted('tab-1', { sessionFile: '/r/a.jsonl' }, false)
+  }
+  await dropped()
+  button('Reconnect').click()
+  await settle()
+  expect(page()).toContain('The reply in progress was interrupted')
+  expect(page()).not.toContain('omp finished the reply there')
+  expect(button('Try again')).toBeTruthy()
 })
 
 test('a reply omp finished there after the connection was lost shows once', async () => {

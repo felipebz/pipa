@@ -195,7 +195,7 @@ export class Workspace {
       if (this.activeId === tab.id) this.activeId = woken.id
       if (s.session) {
         await woken.loadHistory()
-        if (woken.host) woken.noteCut()
+        woken.noteReopened()
       } else void woken.refresh()
     } catch (e) {
       this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: unsure(errorText(e)) }
@@ -279,8 +279,10 @@ export class Workspace {
       const tab = this.adopt(r)
       this.tabs.push(tab)
       this.activeId = tab.id
-      if (sessionFile) await tab.loadHistory()
-      else void tab.refresh()
+      if (sessionFile) {
+        await tab.loadHistory()
+        tab.noteReopened()
+      } else void tab.refresh()
       if (replace && prev!.host === tab.host && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
       this.failedOpen = null
     } catch (e) {

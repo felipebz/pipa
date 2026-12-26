@@ -34,7 +34,7 @@ vi.mock('./bridge', () => ({
   },
   errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }))
-vi.mock('./i18n.svelte', () => ({ t: (key: string) => key }))
+vi.mock('./i18n.svelte', () => ({ t: (key: string) => key, tn: (key: string) => key, has: () => false }))
 
 beforeEach(() => vi.clearAllMocks())
 

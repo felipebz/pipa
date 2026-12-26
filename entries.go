@@ -34,8 +34,11 @@ type EntrySummary struct {
 	Attribution string `json:"attribution,omitempty"`
 	// Open is why a message is not the end of its turn, for what its role does
 	// not tell: "tool", it calls tools; "lost", a call whose omp ended before
-	// it did; "cut", what omp writes after a turn its end cut short.
+	// it did; "cut", what omp writes after a turn its end cut short; "aborted",
+	// a turn stopped, by the user or by an omp that had the time to as it ended.
 	Open string `json:"open,omitempty"`
+	// Calls counts the tools an assistant message calls.
+	Calls int `json:"calls,omitempty"`
 	// CustomType belongs to a custom message entry, which get_messages carries
 	// as role "custom" with the entry's timestamp in milliseconds.
 	CustomType string `json:"customType,omitempty"`
@@ -357,6 +360,8 @@ func summarize(raw []byte) (EntrySummary, bool) {
 			s.Open = "tool"
 		case m.StopReason == "aborted" && strings.HasPrefix(m.ErrorMessage, "Previous OMP process exited"):
 			s.Open = "cut"
+		case m.StopReason == "aborted":
+			s.Open = "aborted"
 		}
 		// A tool's result is no point of the tree, and most of a session's bytes.
 		if m.Role == "toolResult" {
@@ -375,6 +380,9 @@ func summarize(raw []byte) (EntrySummary, bool) {
 		}
 		var text string
 		text, s.Images = contentText(c.Message.Content)
+		if s.Open == "tool" {
+			s.Calls = toolCalls(c.Message.Content)
+		}
 		if m.Role == "user" {
 			text = agent.MentionNames(agent.TypedPrompt(text), m.RichText)
 		}
@@ -502,6 +510,21 @@ func contentText(raw json.RawMessage) (string, int) {
 		}
 	}
 	return strings.Join(text, " "), images
+}
+
+// toolCalls counts the tools a message's content calls.
+func toolCalls(content json.RawMessage) int {
+	var blocks []struct {
+		Type string `json:"type"`
+	}
+	_ = json.Unmarshal(content, &blocks)
+	n := 0
+	for _, b := range blocks {
+		if b.Type == "toolCall" {
+			n++
+		}
+	}
+	return n
 }
 
 // clip keeps the first entryTextMax characters of s, on one line.

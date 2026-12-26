@@ -17,8 +17,10 @@ export interface Entry {
   /** message timestamp in ms, the one get_messages carries */
   msgTime?: number
   attribution?: string
-  /** why a message does not end its turn: it calls tools, its call was lost with omp, or omp says the turn was cut */
+  /** why a message does not end its turn: it calls tools, its call was lost with omp, omp says the turn was cut, or it was stopped */
   open?: string
+  /** how many tools an assistant message calls */
+  calls?: number
   /** a custom message entry's type (btw-inject) */
   customType?: string
   text?: string
@@ -137,18 +139,52 @@ export class SessionTree {
   /**
    * What the end of an omp cut short, as the session has it: a command it was
    * running or its reply; null for a turn that ended, or that the user stopped.
+   * during: omp ended while a reply ran, which it may then have recorded as
+   * stopped.
    */
-  cut(): 'command' | 'reply' | null {
+  cut(during = false): 'command' | 'reply' | null {
     let marked = false
     for (const id of this.path) {
       const e = this.byId.get(id)
       if (e?.type !== 'message') continue
-      if (e.open === 'cut') marked = true
+      if (e.open === 'cut' || (during && !marked && e.open === 'aborted')) marked = true
       else if (e.open === 'tool' || e.open === 'lost') return 'command'
       else if (marked || e.role === 'user' || e.role === 'toolResult') return 'reply'
       else if (e.role === 'assistant') return null
     }
     return null
+  }
+
+  /** omp closed the last turn as one the end of its process cut short; during is as in cut. */
+  closedCut(during = false): boolean {
+    const open = this.lastMessage()?.open
+    return open === 'cut' || (during && open === 'aborted')
+  }
+
+  /**
+   * Whether omp's /retry has a turn cut short to go on with. It says "Nothing
+   * to retry." while omp has not closed the turn, which it only does when the
+   * process before recorded its end; and it says it retries, but does nothing,
+   * when calls of the turn were left without a result. during is as in cut.
+   */
+  retryable(during = false): boolean {
+    if (!this.closedCut(during)) return false
+    let results = 0
+    for (const id of this.path) {
+      const e = this.byId.get(id)
+      if (e?.type !== 'message' || e.open === 'cut' || e.open === 'aborted') continue
+      if (e.role === 'toolResult') results++
+      else return e.role !== 'assistant' || results === (e.calls ?? 0)
+    }
+    return false
+  }
+
+  private lastMessage(): Entry | undefined {
+    for (const id of this.path) {
+      const e = this.byId.get(id)
+      if (e?.type === 'message') return e
+    }
+    return undefined
   }
 
   /** The nearest message above an entry: bookkeeping entries (activations, reminders) sit in between. */

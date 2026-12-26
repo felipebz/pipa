@@ -1,7 +1,8 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
-import { t } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, newTranscript, settle, settleShell, isBtwInject, keepTail, type Transcript } from './transcript'
+import { t, tn } from './i18n.svelte'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript } from './transcript'
+import { toolLabel, toolSummary } from './tools'
 import { contentText, truncate } from './format'
 import { mentionText } from './modelMentions'
 import { Subagents } from './subagents.svelte'
@@ -209,6 +210,10 @@ export class TabState {
   private dropped: Dropped | null = null
   /** a reply was running when omp stopped: the restart note says it was lost */
   private lostReply = false
+  /** the calls that were running when omp ended */
+  private cutRuns: ToolRun[] = []
+  /** the note of a reply cut short that omp can try again (retryTurn); null once the conversation went on */
+  retryNote = $state<string | null>(null)
   /** the omp that just ended did so with too much of its output unread */
   private unread = false
   activity = $state<string>('')
@@ -575,6 +580,7 @@ export class TabState {
 
   async loadHistory() {
     this.loading = true
+    this.retryNote = null
     const entries = this.loadEntries(true)
     try {
       const msgs = (await svc.Messages(this.id)) as any[]
@@ -704,13 +710,36 @@ export class TabState {
     this.draft.setAttachments(images, this.draft.files)
   }
 
-  /** Retry: back to before a prompt and send it again, as a new branch. */
+  /** Sends a prompt again: back to before it, as a new branch. */
   async retry(msg: Msg) {
     const id = this.tree.entryOf(msg)
     if (!id) return
     const images = this.imagesOf(msg)
     const r = await this.navigate(id)
     if (r) await this.send(r.editorText ?? contentText(msg.content), 'prompt', images)
+  }
+
+  /**
+   * Has omp try again the turn its end cut short (/retry), where it is: the
+   * tools left without an answer may run again.
+   */
+  async retryTurn() {
+    const note = this.retryNote
+    if (!note || this.busy || this.branchBlock) return
+    this.busy = true
+    this.tracker.sent()
+    this.followEnd()
+    void this.approval.load()
+    try {
+      const refused = await this.outputs.refusal({ message: '/retry' })
+      if (refused === null) return
+      const nothing = refused.trim() === 'Nothing to retry.'
+      if (nothing) this.retryNote = null
+      addNote(this.transcript, 'info', nothing ? t('cut.nothing') : refused)
+    } catch (e) {
+      addNote(this.transcript, 'error', errorText(e))
+    }
+    void this.refresh()
   }
 
   /** Shows another branch at a prompt: its newest point becomes the leaf. */
@@ -1094,6 +1123,7 @@ export class TabState {
     switch (frame.type) {
       case 'agent_start':
         this.busy = true
+        this.retryNote = null
         this.looping = true
         this.activity = ''
         this.autoRetry = null
@@ -1463,6 +1493,7 @@ export class TabState {
   onRestarting(attempt: number, max: number, reason: string) {
     if (!this.restarting) {
       this.lostReply = this.busy
+      this.cutRuns = this.unanswered()
       // omp's own words (RpcOutputWriter), which the Go side reads in its log.
       this.unread = reason.includes('RPC output spool limit')
     }
@@ -1498,12 +1529,14 @@ export class TabState {
     void this.loadCommands()
     const before = this.transcript
     await this.loadHistory()
-    if (dropped) return this.reconnected(dropped, before, queue, newSession && hadMessages)
+    const calls = this.cutCalls()
+    if (dropped) return this.reconnected(dropped, before, queue, newSession && hadMessages, calls)
     if (lost && this.transcript !== before) keepTail(this.transcript, before)
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null
-    if (unread) addNote(this.transcript, 'error', t('tab.restartedUnread'))
-    else if (!asked || lost) addNote(this.transcript, lost ? 'error' : 'info', t(lost ? 'tab.restartedLost' : 'tab.restarted'))
+    if (unread) this.noteLost(t('tab.restartedUnread'), calls, lost)
+    else if (lost) this.noteLost(t('tab.restartedLost'), calls, true)
+    else if (!asked) addNote(this.transcript, 'info', t('tab.restarted'))
     else if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
     else if (reload?.kind === 'update') addNote(this.transcript, 'info', t('update.tabReloaded', { version: reload.version }))
     else if (reload?.kind === 'mcp') addNote(this.transcript, 'info', t('mcp.tabReloaded'))
@@ -1511,11 +1544,12 @@ export class TabState {
     else addNote(this.transcript, 'info', t('accounts.tabReloaded'))
     // A tab started over before its first message loses nothing: no need to say so.
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
+    if (!lost && !unread) this.noteReopened()
   }
 
   /** Connected again to the host: what became of what was going on, once the conversation is read from there. */
-  private reconnected(dropped: Dropped, before: Transcript, queue: TabState['queue'], fresh: boolean) {
-    const cut = this.tree.cut()
+  private reconnected(dropped: Dropped, before: Transcript, queue: TabState['queue'], fresh: boolean, calls: ToolRun[]) {
+    const cut = this.tree.cut(dropped.busy)
     const seen = new Set(before.messages.map((m) => `${m.role} ${m.timestamp}`))
     const news = this.transcript.messages.filter((m) => !seen.has(`${m.role} ${m.timestamp}`))
     // The queue went with omp: what it had not given the agent is the user's to send again.
@@ -1524,16 +1558,54 @@ export class TabState {
     if (waiting.length) this.draft.restore(waiting, [], false)
     if (this.transcript !== before && (cut || !news.length)) keepTail(this.transcript, before)
     addNote(this.transcript, 'info', t(dropped.busy && !cut && (news.length || dropped.partial) ? 'host.reconnectedEnded' : 'host.reconnected', { host: this.host }))
-    this.noteCut(dropped)
+    this.noteCut(dropped, calls)
     if (waiting.length) addNote(this.transcript, 'info', t('host.queueBack'))
     if (fresh) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
   }
 
   /** Says what the end of the omp before cut short on the host, if anything. */
-  noteCut(dropped?: Dropped) {
-    const cut = this.tree.cut()
+  private noteCut(dropped?: Dropped, calls = lostCalls(this.transcript)) {
+    const cut = this.tree.cut(dropped?.busy)
     const command = cut === 'command' || dropped?.alone || (cut && dropped?.command)
-    if (cut || command) addNote(this.transcript, 'error', t(command ? 'host.cutCommand' : 'host.cutReply', { host: this.host }))
+    if (cut || command) this.noteLost(t(command ? 'host.cutCommand' : 'host.cutReply', { host: this.host }), calls, dropped?.busy)
+  }
+
+  /**
+   * Says that the conversation just read ends in a reply cut short. On this
+   * machine only when omp has closed it as such: before, it may be a reply
+   * that another omp is giving right now.
+   */
+  noteReopened() {
+    if (this.host) this.noteCut()
+    else if (this.tree.closedCut()) this.noteLost(t('cut.reopened'), lostCalls(this.transcript))
+  }
+
+  /** The calls under way: they have no answer yet. */
+  private unanswered(): ToolRun[] {
+    return Object.values(this.transcript.tools).filter((r) => !r.result && (r.status === 'pending' || r.status === 'running'))
+  }
+
+  /** The calls the end of omp left without an answer, as the conversation read since has them: one may have ended before omp did. */
+  private cutCalls(): ToolRun[] {
+    const lost = lostCalls(this.transcript)
+    const ran = this.cutRuns.filter((r) => this.transcript.tools[r.id]?.status !== 'done' && !lost.some((l) => l.id === r.id))
+    this.cutRuns = []
+    return [...lost, ...ran]
+  }
+
+  /**
+   * Notes a reply cut short, with the calls it left without an answer; omp may
+   * be able to try it again. during: it was running when omp ended.
+   */
+  private noteLost(text: string, calls: ToolRun[], during = false) {
+    const again = this.tree.retryable(during)
+    if (calls.length) {
+      const list = calls.map((c) => `${toolLabel(c.name)}: ${truncate(toolSummary(c.name, c.args, 'pending').replace(/\s+/g, ' '), 160)}`)
+      text += `\n\n${tn('cut.tools', calls.length)}\n${list.join('\n')}`
+      if (again) text += `\n${tn('cut.again', calls.length)}`
+    }
+    addNote(this.transcript, 'error', text)
+    if (again) this.retryNote = this.transcript.messages.at(-1)!.key
   }
 
   /** Why connecting again failed: the tab stays stopped, with what is on screen. */
@@ -1550,6 +1622,7 @@ export class TabState {
   onClosed(reason: string) {
     if (this.host) {
       const calls = Object.values(this.transcript.tools).some((r) => r.status === 'pending' || r.status === 'running')
+      this.cutRuns = this.unanswered()
       this.dropped = { busy: this.busy, command: calls, alone: this.shellRunning || !!this.jobs.running, partial: calls || this.transcript.messages.some((m) => m.streaming) }
     }
     this.restarting = null
@@ -1594,6 +1667,7 @@ export class TabState {
   async newSession() {
     const r = (await this.command('new_session')) as any
     if (r && !r.cancelled) {
+      this.retryNote = null
       this.transcript = newTranscript()
       this.subagents.clear()
       void this.loadEntries(true)

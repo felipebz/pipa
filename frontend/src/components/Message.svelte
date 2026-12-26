@@ -297,7 +297,7 @@
     </div>
   {/if}
 {:else if msg.role === 'error'}
-  <div class="note error selectable">{msg.content}</div>
+  <div class="note error selectable">{msg.content}{#if tab?.retryNote === msg.key && !tab.busy}<div class="again"><button class="btn" disabled={!!block} title={block ?? t('cut.retryHint')} onclick={() => void tab!.retryTurn()}>{t('cut.retry')}</button></div>{/if}</div>
 {:else if msg.role === 'info'}
   <div class="note info">{msg.content}</div>
 {:else if msg.role === 'bashExecution' && msg.shell}
@@ -691,6 +691,10 @@
     border-left: 2px solid var(--err);
     border-radius: 0;
     color: var(--err);
+  }
+  .note .again {
+    margin-top: 10px;
+    white-space: normal;
   }
   .note.info {
     color: var(--text-faint);

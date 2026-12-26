@@ -168,11 +168,8 @@ func TestTabReloadKeepsItsSessionAndMode(t *testing.T) {
 	if e := sink.next(t, "restarted"); e.newSession {
 		t.Fatalf("restarted: %+v", e)
 	}
-	if got, want := launchedProfile(t, dir, 2), rpcArgs("--approval-mode", "write"); !strings.HasSuffix(got, want) {
+	if got, want := launchedProfile(t, dir, 2), rpcArgs("--resume", session, "--approval-mode", "write"); !strings.HasSuffix(got, want) {
 		t.Errorf("reload: %s, want %s", got, want)
-	}
-	if b, err := os.ReadFile(filepath.Join(dir, "switch-2")); err != nil || string(b) != session {
-		t.Fatalf("reload did not reopen the session: %q %v", b, err)
 	}
 }
 

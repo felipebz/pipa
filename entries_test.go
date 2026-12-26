@@ -277,7 +277,7 @@ func TestEntriesSayWhatWasCutShort(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"stop"}}`:                                                                                                    "",
 		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"toolUse"}}`:                                                                                                 "tool",
-		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Request was aborted"}}`:                                                            "",
+		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Request was aborted"}}`:                                                            "aborted",
 		`{"id":"a","type":"message","message":{"role":"assistant","content":[],"stopReason":"aborted","errorMessage":"Previous OMP process exited before completing the turn."}}`:                        "cut",
 		`{"id":"a","type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"ok"}]}}`:                                                                                            "",
 		`{"id":"a","type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"Previous OMP process exited before this tool returned; its outcome is unknown."}],"isError":true}}`: "lost",
@@ -285,5 +285,9 @@ func TestEntriesSayWhatWasCutShort(t *testing.T) {
 		if s, ok := summarize([]byte(raw)); !ok || s.Open != want {
 			t.Errorf("%s: %q", raw, s.Open)
 		}
+	}
+	s, _ := summarize([]byte(`{"id":"a","type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Both."},{"type":"toolCall","id":"1","name":"bash"},{"type":"toolCall","id":"2","name":"bash"}],"stopReason":"toolUse"}}`))
+	if s.Calls != 2 {
+		t.Errorf("%d calls", s.Calls)
 	}
 }

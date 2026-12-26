@@ -544,8 +544,12 @@ func TestRestartAfterCrash(t *testing.T) {
 	if e.newSession || !strings.Contains(e.state, "session.jsonl") {
 		t.Fatalf("restarted: %+v", e)
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "switch-2")); err != nil || string(b) != session {
-		t.Fatalf("switch_session on the new process: %q %v", b, err)
+	// omp resumes it as it starts: what it closes of a turn cut short is there for /retry.
+	if got := launchedProfile(t, dir, 2); !strings.Contains(got, "--resume") || !strings.Contains(got, session) {
+		t.Fatalf("the new process: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "switch-2")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("switch_session on a resumed session: %v", err)
 	}
 	// Calls and frames reach the new process.
 	if _, err := tab.Call(ctx, "ping", nil); err != nil {
@@ -580,6 +584,32 @@ func TestRestartAfterCrash(t *testing.T) {
 	}
 	if got := strings.Join(marks, " "); got != "start crash restarting restarted closed" {
 		t.Fatalf("marks: %s", got)
+	}
+}
+
+// A resume would pause it.
+func TestRestartGoesOnWithAGoal(t *testing.T) {
+	fastRestarts(t, 10*time.Millisecond)
+	for mode, goes := range map[string]bool{"goal": true, "goal_paused": false, "none": false} {
+		session := filepath.Join(t.TempDir(), "session.jsonl")
+		// The words of a message are not the mode.
+		lines := `{"type":"mode_change","mode":"goal"}` + "\n" + `{"type":"mode_change","mode":"` + mode + `"}` + "\n" +
+			`{"type":"message","message":{"role":"user","content":"\"type\":\"mode_change\",\"mode\":\"goal\""}}` + "\n"
+		if err := os.WriteFile(session, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tab, sink, dir := startFake(t, "ok", "PIPA_FAKE_SESSION="+session)
+		if _, err := tab.Call(context.Background(), "get_state", nil); err != nil {
+			t.Fatal(err)
+		}
+		crash(t, tab)
+		sink.next(t, "restarting")
+		if e := sink.next(t, "restarted"); e.newSession || !strings.Contains(e.state, "session.jsonl") {
+			t.Fatalf("%s: %+v", mode, e)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "goal-turn-2")); (err == nil) != goes {
+			t.Errorf("%s: went on: %v", mode, err == nil)
+		}
 	}
 }
 
