@@ -16,6 +16,8 @@ const savedTabsVersion = 1
 
 // SavedTab is a tab as pipa reopens it at the next start.
 type SavedTab struct {
+	// Host is the machine the tab runs on, "" for this one.
+	Host    string `json:"host,omitempty"`
 	Cwd     string `json:"cwd"`
 	Profile string `json:"profile"`
 	// Session is the conversation's file, "" for a tab nothing was sent in:
@@ -81,12 +83,14 @@ func exists(path string) bool {
 }
 
 // restore keeps the saved tabs that can open: a gone folder, conversation or
-// profile leaves a tab out. Active follows its tab, or the nearest one kept.
+// profile leaves a tab out. Those of a tab on another machine are there, not
+// here: only opening it tells. Active follows its tab, or the nearest one kept.
 func restore(saved SavedTabs, exists func(string) bool, profiles []agent.Profile) RestoredTabs {
 	out := RestoredTabs{Tabs: []SavedTab{}, Dropped: []DroppedTab{}, Active: -1}
 	for i, t := range saved.Tabs {
 		reason := ""
 		switch {
+		case t.Host != "":
 		case t.Cwd == "" || !exists(t.Cwd):
 			reason = "folder"
 		case t.Session != "" && !exists(t.Session):

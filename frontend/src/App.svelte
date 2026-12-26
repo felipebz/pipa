@@ -160,6 +160,7 @@
     if (tab.dormant) {
       // Not started: its saved conversation takes the name.
       if (!tab.dormant.session) return
+      if (tab.host) throw new Error(t('host.unavailable', { host: tab.host }))
       const named = await svc.RenameSession(tab.dormant.session, title)
       tab.dormant = { ...tab.dormant, title: named || title }
     } else {
@@ -194,11 +195,14 @@
     const offSessions = onSessionsChanged(() => void lists.refresh())
     // A login or logout reaches a running omp only when it starts again: see the effect below.
     const offAccounts = accounts.onCredentialsChanged((profile) => {
-      for (const t of workspace.tabs) if (t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
+      for (const t of workspace.tabs) if (!t.host && t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
     })
-    // So does a new omp; the version About shows changes too.
+    // So does a new omp; the version About shows changes too. Both are this machine's.
     const offUpdated = ompUpdates.onUpdated((version) => {
-      reloadAfterUpdate(workspace.tabs, version)
+      reloadAfterUpdate(
+        workspace.tabs.filter((t) => !t.host),
+        version,
+      )
       void svc.Info().then((i) => (info = i))
     })
     return () => {
@@ -225,7 +229,7 @@
   let findSeq = 0
   async function openResult(s: SessionSummary, hit: SearchHit, query: string) {
     await workspace.open(s.cwd, s.file, s.profile)
-    const tab = workspace.tabs.find((t) => samePath(t.state?.sessionFile ?? '', s.file))
+    const tab = workspace.tabs.find((t) => samePath(t.localSession, s.file))
     if (!tab) return
     workspace.activeId = tab.id
     tab.find = { query, role: hit.role, timestamp: hit.timestamp, seq: ++findSeq }
@@ -268,6 +272,7 @@
 
   function newConversation() {
     if (chooser) void startProject(chooser.dir, chooser.profile)
+    else if (active?.host) void workspace.open(active.cwd, '', active.profile, '', active.host)
     else if (active) void startProject(active.cwd, active.profile)
     else void openFolder()
   }
@@ -483,8 +488,8 @@
     active={workspace.activeId}
     opening={workspace.opening?.file ?? null}
     sessions={lists.sessions}
-    folder={active?.cwd ?? ''}
-    bucket={dirname(active?.state?.sessionFile ?? '')}
+    folder={active?.host ? '' : (active?.cwd ?? '')}
+    bucket={dirname(active?.localSession ?? '')}
     home={info.home ?? ''}
     profiles={lists.profiles}
     version={info.ompVersion ?? ''}
@@ -534,7 +539,7 @@
         dir={chooser.dir}
         home={info.home ?? ''}
         sessions={chooser.sessions}
-        openFiles={new Set(workspace.tabs.map((t) => t.state?.sessionFile).filter((f): f is string => !!f))}
+        openFiles={new Set(workspace.tabs.map((t) => t.localSession).filter(Boolean))}
         multiProfile={lists.multiProfile}
         canGoBack={!!active}
         onNew={newConversation}
@@ -565,7 +570,7 @@
         <div class="center">
           {#key active.id}
             <!-- A fork keeps the mode chosen in the tab it came from. -->
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '')} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '', active.host)} />
           {/key}
           <Dialogs tab={active} />
           {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}

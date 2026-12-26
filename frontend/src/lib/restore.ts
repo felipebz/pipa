@@ -18,7 +18,8 @@ export function savedTab(tab: TabState): SavedTab {
   if (tab.dormant) return { ...tab.dormant, panel }
   const sent = tab.loading || tab.transcript.messages.some((m) => m.role === 'user' || m.role === 'assistant')
   const session = sent ? String(tab.state?.sessionFile ?? '') : ''
-  return { cwd: tab.cwd, profile: tab.profile, session, title: session ? tab.title : '', approval: tab.approval.info.own ?? '', panel }
+  const where = tab.host ? { host: tab.host, cwd: tab.cwd } : { cwd: tab.cwd }
+  return { ...where, profile: tab.profile, session, title: session ? tab.title : '', approval: tab.approval.info.own ?? '', panel }
 }
 
 /** The open tabs in order, and the one on show. */
@@ -32,7 +33,7 @@ export function dormantTabs(r: RestoredTabs): TabState[] {
 }
 
 function dormantTab(s: SavedTab, id: string): TabState {
-  const tab = new TabState(id, s.cwd, { sessionFile: s.session ?? '' }, s.profile)
+  const tab = new TabState(id, s.cwd, { sessionFile: s.session ?? '' }, s.profile, s.host)
   tab.dormant = s
   tab.side = PANELS.find((p) => p === s.panel) ?? null
   tab.approval.info = { profile: null, own: approvalMode(s.approval) }

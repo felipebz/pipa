@@ -15,10 +15,11 @@ import (
 
 // persisted is the small amount of state kept between runs.
 type persisted struct {
-	mu     sync.Mutex
-	path   string
+	mu   sync.Mutex
+	path string
+	// Recent are the folders last opened; one on another machine is named as onHost says.
 	Recent []string `json:"recent"`
-	// Profiles maps a folder to the named profile last used there.
+	// Profiles maps a folder, named as in Recent, to the named profile last used there.
 	Profiles map[string]string `json:"profiles,omitempty"`
 	// Notify is nil until the notification settings are first changed.
 	Notify *NotifySettings `json:"notify,omitempty"`
@@ -39,7 +40,7 @@ type persisted struct {
 	// UIScale and CodeScale are percents, 0 until first changed: 100.
 	UIScale   int `json:"uiScale,omitempty"`
 	CodeScale int `json:"codeScale,omitempty"`
-	// SessionApprovals maps a session file to the approval mode chosen in its
+	// SessionApprovals maps a session file, named as in Recent, to the approval mode chosen in its
 	// tab (approvals.go); a session that follows its profile's has none.
 	SessionApprovals map[string]string `json:"sessionApprovals,omitempty"`
 	// TrustedRepos maps a repository's top folder to the commands of its own
@@ -104,12 +105,16 @@ func (p *persisted) profile(dir string) string {
 	return p.Profiles[dir]
 }
 
+// recent are the folders last opened that still are there; those on another
+// machine are not looked at.
 func (p *persisted) recent() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := make([]string, 0, len(p.Recent))
 	for _, d := range p.Recent {
-		if st, err := os.Stat(d); err == nil && st.IsDir() {
+		if host, _ := splitHost(d); host != "" {
+			out = append(out, d)
+		} else if st, err := os.Stat(d); err == nil && st.IsDir() {
 			out = append(out, d)
 		}
 	}

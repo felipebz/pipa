@@ -289,6 +289,8 @@ export class TabState {
   changes: ChangeTracker
   /** the omp profile the tab runs, "" for the default */
   profile: string
+  /** the machine the tab's omp runs on, "" for this one: its folder, its session and the files it names are there */
+  readonly host: string
   /** the side panel the tab shows, null for none */
   side = $state<SidePanel | null>(null)
   /** the file whose diff is open in the changes panel */
@@ -298,11 +300,12 @@ export class TabState {
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
   dormant = $state.raw<SavedTab | null>(null)
 
-  constructor(id: string, cwd: string, state: any, profile = '') {
+  constructor(id: string, cwd: string, state: any, profile = '', host = '') {
     this.id = id
     this.cwd = cwd
     this.state = state ?? {}
     this.profile = profile
+    this.host = host
     this.outputs = new CommandOutputs(id, call)
     this.context = new ContextState({
       id,
@@ -409,6 +412,11 @@ export class TabState {
     this.setTodos(phasesFrom(this.state.todoPhases), false)
     this.goal = goalFrom(this.state.goal)
     this.loop = loopFrom(this.state.loop)
+  }
+
+  /** The conversation's file on this machine; "" for one on another. */
+  get localSession(): string {
+    return this.host ? '' : (this.state?.sessionFile ?? this.dormant?.session ?? '')
   }
 
   /** What the tab shows as its name: the title an extension set, else the conversation's. */

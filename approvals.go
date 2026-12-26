@@ -9,10 +9,24 @@ import (
 // state.json (sessionApprovals, by session file): reopening the conversation
 // from the history, at a start, with Ctrl+Shift+T, or forking it, runs omp
 // with it again. Only a choice is kept: a tab that follows its profile's mode
-// has no entry, and going back to it removes the entry.
+// has no entry, and going back to it removes the entry. A conversation on
+// another machine goes by its name there (onHost), and nobody here can tell
+// whether its file is gone.
 
 func sessionKey(file string) string {
+	if host, _ := splitHost(file); host != "" {
+		return file
+	}
 	return filepath.Clean(file)
+}
+
+// sessionGone reports whether the file of an entry is no longer on this machine.
+func sessionGone(key string) bool {
+	if host, _ := splitHost(key); host != "" {
+		return false
+	}
+	_, err := os.Stat(key)
+	return err != nil
 }
 
 // sessionApproval is the mode chosen for a session, "" for its profile's.
@@ -28,7 +42,7 @@ func (p *persisted) sessionApproval(file string) string {
 	if !ok {
 		return ""
 	}
-	if _, err := os.Stat(file); err != nil {
+	if sessionGone(k) {
 		delete(p.SessionApprovals, k)
 		p.save()
 		return ""
@@ -66,7 +80,7 @@ func (p *persisted) setSessionApproval(file, mode string) {
 func (p *persisted) pruneSessionApprovals() bool {
 	changed := false
 	for k := range p.SessionApprovals {
-		if _, err := os.Stat(k); err != nil {
+		if sessionGone(k) {
 			delete(p.SessionApprovals, k)
 			changed = true
 		}

@@ -155,6 +155,9 @@ func fakeOmp(plan, dir string) int {
 				session = sibling
 			}
 		}
+		if count := os.Getenv("PIPA_FAKE_MESSAGES"); count != "" && cmd.Type == "get_state" {
+			data = fmt.Sprintf(`{"sessionFile":%q,"messageCount":%s}`, session, count)
+		}
 		send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":true,"data":%s}`, cmd.ID, cmd.Type, data))
 		if mode == "crashsoon" && cmd.Type == "get_state" {
 			fmt.Fprintln(os.Stderr, "fake omp: crashed again")

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -54,9 +53,12 @@ type Sink interface {
 
 // Options start a tab.
 type Options struct {
-	ID         string
+	ID string
+	// Host is the machine omp runs on, "" for this one. Cwd and Resume are then
+	// paths there: nothing here looks at them on this disk.
+	Host       string
 	Cwd        string
-	Executable string   // omp binary; "omp" when empty
+	Executable string   // omp binary; "omp" when empty, which a Host does not take
 	ExtraArgs  []string // passed after the mode flags
 	// Profile is the omp profile, "" for the default. A --profile in
 	// ExtraArgs wins over it.
@@ -64,7 +66,8 @@ type Options struct {
 	Env       []string // added to the process environment
 	RecordDir string   // when set, the tab's traffic is recorded there
 	// ConfigOverlay is an omp config file passed with --config, over the
-	// user's config. An omp that will not start with it runs without it.
+	// user's config. An omp that will not start with it runs without it. It is
+	// a file of this machine: a Host's omp runs without it.
 	ConfigOverlay string
 	// Resume is a session file omp opens as it starts (--resume), as its own
 	// resume does: a goal that was running comes back paused. Restarts switch
@@ -78,8 +81,10 @@ type Options struct {
 // Tab is one conversation tab and the omp process serving it, which it
 // replaces when it crashes. Its ID and recording outlive the processes.
 type Tab struct {
-	ID  string
-	Cwd string
+	ID string
+	// Host is the machine the tab's omp runs on, "" for this one.
+	Host string
+	Cwd  string
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string
 	opts    Options
@@ -124,6 +129,15 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	if err != nil {
 		return nil, fmt.Errorf("recording: %w", err)
 	}
+	if opts.Host != "" {
+		if !ValidHost(opts.Host) {
+			return nil, fmt.Errorf("invalid host: %q", opts.Host)
+		}
+		if opts.Executable == "" {
+			return nil, fmt.Errorf("no way to run omp on %s", opts.Host)
+		}
+		opts.ConfigOverlay = ""
+	}
 	profile, fromArgs := ProfileArg(opts.ExtraArgs)
 	if !fromArgs {
 		profile = opts.Profile
@@ -131,7 +145,9 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 		// profile over an OMP_PROFILE or PI_PROFILE pipa inherited.
 		opts.Env = append(slices.Clip(opts.Env), "OMP_PROFILE="+profile)
 	}
-	if rec != nil {
+	if rec != nil && opts.Host != "" {
+		rec.mark("start", map[string]any{"host": opts.Host, "cwd": opts.Cwd, "profile": profile})
+	} else if rec != nil {
 		// The sanitizer reads these to replace personal paths and profile names.
 		profiles := map[string]string{}
 		for _, p := range Profiles() {
@@ -139,7 +155,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 		}
 		rec.mark("start", map[string]any{"cwd": opts.Cwd, "agentDir": AgentDir(profile), "profile": profile, "profiles": profiles})
 	}
-	t := &Tab{ID: opts.ID, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
+	t := &Tab{ID: opts.ID, Host: opts.Host, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	p, err := t.launch(ctx, opts.Resume)
 	if err != nil {
@@ -193,7 +209,7 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	if resume != "" {
 		// omp reads a value starting with "-" as an option of its own: a
 		// session is an absolute path, never that.
-		if !filepath.IsAbs(resume) {
+		if !isAbsOn(t.opts.Host, resume) {
 			return nil, fmt.Errorf("not a session file: %s", resume)
 		}
 		args = append(args, "--resume", resume)
@@ -203,7 +219,11 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string) (*process
 	}
 	// Extensions' setTitle reaches RPC hosts only when asked for: the tab shows it as its name.
 	env := append(slices.Clip(t.opts.Env), "PI_RPC_EMIT_TITLE=1")
-	p, err := startProcess(ctx, exe, append(args, t.opts.ExtraArgs...), t.opts.Cwd, env)
+	dir := t.opts.Cwd
+	if t.opts.Host != "" {
+		dir = "" // a folder of the other machine
+	}
+	p, err := startProcess(ctx, exe, append(args, t.opts.ExtraArgs...), dir, env)
 	if err != nil {
 		return nil, err
 	}
@@ -495,8 +515,11 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 				t.rec.mark("relaunch", map[string]any{"approvalMode": t.ApprovalMode()})
 				failures, manual, reason = 0, true, ""
 			} else {
-				if why := deliveryFailure(t.Profile, p.child.cmd.Process.Pid, p.started); why != "" {
-					reason += "\n" + why
+				// omp says it only in its log, which another machine keeps.
+				if t.Host == "" {
+					if why := deliveryFailure(t.Profile, p.child.cmd.Process.Pid, p.started); why != "" {
+						reason += "\n" + why
+					}
 				}
 				t.rec.mark("crash", map[string]any{"reason": reason})
 				if time.Since(p.started) >= stableAfter {
@@ -544,7 +567,9 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 }
 
 // relaunch starts omp again on the last session the tab knew. A session
-// without a file yet cannot be reopened, so omp starts a new one (fresh).
+// without a file yet cannot be reopened, so omp starts a new one (fresh). On
+// another machine the file cannot be looked at: omp opens a session without
+// one as an empty session, which is a new one too.
 func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err error) {
 	p, err = t.launch(t.ctx, "")
 	if err != nil {
@@ -553,9 +578,12 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err err
 	t.mu.Lock()
 	file := t.sessionFile
 	t.mu.Unlock()
-	if _, statErr := os.Stat(file); file == "" || statErr != nil {
-		fresh = true
-	} else {
+	fresh = file == ""
+	if !fresh && t.Host == "" {
+		_, statErr := os.Stat(file)
+		fresh = statErr != nil
+	}
+	if !fresh {
 		data, err := t.callOn(t.ctx, p, "switch_session", map[string]any{"sessionPath": file})
 		if err == nil {
 			var r struct {
@@ -574,6 +602,12 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, err err
 	if err != nil {
 		p.stop()
 		return nil, nil, false, err
+	}
+	if !fresh && t.Host != "" {
+		var s struct {
+			MessageCount *int `json:"messageCount"`
+		}
+		fresh = json.Unmarshal(state, &s) == nil && s.MessageCount != nil && *s.MessageCount == 0
 	}
 	return p, state, fresh, nil
 }

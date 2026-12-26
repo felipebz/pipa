@@ -166,7 +166,7 @@
   // A filter on a profile that is gone shows everything.
   const byProfile = $derived(multi && profileFilter !== null && profiles.some((p) => p.name === profileFilter))
   const byFolder = $derived(scope === 'folder' && !!folder)
-  const openFiles = $derived(new Set(tabs.map((t) => t.state?.sessionFile).filter(Boolean)))
+  const openFiles = $derived(new Set(tabs.map((t) => t.localSession).filter(Boolean)))
   const inScope = (s: SessionSummary) => (!byProfile || (s.profile ?? '') === profileFilter) && (!byFolder || samePath(s.cwd, folder) || isInside(s.file, bucket))
   const listed = $derived(sessions.filter((s) => !openFiles.has(s.file) && inScope(s) && matchesFilter(s, filter)))
   // A page at a time: past it, the list says how many more there are.
@@ -234,7 +234,7 @@
               <div class="sub fail">{failure?.message}</div>
             {:else}
               {const plan = $derived(t.todos.length && !t.todoHidden ? progress(t.todos) : null)}
-              <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.subagents.running ? ' · ' + tr('sidebar.subagents', { n: t.subagents.running }) : ''}</div>
+              <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{t.host ? `${t.host}:` : ''}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.subagents.running ? ' · ' + tr('sidebar.subagents', { n: t.subagents.running }) : ''}</div>
             {/if}
           </div>
           {#if t.jobs.running}

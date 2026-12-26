@@ -14,6 +14,8 @@ import (
 
 // RecentProject is a recently opened folder and the profile last used there.
 type RecentProject struct {
+	// Host is the machine the folder is on, "" for this one.
+	Host    string `json:"host"`
 	Dir     string `json:"dir"`
 	Profile string `json:"profile"`
 }
@@ -73,11 +75,13 @@ func (s *OmpService) DeleteSessions(files []string, permanent bool) error {
 	return errors.Join(errs...)
 }
 
+// tabWithSession is the tab that has this machine's session file open. A tab
+// on another machine may have one of the same name there: it is not that one.
 func (s *OmpService) tabWithSession(file string) *agent.Tab {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, tab := range s.tabs {
-		if agent.SameFile(tab.SessionFile(), file) {
+		if tab.Host == "" && agent.SameFile(tab.SessionFile(), file) {
 			return tab
 		}
 	}
@@ -85,13 +89,14 @@ func (s *OmpService) tabWithSession(file string) *agent.Tab {
 }
 
 // RecentProjects lists recently opened folders that still exist, with the
-// profile last used in each.
+// profile last used in each. Whether one on another machine does is not known.
 func (s *OmpService) RecentProjects() []RecentProject {
 	dirs := s.state.recent()
 	profiles := agent.Profiles()
 	out := make([]RecentProject, len(dirs))
 	for i, d := range dirs {
-		out[i] = RecentProject{Dir: d, Profile: s.folderProfile(d, profiles)}
+		host, dir := splitHost(d)
+		out[i] = RecentProject{Host: host, Dir: dir, Profile: s.folderProfile(d, profiles)}
 	}
 	return out
 }
@@ -102,8 +107,13 @@ func (s *OmpService) FolderProfile(dir string) string {
 	return s.folderProfile(dir, agent.Profiles())
 }
 
+// folderProfile takes dir as state.json names it (onHost). The profiles of
+// another machine are not known here: its last one is taken as it is.
 func (s *OmpService) folderProfile(dir string, profiles []agent.Profile) string {
 	name := s.state.profile(dir)
+	if host, _ := splitHost(dir); host != "" {
+		return name
+	}
 	if name != "" && slices.ContainsFunc(profiles, func(p agent.Profile) bool { return p.Name == name }) {
 		return name
 	}

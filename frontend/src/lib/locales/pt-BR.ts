@@ -150,6 +150,7 @@ const ptBR: Record<Key, string> = {
   'dialog.opt.deny': 'Negar',
   'dialog.opt.approvePlan': 'Aprovar e executar',
   'dialog.opt.refinePlan': 'Refinar o plano',
+  'host.unavailable': 'Ainda não disponível em uma conversa em outra máquina ({host}).',
   'dialog.permanentHint': 'Grava uma permissão que vale também nas próximas sessões: sem tecla numérica, só com clique ou com Tab e Enter',
   'permission.fromTab': 'Da aba {tab}',
   'permission.fromSubagent': 'Da aba {tab}, subagente {agent}',

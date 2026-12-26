@@ -24,7 +24,8 @@ export class Lists {
       this.error = errorText(e)
     }
     try {
-      this.recent = (await svc.RecentProjects()) ?? []
+      // Nothing opens a folder on another machine yet.
+      this.recent = ((await svc.RecentProjects()) ?? []).filter((r) => !r.host)
     } catch {
       this.recent = []
     }

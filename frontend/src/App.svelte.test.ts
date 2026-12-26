@@ -1946,3 +1946,30 @@ describe('deleting a saved conversation', () => {
     expect(deleted).toEqual([[['/s/p1.jsonl'], false]])
   })
 })
+
+test('a tab on another machine comes back there, and is saved as it was', async () => {
+  const saved = { host: 'box', cwd: '/srv/app', profile: '', session: '/there/a.jsonl', title: 'There', approval: '', panel: '' }
+  go.overrides.RestoreTabs = async () => ({ tabs: [saved], active: 0, dropped: [] })
+  go.overrides.StartupFolders = async () => []
+  const open = vi.fn(async (cwd: string, session: string, profile: string, _approval: string, host: string) => {
+    const id = `there-${open.mock.calls.length}`
+    go.states[id] = { sessionFile: session }
+    return { id, host, cwd, profile, state: go.states[id] }
+  })
+  go.overrides.OpenTab = open
+  go.overrides.SaveTabs = vi.fn(async () => {})
+  // The same path is a conversation here too: it is another one, and stays in the list.
+  go.overrides.Sessions = async () => [{ file: '/there/a.jsonl', cwd: '/srv/app', title: 'Here', modified: new Date().toISOString(), preview: '', profile: '', family: [] }]
+  app = mount(App, { target: document.body })
+  await settle()
+  expect(open).toHaveBeenCalledWith('/srv/app', '/there/a.jsonl', '', '', 'box')
+  expect(document.querySelector('.head .path')?.textContent).toContain('box:')
+  expect(document.querySelector('nav.side')?.textContent).toContain('Here')
+  // A new conversation from it is on that machine too.
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', ctrlKey: true, cancelable: true }))
+  await settle()
+  expect(open).toHaveBeenLastCalledWith('/srv/app', '', '', '', 'box')
+  await new Promise((r) => setTimeout(r, 600))
+  const tabs = vi.mocked(go.overrides.SaveTabs).mock.lastCall![0].tabs
+  expect(tabs[0]).toMatchObject({ host: 'box', cwd: '/srv/app', session: '/there/a.jsonl' })
+})

@@ -179,8 +179,8 @@
         >
       {/if}
     </div>
-    <div class="path faint mono" title={tab.cwd}>
-      {#if headPath.dir}<span class="dir ellipsis">{headPath.dir}</span>{/if}<span class="name">{headPath.name}</span>
+    <div class="path faint mono" title={tab.host ? `${tab.host}:${tab.cwd}` : tab.cwd}>
+      {#if tab.host}<span class="name">{tab.host}:</span>{/if}{#if headPath.dir}<span class="dir ellipsis">{headPath.dir}</span>{/if}<span class="name">{headPath.name}</span>
       {#if tab.dirs.extra.length}
         <button class={['dirs', { on: dirsAt?.tab === tab.id }]} title={tn('dirs.more', tab.dirs.extra.length)} aria-label={tn('dirs.more', tab.dirs.extra.length)} aria-haspopup="menu" aria-expanded={dirsAt?.tab === tab.id} onclick={openDirs}>+{tab.dirs.extra.length}</button>
       {/if}

@@ -158,6 +158,7 @@ const en = {
   'dialog.opt.deny': 'Deny',
   'dialog.opt.approvePlan': 'Approve and execute',
   'dialog.opt.refinePlan': 'Refine plan',
+  'host.unavailable': 'Not available yet in a conversation on another machine ({host}).',
   'dialog.permanentHint': 'Saves a permission that holds in later sessions too: no number key, only a click or Tab and Enter',
   'permission.fromTab': 'From the tab {tab}',
   'permission.fromSubagent': 'From the tab {tab}, subagent {agent}',

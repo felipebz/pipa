@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,8 +52,11 @@ type TabRestarted struct {
 
 // TabInfo describes a freshly opened tab.
 type TabInfo struct {
-	ID  string `json:"id"`
-	Cwd string `json:"cwd"`
+	ID string `json:"id"`
+	// Host is the machine the tab's omp runs on, "" for this one: Cwd and the
+	// paths in State are then paths there.
+	Host string `json:"host"`
+	Cwd  string `json:"cwd"`
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string          `json:"profile"`
 	State   json.RawMessage `json:"state"`
@@ -93,6 +97,9 @@ type OmpService struct {
 	pipaCheck sync.Mutex
 	// launches holds the folders of the command lines (instance.go).
 	launches launches
+	// hostOmp is the executable that runs omp on a host. Nothing sets it yet
+	// but the tests: a tab on another machine does not open without it.
+	hostOmp func(host string) (string, error)
 }
 
 func NewOmpService() *OmpService {
@@ -162,23 +169,19 @@ func (s *OmpService) Profiles() []agent.Profile {
 
 // OpenTab starts omp in cwd with profile ("" for the default). With
 // sessionFile it resumes that session, in the profile that saved it.
-// approval is the tab's own approval mode, "" for its profile's.
-func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInfo, error) {
+// approval is the tab's own approval mode, "" for its profile's. host is the
+// machine it runs on, "" for this one: cwd and sessionFile are then paths
+// there, which are not looked at here.
+func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host string) (TabInfo, error) {
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
 	}
-	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-		return TabInfo{}, fmt.Errorf("not a folder: %s", cwd)
+	exe, sessionProfile, err := s.checkOpen(host, cwd, sessionFile)
+	if err != nil {
+		return TabInfo{}, err
 	}
-	if sessionFile != "" {
-		// It goes to omp's command line: a session of a profile, as listed,
-		// never another of its options.
-		if err := agent.CheckTopLevelSession(sessionFile); err != nil {
-			return TabInfo{}, err
-		}
-		if p, ok := agent.ProfileOf(sessionFile); ok {
-			profile = p.Name
-		}
+	if sessionProfile != nil {
+		profile = sessionProfile.Name
 	}
 	if profile != "" && !agent.ValidProfile(profile) {
 		return TabInfo{}, fmt.Errorf("invalid omp profile: %q", profile)
@@ -188,14 +191,14 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 	}
 	// A conversation reopened without a mode of its own gets the one chosen for it before.
 	if approval == "" {
-		approval = s.state.sessionApproval(sessionFile)
+		approval = s.state.sessionApproval(onHost(host, sessionFile))
 	}
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx := context.Background()
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Cwd: cwd, Executable: s.ompExecutable(), ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval}, eventSink{s})
 	if err != nil {
 		return TabInfo{}, err
 	}
@@ -206,14 +209,55 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval string) (TabInf
 	}
 	// A chosen mode stays with the conversation (a fork's too, from the tab it came from).
 	if approval != "" {
-		s.state.setSessionApproval(tab.SessionFile(), approval)
+		s.state.setSessionApproval(onHost(host, tab.SessionFile()), approval)
 	}
 	s.mu.Lock()
 	s.tabs[id] = tab
-	s.indexes[id] = []*fileindex.Index{fileindex.New(cwd)}
+	if host == "" {
+		s.indexes[id] = []*fileindex.Index{fileindex.New(cwd)}
+	}
 	s.mu.Unlock()
-	s.state.addRecent(cwd, tab.Profile)
-	return TabInfo{ID: id, Cwd: cwd, Profile: tab.Profile, State: trimState(state)}, nil
+	s.state.addRecent(onHost(host, cwd), tab.Profile)
+	return TabInfo{ID: id, Host: host, Cwd: cwd, Profile: tab.Profile, State: trimState(state)}, nil
+}
+
+// checkOpen checks what a tab is asked to open on, and returns the executable
+// that runs its omp and the profile that saved the session, nil when that is
+// not known. Only this machine's folder and session are looked at.
+func (s *OmpService) checkOpen(host, cwd, sessionFile string) (string, *agent.Profile, error) {
+	if host != "" {
+		if !agent.ValidHost(host) {
+			return "", nil, fmt.Errorf("invalid host: %q", host)
+		}
+		if !path.IsAbs(cwd) {
+			return "", nil, fmt.Errorf("not a folder: %s", cwd)
+		}
+		if sessionFile != "" {
+			if err := agent.CheckHostSession(sessionFile); err != nil {
+				return "", nil, err
+			}
+		}
+		if s.hostOmp == nil {
+			return "", nil, errors.New("conversations on another machine cannot be opened yet")
+		}
+		exe, err := s.hostOmp(host)
+		return exe, nil, err
+	}
+	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
+		return "", nil, fmt.Errorf("not a folder: %s", cwd)
+	}
+	if sessionFile == "" {
+		return s.ompExecutable(), nil, nil
+	}
+	// It goes to omp's command line: a session of a profile, as listed,
+	// never another of its options.
+	if err := agent.CheckTopLevelSession(sessionFile); err != nil {
+		return "", nil, err
+	}
+	if p, ok := agent.ProfileOf(sessionFile); ok {
+		return s.ompExecutable(), &p, nil
+	}
+	return s.ompExecutable(), nil, nil
 }
 
 // CloseTab stops a tab's omp process.
@@ -381,7 +425,7 @@ func (s *OmpService) SetTabApprovalMode(id, mode string) error {
 	if err := tab.SetApprovalMode(mode); err != nil {
 		return err
 	}
-	s.state.setSessionApproval(file, mode)
+	s.state.setSessionApproval(onHost(tab.Host, file), mode)
 	return nil
 }
 
@@ -481,19 +525,26 @@ func (s *OmpService) tab(id string) (*agent.Tab, error) {
 type eventSink struct{ s *OmpService }
 
 func (e eventSink) Frames(tabID string, frames []json.RawMessage) {
-	application.Get().Event.Emit("omp:frames", FrameBatch{Tab: tabID, Frames: frames})
+	e.emit("omp:frames", FrameBatch{Tab: tabID, Frames: frames})
 }
 
 func (e eventSink) Restarting(tabID string, attempt, max int, reason string) {
-	application.Get().Event.Emit("omp:restarting", TabRestarting{Tab: tabID, Attempt: attempt, Max: max, Reason: reason})
+	e.emit("omp:restarting", TabRestarting{Tab: tabID, Attempt: attempt, Max: max, Reason: reason})
 }
 
 func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool) {
-	application.Get().Event.Emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession})
+	e.emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession})
 }
 
 func (e eventSink) Closed(tabID string, reason string) {
-	application.Get().Event.Emit("omp:closed", TabClosed{Tab: tabID, Reason: reason})
+	e.emit("omp:closed", TabClosed{Tab: tabID, Reason: reason})
+}
+
+// emit does nothing without an app, as in the tests.
+func (eventSink) emit(name string, data any) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(name, data)
+	}
 }
 
 // trimState drops the system prompt and tool dump, which are large and unused.

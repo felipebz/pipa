@@ -88,7 +88,8 @@ export class Workspace {
    * already did.
    */
   readApproval(profile: string, but?: TabState) {
-    for (const t of this.tabs) if (t.profile === profile && t !== but && !t.dormant) void t.approval.load()
+    // The config written is this machine's: a tab on another one has its own.
+    for (const t of this.tabs) if (!t.host && t.profile === profile && t !== but && !t.dormant) void t.approval.load()
   }
 
   /** A tab's frames; held for a tab still opening. */
@@ -103,7 +104,7 @@ export class Workspace {
 
   /** A tab for a started omp, given the frames that came before it. */
   adopt(r: TabInfo): TabState {
-    const tab = new TabState(r.id, r.cwd, r.state, r.profile)
+    const tab = new TabState(r.id, r.cwd, r.state, r.profile, r.host)
     tab.onAttention = (e) => this.d.onAttention(tab, e)
     for (const f of this.pending.get(r.id) ?? []) tab.handle(f)
     this.pending.delete(r.id)
@@ -175,7 +176,7 @@ export class Workspace {
     const s = tab.dormant!
     this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title })
     try {
-      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '')
+      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '')
       const woken = this.adopt(r)
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
@@ -205,11 +206,11 @@ export class Workspace {
   /**
    * An account of this profile is logged in: what failed for want of a model
    * starts again, the reopened tabs that did not wake and the open that did not
-   * make a tab.
+   * make a tab. The accounts are this machine's, and so are those.
    */
   retryNoModel(profile: string) {
     for (const tab of this.tabs) {
-      if (tab.dormant && tab.dormant.profile === profile && noModel(this.wakeFailed[tab.id] ?? '')) this.retryWake(tab)
+      if (tab.dormant && !tab.host && tab.dormant.profile === profile && noModel(this.wakeFailed[tab.id] ?? '')) this.retryWake(tab)
     }
     const f = this.failedOpen
     if (f && f.profile === profile) {
@@ -219,12 +220,15 @@ export class Workspace {
     }
   }
 
-  /** approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's) */
-  async open(cwd: string, sessionFile = '', profile = '', approval = '') {
+  /**
+   * approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's).
+   * host: the machine it is on, '' for this one.
+   */
+  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '') {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
     while (this.opening) await this.openEnded
     this.d.leaveChooser()
-    const existing = sessionFile && this.tabs.find((t) => t.state?.sessionFile === sessionFile)
+    const existing = sessionFile && this.tabs.find((t) => t.host === host && t.state?.sessionFile === sessionFile)
     if (existing) {
       this.activeId = existing.id
       return
@@ -236,17 +240,17 @@ export class Workspace {
     this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd) })
     this.d.report('')
     try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile, approval)
+      const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host)
       const tab = this.adopt(r)
       this.tabs.push(tab)
       this.activeId = tab.id
       if (sessionFile) await tab.loadHistory()
       else void tab.refresh()
-      if (replace && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
+      if (replace && prev!.host === tab.host && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
       this.failedOpen = null
     } catch (e) {
       const error = errorText(e)
-      this.failedOpen = noModel(error) ? { cwd, file: sessionFile, profile, approval } : null
+      this.failedOpen = noModel(error) && !host ? { cwd, file: sessionFile, profile, approval } : null
       this.d.report(error)
     } finally {
       this.endOpening()
