@@ -10,6 +10,7 @@ import { fromContent, promptParams, type Attachment, type ImageContent } from '.
 import { Draft } from './draft.svelte'
 import { SessionTree, type Entry } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
+import { folderError, folderErrorText, folderGone } from './folderError'
 import { hostError, hostErrorText, unsure } from './hostError'
 import { lentError, lentProfile } from './lent'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
@@ -205,6 +206,8 @@ export class TabState {
   /** counts the catalogs received, so a read that an update overtook is dropped */
   private commandsSeq = 0
   closed = $state<string | null>(null)
+  /** omp is stopped because the tab's folder does not exist any more */
+  folderGone = $state(false)
   /** omp stopped and a restart is under way; reason is empty for a manual one */
   restarting = $state<{ attempt: number; max: number; reason: string } | null>(null)
   /** a stopped tab on another machine is being connected again */
@@ -1296,11 +1299,16 @@ export class TabState {
     if (!slash) this.worktreeMoved?.()
     this.moveUnsaid = cwd
     if (cwd === this.cwd) return
+    this.inFolder(cwd)
+    // The folder's own config counts from now on.
+    void this.approval.load()
+  }
+
+  /** The tab's folder is another one: what was read of the one before goes. */
+  private inFolder(cwd: string) {
     this.cwd = cwd
     this.changes.moved()
     this.dirs.moved()
-    // The folder's own config counts from now on.
-    void this.approval.load()
   }
 
   /** Whether an output is only the command's word for the move the divider shows. Its warnings and errors come apart. */
@@ -1610,8 +1618,9 @@ export class TabState {
       // omp's own words (RpcOutputWriter), which the Go side reads in its log.
       this.unread = reason.includes('RPC output spool limit')
     }
-    this.restarting = { attempt, max, reason }
+    this.restarting = { attempt, max, reason: folderErrorText(reason, this.cwd) }
     this.closed = null
+    this.folderGone = false
     this.widgets = []
     this.extensionTitle = ''
     this.stopped()
@@ -1620,8 +1629,9 @@ export class TabState {
   /**
    * A new omp serves the tab: reload what it knows, as when reopening a
    * conversation. planLost: why plan mode, on in the one before, is now off.
+   * moveLost: why the file stayed where it was as the tab went on in another folder.
    */
-  async onRestarted(state: unknown, newSession: boolean, planLost = '') {
+  async onRestarted(state: unknown, newSession: boolean, planLost = '', moveLost = '') {
     const dropped = this.dropped
     this.dropped = null
     this.closed = null
@@ -1664,12 +1674,18 @@ export class TabState {
     // A tab started over before its first message loses nothing: no need to say so.
     if (newSession && (!asked || hadMessages)) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
     if (!lost && !unread) this.noteReopened()
+    this.noteMoveLost(moveLost)
     this.notePlanLost(planLost)
   }
 
   /** Says that the agent may now edit files: the last word on a restart, a reopen or a fork, before the user sends anything. */
   notePlanLost(why: string) {
     if (why) addNote(this.transcript, 'error', `${t('plan.lost')}\n\n${why}`)
+  }
+
+  /** Says that omp left the conversation's file among those of the folder that is gone. */
+  noteMoveLost(why: string) {
+    if (why) addNote(this.transcript, 'error', `${t('gone.fileStayed')}\n\n${why}`)
   }
 
   /** Connected again to the host: what became of what was going on, once the conversation is read from there. */
@@ -1753,11 +1769,14 @@ export class TabState {
     this.restarting = null
     this.lostReply = false
     if (this.host) reason = hostErrorText(reason, this.host, this.cwd)
+    const folder = !this.host && folderError(reason) !== null
+    this.folderGone = folder && folderGone(reason)
+    if (folder) reason = folderErrorText(reason, this.cwd)
     this.closed = reason || t('app.exited')
     this.stopped()
     const ev = this.tracker.stopped(reason)
     if (ev) this.onAttention(ev)
-    addNote(this.transcript, 'error', this.host ? reason : reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+    addNote(this.transcript, 'error', this.host || folder ? reason : reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
   }
 
   /** The gateway of this machine, which the tab's models come through, ended by itself: it is back, or will not be. */
@@ -1770,7 +1789,17 @@ export class TabState {
     try {
       await svc.RestartTab(this.id)
     } catch (e) {
-      this.toast('error', errorText(e))
+      this.toast('error', folderErrorText(errorText(e), this.cwd))
+    }
+  }
+
+  /** Starts omp again in another folder, as the tab's own is gone: the tab keeps all it has. */
+  async continueIn(dir: string) {
+    try {
+      await svc.ContinueTab(this.id, dir)
+      this.inFolder(dir)
+    } catch (e) {
+      this.toast('error', folderErrorText(errorText(e), dir))
     }
   }
 

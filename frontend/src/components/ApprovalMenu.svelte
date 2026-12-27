@@ -1,6 +1,7 @@
 <script lang="ts">
   // The tab's tool approval mode in the header, and the menu that changes it:
   // for this tab only (omp restarts with its own mode) or as the profile's default.
+  import { folderErrorText } from '../lib/folderError'
   import { tick } from 'svelte'
   import { t } from '../lib/i18n.svelte'
   import { APPROVAL_MODES, type ApprovalMode } from '../lib/approval'
@@ -95,7 +96,7 @@
           {/if}
         {:else if tab.approval.error}
           <div class="problem" role="alert">
-            <div class="why selectable">{t('approval.unreadable', { error: tab.approval.error })}</div>
+            <div class="why selectable">{t('approval.unreadable', { error: folderErrorText(tab.approval.error, tab.cwd) })}</div>
             <button class="btn" onclick={() => void tab.approval.load()}>{t('approval.retry')}</button>
           </div>
         {/if}

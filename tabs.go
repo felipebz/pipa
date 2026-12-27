@@ -76,12 +76,9 @@ func (s *OmpService) RestoreTabs() RestoredTabs {
 	if !s.Preferences().ReopenTabs {
 		return RestoredTabs{Active: -1}
 	}
+	// What only cannot be looked at now is kept: its tab says why as it opens.
+	exists := func(path string) bool { return !agent.Missing(path) }
 	return restore(s.tabsFile.load(), exists, agent.Profiles())
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // restore keeps the saved tabs that can open: a gone folder, conversation or

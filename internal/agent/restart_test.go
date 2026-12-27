@@ -64,7 +64,7 @@ func TestMain(m *testing.M) {
 // recorded in a session left in it; fork copies the session's file, to
 // "-copy"; navigate_tree writes the entry to navigate-n; the prompts it gets are added to prompts-n, and while
 // the file hold-plan is there /plan on waits. /move <dir> moves the session's
-// file there and says so. The folder it starts in goes to cwd-n. With PIPA_RENAME it does as
+// file there and says so, with a session-move if it is not in dir already, or refuses with PIPA_FAKE_NO_MOVE. The folder it starts in goes to cwd-n. With PIPA_RENAME it does as
 // rename.ts, into the file renamed, and with PIPA_FAMILY as family.ts, saying PIPA_FAKE_FAMILY; PIPA_FAKE_OWNED says another omp has it.
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
@@ -292,11 +292,17 @@ func fakeOmp(plan, dir string) int {
 				// As omp does: the file goes first, then the message says so.
 				from, _ := os.Getwd()
 				to := strings.TrimPrefix(cmd.Message, "/move ")
+				if why := os.Getenv("PIPA_FAKE_NO_MOVE"); why != "" {
+					said = why
+					break
+				}
 				file := filepath.Join(to, filepath.Base(session))
 				_ = os.Rename(session, file)
-				session = file
+				session, said = file, "Moved to "+to+"."
+				if from == to {
+					break
+				}
 				send(fmt.Sprintf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":%q,"cwd":%q}}}`, from, to))
-				said = "Moved to " + to + "."
 			case strings.HasPrefix(cmd.Message, "/plan "):
 				planning = true
 				record("plan")
@@ -579,6 +585,7 @@ type event struct {
 	state      string
 	newSession bool
 	planLost   string
+	moveLost   string
 }
 
 // testSink collects what a tab reports.
@@ -601,8 +608,8 @@ func (s *testSink) Restarting(_ string, attempt, max int, reason string) {
 	s.events <- event{kind: "restarting", attempt: attempt, max: max, reason: reason}
 }
 
-func (s *testSink) Restarted(_ string, state json.RawMessage, newSession bool, planLost string) {
-	s.events <- event{kind: "restarted", state: string(state), newSession: newSession, planLost: planLost}
+func (s *testSink) Restarted(_ string, state json.RawMessage, newSession bool, planLost, moveLost string) {
+	s.events <- event{kind: "restarted", state: string(state), newSession: newSession, planLost: planLost, moveLost: moveLost}
 }
 
 func (s *testSink) Closed(_ string, reason string) {

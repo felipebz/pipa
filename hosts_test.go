@@ -277,7 +277,7 @@ var (
 		"SubagentTranscript", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
 		"Changes", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
-		"SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
+		"ContinueTab", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
@@ -290,7 +290,7 @@ var (
 	noTab = []string{
 		"ServiceStartup", "ServiceShutdown", "Info", "LocateOmp", "ForgetOmp", "Preferences", "SetPreferences", "OpenConfigDir", "Editors",
 		"PickFolder", "PickFiles", "ReadFiles", "StartupFolders", "RecentProjects", "FolderProfile", "Profiles", "SaveTabs", "RestoreTabs",
-		"Sessions", "SessionFamily", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
+		"Sessions", "SessionFamily", "ContinueSession", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
 		"OpenURL", "WindowFocused", "RequestAttention", "SetPending", "CloseSeen", "Quit",
 		"LoginProviders", "LoginAccounts", "Login", "LoginRespond", "Logout", "CloseAccounts", "StartLogin", "SendLoginInput", "StopLogin",
 		"CancelOpen", "SSHHosts", "AnswerSSH", "ChooseHostSession", "HostAccounts", "UsageHere", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",

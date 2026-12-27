@@ -4,6 +4,8 @@ import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
 import { noModel } from './noModel'
 import { hostError, hostErrorText, unsure } from './hostError'
+import { folderErrorText, folderGone } from './folderError'
+import type { Stranded } from './elsewhere.svelte'
 import { TabState, reloadFreeTabs, type SessionCopy } from './tab.svelte'
 import { closedTab, dormantTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
@@ -20,6 +22,8 @@ export type WorkspaceDeps = {
   untouched: (tab: TabState) => boolean
   /** the title the list knows for a saved conversation, for the opening screen */
   knownTitle: (sessionFile: string) => string | undefined
+  /** a conversation's folder is gone: the one the user says it goes on in, null for none */
+  elsewhere: (s: Stranded) => Promise<string | null>
   /** the conversations changed: the lists read them again */
   refreshLists: () => void
 }
@@ -60,10 +64,12 @@ export class Workspace {
   private endOpen = () => {}
   /** why a reopened tab failed to start, by tab id: it waits for a retry */
   wakeFailed = $state<Record<string, string>>({})
+  /** the reopened tabs that failed because their folder is gone, by tab id */
+  wakeGone = $state<Record<string, boolean>>({})
   /** the reopened tabs whose omp before may go on there, by tab id: they open all the same only if told to */
   wakeUnsure = $state<Record<string, boolean>>({})
   /** the open that failed for want of a model to start omp with: it runs again once an account is logged in */
-  failedOpen = $state<{ cwd: string; file: string; profile: string; approval: string } | null>(null)
+  failedOpen = $state<{ cwd: string; file: string; profile: string; approval: string; to: string } | null>(null)
   /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
   private closedTabs: ClosedTab[] = []
   private reopened = 0
@@ -197,12 +203,14 @@ export class Workspace {
     this.endOpen()
   }
 
-  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. */
-  private async wake(tab: TabState, anyway = false) {
+  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. to: in this folder, as its own is gone. */
+  private async wake(tab: TabState, anyway = false, to = '') {
     const s = tab.dormant!
-    this.startOpening({ cwd: s.cwd, file: s.session ?? '', title: tab.title, host: tab.host })
+    this.startOpening({ cwd: to || s.cwd, file: s.session ?? '', title: tab.title, host: tab.host })
     try {
-      const r = await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '', s.accounts ?? '', anyway)
+      const r = to
+        ? await svc.ContinueSession(to, s.session ?? '', s.profile, s.approval ?? '')
+        : await svc.OpenTab(s.cwd, s.session ?? '', s.profile, s.approval ?? '', s.host ?? '', s.accounts ?? '', anyway)
       const woken = this.adopt(r)
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
@@ -217,11 +225,15 @@ export class Workspace {
       if (s.session) {
         await woken.loadHistory()
         woken.noteReopened()
+        woken.noteMoveLost(r.moveLost)
         woken.notePlanLost(r.planLost)
       } else void woken.refresh()
     } catch (e) {
-      this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: unsure(errorText(e)) }
-      this.wakeFailed = { ...this.wakeFailed, [tab.id]: hostErrorText(errorText(e), tab.host, s.cwd) }
+      const raw = errorText(e)
+      this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: unsure(raw) }
+      // Whatever went wrong in another folder, its own is still gone.
+      this.wakeGone = { ...this.wakeGone, [tab.id]: !!to || (!tab.host && folderGone(raw)) }
+      this.wakeFailed = { ...this.wakeFailed, [tab.id]: tab.host ? hostErrorText(raw, tab.host, s.cwd) : folderErrorText(raw, to || s.cwd) }
     } finally {
       this.endOpening()
       this.d.refreshLists()
@@ -231,6 +243,16 @@ export class Workspace {
   retryWake(tab: TabState) {
     const { [tab.id]: _, ...rest } = this.wakeFailed
     this.wakeFailed = rest
+  }
+
+  /** A tab of this machine that stopped, or did not start, because its folder is gone goes on in the one the user says. */
+  async goElsewhere(tab: TabState) {
+    const to = await this.d.elsewhere({ dir: tab.cwd, file: tab.localSession })
+    if (!to) return
+    await this.free()
+    if (!this.find(tab.id)) return
+    if (tab.dormant) await this.wake(tab, false, to)
+    else if (tab.closed) await tab.continueIn(to)
   }
 
   /** Connects a reopened tab to its machine: the user asked. anyway: even if the omp before may go on there. */
@@ -273,7 +295,7 @@ export class Workspace {
     if (f && f.profile === profile) {
       this.failedOpen = null
       this.d.report('')
-      void this.open(f.cwd, f.file, f.profile, f.approval)
+      void this.open(f.cwd, f.file, f.profile, f.approval, '', '', '', f.to)
     }
   }
 
@@ -281,9 +303,10 @@ export class Workspace {
    * approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's).
    * host: the machine it is on, '' for this one; accounts: those it uses there (lib/lent).
    * planLost: why plan mode, on where the conversation was copied from, is not on in it.
+   * to: the folder a conversation goes on in, cwd being gone; without it the user is asked for one.
    * Gives the tab opened, if one was.
    */
-  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '', planLost = ''): Promise<TabState | undefined> {
+  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '', planLost = '', to = ''): Promise<TabState | undefined> {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
     await this.free()
     this.d.leaveChooser()
@@ -296,10 +319,11 @@ export class Workspace {
     // now: the draft in the composer is the active tab's until the new tab shows.
     const prev = this.active
     const replace = !!sessionFile && !!prev && !prev.dormant && this.d.untouched(prev)
-    this.startOpening({ cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd), host })
+    this.startOpening({ cwd: to || cwd, file: sessionFile, title: (sessionFile && this.d.knownTitle(sessionFile)) || basename(cwd), host })
     this.d.report('')
+    let stranded = false
     try {
-      const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
+      const r = to ? await svc.ContinueSession(to, sessionFile, profile, approval) : await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
       const tab = await this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
       this.failedOpen = null
       return tab
@@ -307,13 +331,17 @@ export class Workspace {
       const raw = errorText(e)
       // Given up by the user: nothing to say.
       if (hostError(raw)?.reason === 'cancelled') return
-      const error = hostErrorText(raw, host, cwd)
-      this.failedOpen = noModel(error) && !host ? { cwd, file: sessionFile, profile, approval } : null
-      this.d.report(error)
+      const error = host ? hostErrorText(raw, host, cwd) : folderErrorText(raw, to || cwd)
+      this.failedOpen = noModel(error) && !host ? { cwd, file: sessionFile, profile, approval, to } : null
+      stranded = !!sessionFile && !host && !to && folderGone(raw)
+      if (!stranded) this.d.report(error)
     } finally {
       this.endOpening()
       this.d.refreshLists()
     }
+    if (!stranded) return
+    const chosen = await this.d.elsewhere({ dir: cwd, file: sessionFile })
+    if (chosen) return this.open(cwd, sessionFile, profile, approval, host, accounts, planLost, chosen)
   }
 
   /** Opens a copy of a tab's conversation beside it, in the tool approval mode chosen in that tab. */
@@ -329,6 +357,7 @@ export class Workspace {
     if (history) {
       await tab.loadHistory()
       tab.noteReopened()
+      tab.noteMoveLost(r.moveLost)
       tab.notePlanLost(r.planLost || (tab.state?.planModeEnabled ? '' : planLost))
     } else void tab.refresh()
     if (prev && prev.host === tab.host && samePath(prev.cwd, tab.cwd)) void this.close(prev.id, false)

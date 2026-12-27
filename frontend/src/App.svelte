@@ -32,6 +32,7 @@
   import { transferFiles } from './lib/files'
   import { Lists } from './lib/lists.svelte'
   import { SessionFamilies } from './lib/sessionFamily.svelte'
+  import { Elsewhere } from './lib/elsewhere.svelte'
   import { Room } from './lib/room.svelte'
   import { route, type AttentionEvent } from './lib/attention'
   import { loadPrefs, prefs, stepUiScale } from './lib/prefs.svelte'
@@ -51,6 +52,7 @@
   import ProfilePicker from './components/ProfilePicker.svelte'
   import HostDialog from './components/HostDialog.svelte'
   import WorktreeDialog from './components/WorktreeDialog.svelte'
+  import ElsewhereDialog from './components/ElsewhereDialog.svelte'
   import SSHDialog from './components/SSHDialog.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import McpDialog from './components/McpDialog.svelte'
@@ -88,10 +90,12 @@
       const s = lists.sessions.find((s) => samePath(s.file, file))
       return s?.title || s?.preview
     },
+    elsewhere: (s) => elsewhere.where(s),
     refreshLists: () => void lists.refresh(),
   })
   const lists = new Lists()
   const families = new SessionFamilies()
+  const elsewhere: Elsewhere = new Elsewhere(families, () => active)
   const worktree = new WorktreeFlow(workspace, untouched, lists)
   /** the login dialog for a profile with no model; once it ends well, what failed for want of one starts again */
   const logIn = (profile: string) => loginTerm.start(profile, () => workspace.retryNoModel(profile))
@@ -206,7 +210,7 @@
     const offFrames = onFrames((id, frames) => workspace.route(id, frames))
     const offClosed = onClosed((id, reason) => workspace.find(id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => workspace.find(id)?.onRestarting(attempt, max, reason))
-    const offRestarted = onRestarted((id, state, newSession, planLost) => void workspace.find(id)?.onRestarted(state, newSession, planLost))
+    const offRestarted = onRestarted((id, state, newSession, planLost, moveLost) => void workspace.find(id)?.onRestarted(state, newSession, planLost, moveLost))
     const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
@@ -260,8 +264,8 @@
   /** Opens a conversation the search found and shows the query at the message it was found in. */
   let findSeq = 0
   async function openResult(s: SessionSummary, hit: SearchHit, query: string) {
-    await workspace.open(s.cwd, s.file, s.profile)
-    const tab = workspace.tabs.find((t) => samePath(t.localSession, s.file))
+    // Continued in another folder, its file is another one too.
+    const tab = (await workspace.open(s.cwd, s.file, s.profile)) ?? workspace.tabs.find((t) => samePath(t.localSession, s.file))
     if (!tab) return
     workspace.activeId = tab.id
     tab.find = { query, role: hit.role, timestamp: hit.timestamp, seq: ++findSeq }
@@ -660,10 +664,12 @@
           {/if}
         </div>
       {:else if workspace.wakeFailed[active.id]}
+        {const gone = $derived(workspace.wakeGone[active.id])}
         <div class="closed wake">
-          <span class="selectable">{t('restore.failed', { error: workspace.wakeFailed[active.id] })}</span>
+          <span class="selectable">{gone ? workspace.wakeFailed[active.id] : t('restore.failed', { error: workspace.wakeFailed[active.id] })}</span>
+          {#if gone}<button class="btn primary" onclick={() => void workspace.goElsewhere(active)}>{t('gone.elsewhere')}</button>{/if}
           {#if noModel(workspace.wakeFailed[active.id])}<button class="btn primary" onclick={() => logIn(active.dormant?.profile ?? '')}>{t('noModel.login')}</button>{/if}
-          <button class="btn" onclick={() => workspace.retryWake(active)}>{t('app.reopen')}</button>
+          <button class="btn" onclick={() => workspace.retryWake(active)}>{t(gone ? 'gone.retry' : 'app.reopen')}</button>
         </div>
       {/if}
     {:else if active}
@@ -709,6 +715,10 @@
                 <span>{t(active.unsure ? 'host.anywayHint' : 'host.stopped', { host: active.host })}</span>
                 <button class="btn primary" onclick={() => void workspace.reconnect(active)}>{t(active.unsure ? 'host.tryAgain' : 'host.reconnect')}</button>
                 {#if active.unsure}<button class="btn" onclick={() => void workspace.reconnect(active, true)}>{t('host.openAnyway')}</button>{/if}
+              {:else if active.folderGone}
+                <span>{t('gone.stopped')}</span>
+                <button class="btn primary" onclick={() => void workspace.goElsewhere(active)}>{t('gone.elsewhere')}</button>
+                <button class="btn" onclick={() => active.reopen()}>{t('gone.retry')}</button>
               {:else}
                 <span>{t('app.processExited')}</span>
                 <button class="btn" onclick={() => active.reopen()}>{t('app.reopen')}</button>
@@ -778,6 +788,7 @@
     {/if}
     {#if askingHost}<HostDialog initial={lastPlace} profiles={lists.multiProfile ? lists.profiles : []} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
     {#if worktree.ask}<WorktreeDialog flow={worktree} bind:ask={worktree.ask} />{/if}
+    {#if elsewhere.ask}<ElsewhereDialog flow={elsewhere} ask={elsewhere.ask} home={info.home ?? ''} />{/if}
     {#if treeOpen && active && !active.dormant && !choosing}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}

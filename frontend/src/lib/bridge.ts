@@ -57,9 +57,9 @@ export function onRestarting(fn: (tab: string, attempt: number, max: number, rea
   return Events.On('omp:restarting', (ev) => fn(ev.data.tab, ev.data.attempt, ev.data.max, ev.data.reason))
 }
 
-/** A new omp serves the tab; planLost: why plan mode, on before, is now off, or "". */
-export function onRestarted(fn: (tab: string, state: unknown, newSession: boolean, planLost: string) => void): () => void {
-  return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession, ev.data.planLost))
+/** A new omp serves the tab; planLost: why plan mode, on before, is now off, or ""; moveLost: as in TabInfo, after ContinueTab. */
+export function onRestarted(fn: (tab: string, state: unknown, newSession: boolean, planLost: string, moveLost: string) => void): () => void {
+  return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession, ev.data.planLost, ev.data.moveLost))
 }
 
 /** The gateway of this machine, which `tabs` get their models through, ended by itself: it is back (`up`), or will not be. */

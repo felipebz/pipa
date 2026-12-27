@@ -50,6 +50,8 @@ type TabRestarted struct {
 	NewSession bool            `json:"newSession"`
 	// PlanLost says why plan mode, on in the omp before, is now off; "" when it is not lost.
 	PlanLost string `json:"planLost"`
+	// MoveLost is as in TabInfo, after ContinueTab.
+	MoveLost string `json:"moveLost"`
 }
 
 // TabInfo describes a freshly opened tab.
@@ -66,6 +68,9 @@ type TabInfo struct {
 	State   json.RawMessage `json:"state"`
 	// PlanLost is as in TabRestarted, for a conversation left in plan mode.
 	PlanLost string `json:"planLost"`
+	// MoveLost says why the file of a conversation continued in another folder
+	// (ContinueSession) stayed among those of the one before; "" when it did not.
+	MoveLost string `json:"moveLost"`
 }
 
 // OmpService is the bridge between the UI and the omp processes.
@@ -200,11 +205,17 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts
 	return s.openTab(tabRequest{cwd: cwd, sessionFile: sessionFile, profile: profile, approval: approval, host: host, accounts: accounts, anyway: anyway})
 }
 
+// ContinueSession opens a conversation of this machine whose folder is gone in
+// dir, another one: omp takes its file to where it keeps those of dir.
+func (s *OmpService) ContinueSession(dir, sessionFile, profile, approval string) (TabInfo, error) {
+	return s.openTab(tabRequest{cwd: dir, sessionFile: sessionFile, profile: profile, approval: approval, relocate: sessionFile != ""})
+}
+
 // tabRequest is what a tab is asked to open on, as OpenTab takes it; with
 // choose the user says which conversation of the host's folder (OpenHostFolder).
 type tabRequest struct {
 	cwd, sessionFile, profile, approval, host, accounts string
-	anyway, choose                                      bool
+	anyway, choose, relocate                            bool
 }
 
 func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
@@ -253,7 +264,7 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, Relocate: r.relocate, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
 	if err != nil {
 		cancel()
 		if lend != nil {
@@ -286,7 +297,7 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	}
 	s.mu.Unlock()
 	s.state.addRecent(onHost(host, tab.Cwd()), tab.Profile)
-	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd(), Profile: tab.Profile, State: trimState(state), PlanLost: tab.PlanLost}, nil
+	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd(), Profile: tab.Profile, State: trimState(state), PlanLost: tab.PlanLost, MoveLost: tab.MoveLost}, nil
 }
 
 // CancelOpen gives up the tab being opened: its OpenTab fails.
@@ -325,8 +336,8 @@ func (s *OmpService) checkOpen(host, cwd, sessionFile string) (string, *agent.Pr
 		exe, err := agent.FindSSH()
 		return exe, nil, err
 	}
-	if st, err := os.Stat(cwd); err != nil || !st.IsDir() {
-		return "", nil, fmt.Errorf("not a folder: %s", cwd)
+	if err := agent.CheckFolder(cwd); err != nil {
+		return "", nil, err
 	}
 	if sessionFile == "" {
 		return s.ompExecutable(), nil, nil
@@ -409,6 +420,20 @@ func (s *OmpService) RestartTab(id string) error {
 		return err
 	}
 	return tab.Restart()
+}
+
+// ContinueTab starts omp again in a tab that stopped because its folder is
+// gone, in dir: the conversation goes on there, and its file goes along.
+func (s *OmpService) ContinueTab(id, dir string) error {
+	tab, err := s.localTab(id)
+	if err != nil {
+		return err
+	}
+	if err := tab.ContinueIn(dir); err != nil {
+		return err
+	}
+	s.state.addRecent(dir, tab.Profile)
+	return nil
 }
 
 // ApprovalInfo is a tab's tool approval mode: its own when it has one, else
@@ -657,8 +682,8 @@ func (e eventSink) Restarting(tabID string, attempt, max int, reason string) {
 	e.emit("omp:restarting", TabRestarting{Tab: tabID, Attempt: attempt, Max: max, Reason: reason})
 }
 
-func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool, planLost string) {
-	e.emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession, PlanLost: planLost})
+func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool, planLost, moveLost string) {
+	e.emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession, PlanLost: planLost, MoveLost: moveLost})
 }
 
 func (e eventSink) Closed(tabID string, reason string) {

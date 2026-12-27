@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,8 @@ var (
 	startTimeout = time.Minute
 	// planOutputWait is how long the output of a /plan that omp answered may take.
 	planOutputWait = 5 * time.Second
+	// moreOutputWait is how long what follows the first output of a command may take.
+	moreOutputWait = 300 * time.Millisecond
 )
 
 var (
@@ -56,8 +59,8 @@ type Sink interface {
 	// Restarted reports a new omp process on the same session, or on a new
 	// one when the old session had no file yet (newSession). state is its
 	// get_state. planLost says why plan mode, on before, is now off: "" when
-	// it was not on, or is again.
-	Restarted(tabID string, state json.RawMessage, newSession bool, planLost string)
+	// it was not on, or is again. moveLost is as Tab.MoveLost, after ContinueIn.
+	Restarted(tabID string, state json.RawMessage, newSession bool, planLost, moveLost string)
 	// Closed reports that omp stopped and could not be restarted.
 	Closed(tabID string, reason string)
 	// Moved reports that omp took the conversation to another folder, before
@@ -91,6 +94,9 @@ type Options struct {
 	// resume does: a goal that was running comes back paused, and plan mode on
 	// if it was left on.
 	Resume string
+	// Relocate, on this machine, has omp take the session to Resume to where it
+	// keeps those of Cwd, with its /move: the folder it was of is gone.
+	Relocate bool
 	// Ask answers what the ssh of a Host asks as it connects, now or when omp
 	// starts again: the answer, or false to give the connection up. Its ctx
 	// ends when ssh no longer waits. Without it ssh asks nothing, and what
@@ -125,6 +131,9 @@ type Tab struct {
 	// PlanLost says why the conversation it started on, left in plan mode, is
 	// not in it: "" when it was not, or is.
 	PlanLost string
+	// MoveLost says why the session Relocate asks to move stayed where it was,
+	// "" when it did not. The tab works in its folder all the same.
+	MoveLost string
 	opts     Options
 	rec      *recorder
 	sink     Sink
@@ -144,6 +153,8 @@ type Tab struct {
 	closed       bool
 	// noOverlay: omp would not start with the config overlay; restarts skip it.
 	noOverlay bool
+	// relocate: ContinueIn changed cwd, and the next omp is to take the session along.
+	relocate bool
 	// relaunching: the process ends because SetApprovalMode asked for a new
 	// one, not because it crashed.
 	relaunching bool
@@ -225,6 +236,9 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	// Now: omp records that plan mode is off as it opens the conversation.
 	plan := opts.Host == "" && opts.Resume != "" && lastMode(opts.Resume) == "plan"
 	p, err := t.launch(ctx, opts.Resume, hostStart{left: opts.Left, anyway: opts.Anyway, reopened: opts.Resume, choose: opts.Choose})
+	if err == nil && opts.Relocate {
+		t.MoveLost = t.takeAlong(ctx, p)
+	}
 	if err == nil && (plan || p.hello.planned()) {
 		if _, t.PlanLost, err = t.takeOver(ctx, p, true); err != nil {
 			p.stop()
@@ -250,6 +264,11 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 // without --config, or a setting it rejects, still opens the tab (its goals
 // do not continue on their own).
 func (t *Tab) launch(ctx context.Context, resume string, h hostStart) (*process, error) {
+	if cwd := t.Cwd(); t.Host == "" && cwd != "" {
+		if err := CheckFolder(cwd); err != nil {
+			return nil, err
+		}
+	}
 	t.mu.Lock()
 	overlay := t.opts.ConfigOverlay
 	if t.noOverlay {
@@ -695,6 +714,56 @@ func (t *Tab) takeOver(ctx context.Context, p *process, plan bool) (state json.R
 
 const noReason = "omp gave no reason"
 
+// takeAlong has omp, started in the tab's folder on a session of a folder that
+// is gone, take the session's file to where it keeps those of this one. omp
+// sends no session-move, as it works here already, and its word for it is kept
+// out of the conversation. It returns why the file stayed, "" when it did not.
+func (t *Tab) takeAlong(ctx context.Context, p *process) (lost string) {
+	// Before and after: the tab learns that the file moved (keep), unless omp
+	// went on in a copy because another omp has the session open.
+	before, err := t.session(ctx, p)
+	if err != nil {
+		return err.Error()
+	}
+	if _, err := t.callOn(ctx, p, "prompt", map[string]any{"message": "/move " + t.Cwd()}); err != nil {
+		return err.Error()
+	}
+	var said []omprpc.RpcServerFrame
+	var words []string
+	moved := false
+	wait := time.NewTimer(planOutputWait)
+	defer wait.Stop()
+read:
+	for !moved {
+		select {
+		case frame, ok := <-p.client.Frames():
+			if !ok {
+				break read
+			}
+			out, ok := frame.Value.(omprpc.CommandOutputEvent)
+			if !ok {
+				p.early = append(p.early, frame)
+				continue
+			}
+			if moved = strings.HasPrefix(out.Text, "Moved to "); !moved {
+				said, words = append(said, frame), append(words, out.Text)
+				// A warning, which more follows, or why it failed.
+				wait.Reset(moreOutputWait)
+			}
+		case <-wait.C:
+			break read
+		case <-ctx.Done():
+			break read
+		}
+	}
+	after, err := t.session(ctx, p)
+	if moved || err == nil && after.ID == before.ID && after.File != before.File {
+		p.early = append(p.early, said...)
+		return ""
+	}
+	return cmp.Or(strings.Join(words, "\n"), noReason)
+}
+
 // planAgain turns plan mode on with omp's own /plan and returns what omp said
 // of it, which is kept out of the conversation.
 func (t *Tab) planAgain(ctx context.Context, p *process) string {
@@ -874,6 +943,30 @@ func (t *Tab) reload(change func()) error {
 // Restart starts omp again after it could not be restarted on its own, on
 // the same tab and session, reporting progress to the sink as after a crash.
 func (t *Tab) Restart() error {
+	return t.restart("")
+}
+
+// ContinueIn is Restart in dir, for a tab whose folder is gone: omp takes the
+// session along, and MoveLost, told with Restarted, says if it did not.
+func (t *Tab) ContinueIn(dir string) error {
+	if t.Host != "" || !filepath.IsAbs(dir) {
+		return fmt.Errorf("not a folder: %s", dir)
+	}
+	if err := t.restart(dir); err != nil {
+		return err
+	}
+	t.rec.mark("continued", map[string]any{"cwd": dir})
+	t.sink.Moved(t.ID, dir)
+	return nil
+}
+
+// restart is Restart, in dir unless it is "".
+func (t *Tab) restart(dir string) error {
+	if cwd := cmp.Or(dir, t.Cwd()); t.Host == "" && cwd != "" {
+		if err := CheckFolder(cwd); err != nil {
+			return err
+		}
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	switch {
@@ -884,6 +977,9 @@ func (t *Tab) Restart() error {
 	case t.Host != "":
 		// The omp before may still run there: Reconnect ends it.
 		return ErrStopped
+	}
+	if dir != "" && dir != t.cwd {
+		t.cwd, t.relocate = dir, true
 	}
 	t.stopped = false
 	t.done = make(chan struct{})
@@ -963,7 +1059,7 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	t.proc, t.stopped = p, false
 	t.mu.Unlock()
 	t.rec.mark("reconnected", map[string]any{"newSession": fresh, "planLost": planLost})
-	t.sink.Restarted(t.ID, state, fresh, planLost)
+	t.sink.Restarted(t.ID, state, fresh, planLost, "")
 	go t.supervise(p, done)
 	return nil
 }
@@ -1009,7 +1105,7 @@ func (t *Tab) Close() {
 // with p nil it starts with a restart (Restart). It closes done when the tab
 // closes or omp cannot be restarted. On a host omp starts again only when
 // asked for and known to have ended there: after a connection lost, two would
-// go on with one conversation.
+// go on with one conversation. Nor does it start in a folder that is gone.
 func (t *Tab) supervise(p *process, done chan struct{}) {
 	defer close(done)
 	manual := p == nil
@@ -1049,6 +1145,12 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			}
 			p = nil
 		}
+		if t.Host == "" && t.Cwd() != "" {
+			if err := CheckFolder(t.Cwd()); isGone(err) {
+				t.stop(err.Error())
+				return
+			}
+		}
 		failures++
 		if failures > len(restartDelays) {
 			t.stop(reason)
@@ -1063,7 +1165,7 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 		if !sleep(t.ctx, delay) {
 			return
 		}
-		np, state, fresh, planLost, err := t.relaunch()
+		np, state, fresh, planLost, moveLost, err := t.relaunch()
 		if err != nil {
 			if t.ctx.Err() != nil {
 				return
@@ -1084,8 +1186,8 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 		}
 		t.proc = np
 		t.mu.Unlock()
-		t.rec.mark("restarted", map[string]any{"newSession": fresh, "planLost": planLost})
-		t.sink.Restarted(t.ID, state, fresh, planLost)
+		t.rec.mark("restarted", map[string]any{"newSession": fresh, "planLost": planLost, "moveLost": moveLost})
+		t.sink.Restarted(t.ID, state, fresh, planLost, moveLost)
 		p = np
 	}
 }
@@ -1097,11 +1199,13 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 // which is to go on by itself: only then omp switches to the session. A session
 // without a file yet cannot be reopened, so omp starts a new one (fresh). On
 // another machine the file cannot be looked at: omp opens a session without
-// one as an empty session, which is a new one too. planLost is as in Sink.
-func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLost string, err error) {
+// one as an empty session, which is a new one too. After ContinueIn omp always
+// resumes, a goal paused as in a conversation reopened, and takes the session
+// along. planLost and moveLost are as in Sink.
+func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLost, moveLost string, err error) {
 	// Now: the new omp reports a session and a mode of its own as it starts.
 	t.mu.Lock()
-	file, id, saved, plan := t.sessionFile, t.sessionID, t.saved, t.planning
+	file, id, saved, plan, relocate := t.sessionFile, t.sessionID, t.saved, t.planning, t.relocate
 	t.mu.Unlock()
 	defer func() {
 		if err != nil {
@@ -1116,12 +1220,12 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLos
 		fresh = statErr != nil
 	}
 	resume := ""
-	if !fresh && t.Host == "" && lastMode(file) != "goal" {
+	if !fresh && t.Host == "" && (relocate || lastMode(file) != "goal") {
 		resume = file
 	}
 	p, err = t.launch(t.ctx, resume, hostStart{})
 	if err != nil {
-		return nil, nil, false, "", err
+		return nil, nil, false, "", "", err
 	}
 	if !fresh && resume == "" {
 		data, err := t.callOn(t.ctx, p, "switch_session", map[string]any{"sessionPath": file})
@@ -1135,13 +1239,16 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLos
 		}
 		if err != nil {
 			p.stop()
-			return nil, nil, false, "", fmt.Errorf("reopening %s: %w", file, err)
+			return nil, nil, false, "", "", fmt.Errorf("reopening %s: %w", file, err)
 		}
+	}
+	if relocate && !fresh {
+		moveLost = t.takeAlong(t.ctx, p)
 	}
 	state, planLost, err = t.takeOver(t.ctx, p, plan)
 	if err != nil {
 		p.stop()
-		return nil, nil, false, "", err
+		return nil, nil, false, "", "", err
 	}
 	if !fresh && t.Host != "" {
 		var s struct {
@@ -1149,7 +1256,10 @@ func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLos
 		}
 		fresh = json.Unmarshal(state, &s) == nil && s.MessageCount != nil && *s.MessageCount == 0
 	}
-	return p, state, fresh, planLost, nil
+	t.mu.Lock()
+	t.relocate = false
+	t.mu.Unlock()
+	return p, state, fresh, planLost, moveLost, nil
 }
 
 // stop gives up restarting after reason and reports the tab closed.
