@@ -4,7 +4,7 @@ import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
 import { noModel } from './noModel'
 import { hostError, hostErrorText, unsure } from './hostError'
-import { TabState, reloadFreeTabs } from './tab.svelte'
+import { TabState, reloadFreeTabs, type SessionCopy } from './tab.svelte'
 import { closedTab, dormantTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
 
@@ -314,6 +314,11 @@ export class Workspace {
       this.endOpening()
       this.d.refreshLists()
     }
+  }
+
+  /** Opens a copy of a tab's conversation beside it, in the tool approval mode chosen in that tab. */
+  openCopy(of: TabState, copy: SessionCopy) {
+    return this.open(of.cwd, copy.file, of.profile, of.approval.info.own ?? '', of.host, of.accounts, copy.planLost)
   }
 
   /** Shows the tab of r, just opened, with what a conversation has of before; it takes the place of prev in the same folder. */

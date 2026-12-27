@@ -28,6 +28,13 @@ describe('SessionTree', () => {
     expect(tree.branched).toBe(true)
   })
 
+  test('a copy is cut at the last thing said on the active path, after a message at least', () => {
+    expect(tree.tip).toBe(tree.entryOf(messages.at(-1)!))
+    const path = (...types: string[]) => new SessionTree(types.map((type, i) => ({ id: `e${i}`, parentId: i ? `e${i - 1}` : undefined, type, time: '' })), `e${types.length - 1}`).tip
+    expect(path('message', 'custom_message', 'mode_change', 'compaction')).toBe('e1')
+    expect([path('custom_message', 'mode_change'), new SessionTree([], '').tip]).toEqual(['', ''])
+  })
+
   test('switching to a branch lands on its newest end', () => {
     const second = tree.entryOf(messages.filter((m) => m.role === 'user')[1])!
     for (const id of tree.siblings(second).ids) {

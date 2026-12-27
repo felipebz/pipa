@@ -170,6 +170,9 @@ export interface RequestDraft {
   shown: boolean
 }
 
+/** A copy of a conversation: its file, and why plan mode, on in the one copied, is off in it. */
+export type SessionCopy = { file: string; planLost: string }
+
 export class TabState {
   id: string
   /** the folder omp works in: /wt and /move take the conversation to another (goTo) */
@@ -762,12 +765,34 @@ export class TabState {
    * it, for a new tab, with why plan mode, on here, is off there ('' when it is
    * not). This tab stays where it is, in the mode it is in.
    */
-  async forkAt(entryId: string): Promise<{ file: string; planLost: string } | null> {
+  async forkAt(entryId: string): Promise<SessionCopy | null> {
     const block = this.branchBlock
     if (block) {
       this.toast('warning', block)
       return null
     }
+    try {
+      return await this.copyTo(entryId)
+    } catch (e) {
+      this.toast('error', errorText(e))
+      return null
+    }
+  }
+
+  /** Copies the conversation as it stands, as forkAt does; why it did not, for the one who asked to say. */
+  async forkHere(): Promise<SessionCopy | string> {
+    if (this.branchBlock) return this.branchBlock
+    await this.loadEntries()
+    if (this.branchBlock || this.entriesError) return this.branchBlock ?? this.entriesError
+    try {
+      return (await this.copyTo(this.tree.tip)) ?? t('branch.cancelled')
+    } catch (e) {
+      return errorText(e)
+    }
+  }
+
+  /** The copy, null when an extension cancelled it; throws in the user's words. */
+  private async copyTo(entryId: string): Promise<SessionCopy | null> {
     this.moving = 'moving'
     try {
       const r = await svc.ForkTab(this.id, entryId, this.leafId ?? '')
@@ -777,9 +802,8 @@ export class TabState {
       this.notePlanLost(r.planLost)
       return { file: r.file, planLost: r.copyPlanLost }
     } catch (e) {
-      this.toast('error', branchError(e))
       void this.reload()
-      return null
+      throw new Error(branchError(e))
     } finally {
       this.moving = ''
     }

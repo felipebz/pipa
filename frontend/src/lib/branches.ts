@@ -179,6 +179,20 @@ export class SessionTree {
     return false
   }
 
+  /**
+   * Where a copy of the conversation as it stands is cut: the last entry on the
+   * active path omp can fork at. "" while nothing was said.
+   */
+  get tip(): string {
+    let tip = ''
+    for (const id of this.path) {
+      const type = this.byId.get(id)?.type
+      if (type === 'message') return tip || id
+      if (type === 'custom_message') tip ||= id
+    }
+    return ''
+  }
+
   private lastMessage(): Entry | undefined {
     for (const id of this.path) {
       const e = this.byId.get(id)

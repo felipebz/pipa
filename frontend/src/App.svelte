@@ -90,7 +90,7 @@
     refreshLists: () => void lists.refresh(),
   })
   const lists = new Lists()
-  const worktree = new WorktreeFlow(workspace, untouched)
+  const worktree = new WorktreeFlow(workspace, untouched, lists)
   /** the login dialog for a profile with no model; once it ends well, what failed for want of one starts again */
   const logIn = (profile: string) => loginTerm.start(profile, () => workspace.retryNoModel(profile))
   /** a folder waiting for its profile to be picked */
@@ -675,8 +675,7 @@
       <div class="body">
         <div class="center">
           {#key active.id}
-            <!-- A fork keeps the mode chosen in the tab it came from. -->
-            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file, planLost) => workspace.open(active.cwd, file, active.profile, active.approval.info.own ?? '', active.host, active.accounts, planLost)} />
+            <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file, planLost) => workspace.openCopy(active, { file, planLost })} />
           {/key}
           <Dialogs tab={active} />
           {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}
@@ -773,7 +772,7 @@
       />
     {/if}
     {#if askingHost}<HostDialog initial={lastPlace} profiles={lists.multiProfile ? lists.profiles : []} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
-    {#if worktree.ask}<WorktreeDialog flow={worktree} ask={worktree.ask} />{/if}
+    {#if worktree.ask}<WorktreeDialog flow={worktree} bind:ask={worktree.ask} />{/if}
     {#if treeOpen && active && !active.dormant && !choosing}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
