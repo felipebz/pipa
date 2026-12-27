@@ -88,7 +88,7 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			const dir = `it's "a" $HOME \' \\ b;&`
+			const dir = `it's "a" $HOME \' \\ b;& !omp!! !$`
 			if err := os.MkdirAll(filepath.Join(home, "src", dir), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -153,6 +153,50 @@ func TestRemoteCommandInEachShell(t *testing.T) {
 			}
 			if _, err := os.Stat(folder); err == nil || folder == "" {
 				t.Errorf("%q is left", folder)
+			}
+			// With the conversations to list first, and the rest of the script after.
+			script(t, filepath.Join(home, "op t", "omp"), `if [ -n "$PIPA_LIST" ]; then for a; do :; done; cp "$a" "$HOME/listed.ts"; m=${PIPA_LIST#*'"mark":"'}; printf '\n%s list {"sessions":[{"id":"one","file":"/s/one.jsonl","title":"One"}]}\n' "${m%%'"'*}"; exit; fi
+printf '%s\n' "$PWD" "$@"; cat`)
+			g = &greeting{mark: newMark()}
+			var asked HostSessions
+			g.choosing = &choosing{ctx: context.Background(), gone: make(chan struct{}), pick: func(_ context.Context, l HostSessions) (string, error) {
+				asked = l
+				return strings.Join(remoteOmp(nil, args, hostStart{}, false), "; "), nil
+			}}
+			cmd = exec.Command(shell, "-c", remoteScript(append(remoteHead(g.mark, "~/src/"+dir), remoteList(g.mark, nil)...)))
+			cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "SHELL=" + shell, "TMPDIR=" + home}
+			stderr := &stderrTail{mark: g.mark}
+			cmd.Stderr = stderr
+			in, _ = cmd.StdinPipe()
+			told, _ := cmd.StdoutPipe()
+			g.in, g.src = in, told
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			got.Reset()
+			done = make(chan struct{})
+			go func() { _, _ = got.ReadFrom(g); close(done) }()
+			for said := ""; said != "ok"; said, _ = g.status() {
+				select {
+				case <-done:
+					_ = in.Close()
+					_ = cmd.Wait()
+					t.Fatalf("it ended: %+v, %s", g.failure(), stderr.lastLines(9))
+				case <-time.After(time.Millisecond):
+				}
+			}
+			_, _ = io.WriteString(in, "the input\n")
+			_ = in.Close()
+			<-done
+			_ = cmd.Wait()
+			if len(asked.Sessions) != 1 || asked.Sessions[0].Title != "One" || asked.Error != "" || asked.Dir != where {
+				t.Errorf("listed %+v", asked)
+			}
+			if ext, _ := os.ReadFile(filepath.Join(home, "listed.ts")); string(ext) != listExtension {
+				t.Errorf("the extension arrived as %s", ext)
+			}
+			if want := strings.Join(append([]string{where}, args...), "\n") + "\nthe input\n"; got.String() != want {
+				t.Errorf("omp got\n%s\nwant\n%s", got.String(), want)
 			}
 			if err := os.Remove(filepath.Join(home, "op t", "omp")); err != nil {
 				t.Fatal(err)

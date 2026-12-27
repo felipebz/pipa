@@ -195,7 +195,7 @@ func TestOneTokenAHost(t *testing.T) {
 		t.Errorf("providers %v", box.Providers)
 	}
 	args, env := read(t, dir, "auth-gateway-args"), read(t, dir, "auth-gateway-env")
-	if !strings.Contains(args, "--bind=127.0.0.1:0") || strings.Contains(args+env, box.Token) || strings.Contains(args, "the-broker-token") {
+	if !strings.Contains(args, fmt.Sprintf("--bind=127.0.0.1:%d", box.Port)) || strings.Contains(args+env, box.Token) || strings.Contains(args, "the-broker-token") {
 		t.Errorf("arguments %q", args)
 	}
 	if !strings.Contains(env, "OMP_PROFILE=work\n") || !strings.Contains(env, "OMP_AUTH_BROKER_TOKEN=the-broker-token") {
@@ -404,4 +404,21 @@ func TestCancelledStart(t *testing.T) {
 		t.Error("started")
 	}
 	eventually(t, "a server is left", func() bool { return !alive(dir, "auth-gateway")() && !alive(dir, "auth-broker")() })
+}
+
+// The port is known while the servers still start, and is the gateway's.
+func TestBeginDoesNotWait(t *testing.T) {
+	s, dir := fake(t)
+	port, wait, err := s.Begin(context.Background(), "work", "box")
+	if err != nil || port == 0 {
+		t.Fatal(port, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "auth-gateway-args")); err == nil {
+		t.Error("it waited for the gateway")
+	}
+	l, err := wait()
+	if err != nil || l.Port != port || l.Token == "" {
+		t.Fatalf("%+v, %v", l, err)
+	}
+	l.Release()
 }

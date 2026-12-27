@@ -52,6 +52,8 @@ const (
 	HostOther   = "other"   // another machine answered, or one that cannot be told from another
 	HostNoCheck = "nocheck" // its processes cannot be looked at
 	HostAlive   = "alive"   // Detail did not end
+
+	HostInUse = "inuse" // another omp has the conversation open by now
 )
 
 // HostError is one of those, with what ssh or omp said of it.
@@ -128,9 +130,11 @@ func shQuote(s string) string {
 
 // loginQuote is s as one word of any login shell: fish reads a backslash
 // between single quotes as an escape before a quote or another one, and csh
-// one between double quotes as itself, so none is left in either.
+// one between double quotes as itself, so none is left in either. csh also
+// expands "!word" from its history, between single quotes too, unless a
+// backslash comes before: a "!" stands outside them.
 func loginQuote(s string) string {
-	return "'" + strings.NewReplacer("'", `'"'"'`, `\`, `'\\'`).Replace(s) + "'"
+	return "'" + strings.NewReplacer("'", `'"'"'`, `\`, `'\\'`, "!", `'\!'`).Replace(s) + "'"
 }
 
 // remoteCommand is the command sshd gives the user's shell there: a script for
@@ -156,11 +160,21 @@ func loginQuote(s string) string {
 // With lend, omp gets its models from pipa's machine (remoteLend), and the
 // script stays to take away what it was given.
 func remoteCommand(mark, dir string, env, args []string, h hostStart, lend bool) string {
+	return remoteScript(append(remoteHead(mark, dir), remoteOmp(env, args, h, lend)...))
+}
+
+func remoteScript(lines []string) string {
+	return "exec sh -c " + loginQuote(strings.Join(lines, "; "))
+}
+
+// remoteHead is the part of the script that comes before anything about the
+// conversation: it enters dir and finds omp.
+func remoteHead(mark, dir string) []string {
 	word := shQuote(dir)
 	if rest, ok := strings.CutPrefix(dir, "~"); ok {
 		word = `"$HOME"` + shQuote(rest)
 	}
-	lines := []string{
+	return []string{
 		// What came before on stderr is not the script's either.
 		`echo ` + mark + ` >&2`,
 		`say() { echo; printf %s "` + mark + ` $1"; echo; }`,
@@ -175,17 +189,21 @@ func remoteCommand(mark, dir string, env, args []string, h hostStart, lend bool)
 		`cd ` + word + ` || { say ` + HostNoFolder + `; exit 1; }`,
 		`command -v omp >/dev/null || { say ` + HostNoOmp + `; exit 1; }`,
 	}
-	lines = append(lines, remoteMachine)
+}
+
+// remoteOmp is the rest: it becomes omp, on the conversation of args.
+func remoteOmp(env, args []string, h hostStart, lend bool) []string {
+	lines := []string{remoteMachine}
 	if len(h.left) > 0 {
 		lines = append(lines, remoteEnd(h.left, h.anyway)...)
+	}
+	if h.unheld != "" {
+		lines = append(lines, remoteUnheld(h.unheld, len(h.left) > 0))
 	}
 	if h.reopened != "" {
 		lines = append(lines, `case $(LC_ALL=C grep '"type":"mode_change"' `+shQuote(h.reopened)+` 2>/dev/null | tail -n 1) in *'"mode":"plan"'*) say plan ;; esac`)
 	}
-	for _, kv := range env {
-		k, v, _ := strings.Cut(kv, "=")
-		lines = append(lines, "export "+k+"="+shQuote(v))
-	}
+	lines = append(lines, exports(env)...)
 	words := []string{"omp"}
 	for _, a := range args {
 		words = append(words, shQuote(a))
@@ -201,7 +219,7 @@ func remoteCommand(mark, dir string, env, args []string, h hostStart, lend bool)
 	} else {
 		lines = append(lines, `say "ok $here $PWD"`, "exec "+run)
 	}
-	return "exec sh -c " + loginQuote(strings.Join(lines, "; "))
+	return lines
 }
 
 // hostStart is what a start on a host has beside omp's own arguments.
@@ -214,6 +232,10 @@ type hostStart struct {
 	unsaved string
 	// reopened is the conversation a tab opens on, "" for a new one.
 	reopened string
+	// unheld is the id of the session to resume when no omp may have it open.
+	unheld string
+	// choose asks for the conversation, once those there are known.
+	choose func(ctx context.Context, l HostSessions) (HostPick, error)
 }
 
 // newMark is a word nothing else prints.
@@ -233,6 +255,8 @@ type greeting struct {
 	lend   *Gateway
 	tunnel *tunnel
 	in     io.Writer
+	// choosing is how it learns the conversation to start on, nil when that is known.
+	choosing *choosing
 
 	rest []byte
 
@@ -271,6 +295,7 @@ func (g *greeting) Read(p []byte) (int, error) {
 		n, err := g.src.Read(p)
 		g.rest = append(g.rest, p[:n]...)
 		g.look()
+		g.choose()
 		g.send()
 		if said, _ := g.status(); said == "" && err != nil {
 			g.mu.Lock()
@@ -298,6 +323,11 @@ func (g *greeting) look() {
 	}
 	said, more, _ := strings.Cut(string(line), " ")
 	g.rest = after
+	if g.choosing != nil && (said == "list" || said == "nolist") {
+		g.choosing.heard(said, more)
+		g.look()
+		return
+	}
 	if said == "clear" || said == "plan" {
 		g.mu.Lock()
 		g.cleared = g.cleared || said == "clear"
@@ -314,16 +344,45 @@ func (g *greeting) look() {
 	g.said, g.dir = said, strings.TrimSpace(more)
 }
 
+// choose has the user say which conversation, and gives the script its rest.
+func (g *greeting) choose() {
+	said, dir := g.status()
+	if said != "choose" || g.choosing == nil {
+		return
+	}
+	err := g.choosing.answer(dir, g.in)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.said, g.dir = "", ""
+	if err != nil {
+		g.said, g.failed = "failed", hostErrorOf(err)
+	}
+}
+
+// chosen reports whether the start got to know its conversation.
+func (g *greeting) chosen() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.choosing == nil || g.choosing.done
+}
+
 // send gives the script what it asked for, and goes on to its next line.
 func (g *greeting) send() {
 	said, asked := g.status()
 	if said != "send" || g.lend == nil {
 		return
 	}
-	port, err := g.tunnel.wait()
+	lend, err := g.lend.Ready()
+	var port int
+	if err == nil {
+		g.mu.Lock()
+		g.lend = lend
+		g.mu.Unlock()
+		port, err = g.tunnel.wait()
+	}
 	var files []byte
 	if err == nil {
-		files, err = g.lend.files(port, asked)
+		files, err = lend.files(port, asked)
 	}
 	if err == nil {
 		_, err = g.in.Write(files)
@@ -334,6 +393,13 @@ func (g *greeting) send() {
 	if err != nil {
 		g.said, g.failed = "failed", hostErrorOf(err)
 	}
+}
+
+// hide takes the token of what it was lent out of a text that may be shown.
+func (g *greeting) hide(text string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.lend.hide(text)
 }
 
 func (g *greeting) failure() *HostError {
@@ -373,7 +439,7 @@ func startError(err error, said, more, tail string) *HostError {
 	switch {
 	case errors.Is(err, context.Canceled):
 		kind = HostCancelled
-	case said == HostNoFolder, said == HostNoOmp, said == HostNoCheck:
+	case said == HostNoFolder, said == HostNoOmp, said == HostNoCheck, said == HostInUse:
 		return &HostError{Kind: said, Detail: errorFirst(tail)}
 	case said == HostOther:
 		name, _, _ := strings.Cut(more, "/")
@@ -420,7 +486,7 @@ func (p *process) endError() *HostError {
 			e.Detail = p.child.cmd.ProcessState.String()
 		}
 	}
-	e.Detail = p.hello.lend.hide(e.Detail)
+	e.Detail = p.hello.hide(e.Detail)
 	return e
 }
 

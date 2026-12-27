@@ -73,21 +73,21 @@ func (c *startClock) resume() {
 
 // sshSession is what the start of an ssh needs beside it: its context, which
 // ends when it takes too long or the user leaves a question unanswered, and
-// its askpass.
-func sshSession(ctx context.Context, ask func(context.Context, SSHQuestion) (string, bool)) (_ context.Context, env []string, end func(), err error) {
+// its askpass. clock is to stop while the user is asked for something else.
+func sshSession(ctx context.Context, ask func(context.Context, SSHQuestion) (string, bool)) (_ context.Context, clock *startClock, env []string, end func(), err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	clock := &startClock{timer: time.AfterFunc(startTimeout, func() { cancel(context.DeadlineExceeded) })}
+	clock = &startClock{timer: time.AfterFunc(startTimeout, func() { cancel(context.DeadlineExceeded) })}
 	end = func() {
 		clock.timer.Stop()
 		cancel(nil)
 	}
 	if ask == nil {
-		return ctx, nil, end, nil
+		return ctx, clock, nil, end, nil
 	}
 	program, err := os.Executable()
 	if err != nil {
 		end()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	if sysenv.AppImage() {
 		// ssh gets none of the AppImage's paths: its launcher sets them again.
@@ -112,10 +112,10 @@ func sshSession(ctx context.Context, ask func(context.Context, SSHQuestion) (str
 	})
 	if err != nil {
 		end()
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	stop := end
-	return ctx, server.Env, func() {
+	return ctx, clock, server.Env, func() {
 		stop()
 		server.Close()
 	}, nil

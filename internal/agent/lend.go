@@ -27,6 +27,17 @@ type Gateway struct {
 	Token string
 	// Providers are those the gateway offers.
 	Providers []string
+	// Later gives the token and the providers when they are not here yet: only
+	// the omp of a conversation waits for them.
+	Later func() (*Gateway, error)
+}
+
+// Ready is g with its token.
+func (g *Gateway) Ready() (*Gateway, error) {
+	if g.Later == nil {
+		return g, nil
+	}
+	return g.Later()
 }
 
 //go:embed lend.ts

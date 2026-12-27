@@ -97,6 +97,10 @@ type Options struct {
 	// HostNoCheck or HostAlive, unless Anyway.
 	Left   []Run
 	Anyway bool
+	// Choose, on a Host without Resume, is given the conversations of Cwd there
+	// before omp starts, unless it has none, and says which to open. Its ctx ends
+	// when the start is given up or the connection goes.
+	Choose func(ctx context.Context, l HostSessions) (HostPick, error)
 	// Gateway is where a Host's omp gets its models from, nil for its own accounts.
 	Gateway *Gateway
 	// ApprovalMode is the tab's own tools.approvalMode (--approval-mode),
@@ -209,7 +213,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	// Now: omp records that plan mode is off as it opens the conversation.
 	plan := opts.Host == "" && opts.Resume != "" && lastMode(opts.Resume) == "plan"
-	p, err := t.launch(ctx, opts.Resume, hostStart{left: opts.Left, anyway: opts.Anyway, reopened: opts.Resume})
+	p, err := t.launch(ctx, opts.Resume, hostStart{left: opts.Left, anyway: opts.Anyway, reopened: opts.Resume, choose: opts.Choose})
 	if err == nil && (plan || p.hello.planned()) {
 		if _, t.PlanLost, err = t.takeOver(ctx, p, true); err != nil {
 			p.stop()
@@ -264,24 +268,14 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 	if exe == "" {
 		exe = "omp"
 	}
-	args := []string{"--mode", "rpc-ui", "--no-title"}
-	if overlay != "" {
-		args = append(args, "--config", overlay)
+	// omp reads a value starting with "-" as an option of its own: a
+	// session is an absolute path, never that.
+	if resume != "" && !isAbsOn(t.opts.Host, resume) {
+		return nil, fmt.Errorf("not a session file: %s", resume)
 	}
-	if resume != "" {
-		// omp reads a value starting with "-" as an option of its own: a
-		// session is an absolute path, never that.
-		if !isAbsOn(t.opts.Host, resume) {
-			return nil, fmt.Errorf("not a session file: %s", resume)
-		}
-		args = append(args, "--resume", resume)
-	}
-	if mode != "" {
-		args = append(args, "--approval-mode", mode)
-	}
+	args := t.args(overlay, "--resume", resume, mode)
 	// Extensions' setTitle reaches RPC hosts only when asked for: the tab shows it as its name.
 	env := append(slices.Clip(t.opts.Env), "PI_RPC_EMIT_TITLE=1")
-	args = append(args, t.opts.ExtraArgs...)
 	var p *process
 	var err error
 	if t.opts.Host != "" {
@@ -290,21 +284,45 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		if lend != nil {
 			hello.tunnel = newTunnel(lend.Port)
 		}
-		// Else omp leaves the home for a temporary folder, and the tab would name the wrong one.
-		args = append(args, "--allow-home")
 		run := newRun()
 		env = append(env, runEnv+"="+run.ID)
-		sshCtx, sshEnv, end, sshErr := sshSession(ctx, t.opts.Ask)
+		sshCtx, clock, sshEnv, end, sshErr := sshSession(ctx, t.opts.Ask)
 		if sshErr != nil {
 			return nil, sshErr
 		}
 		session := cmp.Or(resume, h.unsaved)
-		// Before: pipa may be killed while omp starts there.
-		t.opts.Runs.Keep(run, session)
-		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, remoteCommand(hello.mark, t.opts.Cwd, env, args, h, lend != nil), t.opts.Ask != nil, lend), "", sshEnv, hello)
+		var command string
+		if h.choose == nil {
+			// Before: pipa may be killed while omp starts there.
+			t.opts.Runs.Keep(run, session)
+			command = remoteCommand(hello.mark, t.opts.Cwd, env, args, h, lend != nil)
+		} else {
+			command = remoteScript(append(remoteHead(hello.mark, t.opts.Cwd), remoteList(hello.mark, t.opts.Env)...))
+			hello.choosing = &choosing{ctx: sshCtx, gone: make(chan struct{}), pick: func(ctx context.Context, l HostSessions) (string, error) {
+				clock.pause()
+				defer clock.resume()
+				args, start, err := t.choose(ctx, l, h.choose)
+				if err != nil {
+					return "", err
+				}
+				hello.mu.Lock()
+				h, session, hello.choosing.done = start, start.reopened, true
+				if h.unheld == "" {
+					// A copy is a conversation of its own, whose file is not known yet.
+					session = ""
+				}
+				t.opts.Runs.Keep(run, session)
+				hello.mu.Unlock()
+				return strings.Join(remoteOmp(env, args, start, lend != nil), "; "), nil
+			}}
+		}
+		p, err = startProcess(sshCtx, exe, sshArgs(t.opts.Host, command, t.opts.Ask != nil, lend), "", sshEnv, hello)
 		end()
-		for _, r := range h.left {
-			if hello.cleared {
+		hello.mu.Lock()
+		left, session, cleared := h.left, session, hello.cleared
+		hello.mu.Unlock()
+		for _, r := range left {
+			if cleared {
 				t.opts.Runs.Drop(r.ID)
 			}
 		}
@@ -336,6 +354,58 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		return nil, err
 	}
 	return p, nil
+}
+
+// args is omp's command line to serve the tab, with the config overlay, the
+// session to open, as open says ("--resume" or "--fork"), and the approval mode
+// when they are not "".
+func (t *Tab) args(overlay, open, session, mode string) []string {
+	args := []string{"--mode", "rpc-ui", "--no-title"}
+	if overlay != "" {
+		args = append(args, "--config", overlay)
+	}
+	if session != "" {
+		args = append(args, open, session)
+	}
+	if mode != "" {
+		args = append(args, "--approval-mode", mode)
+	}
+	args = append(args, t.opts.ExtraArgs...)
+	if t.opts.Host != "" {
+		// Else omp leaves the home for a temporary folder, and the tab would name the wrong one.
+		args = append(args, "--allow-home")
+	}
+	return args
+}
+
+// choose has ask say which conversation of l to open, and returns omp's
+// command line for it and how it starts. With none there it is a new one.
+func (t *Tab) choose(ctx context.Context, l HostSessions, ask func(context.Context, HostSessions) (HostPick, error)) ([]string, hostStart, error) {
+	var pick HostPick
+	var start hostStart
+	if len(l.Sessions) > 0 || l.Error != "" {
+		var err error
+		if pick, err = ask(ctx, l); err != nil {
+			return nil, start, err
+		}
+	}
+	open := "--resume"
+	if pick.File != "" {
+		i := slices.IndexFunc(l.Sessions, func(s HostSession) bool { return s.File == pick.File })
+		if i < 0 {
+			return nil, start, fmt.Errorf("not one of the conversations listed: %s", pick.File)
+		}
+		start = hostStart{left: pick.Left, anyway: pick.Anyway, reopened: pick.File}
+		if pick.Copy {
+			open, start.left = "--fork", nil
+		} else {
+			start.unheld = l.Sessions[i].ID
+		}
+	}
+	t.mu.Lock()
+	t.opts.ApprovalMode = pick.ApprovalMode
+	t.mu.Unlock()
+	return t.args("", open, pick.File, pick.ApprovalMode), start, nil
 }
 
 // settleRun is for after p, of a host, was stopped: what the next start on
@@ -411,6 +481,7 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 			if startCtx.Err() != nil {
 				err = context.Cause(startCtx)
 			}
+			chosen := hello.chosen()
 			said, more := hello.status()
 			if failed := hello.failure(); failed != nil {
 				if failed.Detail == "" {
@@ -426,15 +497,15 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 				hello.mu.Unlock()
 			}
 			failed := startError(err, said, more, tail)
-			failed.Detail = hello.lend.hide(failed.Detail)
-			if hello.lend != nil && failed.Kind == HostNoModel {
+			failed.Detail = hello.hide(failed.Detail)
+			if hello.tunnel != nil && failed.Kind == HostNoModel {
 				failed.Kind = HostNoAccounts
 			}
 			switch failed.Kind {
 			case HostAuth, HostUnknown, HostChanged, HostNoTunnel:
 				hello.nothing = true
 			default:
-				hello.nothing = said != "" && said != "ok" || exitedThere(cmd)
+				hello.nothing = !chosen || said != "" && said != "ok" || exitedThere(cmd)
 			}
 			return nil, failed
 		}

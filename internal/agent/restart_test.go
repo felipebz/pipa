@@ -50,6 +50,10 @@ func TestMain(m *testing.M) {
 //   - noconfig: exits with status 2 before ready when given --config, as
 //     an omp without overlays would; serves otherwise
 //
+// With PIPA_LIST it lists what the file PIPA_FAKE_LIST holds as list.ts does
+// (ends with status 9 without one), and "session lease" tells of the ids in the
+// file "held". --fork opens a copy of the session.
+//
 // In every serving mode the "crash" command exits with status 3, and "ping"
 // sends a notice frame before its response. get_state reports the session
 // --resume or switch_session opened, else PIPA_FAKE_SESSION. As omp does,
@@ -80,7 +84,26 @@ func fakeOmp(plan, dir string) int {
 			return fakePlugins(os.Args[2:])
 		case "--export":
 			return fakeExport(dir, os.Args[2:])
+		case "session":
+			b, _ := os.ReadFile(filepath.Join(dir, "held"))
+			fmt.Printf(`{"held":[%s],"unknown":[]}`+"\n", b)
+			return 0
 		}
+	}
+	if ask := os.Getenv("PIPA_LIST"); ask != "" {
+		_ = os.WriteFile(filepath.Join(dir, "list-args"), []byte(fmt.Sprintf("%q %q", os.Getenv("OMP_PROFILE"), os.Args[1:])), 0o644)
+		b, err := os.ReadFile(os.Getenv("PIPA_FAKE_LIST"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fake omp: `no` \"$such\"\nmodule")
+			return 9
+		}
+		if string(b) == "silent" {
+			return 0
+		}
+		var r struct{ Mark string }
+		_ = json.Unmarshal([]byte(ask), &r)
+		fmt.Printf("an omp talks\n%s list %s\n", r.Mark, b)
+		return 0
 	}
 	if ask := os.Getenv("PIPA_RENAME"); ask != "" {
 		if plan == "dead" {
@@ -129,6 +152,11 @@ func fakeOmp(plan, dir string) int {
 	session, name := os.Getenv("PIPA_FAKE_SESSION"), ""
 	if i := slices.Index(os.Args, "--resume"); i > 0 && i+1 < len(os.Args) {
 		session = os.Args[i+1]
+	}
+	if i := slices.Index(os.Args, "--fork"); i > 0 && i+1 < len(os.Args) {
+		b, _ := os.ReadFile(os.Args[i+1])
+		session = strings.TrimSuffix(os.Args[i+1], ".jsonl") + "-copy.jsonl"
+		_ = os.WriteFile(session, b, 0o644)
 	}
 	leaf, written := lastEntry(session), 0
 	write := func(rest string) {

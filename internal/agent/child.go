@@ -95,6 +95,9 @@ func startChild(cmd *exec.Cmd, hello *greeting) (*child, error) {
 	go func() {
 		_ = cmd.Wait()
 		close(c.exited)
+		if hello != nil && hello.choosing != nil {
+			close(hello.choosing.gone)
+		}
 	}()
 	return c, nil
 }

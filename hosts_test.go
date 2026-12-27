@@ -56,7 +56,13 @@ func fakeHere(command string) {
 		}
 		return
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	addr := "127.0.0.1:0"
+	for _, a := range os.Args {
+		if bind, ok := strings.CutPrefix(a, "--bind="); ok {
+			addr = bind
+		}
+	}
+	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		os.Exit(1)
 	}
@@ -260,7 +266,7 @@ var (
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
-		"OpenTab", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "ForkTab", "Call", "Messages", "Entries", "Respond",
+		"OpenTab", "OpenHostFolder", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "ForkTab", "Call", "Messages", "Entries", "Respond",
 		"ApprovalMode", "SetTabApprovalMode", "Notify", "Withdraw",
 	}
 	// These belong to the window: no tab, and no path a conversation names.
@@ -272,7 +278,7 @@ var (
 		"Sessions", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
 		"OpenURL", "WindowFocused", "RequestAttention", "SetPending", "CloseSeen", "Quit",
 		"LoginProviders", "LoginAccounts", "Login", "LoginRespond", "Logout", "CloseAccounts", "StartLogin", "SendLoginInput", "StopLogin",
-		"CancelOpen", "SSHHosts", "AnswerSSH", "HostAccounts", "UsageHere", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
+		"CancelOpen", "SSHHosts", "AnswerSSH", "ChooseHostSession", "HostAccounts", "UsageHere", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
 		"CheckPipaUpdate", "DismissPipaUpdate", "StartOmpUpdates", "OmpUpdateStatus", "CheckOmpUpdate", "InstallOmpUpdate", "OmpAutoUpdate", "SetOmpAutoUpdate",
 	}
 )

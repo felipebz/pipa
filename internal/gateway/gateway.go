@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -88,8 +89,18 @@ type Lease struct {
 // Acquire starts profile's servers if they are not running, and gives host a
 // token. Release ends the lease.
 func (s *Service) Acquire(ctx context.Context, profile, host string) (*Lease, error) {
+	_, wait, err := s.Begin(ctx, profile, host)
+	if err != nil {
+		return nil, err
+	}
+	return wait()
+}
+
+// Begin is Acquire for who needs the port at once: it is the gateway's, which
+// may still be starting. wait, to be called once, returns the lease.
+func (s *Service) Begin(ctx context.Context, profile, host string) (port int, wait func() (*Lease, error), err error) {
 	if !Supported {
-		return nil, ErrUnsupported
+		return 0, nil, ErrUnsupported
 	}
 	s.mu.Lock()
 	p := s.pairs[profile]
@@ -97,18 +108,36 @@ func (s *Service) Acquire(ctx context.Context, profile, host string) (*Lease, er
 		if s.pairs == nil {
 			s.pairs = map[string]*pair{}
 		}
-		p = &pair{service: s, profile: profile, quit: make(chan struct{})}
+		port, err := freePort()
+		if err != nil {
+			s.mu.Unlock()
+			return 0, nil, err
+		}
+		p = &pair{service: s, profile: profile, port: port, quit: make(chan struct{})}
 		s.pairs[profile] = p
 		s.live = append(s.live, p)
 	}
 	p.users++
 	s.mu.Unlock()
-	l, err := p.lease(ctx, host)
+	return p.port, func() (*Lease, error) {
+		l, err := p.lease(ctx, host)
+		if err != nil {
+			s.leave(p)
+			return nil, err
+		}
+		return l, nil
+	}, nil
+}
+
+// freePort is a port of loopback nobody listens on. One that takes it before
+// the gateway does has the gateway not start, and no token is given out.
+func freePort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		s.leave(p)
-		return nil, err
+		return 0, err
 	}
-	return l, nil
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
 // Release revokes the host's token when no other tab uses it, and ends the
@@ -163,6 +192,8 @@ func (s *Service) Close() {
 type pair struct {
 	service *Service
 	profile string
+	// port is the gateway's.
+	port int
 	// users counts the leases, and those being made; service.mu guards it.
 	users int
 	// quit closes as the pair ends, on purpose.
@@ -322,7 +353,7 @@ func (p *pair) start(ctx context.Context) (err error) {
 	if err := p.writeClients(); err != nil {
 		return err
 	}
-	p.gateway = &server{name: "auth-gateway", exe: exe, dir: p.dir,
+	p.gateway = &server{name: "auth-gateway", exe: exe, dir: p.dir, port: p.port,
 		env: append(slices.Clip(env),
 			fmt.Sprintf("OMP_AUTH_BROKER_URL=http://127.0.0.1:%d", p.broker.port),
 			"OMP_AUTH_BROKER_TOKEN="+strings.TrimSpace(string(brokerToken)),
