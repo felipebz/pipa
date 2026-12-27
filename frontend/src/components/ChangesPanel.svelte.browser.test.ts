@@ -3,7 +3,7 @@
 // name: nothing in a header may cross anything else, nor leave its header;
 // the note on where a change came from never breaks word by word.
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { flushSync, mount, tick, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
@@ -155,4 +155,23 @@ test.each([100, 125])("a repository's name and branch show whole beside the path
   const rr = row.getBoundingClientRect()
   for (const b of boxes) expect(b.r.width > 4 && b.r.left >= rr.left && b.r.right <= rr.right + 0.5, `${b.name} inside the row`).toBe(true)
   for (let i = 1; i < boxes.length; i++) expect(boxes[i].r.left, `${boxes[i].name} after ${boxes[i - 1].name}`).toBeGreaterThanOrEqual(boxes[i - 1].r.right - 0.5)
+})
+
+test('the confirmation of a revert has the focus on Cancel, so Enter undoes nothing; Esc cancels too, and both give the focus back', async () => {
+  const tab = openTab({})
+  app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, ...widths(), onClose: () => {} } })
+  await settle()
+  const button = document.querySelector<HTMLButtonElement>('.view button[aria-label="Revert"]')!
+  for (const key of ['{Escape}', '{Enter}']) {
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await settle()
+    expect(document.querySelector('.confirm')).not.toBeNull()
+    expect(document.activeElement?.textContent).toBe('Cancel')
+    await userEvent.keyboard(key)
+    await settle()
+    expect(document.querySelector('.confirm'), key).toBeNull()
+    expect(document.activeElement, key).toBe(button)
+  }
+  expect(tab.changes.revert).not.toHaveBeenCalled()
 })

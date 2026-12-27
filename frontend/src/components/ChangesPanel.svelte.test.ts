@@ -528,4 +528,28 @@ describe('reverting what was shown', () => {
     expect(go.svc.RevertFile).toHaveBeenLastCalledWith('tab-1', '', 'a.go', 'second')
     expect(document.querySelector('.confirm')).toBeNull()
   })
+
+  /** The panel with the diff of a file, whose Revert button was pressed. */
+  async function ask(diff: Partial<{ text: string; binary: boolean; tooLarge: boolean }>, over: Partial<ChangedFile> = {}) {
+    const files = [{ ...file('a.go'), ...over }]
+    app = mountPanel(changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files }, shown: files } }))
+    flushSync()
+    document.querySelector<HTMLElement>('.file')!.click()
+    await settle()
+    go.pending.get('a.go')!({ text: '', binary: false, tooLarge: false, print: 'p', ...diff })
+    await settle()
+    document.querySelector<HTMLButtonElement>('.view button[aria-label="changes.revert"]')!.click()
+    flushSync()
+  }
+
+  test.each([
+    ['modified', { text: unified('a.go', 'one', 'two') }, 'changes.confirmRevert'],
+    ['modified', { binary: true }, 'changes.confirmRevertUnseen'],
+    ['modified', { tooLarge: true }, 'changes.confirmRevertUnseen'],
+    ['untracked', { text: unified('a.go', '', 'two') }, 'changes.confirmTrash'],
+    ['untracked', { binary: true }, 'changes.confirmTrashUnseen'],
+  ] as const)('a file %s, its diff %j: %s', async (status, diff, text) => {
+    await ask(diff, { status })
+    expect(document.querySelector('.confirm-text')?.textContent?.trim().split(' ')[0]).toBe(text)
+  })
 })

@@ -11,6 +11,7 @@
   import { fit, shed } from '../lib/fit'
   import { shortPath } from '../lib/paths'
   import { keepPlace } from '../lib/place'
+  import { layer } from '../lib/layers'
   import Icon from './Icon.svelte'
 
   let { tab, home = '', listWidth, diffWidth, onClose }: { tab: TabState; home?: string; listWidth: number; diffWidth: number; onClose: () => void } = $props()
@@ -125,6 +126,8 @@
   // arrives, the previous one is not shown under its name.
   let loaded = $state<{ path: string; lines: DiffLine[]; binary?: boolean; tooLarge?: boolean; crlf?: boolean; error?: string; nested?: boolean; print?: string } | null>(null)
   const diff = $derived(loaded && loaded.path === selected ? loaded : null)
+  /** its lines are on screen: not a binary, a diff too large, one not read yet */
+  const diffShown = $derived(!!diff && !diff.error && !diff.binary && !diff.tooLarge && diff.lines.length > 0)
   const html = $derived(diff ? highlightDiff(diff.lines, langForPath(diff.path)) : [])
   /** The diff in pieces that skip layout off screen: at once, one of thousands of lines takes 0.1 s, again at each step of a border dragged. */
   const CHUNK = 100
@@ -133,6 +136,12 @@
   const height = (lines: DiffLine[]) => lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.text.length / 50)), 0)
   let confirming = $state<string | null>(null)
   let reverting = $state(false)
+  /** The confirmation is a layer: Esc cancels, and the focus goes back to what opened it. It starts on Cancel, so Enter undoes nothing. */
+  function confirmation(el: HTMLElement) {
+    const off = layer(() => (confirming = null))(el)
+    el.querySelector('button')!.focus()
+    return off
+  }
   // Counts the times the diff is asked for again: a revert the file's change refused.
   let reread = $state(0)
   // Any file can be reverted: the confirmation sits over its diff, which is what decides, not who wrote it.
@@ -451,9 +460,9 @@
         </header>
       {/key}
       {#if confirming === current.path}
-        <div class="confirm" role="alertdialog">
-          <span class="confirm-text">
-            {current.status === 'untracked' || current.status === 'added' ? t('changes.confirmTrash', { path: current.path }) : t('changes.confirmRevert', { path: current.path })}
+        <div class="confirm" role="alertdialog" aria-labelledby="confirm-revert" {@attach confirmation}>
+          <span class="confirm-text" id="confirm-revert">
+            {#if current.status === 'untracked' || current.status === 'added'}{t(diffShown ? 'changes.confirmTrash' : 'changes.confirmTrashUnseen', { path: current.path })}{:else}{t(diffShown ? 'changes.confirmRevert' : 'changes.confirmRevertUnseen', { path: current.path })}{/if}
             {#if current.status !== 'untracked' && current.status !== 'added' && current.status !== 'deleted'}{' '}{t('changes.confirmKeep')}{/if}
             {#if current.tool && !current.touched}<span class="confirm-note">{t('changes.revertNoteTool', { tool: current.tool })}</span>
             {:else if current.during}<span class="confirm-note">{t('changes.revertNoteDuring')}</span>{/if}

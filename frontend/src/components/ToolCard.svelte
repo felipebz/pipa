@@ -8,7 +8,7 @@
   import { getContext, onMount, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { diffStats, editPaths, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
+  import { askOutcome, diffStats, editPaths, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
   import { fileHint, openable, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
@@ -40,6 +40,7 @@
   const name = $derived(run?.name ?? block?.name ?? 'tool')
   const args = $derived(parseArgs(run, block))
   const status = $derived(run?.status ?? 'pending')
+  const call = $derived({ status, result: run?.result })
   // bash: the commands as omp ran them, from the trace it streams while they run;
   // without one (a call moved to the background), the command split by hand.
   const details = $derived(run?.result?.details ?? run?.partial?.details)
@@ -59,10 +60,10 @@
       : steps && steps.length > 1
         ? `${firstLine(steps[0].text)} ${tn('tool.moreCommands', steps.length - 1)}`
         : name === 'bash'
-          ? firstLine(toolSummary(name, args, status))
+          ? firstLine(toolSummary(name, args, call))
           : editFiles.length > 1
             ? `${editFiles[0]} +${editFiles.length - 1}`
-            : toolSummary(name, args, status),
+            : toolSummary(name, args, call),
   )
   const output = $derived(resultText(run?.result ?? run?.partial))
   const found = $derived(name === 'find' && status !== 'error' ? findResult(details) : undefined)
@@ -121,9 +122,24 @@
   // An SVG that does not load is left out rather than shown as a broken image.
   let broken = $state<string[]>([])
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
+  // Each task's subagent, by the id omp gave it: a name asked for twice is another id the
+  // second time ("Fix", "Fix-2"). The name is all there is when omp says neither id nor place.
+  const taskRows = $derived.by(() => {
+    if (name !== 'task') return []
+    const told = [...(details?.progress ?? []), ...(details?.results ?? [])]
+    return (args.tasks ?? []).map((task: any, i: number) => {
+      const id: string | undefined = told.find((p) => p?.index === i)?.id
+      const sub = id ? children.find((c) => c.id === id) : (children.find((c) => c.index === i) ?? children.find((c) => c.id === task.name))
+      return { task, sub, label: sub?.id ?? id ?? task.name ?? `#${i + 1}` }
+    })
+  })
   // A task call returns while its subagents may still run: its mark says how they are doing.
   const mark = $derived.by(() => {
     if (status === 'running' || status === 'pending') return 'running'
+    if (name === 'ask') {
+      const how = askOutcome(call)
+      return how === 'answered' ? 'done' : how === 'failed' ? 'failed' : 'stopped'
+    }
     if (status === 'error') return 'failed'
     if (name !== 'task') return 'done'
     if (children.some(isRunning)) return 'running'
@@ -165,7 +181,7 @@
     card?.addEventListener('pipa-search', on)
     return () => card?.removeEventListener('pipa-search', on)
   })
-  const open = $derived(revealed || (manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || status === 'error'))))
+  const open = $derived(revealed || (manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || (name === 'ask' ? mark === 'failed' : status === 'error')))))
 </script>
 
 <div class={['tool', { error: mark === 'failed', waiting }]} bind:this={card}>
@@ -178,7 +194,7 @@
       {:else if mark === 'failed'}
         <span class="ico err">✕</span>
       {:else if mark === 'stopped'}
-        <StatusDot state="stopped" label={t('subagents.aborted')} />
+        <StatusDot state="stopped" label={name === 'ask' ? summary : t('subagents.aborted')} />
       {:else}
         <span class="ico ok">✓</span>
       {/if}
@@ -192,7 +208,7 @@
         onclick={(e) => {
           e.stopPropagation()
           waits?.reach()
-        }}>{t(name === 'ask' ? 'tool.askWaiting' : 'tool.awaitingApproval')} ↓</button
+        }}>{t(name === 'ask' ? 'tool.ask.waiting' : 'tool.awaitingApproval')} ↓</button
       >
     {/if}
     {#if named && target && conversation}
@@ -240,11 +256,10 @@
     <div class="body selectable">
       {#if name === 'task'}
         <div class="tasks">
-          {#each (args.tasks ?? []) as task, i (i)}
-            {const s = $derived(children.find((c) => c.id === task.name) ?? children[i])}
-            <button class="task-row" onclick={() => s && onOpenSubagent?.(s.id)} disabled={!s}>
-              <StatusDot state={runState(s?.status)} />
-              <span class="tname">{task.name ?? s?.id ?? `#${i + 1}`}</span>
+          {#each taskRows as { task, sub, label }, i (i)}
+            <button class="task-row" onclick={() => sub && onOpenSubagent?.(sub.id)} disabled={!sub}>
+              <StatusDot state={runState(sub?.status)} />
+              <span class="tname">{label}</span>
               <span class="dim ellipsis">{task.task ?? task.assignment ?? ''}</span>
             </button>
           {/each}

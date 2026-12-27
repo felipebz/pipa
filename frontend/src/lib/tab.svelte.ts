@@ -60,7 +60,6 @@ interface RemovedQueued {
 /** The panels beside a tab's conversation. */
 export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
 
-/** What closing a tab would lose: a reply in progress, running subagents, the user's shell command, background jobs, a pending request, queued messages, an unsent draft. */
 /** A move in the session's tree that happened. */
 type Move = {
   /** the text of the prompt it went back to before, and its images */
@@ -71,6 +70,7 @@ type Move = {
   before: Transcript
 }
 
+/** What closing a tab would lose: a reply in progress, running subagents, the user's shell command, background jobs, a pending request, queued messages, an unsent draft. */
 export type CloseRisk = 'reply' | 'subagents' | 'shell' | 'jobs' | 'request' | 'queue' | 'draft'
 
 /** Where the user was in a tab: restored when it shows again. */
@@ -1925,7 +1925,7 @@ export class TabState {
   private noteLost(text: string, calls: ToolRun[], during = false) {
     const again = this.tree.retryable(during)
     if (calls.length) {
-      const list = calls.map((c) => `${toolLabel(c.name)}: ${truncate(toolSummary(c.name, c.args, 'pending').replace(/\s+/g, ' '), 160)}`)
+      const list = calls.map((c) => `${toolLabel(c.name)}: ${truncate(toolSummary(c.name, c.args, { status: 'pending' }).replace(/\s+/g, ' '), 160)}`)
       text += `\n\n${tn('cut.tools', calls.length)}\n${list.join('\n')}`
       if (again) text += `\n${tn('cut.again', calls.length)}`
     }

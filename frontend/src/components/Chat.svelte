@@ -86,6 +86,8 @@
         const off = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + top.offset
         if (Math.abs(off) < 1) break
         scroller.scrollTop += off
+        // Left close to the end but not at it, it stays there.
+        pin.rests(scroller.scrollHeight, scroller.scrollTop, scroller.clientHeight)
         await settle()
       }
     })

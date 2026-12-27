@@ -86,8 +86,29 @@ export function editPaths(args: any): string[] {
   return out
 }
 
-/** The one-line summary shown in a tool card header. */
-export function toolSummary(name: string, args: any, status?: string): string {
+/** How a question to the user ended, by what omp's ask tool returned. */
+export type AskOutcome = 'waiting' | 'answered' | 'timedOut' | 'timedOutSent' | 'canceled' | 'interrupted' | 'byMessage' | 'byMessagePartly' | 'failed'
+
+export function askOutcome(run: Pick<ToolRun, 'status' | 'result'>): AskOutcome {
+  if (run.status === 'running' || run.status === 'pending') return 'waiting'
+  // The reply was stopped, or omp ended, with the question on screen.
+  if (!run.result) return 'interrupted'
+  const text = resultText(run.result)
+  const details = run.result.details
+  if (run.status === 'error') {
+    if (text.startsWith('Ask interrupted by message. Answers')) return 'byMessagePartly'
+    if (text.startsWith('Ask interrupted by message')) return 'byMessage'
+    if (text.startsWith('Ask tool was cancelled by the user')) return 'canceled'
+    return text.startsWith('Ask input was cancelled') || /\baborted\b/i.test(text) ? 'interrupted' : 'failed'
+  }
+  // omp sends what the form held when the time is up, unless a required answer is missing.
+  if (details?.timedOut) return details.answers?.length === 0 ? 'timedOut' : 'timedOutSent'
+  // A form omp could not show comes back as a result, not as an error.
+  return details?.answers?.length === 0 && text.startsWith('Error:') ? 'failed' : 'answered'
+}
+
+/** The one-line summary shown in a tool card header. run: the call, for what its card says of how it went. */
+export function toolSummary(name: string, args: any, run?: Pick<ToolRun, 'status' | 'result'>): string {
   if (!args) return ''
   switch (name) {
     case 'bash':
@@ -114,7 +135,7 @@ export function toolSummary(name: string, args: any, status?: string): string {
       return first ? truncate(first.trim(), 120) : (args.language ?? '')
     }
     case 'ask':
-      return status === 'running' || status === 'pending' ? t('tool.askWaiting') : t('tool.askAnswered')
+      return run ? t(`tool.ask.${askOutcome(run)}`) : ''
     case 'goal':
       if (typeof args.objective === 'string') return truncate(goalLine(args.objective).replace(/\s+/g, ' '), 120)
       break

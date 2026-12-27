@@ -4,13 +4,14 @@
 // itself (WebView2, on Windows), and with the page undoing (lib/undo.ts), as
 // it does in WebKitGTK. The browser here is Chromium, the engine of the first.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { flushSync, mount, tick, unmount } from 'svelte'
 import '../style.css'
 
+const hits = vi.hoisted(() => ({ list: [] as { path: string; dir: boolean; root?: string }[] }))
 vi.mock('../lib/bridge', () => ({
   call: async () => null,
-  svc: new Proxy({}, { get: () => async () => null }),
+  svc: new Proxy({}, { get: (_, k) => async () => (k === 'MentionCandidates' ? hits.list : null) }),
   errorText: String,
 }))
 
@@ -123,4 +124,61 @@ describe.each([
     await press(UNDO)
     expect([ta.value, tab.draft.saved.chips]).toEqual([DRAFT, [CHIP]])
   })
+})
+
+test('a sent message of several lines brought back by the history shows whole, as does the next one of a line', async () => {
+  tab.draft.sent = [
+    { text: 'one\ntwo\nthree\nfour', chips: [] },
+    { text: 'a line', chips: [] },
+  ]
+  const ta = await show()
+  await press('{ArrowUp}')
+  expect(ta.value).toBe('one\ntwo\nthree\nfour')
+  expect(ta.scrollHeight).toBeLessThanOrEqual(ta.clientHeight)
+  const four = ta.clientHeight
+  ta.setSelectionRange(0, 0)
+  await press('{ArrowUp}')
+  expect(ta.value).toBe('a line')
+  expect(ta.clientHeight).toBeLessThan(four / 2)
+})
+
+test('a file suggested for an @ shows its name whole: what does not fit is cut from its folder; the hint has the whole path', async () => {
+  await page.viewport(900, 600)
+  const long = 'frontend/src/components/conversation/approvals/preview/details'
+  hits.list = [
+    { path: `${long}/ApprovalPreviewDetails.svelte`, dir: false },
+    { path: `${long}/ApprovalPreviewDetails.svelte`, dir: false, root: '/home/me/another/place/with/a/long/path/library' },
+    { path: `${long}/nested`, dir: true },
+    { path: 'src/a.ts', dir: false },
+    { path: 'README.md', dir: false },
+    { path: `src/${'VeryLongName'.repeat(10)}.ts`, dir: false },
+    { path: `src/${'VeryLongName'.repeat(10)}.ts`, dir: false, root: '/srv/lib' },
+  ]
+  const ta = await show()
+  await press('see @a')
+  await expect.poll(() => document.querySelectorAll('[role="option"]').length).toBe(7)
+  await settle()
+  const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((r) => {
+    const [dir, base] = [r.querySelector<HTMLElement>('.path > :not(.base)'), r.querySelector<HTMLElement>('.path > .base')!]
+    const box = r.getBoundingClientRect()
+    expect(base.getBoundingClientRect().right).toBeLessThanOrEqual(box.right)
+    if (dir) expect(Math.abs(dir.getBoundingClientRect().right - base.getBoundingClientRect().left)).toBeLessThan(1)
+    const from = r.querySelector<HTMLElement>('.from')
+    if (from) expect(from.getBoundingClientRect().width).toBeGreaterThan(50)
+    if (from) expect(from.getBoundingClientRect().right).toBeLessThanOrEqual(box.right - 7)
+    const cut = (e: HTMLElement | null) => !!e && e.scrollWidth > e.clientWidth
+    return [base.textContent, cut(base), cut(dir), r.querySelector<HTMLElement>('.path')!.title]
+  })
+  expect(rows).toEqual([
+    ['/ApprovalPreviewDetails.svelte', false, true, hits.list[0].path],
+    ['/ApprovalPreviewDetails.svelte', false, true, `${hits.list[1].root}/${hits.list[1].path}`],
+    ['/nested/', false, true, hits.list[2].path],
+    ['/a.ts', false, false, 'src/a.ts'],
+    ['README.md', false, false, 'README.md'],
+    // Longer than the row itself: there is no other way.
+    [`/${'VeryLongName'.repeat(10)}.ts`, true, true, hits.list[5].path],
+    [`/${'VeryLongName'.repeat(10)}.ts`, true, true, `/srv/lib/${hits.list[6].path}`],
+  ])
+  await press('{Enter}')
+  expect(ta.value).toBe(`see @${hits.list[0].path} `)
 })

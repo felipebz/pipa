@@ -203,3 +203,44 @@ test('a conversation that fits has no end to go to: the wheel turned up does not
   await settle()
   expect(jump()).toBeNull()
 })
+
+/** The reply being written, n lines long. */
+const growing = (n: number) => {
+  const message = { role: 'assistant', content: [{ type: 'text', text: Array.from({ length: n }, (_, i) => `Line ${i + 1} of the answer.`).join('\n\n') }], timestamp: 2000 }
+  return n === 1 ? [{ type: 'agent_start' }, { type: 'message_start', message }] : [{ type: 'message_update', message, assistantMessageEvent: { type: 'text_delta' } }]
+}
+
+test.each<[string, () => Promise<unknown>]>([
+  ['the wheel, one notch of a few pixels', () => userEvent.wheel(scroller(), { delta: { y: -20 } })],
+  [
+    'a touchpad, a pixel or so at a time',
+    async () => {
+      for (const y of [-2, -4, -5, -4, -2, -1]) await userEvent.wheel(scroller(), { delta: { y } })
+    },
+  ],
+  ['the up arrow', () => (scroller().focus(), userEvent.keyboard('{ArrowUp}'))],
+])('%s lets go of a reply being written, close to its end; scrolling down to it follows it again', async (_name, up) => {
+  go.emit.frames('tab-1', growing(1))
+  await settle()
+  for (let n = 2; n < 6; n++) (go.emit.frames('tab-1', growing(n)), await settle())
+  await atEnd()
+  const at = scroller().scrollTop
+  await up()
+  await expect.poll(() => scroller().scrollTop).toBeLessThan(at)
+  await expect.poll(jump).not.toBeNull()
+  // Let go: the scroll done, it stays where it was left as the reply goes on.
+  let rest = -1
+  while (rest !== scroller().scrollTop) {
+    rest = scroller().scrollTop
+    await settle()
+  }
+  expect(at - rest).toBeLessThan(48)
+  for (let n = 6; n < 12; n++) (go.emit.frames('tab-1', growing(n)), await settle())
+  expect(Math.abs(scroller().scrollTop - rest)).toBeLessThan(1)
+  expect(jump()).not.toBeNull()
+  await userEvent.wheel(scroller(), { delta: { y: 3000 } })
+  await atEnd()
+  go.emit.frames('tab-1', growing(20))
+  await settle()
+  await atEnd()
+})

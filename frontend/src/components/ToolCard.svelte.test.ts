@@ -97,3 +97,55 @@ test('a task call that failed says so, whatever its subagents do', async () => {
   await taskCard([sub('A', 'running'), sub('B', 'completed')], 'error')
   expect(mark()).toBe('✕')
 })
+
+/** The rows of a task call, as [label, id opened]; ids: what omp's result says of each task, by its place. */
+async function taskRowsOf(names: (string | undefined)[], ids: (string | undefined)[], subagents: Subagent[]) {
+  const progress = ids.flatMap((id, index) => (id ? [{ id, index }] : []))
+  const run = { id: 't1', name: 'task', args: { tasks: names.map((name) => ({ name, task: 'do it' })) }, status: 'done' as const, result: { content: [], details: { progress, results: [] } } }
+  let opened: string | null = null
+  app = mount(ToolCard, { target: document.body, props: { run, subagents, onOpenSubagent: (id: string) => (opened = id) } })
+  await tick()
+  flushSync()
+  return [...document.querySelectorAll<HTMLButtonElement>('.task-row')].map((r) => {
+    opened = null
+    r.click()
+    return [r.querySelector('.tname')?.textContent, opened]
+  })
+}
+const at = (id: string, index: number): Subagent => ({ ...sub(id, 'completed'), index })
+
+test("tasks of the same name open each its own subagent, by omp's id, which is what they are called", async () => {
+  // Newest first, as the tab lists them; "Fix" was taken by an earlier call.
+  expect(await taskRowsOf(['Fix', 'Fix'], ['Fix-2', 'Fix-3'], [at('Fix-3', 1), at('Fix-2', 0)])).toEqual([
+    ['Fix-2', 'Fix-2'],
+    ['Fix-3', 'Fix-3'],
+  ])
+})
+
+test("a task's name that is another one's id does not open that one", async () => {
+  expect(await taskRowsOf(['Fix', 'Fix-2'], ['Fix-2', 'Fix-2-2'], [at('Fix-2', 0), at('Fix-2-2', 1)])).toEqual([
+    ['Fix-2', 'Fix-2'],
+    ['Fix-2-2', 'Fix-2-2'],
+  ])
+})
+
+test('without an id from the result, the subagent of that place; and none rather than another', async () => {
+  expect(await taskRowsOf(['Fix', 'Fix', undefined], [], [at('Fix-2', 1), at('Fix', 0)])).toEqual([
+    ['Fix', 'Fix'],
+    ['Fix-2', 'Fix-2'],
+    ['#3', null],
+  ])
+})
+
+test.each([
+  ['done', { content: [{ type: 'text', text: 'User answers:\n{}' }], details: { answers: [{ name: 'a' }] } }, 'answered', '✓'],
+  ['error', { content: [{ type: 'text', text: 'Ask tool was cancelled by the user' }] }, 'canceled', 'tool.ask.canceled'],
+  ['error', { content: [{ type: 'text', text: 'Ask input was cancelled' }] }, 'interrupted', 'tool.ask.interrupted'],
+  ['error', { content: [{ type: 'text', text: 'Error: ask takes one `html` string holding a <form>.' }] }, 'failed', '✕'],
+] as const)("a question's card, %s with %j, says %s", async (status, result, how, sign) => {
+  app = mount(ToolCard, { target: document.body, props: { run: { id: 'q1', name: 'ask', args: { html: '<form></form>' }, status, result } } })
+  await tick()
+  flushSync()
+  expect(document.querySelector('.head .sum')?.textContent).toBe(`tool.ask.${how}`)
+  expect(mark()).toBe(sign)
+})

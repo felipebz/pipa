@@ -134,8 +134,12 @@
 
   function renameKeys(e: KeyboardEvent, key: string, current: string, rename: (title: string) => Promise<void>) {
     e.stopPropagation()
-    if (e.key === 'Enter') void commitRename(key, current, rename)
-    else if (e.key === 'Escape') editing = null
+    if (e.key === 'Enter') {
+      // The field goes away: the key would act on what takes the focus.
+      e.preventDefault()
+      void commitRename(key, current, rename)
+    }
+    if (e.key === 'Escape') editing = null
   }
 
   // F2 renames and Delete asks to remove the focused conversation, as in omp's picker.

@@ -574,6 +574,7 @@
     histPos = i
     if (i >= 0) {
       setDraft(history[i].text, history[i].chips)
+      void tick().then(resize)
       return
     }
     const p = parked
@@ -739,9 +740,9 @@
     {#if mentionOpen}
       <Suggestions items={hits} selected={msel} key={mentionPath} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox>
         {#snippet row(h)}
-          {const cut = $derived(h.path.lastIndexOf('/') + 1)}
+          {const cut = $derived(h.path.lastIndexOf('/'))}
           <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
-          <span class="mono ellipsis"><span class="faint">{h.path.slice(0, cut)}</span>{h.path.slice(cut)}{h.dir ? '/' : ''}</span>
+          <span class="path mono" title={mentionPath(h)}>{#if cut > 0}<span class="faint ellipsis">{h.path.slice(0, cut)}</span>{/if}<span class={['base ellipsis', { under: cut > 0 }]}>{#if cut >= 0}<span class="faint">/</span>{/if}{h.path.slice(cut + 1)}{h.dir ? '/' : ''}</span></span>
           {#if h.root}
             {const from = $derived(shortPath(h.root, home))}
             {const name = $derived(from.lastIndexOf('/') + 1)}
@@ -1066,11 +1067,33 @@
     border-radius: 999px;
     color: var(--text-dim);
   }
+  /* A suggestion's folder and name are items of its row. For lack of room the folder is cut, and the added
+     folder it is in, down to a few letters; the name only once that is not enough. */
+  .path {
+    display: contents;
+  }
+  .path > .ellipsis {
+    min-width: 0;
+  }
+  /* the whole row but for its icon, and for the least of the added folder's */
+  .path > .base {
+    --from: 0px;
+    flex: none;
+    max-width: calc(100% - 23px - var(--from));
+  }
+  .path:has(+ .from) > .base {
+    --from: (10px + var(--fs-xs) * 6);
+  }
+  /* the row's gap is not between a folder and what is in it */
+  .path > .under {
+    margin-left: -10px;
+  }
   /* The added folder a suggestion is in, at the right: its name, after as much of the path as fits. */
   .from {
     display: flex;
     flex: 0 2 auto;
-    min-width: 0;
+    min-width: calc(var(--fs-xs) * 6);
+    justify-content: flex-end;
     margin-left: auto;
     font-size: var(--fs-xs);
   }

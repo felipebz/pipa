@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editPaths, editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, shellSteps, splitCommand, toolArgs, toolSummary, withoutSelector } from './tools'
+import { askOutcome, editPaths, editPreview, evalCells, findResult, firstChange, newLineAt, parseDiff, parsePartialJson, pathListing, resultImages, selectorLine, shellSteps, splitCommand, toolArgs, toolSummary, withoutSelector } from './tools'
 import { parseUnified } from './changes'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'en' }, t: (key: string) => key, tn: (key: string) => key, has: () => false }))
@@ -369,5 +369,29 @@ describe('the file an edit names', () => {
     expect(editPaths({ input: '[a list]\n+[b#1234] mentioned\n' })).toEqual([])
     expect(toolSummary('edit', { input: '' })).toBe('')
     expect(toolSummary('edit', {})).toBe('')
+  })
+})
+
+describe('how a question to the user ended', () => {
+  const result = (text: string, details?: unknown) => ({ content: [{ type: 'text', text }], details })
+  it.each([
+    ['waiting', 'running', undefined],
+    ['answered', 'done', result('User answers:\n{}', { answers: [{ name: 'a', answer: 'x' }] })],
+    // A form with an answer left blank was still answered.
+    ['answered', 'done', result('User answers:\n{}', { answers: [] })],
+    ['timedOut', 'done', result('The ask timed out before the user answered its required fields; no answer was given.', { answers: [], timedOut: true })],
+    ['timedOutSent', 'done', result("No answer before the timeout; submitted the form's current values:\n{}", { answers: [{ name: 'a', answer: 'x' }], timedOut: true })],
+    ['canceled', 'error', result('Ask tool was cancelled by the user')],
+    ['interrupted', 'error', result('Ask input was cancelled')],
+    // The conversation ended, or was opened again, with the question on screen.
+    ['interrupted', 'error', undefined],
+    ['interrupted', 'done', undefined],
+    ['byMessage', 'error', result('Ask interrupted by message')],
+    ['byMessagePartly', 'error', result('Ask interrupted by message. Answers the user gave before it:\n{}')],
+    ['failed', 'error', result('Error: ask takes one `html` string holding a <form>.', { answers: [] })],
+    // Forms omp refuses come back as a result.
+    ['failed', 'done', result('Error: the form has no named controls.', { answers: [] })],
+  ] as const)('%s: %s, %j', (how, status, r) => {
+    expect(askOutcome({ status, result: r })).toBe(how)
   })
 })

@@ -7,22 +7,38 @@ export const PIN_GAP = 48
 /**
  * Whether a conversation view follows its end. Only the user stops it:
  * scrolling up with the wheel or the keys, or pressing the scrollbar; the
- * conversation growing never does. Coming back near the end follows again.
+ * conversation growing never does. Scrolling down to near the end follows again.
  */
 export class Pin {
   pinned = $state(true)
 
-  /** A scroll, by the user or by growth: back near the end pins again. */
+  /** where the view was: how far down, and how far from the end */
+  private top = 0
+  private left = 0
+
+  /** The view is here, by nobody's scrolling. */
+  rests(scrollHeight: number, scrollTop: number, clientHeight: number) {
+    this.top = scrollTop
+    this.left = scrollHeight - scrollTop - clientHeight
+  }
+
+  /**
+   * A scroll, by the user or by growth: down to near the end pins again. One
+   * up, however close to the end, does not; nor does what grows above the
+   * view, which moves it down and leaves it as far from the end.
+   */
   scrolled(scrollHeight: number, scrollTop: number, clientHeight: number) {
-    if (scrollHeight - scrollTop - clientHeight < PIN_GAP) this.pinned = true
+    const { top, left } = this
+    this.rests(scrollHeight, scrollTop, clientHeight)
+    if (scrollTop > top && this.left < PIN_GAP && (this.left < left || this.left < 1)) this.pinned = true
   }
 
   wheel(deltaY: number) {
     if (deltaY < 0) this.pinned = false
   }
 
-  key(key: string) {
-    if (key === 'PageUp' || key === 'ArrowUp' || key === 'Home') this.pinned = false
+  key(key: string, shift = false) {
+    if (key === 'PageUp' || key === 'ArrowUp' || key === 'Home' || (key === ' ' && shift)) this.pinned = false
   }
 
   /** A press at offsetX of an element clientWidth wide: right of it is the scrollbar. */
@@ -52,10 +68,18 @@ export function follow(pin: Pin): Attachment<HTMLElement> {
     if (node.firstElementChild) ro.observe(node.firstElementChild)
     const scroll = () => {
       if (place.scrolled()) pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
+      else rests()
     }
-    const wheel = (e: WheelEvent) => fits() || pin.wheel(e.deltaY)
-    const key = (e: KeyboardEvent) => fits() || pin.key(e.key)
-    const press = (e: PointerEvent) => pin.press(e.offsetX, node.clientWidth)
+    const rests = () => pin.rests(node.scrollHeight, node.scrollTop, node.clientHeight)
+    // Let go of the end, the view is where it is: the event of a scroll that followed the end may still be to come, and is not the user's.
+    const gesture = (tell: () => void) => {
+      const was = pin.pinned
+      tell()
+      if (was && !pin.pinned) rests()
+    }
+    const wheel = (e: WheelEvent) => fits() || gesture(() => pin.wheel(e.deltaY))
+    const key = (e: KeyboardEvent) => fits() || gesture(() => pin.key(e.key, e.shiftKey))
+    const press = (e: PointerEvent) => gesture(() => pin.press(e.offsetX, node.clientWidth))
     node.addEventListener('scroll', scroll, { passive: true })
     node.addEventListener('wheel', wheel, { passive: true })
     node.addEventListener('keydown', key)

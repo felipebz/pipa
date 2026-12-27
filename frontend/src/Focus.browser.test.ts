@@ -127,6 +127,18 @@ function focused() {
   return `${at.tagName.toLowerCase()}.${[...at.classList].filter((c) => !c.startsWith('svelte-')).join('.')} "${at.textContent!.trim().slice(0, 30)}"`
 }
 
+test('the Enter that confirms a new name for the conversation is not typed in the composer, which takes the focus', async () => {
+  await press('half a thought')
+  // Shown with the pointer over the tab.
+  $('.side .tabs .item .x').click()
+  await settle()
+  expect(focused()).toContain('input.rename')
+  await press('Another name{Enter}')
+  expect(document.querySelector('input.rename')).toBeNull()
+  expect(focused()).toBe('composer')
+  expect(composer().value).toBe('half a thought')
+})
+
 describe.each([
   {
     menu: 'the model picker',
