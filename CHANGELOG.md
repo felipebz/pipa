@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.6.0](https://github.com/felipebz/pipa/compare/v0.5.0...v0.6.0) (2026-12-27)
+
+
+### Features
+
+* a folder on another machine lists its conversations before omp starts ([12273a8](https://github.com/felipebz/pipa/commit/12273a83ad55cc01a8785e0479d120d3033ef2ae))
+* a tab on another machine can use this machine's accounts ([1296f60](https://github.com/felipebz/pipa/commit/1296f602d5f0bb8c1082c684c6e0b2f5f763c9a3))
+* a tab on another machine reconnects without splitting the conversation ([79424e9](https://github.com/felipebz/pipa/commit/79424e9ca3248db8908530b1df5c74502ff6726d))
+* conversations on another machine can be reopened ([0905825](https://github.com/felipebz/pipa/commit/090582585bf801c470bcd5010c31b1c7432356fe))
+* conversations on another machine, over SSH ([078d83b](https://github.com/felipebz/pipa/commit/078d83b8883f2e1cdc39e51fe9ce65e9b97fb2ca))
+* each reply shows how fast it was generated ([5ec43f5](https://github.com/felipebz/pipa/commit/5ec43f5d1be1ad840b61e3ccc998f94fcd6c4be4))
+* opening pipa again brings up the window already open ([f43ebf1](https://github.com/felipebz/pipa/commit/f43ebf1ffe0486a36635feb8cadc340d9ef272f1))
+* pipa runs omp's auth gateway while a tab needs it ([b61a7e6](https://github.com/felipebz/pipa/commit/b61a7e69a9694821de95d17266ebe67491e8e1a8))
+* pipa shows what ssh asks as it connects ([31a08d7](https://github.com/felipebz/pipa/commit/31a08d7daa671c3d7abbbcf3203053f63737ee60))
+* pipa tells you when a new version of itself is out ([f846023](https://github.com/felipebz/pipa/commit/f84602313255479843909e97bed79191beed8a73))
+* the sidebar's folder icon opens recent folders and other machines ([1dd6801](https://github.com/felipebz/pipa/commit/1dd6801a7afcca9cbbac5a0f4fa702f9961e6be3))
+* the Windows taskbar icon shows how many tabs need you ([60b98a6](https://github.com/felipebz/pipa/commit/60b98a6e5442acae9ab79fc484e95215b418ad65))
+* try again a reply that the end of omp cut short ([f30c4d5](https://github.com/felipebz/pipa/commit/f30c4d57ebfc8e063311d3e402884ec3f221b9b2))
+* your messages show when they were sent ([8ad762f](https://github.com/felipebz/pipa/commit/8ad762fc8b26c0633de6a1074a59078980d46d22))
+
+
+### Bug Fixes
+
+* a conversation left in plan mode reopens in it ([61ed1a7](https://github.com/felipebz/pipa/commit/61ed1a7fce36415142e87ab723d1441098b73262))
+* a fork keeps plan mode in both conversations ([b701bd4](https://github.com/felipebz/pipa/commit/b701bd41f32207293776b1d17daffc4d818d1528))
+* a long loop in a command no longer makes omp stop ([f9ea726](https://github.com/felipebz/pipa/commit/f9ea7267ebb3a7e7cef8661e50dc2ca1127581af))
+* a machine without accounts lists its conversations ([ad3b549](https://github.com/felipebz/pipa/commit/ad3b549f1bed5d30f752693f140046b2a3e041b3))
+* plan mode stays on when omp restarts ([6051e70](https://github.com/felipebz/pipa/commit/6051e70fd2b69a6f5e44d7625c248c571fe11b7f))
+* starting over always says that plan mode is off ([328c139](https://github.com/felipebz/pipa/commit/328c139c5440ba93c5dc8a6a2d2c522bb3a5b4d6))
+* the approval mode of a conversation on another machine is shown ([735c318](https://github.com/felipebz/pipa/commit/735c318f0559fed3c6465df8535269b90eb181ae))
+* the focus ring of a primary button follows its cut corners ([2f23c01](https://github.com/felipebz/pipa/commit/2f23c0133f1327e54f52dad60d21de8a0f12130c))
+* the Windows Task Manager shows pipa by its name ([4d82235](https://github.com/felipebz/pipa/commit/4d8223576406d2a0a8298f5b53d029885148a3bd))
+
+
+### Performance Improvements
+
+* streaming replies, subagents and idle tabs take far less CPU and memory ([83ab159](https://github.com/felipebz/pipa/commit/83ab159dc1da5b8315cc426a2122da0cd1d4e07b))
+
 ## [0.5.0](https://github.com/felipebz/pipa/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
