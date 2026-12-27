@@ -15,7 +15,7 @@ import { lentError, lentProfile } from './lent'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
-import { CommandOutputs } from './commandOutput'
+import { CommandOutputs, NOT_MINE } from './commandOutput'
 import { UsageState } from './usage.svelte'
 import { JobsState } from './jobs.svelte'
 import { ASYNC_RESULT, startsJob } from './jobs'
@@ -24,6 +24,7 @@ import { McpState } from './mcp.svelte'
 import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { DirsState } from './dirs.svelte'
+import { parseDirs } from './dirs'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
 import { GUIDED_GOAL, guidedGoalCommand, typedPrompt } from './guidedGoal'
 import { loopCommand, loopFrom, type LoopForm, type LoopState } from './loop'
@@ -248,6 +249,8 @@ export class TabState {
   private slashSent: { text: string; key: string | null }[] = []
   /** the folder of a move whose command has yet to say where it went, which the divider says already */
   private moveUnsaid = ''
+  /** toWorktree's command runs: called once omp moved the conversation */
+  private worktreeMoved: (() => void) | null = null
   /** the conversation's entry for the shell command (a ! in the composer) running now */
   private shellKey = $state<string | null>(null)
   /** omp's answer to that command, to come when it ends */
@@ -371,7 +374,7 @@ export class TabState {
       outputs: this.outputs,
       closed: () => this.blocked || !!this.dormant,
       busy: () => this.working || this.loading || !!this.moving,
-      expecting: () => this.context.waiting || this.slashSent.length > 0,
+      expecting: () => this.context.waiting || this.slashSent.length > 0 || !!this.worktreeMoved,
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
       changed: () => {
@@ -1266,6 +1269,7 @@ export class TabState {
     // The command that did it stands over the divider.
     const slash = this.slashSent[0]
     if (slash && !slash.key) slash.key = addCommand(this.transcript, slash.text)
+    if (!slash) this.worktreeMoved?.()
     this.moveUnsaid = cwd
     if (cwd === this.cwd) return
     this.cwd = cwd
@@ -1280,6 +1284,51 @@ export class TabState {
     if (!this.moveUnsaid || !text.startsWith('Moved to ') || !text.includes(this.moveUnsaid) || text.trim().includes('\n')) return false
     this.moveUnsaid = ''
     return true
+  }
+
+  /** omp can take the conversation to a worktree: it has /wt, and the tab's own folder is in a git repository. */
+  get worktreeOffered(): boolean {
+    return !this.host && !this.dormant && !this.blocked && this.changes.inRepo && this.commands.some((c) => c.name === 'wt' && c.source === 'builtin')
+  }
+
+  /**
+   * Has omp take the conversation to a new worktree (/wt), on a branch of this
+   * name or of one omp picks for "". Null as soon as it moved, or why it did
+   * not. What omp warns of goes to the conversation, after the divider.
+   */
+  toWorktree(branch: string): Promise<string | null> {
+    if (this.moving) return Promise.resolve(t('branch.moving'))
+    // One line: what is typed stays the command's argument.
+    const line = `/wt ${branch.replace(/[\r\n]+/g, ' ').trim()}`.trim()
+    return new Promise((resolve) => {
+      let moved = false
+      const said: string[] = []
+      const warn = (text: string) => addNote(this.transcript, 'command', text)
+      const take = (text: string) => {
+        if (parseDirs(text)) return NOT_MINE
+        if (!moved) said.push(text)
+        // Others' may come from here on, while the repository's hook runs and after it.
+        else if (text.startsWith('Warning:')) warn(text)
+        else return NOT_MINE
+        return false
+      }
+      const onMoved = () => {
+        moved = true
+        this.worktreeMoved = null
+        // The divider goes in first: the frame that says it is still being handled.
+        queueMicrotask(() => said.forEach(warn))
+        resolve(null)
+      }
+      this.worktreeMoved = onMoved
+      const over = (error: string) => {
+        if (this.worktreeMoved === onMoved) this.worktreeMoved = null
+        resolve(error)
+      }
+      this.outputs.during(line, take, () => moved || said.length > 0).then(
+        () => over(said.join('\n') || t('worktree.failed')),
+        (e) => over(errorText(e)),
+      )
+    })
   }
 
   private handleUi(req: any) {

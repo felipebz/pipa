@@ -1875,6 +1875,71 @@ describe('a conversation omp takes to another folder', () => {
     expect(svc.Changes).not.toHaveBeenCalled()
   })
 
+  describe('asked for without typing the command', () => {
+    /** omp's answer to /wt: what it does before it answers, then what comes after. */
+    const answers = (tab: TabState, before: () => void, after: () => void = () => {}) =>
+      vi.mocked(call).mockImplementation((async (_id: string, command: string, params?: { message?: string }) => {
+        if (command !== 'prompt' || !params?.message?.startsWith('/wt')) return null
+        before()
+        setTimeout(after, 20)
+        return { agentInvoked: false }
+      }) as never)
+    const lines = () => vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message)
+
+    test.each([
+      ['', '/wt'],
+      ['   ', '/wt'],
+      [' feat/x ', '/wt feat/x'],
+      ['-x', '/wt -x'],
+      ['a b', '/wt a b'],
+      ['one\n/quit\r\n!rm', '/wt one /quit !rm'],
+    ])('%j is one line, the argument of one command', async (typed, line) => {
+      const tab = new TabState('t', '/w', {})
+      answers(tab, () => move(tab))
+      expect(await tab.toWorktree(typed)).toBeNull()
+      expect(lines()[0]).toBe(line)
+    })
+
+    test('it is over as the conversation moves, not when the hook ends, whose warning follows the divider', async () => {
+      const tab = new TabState('t', '/w', {})
+      // A command before it: the warning is not its output.
+      vi.mocked(call).mockImplementationOnce(async () => (say(tab, 'help'), { agentInvoked: false }))
+      await tab.send('/help')
+      let ended = () => {}
+      vi.mocked(call).mockImplementationOnce(() => (move(tab), say(tab, SUMMARY), new Promise((r) => (ended = () => r({ agentInvoked: false })))))
+      expect(await tab.toWorktree('one')).toBeNull()
+      expect(tab.cwd).toBe(WT)
+      say(tab, 'Warning: Worktree created, but post-checkout hook exited with 1')
+      ended()
+      expect(shown(tab)).toEqual(['/help: help', `→ ${WT}`, 'command: Warning: Worktree created, but post-checkout hook exited with 1'])
+    })
+
+    test('a warning before the move is no failure', async () => {
+      const tab = new TabState('t', '/w', {})
+      answers(tab, () => say(tab, 'Memory is off here.'), () => move(tab))
+      expect(await tab.toWorktree('one')).toBeNull()
+      await Promise.resolve()
+      expect(shown(tab)).toEqual([`→ ${WT}`, 'command: Memory is off here.'])
+    })
+
+    test.each([true, false])('a refusal is given back and leaves nothing in the conversation; said before the answer: %s', async (first) => {
+      const tab = new TabState('t', '/w', {})
+      const refuse = () => say(tab, "Worktree creation failed: Branch 'one' already exists; pick another name.")
+      answers(tab, first ? refuse : () => {}, first ? () => {} : refuse)
+      expect(await tab.toWorktree('one')).toBe("Worktree creation failed: Branch 'one' already exists; pick another name.")
+      expect([tab.cwd, shown(tab)]).toEqual(['/w', []])
+      // What comes next is not its own.
+      say(tab, 'other')
+      expect(shown(tab)).toEqual(['command: other'])
+    })
+
+    test('an omp that ends meanwhile says so', async () => {
+      const tab = new TabState('t', '/w', {})
+      vi.mocked(call).mockRejectedValueOnce(new Error('omp exited'))
+      expect(await tab.toWorktree('one')).toBe('omp exited')
+    })
+  })
+
   test('the changes are read there, and what a read of the folder before says is dropped', async () => {
     const answers: ((l: ChangeList) => void)[] = []
     vi.mocked(svc.Changes).mockImplementation((() => new Promise((r) => answers.push(r as never))) as never)

@@ -281,8 +281,9 @@ export class Workspace {
    * approval: the tab's own mode ("" lets Go use the one chosen for the conversation before, else the profile's).
    * host: the machine it is on, '' for this one; accounts: those it uses there (lib/lent).
    * planLost: why plan mode, on where the conversation was copied from, is not on in it.
+   * Gives the tab opened, if one was.
    */
-  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '', planLost = '') {
+  async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '', planLost = ''): Promise<TabState | undefined> {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
     await this.free()
     this.d.leaveChooser()
@@ -299,8 +300,9 @@ export class Workspace {
     this.d.report('')
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
-      await this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
+      const tab = await this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
       this.failedOpen = null
+      return tab
     } catch (e) {
       const raw = errorText(e)
       // Given up by the user: nothing to say.
@@ -315,7 +317,7 @@ export class Workspace {
   }
 
   /** Shows the tab of r, just opened, with what a conversation has of before; it takes the place of prev in the same folder. */
-  private async show(r: TabInfo, history: boolean, prev?: TabState, planLost = '') {
+  private async show(r: TabInfo, history: boolean, prev?: TabState, planLost = ''): Promise<TabState> {
     const tab = this.adopt(r)
     this.tabs.push(tab)
     this.activeId = tab.id
@@ -325,6 +327,7 @@ export class Workspace {
       tab.notePlanLost(r.planLost || (tab.state?.planModeEnabled ? '' : planLost))
     } else void tab.refresh()
     if (prev && prev.host === tab.host && samePath(prev.cwd, tab.cwd)) void this.close(prev.id, false)
+    return tab
   }
 
   /**

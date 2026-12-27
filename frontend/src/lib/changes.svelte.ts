@@ -34,6 +34,8 @@ export function changeCount(c: Pick<ChangeTracker, 'shown' | 'during' | 'showDur
 export class ChangeTracker {
   /** what changed in the tab's git repository and those of the folders added to it; null until first read */
   status = $state.raw<ChangeList | null>(null)
+  /** the tab's own folder is in a git repository: as last read, while a new folder's is on its way */
+  inRepo = $state(false)
   /** the changes panel lists only files the agent's tools name or changed while they ran */
   touchedOnly = $state(false)
   /** with the filter on, the files changed during a reply outside any tool show apart */
@@ -137,6 +139,7 @@ export class ChangeTracker {
       next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
     }
     if (seq !== this.seq) return
+    this.inRepo = next.repo && !next.nested
     const same = dirs.join('\n') === this.dirs.join('\n')
     this.dirs = dirs
     const before = this.status

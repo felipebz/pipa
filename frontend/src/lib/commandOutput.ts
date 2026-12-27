@@ -7,6 +7,11 @@ import type { call as bridgeCall } from './bridge'
  */
 export const NOT_MINE = Symbol('not mine')
 
+/** Frames come in batches, 50 ms apart: well over what a command said may lag behind its answer. */
+const BATCH_MS = 250
+/** How long an answered command that said nothing yet is waited for. */
+const LATE_MS = 3000
+
 /**
  * Commands sent for their output (/context, /usage), oldest first: omp runs
  * typed input in order, so each command_output goes to the oldest, not to
@@ -62,6 +67,21 @@ export class CommandOutputs {
       const r = (await this.call(this.id, 'prompt', params)) as { agentInvoked?: boolean } | null
       if (r?.agentInvoked === false) return await said
       return null
+    } finally {
+      this.release(take)
+    }
+  }
+
+  /**
+   * Sends a command whose outputs, any number of them, go to `take` until omp
+   * answers it, and for a while after: they travel apart from the answer.
+   * settled: nothing more is waited for. Throws when it cannot be sent.
+   */
+  async during(message: string, take: (text: string) => unknown, settled: () => boolean): Promise<void> {
+    this.queue.push(take)
+    try {
+      await this.call(this.id, 'prompt', { message })
+      for (let waited = 0; waited < LATE_MS && (waited < BATCH_MS || !settled()); waited += BATCH_MS) await new Promise((r) => setTimeout(r, BATCH_MS))
     } finally {
       this.release(take)
     }

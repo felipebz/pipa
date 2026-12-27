@@ -14,6 +14,7 @@
     home,
     at,
     onOpenFolder,
+    onNewWorktree,
     onOpenHost,
     onOpenProject,
     onClose,
@@ -23,6 +24,8 @@
     /** under the icon */
     at: { x: number; y: number }
     onOpenFolder: () => void
+    /** a new conversation in a worktree of the folder on show; none when it cannot have one */
+    onNewWorktree?: () => void
     onOpenHost: () => void
     onOpenProject: (r: Recent) => void
     onClose: () => void
@@ -47,6 +50,7 @@
 <div class="backdrop" onclick={onClose}></div>
 <div class="menu" role="menu" tabindex="-1" aria-label={t('sidebar.openFolder')} style:--x="{at.x}px" style:--y="{at.y}px" {@attach layer(() => onClose())} {@attach menuKeys}>
   <button class="item" role="menuitem" onclick={() => choose(onOpenFolder)}><span class="label">{t('welcome.openFolder')}</span><kbd>Ctrl O</kbd></button>
+  {#if onNewWorktree}<button class="item" role="menuitem" onclick={() => choose(onNewWorktree)}>{t('worktree.new')}</button>{/if}
   <button class="item" role="menuitem" onclick={() => choose(onOpenHost)}>{t('host.other')}</button>
   {#if recent.length}
     <div class="recent" role="group" aria-label={t('folderMenu.recent')}>

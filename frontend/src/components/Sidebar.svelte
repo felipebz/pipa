@@ -37,6 +37,7 @@
     recent,
     onFolderMenu,
     onOpenFolder,
+    onNewWorktree,
     onOpenHost,
     onOpenProject,
     onOpenSession,
@@ -68,6 +69,8 @@
     /** the folder icon's menu opens: recent is to be read again */
     onFolderMenu: () => void
     onOpenFolder: () => void
+    /** a new conversation in a worktree of the folder on show; none when it cannot have one */
+    onNewWorktree?: () => void
     /** a folder on another machine */
     onOpenHost: () => void
     onOpenProject: (r: { host: string; dir: string; profile: string }) => void
@@ -224,7 +227,7 @@
     <span class="brand"><Kite size={11} />pipa</span>
     <span class="spacer"></span>
     <button class="btn ghost icon" onclick={openFolderMenu} title={tr('sidebar.openFolder')} aria-label={tr('sidebar.openFolder')} aria-haspopup="menu" aria-expanded={!!folderMenu}><Icon name="folder" /></button>
-    {#if folderMenu}<FolderMenu {recent} {home} at={folderMenu} {onOpenFolder} {onOpenHost} {onOpenProject} onClose={() => (folderMenu = null)} />{/if}
+    {#if folderMenu}<FolderMenu {recent} {home} at={folderMenu} {onOpenFolder} {onNewWorktree} {onOpenHost} {onOpenProject} onClose={() => (folderMenu = null)} />{/if}
     <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')} aria-label={tr('sidebar.newConversation')}><Icon name="edit" /></button>
   </div>
 

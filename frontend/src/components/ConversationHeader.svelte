@@ -28,6 +28,7 @@
     multiProfile,
     sidebarButton,
     onOpenTree,
+    onWorktree,
     onProfileChanged,
   }: {
     tab: TabState
@@ -38,6 +39,8 @@
     /** the sidebar's button, shown here while the sidebar is away */
     sidebarButton: Snippet<[boolean]>
     onOpenTree: () => void
+    /** asks for the worktree the conversation moves to */
+    onWorktree: () => void
     /** the tab's profile's approval mode changed: its other tabs read it again */
     onProfileChanged: () => void
   } = $props()
@@ -219,7 +222,7 @@
       <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
     </button>
   {/if}
-  {#if headOut.size || tab.mcp.available() || tab.plugins.available() || addInMenu}
+  {#if headOut.size || tab.mcp.available() || tab.plugins.available() || addInMenu || tab.worktreeOffered}
     <div class="pop">
       <button class={['chip', { on: headMore }]} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
       {#if headMore}
@@ -246,6 +249,9 @@
             <div title={tab.dirs.block}>
               <button class="item" role="menuitem" disabled={tab.dirs.block !== null || tab.dirs.changing} title={tab.dirs.block ?? t('dirs.addHint')} onclick={() => ((headMore = false), void addDir())}>{t('dirs.add')}</button>
             </div>
+          {/if}
+          {#if tab.worktreeOffered}
+            <button class="item" role="menuitem" title={t('worktree.moveHint')} onclick={() => ((headMore = false), onWorktree())}>{t('worktree.move')}</button>
           {/if}
           {#if tab.mcp.available()}
             <button class="item" role="menuitem" title={t('mcp.hint')} onclick={() => ((headMore = false), tab.mcp.show())}>{t('mcp.title')}</button>

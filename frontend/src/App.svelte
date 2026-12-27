@@ -25,6 +25,7 @@
   } from './lib/bridge'
   import { TabState, type CloseRisk } from './lib/tab.svelte'
   import { Workspace } from './lib/workspace.svelte'
+  import { WorktreeFlow } from './lib/worktreeFlow.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
   import { pipaUpdates } from './lib/pipaUpdate.svelte'
   import { dirname, homeFolder, samePath, shortPath, type HomeFolder } from './lib/paths'
@@ -48,6 +49,7 @@
   import BranchTree from './components/BranchTree.svelte'
   import ProfilePicker from './components/ProfilePicker.svelte'
   import HostDialog from './components/HostDialog.svelte'
+  import WorktreeDialog from './components/WorktreeDialog.svelte'
   import SSHDialog from './components/SSHDialog.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import McpDialog from './components/McpDialog.svelte'
@@ -88,6 +90,7 @@
     refreshLists: () => void lists.refresh(),
   })
   const lists = new Lists()
+  const worktree = new WorktreeFlow(workspace, untouched)
   /** the login dialog for a profile with no model; once it ends well, what failed for want of one starts again */
   const logIn = (profile: string) => loginTerm.start(profile, () => workspace.retryNoModel(profile))
   /** a folder waiting for its profile to be picked */
@@ -557,6 +560,12 @@
       room.closeSidebar()
       void openFolder()
     }}
+    onNewWorktree={active?.worktreeOffered && !choosing
+      ? () => {
+          room.closeSidebar()
+          worktree.start('new', active)
+        }
+      : undefined}
     onOpenHost={() => {
       room.closeSidebar()
       askingHost = true
@@ -660,6 +669,7 @@
         multiProfile={lists.multiProfile}
         {sidebarButton}
         onOpenTree={() => (treeOpen = true)}
+        onWorktree={() => worktree.start('move', active)}
         onProfileChanged={() => workspace.readApproval(active.profile, active)}
       />
       <div class="body">
@@ -763,6 +773,7 @@
       />
     {/if}
     {#if askingHost}<HostDialog initial={lastPlace} profiles={lists.multiProfile ? lists.profiles : []} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
+    {#if worktree.ask}<WorktreeDialog flow={worktree} ask={worktree.ask} />{/if}
     {#if treeOpen && active && !active.dormant && !choosing}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
