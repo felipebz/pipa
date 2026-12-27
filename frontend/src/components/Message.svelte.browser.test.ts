@@ -1,9 +1,12 @@
 // A reply's footer in a real browser: it shows under the mouse or the keyboard
 // focus, while a stopped reply says it was interrupted all along. Opacity and
 // where things sit need the component's styles, which happy-dom does not apply.
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { flushSync, mount, unmount } from 'svelte'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import '@fontsource-variable/jetbrains-mono/wght.css'
 import '../style.css'
 
 vi.mock('../lib/bridge', () => ({
@@ -20,6 +23,11 @@ import type { TabState } from '../lib/tab.svelte'
 const TEXT = { type: 'text', text: 'the answer' }
 const THINKING = { type: 'thinking', thinking: 'weighing it' }
 const CALL = { type: 'toolCall', id: 'c1', name: 'read', arguments: { path: 'a.txt' } }
+
+// What fits depends on the font: the app's own, not the system's, which is another on each machine.
+beforeAll(async () => {
+  for (const font of ['400 12px "IBM Plex Sans"', '600 12px "IBM Plex Sans"', '12px "JetBrains Mono Variable"']) expect(await document.fonts.load(font)).not.toHaveLength(0)
+})
 
 let app: Record<string, unknown> | null = null
 /** where the mouse and the focus start: outside the reply */
