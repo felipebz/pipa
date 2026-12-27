@@ -109,6 +109,8 @@ type OmpService struct {
 	ssh string
 	// sshQuestions holds what the ssh of a tab being opened asks (sshask.go).
 	sshQuestions sshQuestions
+	// hostChoices holds the conversations of a host the user is choosing from (hostfolder.go).
+	hostChoices hostChoices
 	// gateways lend the models of this machine's accounts to the hosts, and
 	// leases are the tabs that use them (lend.go).
 	gateways gateway.Service
@@ -193,6 +195,18 @@ func (s *OmpService) Profiles() []agent.Profile {
 // accounts are those it uses there (lend.go), "" for that machine's. anyway
 // opens a conversation there even if the omp before may go on with it (ReconnectTab).
 func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts string, anyway bool) (TabInfo, error) {
+	return s.openTab(tabRequest{cwd: cwd, sessionFile: sessionFile, profile: profile, approval: approval, host: host, accounts: accounts, anyway: anyway})
+}
+
+// tabRequest is what a tab is asked to open on, as OpenTab takes it; with
+// choose the user says which conversation of the host's folder (OpenHostFolder).
+type tabRequest struct {
+	cwd, sessionFile, profile, approval, host, accounts string
+	anyway, choose                                      bool
+}
+
+func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
+	cwd, sessionFile, profile, approval, host, accounts := r.cwd, r.sessionFile, r.profile, r.approval, r.host, r.accounts
 	if cwd == "" {
 		return TabInfo{}, errors.New("no folder given")
 	}
@@ -222,15 +236,27 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts
 	s.mu.Lock()
 	s.cancelOpen = cancel
 	s.mu.Unlock()
-	lend, err := s.lend(ctx, id, host, accounts)
+	var lend *agent.Gateway
+	var choose func(context.Context, agent.HostSessions) (agent.HostPick, error)
+	if r.choose {
+		choose = s.chooseOn(host)
+		// The conversations there show without waiting for the gateway here.
+		lend, err = s.lendLater(ctx, id, host, accounts)
+	} else {
+		lend, err = s.lend(ctx, id, host, accounts)
+	}
 	if err != nil {
 		return TabInfo{}, err
 	}
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: anyway, Gateway: lend}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s})
 	if err != nil {
+		cancel()
+		if lend != nil {
+			_, _ = lend.Ready()
+		}
 		s.endLease(id)
 		return TabInfo{}, err
 	}
@@ -242,6 +268,9 @@ func (s *OmpService) OpenTab(cwd, sessionFile, profile, approval, host, accounts
 	}
 	if host != "" {
 		s.state.setHostAccounts(host, accounts)
+	}
+	if r.choose {
+		approval = tab.ApprovalMode()
 	}
 	// A chosen mode stays with the conversation (a fork's too, from the tab it came from).
 	if approval != "" {

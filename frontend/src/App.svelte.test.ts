@@ -68,6 +68,7 @@ vi.mock('./lib/bridge', () => {
     },
     onFocusChanged: off,
     onSSHQuestion: off,
+    onHostSessions: off,
     onGateway: off,
     onFilesDropped: (fn: (files: unknown[]) => void) => {
       go.emit.dropped = fn

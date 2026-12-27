@@ -32,7 +32,8 @@ export function dormantTabs(r: RestoredTabs): TabState[] {
   return (r.tabs ?? []).map((s, i) => dormantTab(s, `saved-${i}`))
 }
 
-function dormantTab(s: SavedTab, id: string): TabState {
+/** A tab that starts its omp when it shows, or when asked to if it is on another machine. */
+export function dormantTab(s: SavedTab, id: string): TabState {
   const tab = new TabState(id, s.cwd, { sessionFile: s.session ?? '' }, s.profile, s.host, s.accounts)
   tab.dormant = s
   tab.side = PANELS.find((p) => p === s.panel) ?? null

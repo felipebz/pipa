@@ -5,6 +5,7 @@ import {
   type AppInfo,
   type DroppedFile,
   type DroppedTab,
+  type HostSessions,
   type OmpUpdateStatus,
   type PipaUpdateStatus,
   type RestoredTabs,
@@ -72,6 +73,11 @@ export function onSSHQuestion(asked: (q: SSHQuestion) => void, over: (id: number
   return () => offs.forEach((off) => off())
 }
 
+/** The conversations of a folder being opened on another machine: ChooseHostSession says which to open. */
+export function onHostSessions(fn: (l: HostSessions) => void): () => void {
+  return Events.On('pipa:host-sessions', (ev) => fn(ev.data))
+}
+
 /** The user tries to close the window; the UI decides whether to quit. */
 export function onCloseRequested(fn: () => void): () => void {
   return Events.On('pipa:close-requested', () => fn())
@@ -107,7 +113,7 @@ export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
 
-export type { AppInfo, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
+export type { AppInfo, HostSessions, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedFile[]) => void): () => void {

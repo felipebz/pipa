@@ -14,6 +14,7 @@
     onLaunched,
     onFocusChanged,
     onSessionsChanged,
+    onHostSessions,
     onSSHQuestion,
     onGateway,
     errorText,
@@ -93,6 +94,8 @@
   let picking = $state<{ folder: string; initial: string } | null>(null)
   /** a folder just opened, showing its conversations before anything starts */
   let chooser = $state<{ dir: string; profile: string; sessions: any[] } | null>(null)
+  /** a folder's conversations show, here or of another machine, over the tab */
+  const choosing = $derived(!!chooser || !!workspace.choosing)
   /** the machine and folder being asked for */
   let askingHost = $state(false)
   /** those last asked for: a failed connection is tried again without typing them */
@@ -114,7 +117,7 @@
   /** the tab on show when it is on this machine: the settings are this machine's */
   const here = $derived(active?.host ? undefined : active)
   /** the tab whose toasts show: none while a folder's conversations or a reopened tab starting show instead */
-  const toastTab = $derived(!chooser && active && !active.dormant ? active : null)
+  const toastTab = $derived(!choosing && active && !active.dormant ? active : null)
 
   function showUpdateDetails() {
     ompUpdates.dismiss()
@@ -204,6 +207,9 @@
     const sshOver = (id: number) => (sshQuestions = sshQuestions.filter((q) => q.id !== id))
     const offGateway = onGateway((tabs, up, detail) => tabs.forEach((id) => workspace.find(id)?.onGateway(up, detail)))
     const offSSH = onSSHQuestion((q) => sshQuestions.push(q), sshOver)
+    const offHostSessions = onHostSessions((l) => {
+      if (workspace.opening) workspace.choosing = l
+    })
     const offLaunched = onLaunched(() => void workspace.openLaunched())
     const offFocus = onFocusChanged(refreshFocus)
     window.addEventListener('focus', refreshFocus)
@@ -236,6 +242,7 @@
       offActivate()
       offLaunched()
       offSSH()
+      offHostSessions()
       offGateway()
       offFocus()
       window.removeEventListener('focus', refreshFocus)
@@ -271,6 +278,7 @@
 
   /** Shows dir's conversations to resume one, as omp --resume does; with none, starts a new one. */
   async function chooseIn(dir: string, profile: string) {
+    workspace.leaveChoice()
     let found: any[] = []
     try {
       found = ((await svc.Sessions(0)) ?? []).filter((s: any) => samePath(s.cwd, dir))
@@ -292,7 +300,7 @@
   function openOnHost(p: typeof lastPlace) {
     askingHost = false
     lastPlace = p
-    void workspace.open(p.dir, '', p.profile, '', p.host, p.accounts)
+    void workspace.openHostFolder(p.dir, p.profile, p.host, p.accounts)
   }
 
   /** A recent folder there opens with the accounts last chosen for its machine. */
@@ -302,7 +310,8 @@
   }
 
   function newConversation() {
-    if (chooser) void startProject(chooser.dir, chooser.profile)
+    if (workspace.choosing) workspace.choose(null)
+    else if (chooser) void startProject(chooser.dir, chooser.profile)
     else if (active?.host) void workspace.open(active.cwd, '', active.profile, '', active.host, active.accounts)
     else if (active) void startProject(active.cwd, active.profile)
     else void openFolder()
@@ -352,7 +361,7 @@
 
   async function attend(tab: TabState, e: AttentionEvent) {
     await refreshFocus()
-    const r = route(e, focused, tab.id === workspace.activeId && !chooser, prefs.notify)
+    const r = route(e, focused, tab.id === workspace.activeId && !choosing, prefs.notify)
     if (!r.mark) return
     tab.attention = e.kind
     if (r.system) void svc.Notify(tab.id, tab.label, attentionText(e)).catch(() => {})
@@ -370,17 +379,23 @@
     return detail ? t('notify.error', { error: detail }) : t('notify.errorPlain')
   }
 
+  /** A tab shows in place of a folder's conversations. */
+  function leaveChoosers() {
+    chooser = null
+    workspace.leaveChoice()
+  }
+
   /** A notification was clicked: show its tab. */
   function showTab(id: string) {
     if (!workspace.tabs.some((t) => t.id === id)) return
-    chooser = null
+    leaveChoosers()
     workspace.activeId = id
     void refreshFocus()
   }
 
   // Looking at a tab clears what it had for you.
   $effect(() => {
-    if (active?.attention && focused && !chooser) {
+    if (active?.attention && focused && !choosing) {
       active.attention = null
       void svc.Withdraw(active.id)
     }
@@ -411,16 +426,16 @@
 
   // Room: the conversation keeps its width; the side panel, then the sidebar, give way (lib/room).
   const room = new Room({
-    side: () => (active && !active.dormant && !chooser ? active.side : null),
+    side: () => (active && !active.dormant && !choosing ? active.side : null),
     diff: () => active?.side === 'changes' && active.changesFile !== null,
     active: () => active,
-    screen: () => [workspace.activeId, chooser],
+    screen: () => [workspace.activeId, choosing],
   })
 
   function keydown(e: KeyboardEvent) {
     // Alt+M: the active tab's model picker (the chip's hint); pressed again, it closes it.
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'm') {
-      if (!active || active.dormant || chooser || (!active.modelPickerOpen && layerOpen())) return
+      if (!active || active.dormant || choosing || (!active.modelPickerOpen && layerOpen())) return
       active.modelPickerOpen = !active.modelPickerOpen
       e.preventDefault()
       return
@@ -476,7 +491,7 @@
   // the files (TabState.attachDropped).
   let dragDepth = 0
   let dragging = $state(false)
-  const fileDrag = (e: DragEvent) => !!active && !active.dormant && !chooser && !!e.dataTransfer?.types.includes('Files')
+  const fileDrag = (e: DragEvent) => !!active && !active.dormant && !choosing && !!e.dataTransfer?.types.includes('Files')
 
   function dragEnter(e: DragEvent) {
     if (!fileDrag(e)) return
@@ -526,8 +541,8 @@
     version={info.ompVersion ?? ''}
     onSettings={() => openSettings()}
     onSelect={(id) => {
+      leaveChoosers()
       workspace.activeId = id
-      chooser = null
       room.closeSidebar()
     }}
     onClose={requestClose}
@@ -564,8 +579,28 @@
   {/if}
 
   <main data-file-drop-target ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={drop}>
-    {#if !room.sidebarShown && !(active && !active.dormant && !chooser)}{@render sidebarButton(true)}{/if}
-    {#if chooser}
+    {#if !room.sidebarShown && !(active && !active.dormant && !choosing)}{@render sidebarButton(true)}{/if}
+    {#if workspace.choosing}
+      {const l = $derived(workspace.choosing)}
+      {#key l.id}
+        <FolderScreen
+          host={l.host}
+          dir={l.dir}
+          home=""
+          sessions={l.sessions ?? []}
+          more={l.more}
+          problem={l.error}
+          openFiles={new Set(workspace.tabs.filter((t) => t.host === l.host).map((t) => String(t.state?.sessionFile ?? '')))}
+          multiProfile={false}
+          canGoBack
+          onNew={() => workspace.choose(null)}
+          onOpenHost={() => {}}
+          onOpen={(s) => workspace.choose(s)}
+          onOpenResult={() => {}}
+          onBack={() => workspace.leaveChoice()}
+        />
+      {/key}
+    {:else if chooser}
       <FolderScreen
         dir={chooser.dir}
         home={info.home ?? ''}
@@ -711,7 +746,7 @@
       />
     {/if}
     {#if askingHost}<HostDialog initial={lastPlace} profiles={lists.multiProfile ? lists.profiles : []} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
-    {#if treeOpen && active && !active.dormant && !chooser}
+    {#if treeOpen && active && !active.dormant && !choosing}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />
     {/if}
     {#if closing}
@@ -754,11 +789,11 @@
         onClose={closeSettings}
       />
     {/if}
-    {#if workspace.opening && !workspace.opening.tab}
+    {#if workspace.opening && !workspace.opening.tab && !workspace.choosing}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
       <div class="opening" role="status">
         <Kite size={22} flying />
-        <div class="title ellipsis">{workspace.opening.host ? t('host.connecting', { host: workspace.opening.host }) : workspace.opening.file ? t('app.openingConversation', { title: workspace.opening.title }) : t('app.starting')}</div>
+        <div class="title ellipsis">{workspace.opening.host && !workspace.opening.file ? t('host.connecting', { host: workspace.opening.host }) : workspace.opening.file ? t('app.openingConversation', { title: workspace.opening.title }) : t('app.starting')}</div>
         {#if workspace.opening.host}
           <div class="faint mono small ellipsis">{workspace.opening.host}:{workspace.opening.cwd}</div>
           <button class="btn" onclick={() => void svc.CancelOpen()}>{t('host.cancel')}</button>
@@ -770,7 +805,7 @@
     {#if sshQuestions.length}
       {#key sshQuestions[0].id}<SSHDialog question={sshQuestions[0]} onDone={() => sshQuestions.shift()} />{/key}
     {/if}
-    {#if active && !chooser}
+    {#if active && !choosing}
       <div class={['dropzone', { show: dragging }]}>
         <span>{active.draft.imagesAllowed ? t('composer.dropHere') : t('composer.imagesUnsupported')}</span>
       </div>

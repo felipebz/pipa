@@ -7,7 +7,7 @@ import { flushSync, mount, tick, unmount } from 'svelte'
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: any[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
-  const emit = { closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {}, frames: (_tab: string, _frames: unknown[]) => {}, gateway: (_tabs: string[], _up: boolean, _detail: string) => {}, restarted: (_tab: string, _state: unknown, _fresh: boolean) => {} }
+  const emit = { sessions: (_l: unknown) => {}, closed: (_tab: string, _reason: string) => {}, asked: (_q: unknown) => {}, over: (_id: number) => {}, frames: (_tab: string, _frames: unknown[]) => {}, gateway: (_tabs: string[], _up: boolean, _detail: string) => {}, restarted: (_tab: string, _state: unknown, _fresh: boolean) => {} }
   return { overrides, svc, emit }
 })
 vi.mock('./lib/bridge', async (original) => {
@@ -39,6 +39,10 @@ vi.mock('./lib/bridge', async (original) => {
       go.emit.over = over
       return () => {}
     },
+    onHostSessions: (fn: (l: unknown) => void) => {
+      go.emit.sessions = fn
+      return () => {}
+    },
     errorText: (e: unknown) => String(e),
   }
 })
@@ -60,6 +64,8 @@ beforeEach(() => {
     opened.push(args)
     return { id: `tab-${opened.length}`, host: args[4], accounts: args[5], cwd: args[0].replace('~', '/home/there'), profile: args[2], state: { sessionFile: args[1] || '/r/a.jsonl' } }
   }
+  // A folder there without conversations: it opens on a new one.
+  go.overrides.OpenHostFolder = async (cwd: string, profile: string, host: string, accounts: string) => go.overrides.OpenTab(cwd, '', profile, '', host, accounts, false)
   go.overrides.Messages = async () => [{ role: 'user', content: 'what came before', timestamp: 1 }]
   go.overrides.StartOmpUpdates = async () => ({ disabled: false, running: '', target: '', last: null })
   go.overrides.CheckPipaUpdate = async () => ({ disabled: false, last: null, notice: '', url: '' })
@@ -501,4 +507,172 @@ test('a reopened tab is as careful, and says what the end of pipa interrupted', 
   await settle()
   expect(opened).toEqual([['/srv/app', '/r/a.jsonl', '', '', 'box', '', true]])
   expect(page()).toContain('A command was interrupted')
+})
+// A folder with conversations: they show once connected, and what is picks
+// goes over the same connection.
+const listed = (over: Record<string, unknown> = {}) => ({
+  id: 7,
+  host: 'box',
+  dir: '/srv/app',
+  more: false,
+  error: '',
+  sessions: [
+    { id: 'n', file: '/r/new.jsonl', title: 'Newest', preview: '', branches: 1, modified: new Date(), model: 'a/m', held: false },
+    { id: 'h', file: '/r/held.jsonl', title: 'Busy elsewhere', preview: '', branches: 1, modified: new Date(), model: 'a/m', held: true },
+    { id: 'a', file: '/r/a.jsonl', title: '<b>$(x)</b>', preview: '', branches: 1, modified: new Date(), model: 'a/m', held: false },
+  ],
+  ...over,
+})
+let picks: unknown[][] = []
+let finish: { ok: (r: unknown) => void; fail: (e: string) => void }
+
+/** Opens a folder on box from the form, up to the list l. */
+async function openFolderThere(l: unknown = listed()) {
+  picks = []
+  go.overrides.OpenHostFolder = () => new Promise((ok, fail) => (finish = { ok, fail }))
+  go.overrides.CancelOpen = async () => finish.fail('host(cancelled): ')
+  go.overrides.ChooseHostSession = async (...args: unknown[]) => void picks.push(args)
+  if (!button('On another machine…')) {
+    // With a tab open, the way there is a folder's screen.
+    go.overrides.PickFolder = async () => '/w'
+    go.overrides.Sessions = async () => [{ file: '/s/w.jsonl', cwd: '/w', title: 'here', preview: '', branches: 1, modified: new Date(), model: '' }]
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true }))
+    await settle()
+  }
+  button('On another machine…').click()
+  await settle()
+  const fields = [...document.querySelectorAll<HTMLInputElement>('form input.field')]
+  fields[0].value = 'box'
+  fields[1].value = '/srv/app'
+  for (const f of fields) f.dispatchEvent(new Event('input', { bubbles: true }))
+  button('Connect').click()
+  await settle()
+  go.emit.sessions(l)
+  await settle()
+}
+const started = (file: string, more: object = {}) => ({ id: 'tab-9', host: 'box', accounts: '', cwd: '/srv/app', profile: '', state: { sessionFile: file }, planLost: '', ...more })
+const rows = () => [...document.querySelectorAll<HTMLElement>('.folder .row')]
+
+test('a folder there shows its conversations, and the one chosen opens', async () => {
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere()
+  expect(document.querySelector('.opening')).toBeNull()
+  expect(document.querySelector('.folder .path')?.textContent).toBe('box:/srv/app')
+  expect(rows().map((r) => r.querySelector('.title')?.textContent)).toEqual(['Newest', 'Busy elsewhere', '<b>$(x)</b>'])
+  rows()[0].click()
+  await settle()
+  expect(picks).toEqual([[7, '/r/new.jsonl', false]])
+  expect(document.querySelector('.folder')).toBeNull()
+  expect(document.querySelector('.opening')?.textContent).toContain('Newest')
+  finish.ok(started('/r/new.jsonl', { planLost: 'Plan mode is disabled.' }))
+  await settle()
+  expect(document.body.textContent).toContain('what came before')
+  expect(document.body.textContent).toContain('Plan mode is disabled.')
+})
+
+test('one another omp has open is offered as a copy, never as itself', async () => {
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere()
+  expect(rows()[1].textContent).toContain('open in another omp')
+  expect(rows()[1].textContent).toContain('Open a copy')
+  expect(rows()[0].textContent).not.toContain('Open a copy')
+  rows()[1].click()
+  await settle()
+  expect(picks).toEqual([[7, '/r/held.jsonl', true]])
+  finish.ok(started('/r/copy.jsonl'))
+  await settle()
+  expect(document.body.textContent).toContain('what came before')
+})
+
+test('a new conversation, and one whose tab is here', async () => {
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere()
+  button('New conversation Ctrl T').click()
+  await settle()
+  expect(picks).toEqual([[7, '', false]])
+  finish.ok(started('/r/a.jsonl'))
+  await settle()
+  expect(document.body.textContent).not.toContain('what came before')
+
+  // It has a tab now: that one shows, and the connection ends.
+  await openFolderThere(listed({ id: 8 }))
+  expect(rows()[0].textContent).toContain('open')
+  rows()[0].click()
+  await settle()
+  expect(picks).toEqual([])
+  expect(document.querySelector('.folder')).toBeNull()
+  expect(document.querySelector('.opening')).toBeNull()
+})
+
+test('leaving the list ends the connection and says nothing; losing it is said', async () => {
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere()
+  button('Back Esc').click()
+  await settle()
+  expect(document.querySelector('.folder')).toBeNull()
+  expect(document.body.textContent).not.toContain('host(')
+  expect(document.body.textContent).not.toContain('Could not connect')
+  await openFolderThere()
+  finish.fail('host(unreachable): Timeout, server box not responding.')
+  await settle()
+  expect(document.querySelector('.folder')).toBeNull()
+  expect(document.body.textContent).toContain('not responding')
+})
+
+test('conversations that cannot be listed leave a new one to start, with why', async () => {
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere(listed({ sessions: null, error: 'Error: no such module' }))
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('could not be listed')
+  expect(document.body.textContent).toContain('no such module')
+  // It is not known to be empty.
+  expect(document.querySelector('.folder .filter')).toBeNull()
+  expect(document.activeElement?.textContent).toContain('New conversation')
+  button('New conversation Ctrl T').click()
+  await settle()
+  expect(picks).toEqual([[7, '', false]])
+  finish.ok(started('/r/b.jsonl'))
+  await settle()
+  await openFolderThere(listed({ sessions: null, error: 'timeout' }))
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('took too long')
+})
+
+test('when the omp before may go on with the chosen one, its tab waits for the user to decide', async () => {
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere()
+  rows()[0].click()
+  await settle()
+  finish.fail('host(alive): make (4312)')
+  await settle()
+  expect(document.body.textContent).toContain('make (4312)')
+  button('Open anyway').click()
+  await settle()
+  expect(opened.at(-1)).toEqual(['/srv/app', '/r/new.jsonl', '', '', 'box', '', true])
+})
+
+test('what only this machine has is not offered for a folder there, and the filter says how far it goes', async () => {
+  const search = vi.fn(async () => {})
+  go.overrides.SearchSessions = search
+  app = mount(App, { target: document.body })
+  await settle()
+  await openFolderThere(listed({ more: true }))
+  search.mockClear()
+  expect(document.querySelector('.folder')?.textContent).toContain('Only the 100 most recent conversations are here')
+  const folder = document.querySelector<HTMLElement>('.folder')!
+  expect([...folder.querySelectorAll('button')].some((b) => b.textContent?.includes('On another machine'))).toBe(false)
+  rows()[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+  await settle()
+  expect(document.querySelector('[role=menu]')).toBeNull()
+  const filter = folder.querySelector<HTMLInputElement>('.filter')!
+  filter.value = 'busy'
+  filter.dispatchEvent(new Event('input', { bubbles: true }))
+  await settle()
+  await new Promise((r) => setTimeout(r, 500))
+  expect(rows().map((r) => r.querySelector('.title')?.textContent)).toEqual(['Busy elsewhere'])
+  expect(search).not.toHaveBeenCalled()
 })

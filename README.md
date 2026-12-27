@@ -46,11 +46,11 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 
 ## On another machine
 
-**On another machine…**, under **Open folder…**, starts a conversation whose omp runs on a machine you reach with `ssh`, in a folder there. It uses the system's `ssh` and your `~/.ssh/config`; omp has to be installed there, in the `PATH` of your shell. pipa shows what `ssh` asks (a new machine's key, a passphrase, a password) and keeps none of the answers.
+**On another machine…**, under **Open folder…**, opens a folder on a machine you reach with `ssh`: go on with a conversation it has there, or start a new one. It uses your `~/.ssh/config`, and omp has to be installed there.
 
-**Accounts** says whose models it uses: that machine's, or, on Linux, this machine's. With this machine's, pipa runs omp's auth gateway here while such a tab is connected, and the models reach the other machine through the same `ssh` connection: no credential goes there, only a token that serves for nothing but asking those models for replies and is revoked with that machine's last tab. Its `sshd` has to allow remote forwarding (`AllowTcpForwarding`). Fast and Slow have no effect in these tabs, and only the accounts and API keys omp keeps itself are lent: not keys from the environment, nor the providers of `models.yml`.
-
-If the connection drops, the tab stops with what had arrived, and **Reconnect** goes on from there. omp may still be running on that machine, and two on one conversation would split it: pipa first ends the one it had started, with the commands it left running, and no other omp of yours. The same goes for a conversation reopened later, even after pipa itself was killed. When it cannot be sure that omp ended, it says why and asks. A reply or a command cut short is said, and nothing is sent again by itself. What needs the machine's files here is not available yet: changes, `@` mentions, opening a file.
+- **Accounts**: that machine's, or, on Linux, this machine's, without sending any credential there. For this machine's, its `sshd` has to allow remote forwarding.
+- **Reconnect** goes on from where a lost connection stopped.
+- Not available yet: changes, `@` mentions and opening files.
 
 ## Shortcuts
 

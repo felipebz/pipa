@@ -1,11 +1,11 @@
 import { untrack } from 'svelte'
-import { errorText, svc, type DroppedTab, type TabInfo } from './bridge'
+import { errorText, svc, type DroppedTab, type HostSessions, type TabInfo } from './bridge'
 import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
 import { noModel } from './noModel'
 import { hostError, hostErrorText, unsure } from './hostError'
 import { TabState, reloadFreeTabs } from './tab.svelte'
-import { closedTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
+import { closedTab, dormantTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
 
 /** What the workspace asks of the app. */
@@ -23,6 +23,9 @@ export type WorkspaceDeps = {
   /** the conversations changed: the lists read them again */
   refreshLists: () => void
 }
+
+type HostSession = NonNullable<HostSessions['sessions']>[number]
+const titleOf = (s: HostSession) => s.title || s.preview
 
 /** A tab being opened: omp starting and, for a saved conversation, reading it. */
 // A tab connecting again (`tab`) shows it itself.
@@ -50,6 +53,8 @@ export class Workspace {
   private restoring: Promise<void> = Promise.resolve()
   /** the tab being opened */
   opening = $state<Opening | null>(null)
+  /** the conversations of the folder being opened on another machine, while the user has not said which to open */
+  choosing = $state<HostSessions | null>(null)
   /** settles when the open under way ends: an open asked for meanwhile waits for it */
   private openEnded: Promise<void> = Promise.resolve()
   private endOpen = () => {}
@@ -171,7 +176,23 @@ export class Workspace {
     this.openEnded = new Promise((resolve) => (this.endOpen = resolve))
   }
 
+  /** Waits for the open under way, if any; one that waits for the user to choose a conversation is given up. */
+  private async free() {
+    while (this.opening) {
+      this.leaveChoice()
+      await this.openEnded
+    }
+  }
+
+  /** The user goes elsewhere while a folder on another machine shows its conversations: the connection ends. */
+  leaveChoice() {
+    if (!this.choosing) return
+    this.choosing = null
+    void svc.CancelOpen()
+  }
+
   private endOpening() {
+    this.choosing = null
     this.opening = null
     this.endOpen()
   }
@@ -214,7 +235,7 @@ export class Workspace {
 
   /** Connects a reopened tab to its machine: the user asked. anyway: even if the omp before may go on there. */
   async connect(tab: TabState, anyway = false) {
-    while (this.opening) await this.openEnded
+    await this.free()
     if (!tab.dormant || !this.find(tab.id)) return
     this.retryWake(tab)
     await this.wake(tab, anyway)
@@ -224,7 +245,7 @@ export class Workspace {
   async reconnect(tab: TabState, anyway = false) {
     if (tab.reconnecting) return
     tab.reconnecting = true
-    while (this.opening) await this.openEnded
+    await this.free()
     let opening = false
     try {
       if (!tab.closed || !this.find(tab.id)) return
@@ -263,7 +284,7 @@ export class Workspace {
    */
   async open(cwd: string, sessionFile = '', profile = '', approval = '', host = '', accounts = '', planLost = '') {
     // One open at a time: one asked for meanwhile (Ctrl+T while a tab starts) runs after it.
-    while (this.opening) await this.openEnded
+    await this.free()
     this.d.leaveChooser()
     const existing = sessionFile && this.tabs.find((t) => t.host === host && t.state?.sessionFile === sessionFile)
     if (existing) {
@@ -278,15 +299,7 @@ export class Workspace {
     this.d.report('')
     try {
       const r = await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
-      const tab = this.adopt(r)
-      this.tabs.push(tab)
-      this.activeId = tab.id
-      if (sessionFile) {
-        await tab.loadHistory()
-        tab.noteReopened()
-        tab.notePlanLost(r.planLost || (tab.state?.planModeEnabled ? '' : planLost))
-      } else void tab.refresh()
-      if (replace && prev!.host === tab.host && samePath(prev!.cwd, tab.cwd)) void this.close(prev!.id, false)
+      await this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
       this.failedOpen = null
     } catch (e) {
       const raw = errorText(e)
@@ -299,6 +312,73 @@ export class Workspace {
       this.endOpening()
       this.d.refreshLists()
     }
+  }
+
+  /** Shows the tab of r, just opened, with what a conversation has of before; it takes the place of prev in the same folder. */
+  private async show(r: TabInfo, history: boolean, prev?: TabState, planLost = '') {
+    const tab = this.adopt(r)
+    this.tabs.push(tab)
+    this.activeId = tab.id
+    if (history) {
+      await tab.loadHistory()
+      tab.noteReopened()
+      tab.notePlanLost(r.planLost || (tab.state?.planModeEnabled ? '' : planLost))
+    } else void tab.refresh()
+    if (prev && prev.host === tab.host && samePath(prev.cwd, tab.cwd)) void this.close(prev.id, false)
+  }
+
+  /**
+   * Opens a folder on another machine: once connected, its conversations show (choosing) for the user to say
+   * which to open (choose), unless it has none. All over one connection, which may have cost a password.
+   */
+  async openHostFolder(cwd: string, profile: string, host: string, accounts: string) {
+    await this.free()
+    this.d.leaveChooser()
+    this.chosen = null
+    const prev = this.active
+    const replace = !!prev && !prev.dormant && this.d.untouched(prev)
+    this.startOpening({ cwd, file: '', title: basename(cwd), host })
+    this.d.report('')
+    try {
+      const r = await svc.OpenHostFolder(cwd, profile, host, accounts)
+      await this.show(r, !!this.chosen, this.chosen && replace ? prev : undefined)
+    } catch (e) {
+      const raw = errorText(e)
+      if (hostError(raw)?.reason === 'cancelled') return
+      const s = this.chosen as HostSession | null
+      const error = hostErrorText(raw, host, cwd)
+      if (s && unsure(raw)) {
+        // The omp before may go on with it: a tab waits with why, and with the choice to open it all the same.
+        const tab = dormantTab({ host, accounts, cwd, profile, session: s.file, title: titleOf(s), approval: '', panel: '' }, `unsure-${++this.reopened}`)
+        this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: true }
+        this.wakeFailed = { ...this.wakeFailed, [tab.id]: error }
+        this.tabs.push(tab)
+        this.activeId = tab.id
+      } else this.d.report(error)
+    } finally {
+      this.endOpening()
+      this.d.refreshLists()
+    }
+  }
+
+  /** The conversation chosen on another machine, null for a new one. */
+  private chosen: HostSession | null = null
+
+  /** Opens one of the conversations of choosing, or a new one for null; a copy of one another omp has open. */
+  choose(s: HostSession | null) {
+    const l = this.choosing
+    if (!l || !this.opening) return
+    // One with a tab here is shown.
+    const existing = s && this.tabs.find((t) => t.host === l.host && t.state?.sessionFile === s.file)
+    if (existing) {
+      this.leaveChoice()
+      this.activeId = existing.id
+      return
+    }
+    this.chosen = s
+    this.choosing = null
+    this.opening = { ...this.opening, file: s?.file ?? '', title: s ? titleOf(s) : this.opening.title }
+    void svc.ChooseHostSession(l.id, s?.file ?? '', !!s?.held)
   }
 
   /** Closes a tab, the commands it left running first; `remember` keeps it for Ctrl+Shift+T, with its draft. */

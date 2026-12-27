@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/felipebz/pipa/internal/agent"
 	"github.com/felipebz/pipa/internal/gateway"
@@ -80,6 +81,30 @@ func (s *OmpService) lend(ctx context.Context, id, host, accounts string) (*agen
 		return nil, nil
 	}
 	l, err := s.gateways.Acquire(ctx, profile, host)
+	return s.lent(ctx, id, l, err)
+}
+
+// lendLater is lend for a tab whose omp does not start yet: the gateway starts
+// meanwhile, and the token is had from Ready.
+func (s *OmpService) lendLater(ctx context.Context, id, host, accounts string) (*agent.Gateway, error) {
+	profile, here := profileHere(accounts)
+	if !here {
+		return nil, nil
+	}
+	port, wait, err := s.gateways.Begin(ctx, profile, host)
+	if err != nil {
+		return s.lent(ctx, id, nil, err)
+	}
+	later := sync.OnceValues(func() (*agent.Gateway, error) {
+		l, err := wait()
+		return s.lent(ctx, id, l, err)
+	})
+	go func() { _, _ = later() }()
+	return &agent.Gateway{Port: port, Later: later}, nil
+}
+
+// lent makes l tab id's, or says why there is none.
+func (s *OmpService) lent(ctx context.Context, id string, l *gateway.Lease, err error) (*agent.Gateway, error) {
 	switch {
 	case ctx.Err() != nil:
 		if err == nil {
