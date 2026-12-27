@@ -22,7 +22,7 @@ Exact versions are pinned in `go.mod` and `frontend/package-lock.json`.
 | [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT |
 | [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) | BSD-2-Clause |
 | [git.sr.ht/~jackmordaunt/go-toast/v2](https://git.sr.ht/~jackmordaunt/go-toast) | Unlicense OR MIT |
-| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys), [golang.org/x/text](https://pkg.go.dev/golang.org/x/text), [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys), [golang.org/x/image](https://pkg.go.dev/golang.org/x/image), [golang.org/x/text](https://pkg.go.dev/golang.org/x/text), [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause |
 
 ### Frontend (bundled into the app)
 
