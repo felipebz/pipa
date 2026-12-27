@@ -27,6 +27,10 @@ func TestMain(m *testing.M) {
 		fakeHere(os.Args[1])
 		return
 	}
+	if answers := os.Getenv("PIPA_FAKE_FAMILY"); answers != "" && os.Getenv("PIPA_FAMILY") != "" {
+		fakeFamily(answers)
+		return
+	}
 	if session := os.Getenv("PIPA_FAKE_OMP"); session != "" {
 		if len(os.Args) > 1 && os.Args[1] == "config" {
 			fmt.Println(`{"value":"write"}`)
@@ -286,7 +290,7 @@ var (
 	noTab = []string{
 		"ServiceStartup", "ServiceShutdown", "Info", "LocateOmp", "ForgetOmp", "Preferences", "SetPreferences", "OpenConfigDir", "Editors",
 		"PickFolder", "PickFiles", "ReadFiles", "StartupFolders", "RecentProjects", "FolderProfile", "Profiles", "SaveTabs", "RestoreTabs",
-		"Sessions", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
+		"Sessions", "SessionFamily", "RenameSession", "SessionsTrashable", "DeleteSessions", "SearchSessions", "CancelSearch", "ExportSession", "OpenExport",
 		"OpenURL", "WindowFocused", "RequestAttention", "SetPending", "CloseSeen", "Quit",
 		"LoginProviders", "LoginAccounts", "Login", "LoginRespond", "Logout", "CloseAccounts", "StartLogin", "SendLoginInput", "StopLogin",
 		"CancelOpen", "SSHHosts", "AnswerSSH", "ChooseHostSession", "HostAccounts", "UsageHere", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",

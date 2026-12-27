@@ -3,11 +3,13 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { type TabState } from '../lib/tab.svelte'
   import StatusDot from './StatusDot.svelte'
   import { t as tr, tn } from '../lib/i18n.svelte'
   import { bytes, modelName, relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
+  import { inFolder, type SessionFamilies } from '../lib/sessionFamily.svelte'
   import { errorText, type SearchHit, type SessionSummary } from '../lib/bridge'
   import { snippet } from '../lib/search'
   import { MessageSearch, PAGE, matchesFilter, searchable as canSearch } from '../lib/sessionSearch.svelte'
@@ -27,6 +29,9 @@
     sessions,
     folder,
     bucket,
+    profile,
+    repo,
+    families,
     home,
     profiles,
     version,
@@ -57,6 +62,11 @@
     folder: string
     /** The folder omp keeps the active tab's sessions in. */
     bucket: string
+    /** the active tab's */
+    profile: string
+    /** the folder is in a git repository, which may have other checkouts */
+    repo: boolean
+    families: SessionFamilies
     home: string
     profiles: Profile[]
     version: string
@@ -181,8 +191,18 @@
   // A filter on a profile that is gone shows everything.
   const byProfile = $derived(multi && profileFilter !== null && profiles.some((p) => p.name === profileFilter))
   const byFolder = $derived(scope === 'folder' && !!folder)
+  // The folder's other checkouts, its repository's worktrees, count as it: they come in once omp said which.
+  const place = $derived({ cwd: folder, bucket, profile })
+  const family = $derived(families.dirs(place))
+  $effect(() => {
+    void sessions
+    const at = place
+    if (byFolder && repo) void untrack(() => families.ask(at))
+  })
   const openFiles = $derived(new Set(tabs.map((t) => t.localSession).filter(Boolean)))
-  const inScope = (s: SessionSummary) => (!byProfile || (s.profile ?? '') === profileFilter) && (!byFolder || samePath(s.cwd, folder) || isInside(s.file, bucket))
+  const inScope = (s: SessionSummary) => (!byProfile || (s.profile ?? '') === profileFilter) && (!byFolder || inFolder(s, place) || family.some((d) => isInside(s.file, d)))
+  /** a conversation's folder, where the list shows more than one */
+  const folderOf = (s: SessionSummary) => (byFolder && inFolder(s, place) ? '' : basename(s.cwd))
   const listed = $derived(sessions.filter((s) => !openFiles.has(s.file) && inScope(s) && matchesFilter(s, filter)))
   // A page at a time: past it, the list says how many more there are.
   let limit = $state(PAGE)
@@ -205,6 +225,7 @@
     messages.run(query, {
       folder: byFolder ? folder : '',
       bucket: byFolder ? bucket : '',
+      family: byFolder ? family : [],
       profile: byProfile ? (profileFilter ?? '') : '',
       anyProfile: !byProfile,
     }),
@@ -370,7 +391,7 @@
           {:else}
             <div class="sub faint ellipsis">
               {[
-                byFolder ? '' : basename(s.cwd),
+                folderOf(s),
                 s.branches > 1 ? tr('sidebar.branches', { n: s.branches }) : '',
                 relTime(s.modified),
                 modelName(s.model),
@@ -421,7 +442,7 @@
                 <span class="ellipsis">{s.title || s.preview}</span>
                 {#if multi && !byProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
               </div>
-              <div class="sub faint ellipsis">{[byFolder ? '' : basename(s.cwd), relTime(s.modified)].filter(Boolean).join(' · ')}</div>
+              <div class="sub faint ellipsis">{[folderOf(s), relTime(s.modified)].filter(Boolean).join(' · ')}</div>
             </div>
           </div>
           {#each hits as h, i (i)}

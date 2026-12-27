@@ -66,7 +66,7 @@
   const searches = !host
   $effect(() => (searches ? messages.listen() : undefined))
   $effect(() => {
-    if (searches) messages.run(filter, { folder: dir, bucket: '', profile: '', anyProfile: true })
+    if (searches) messages.run(filter, { folder: dir, bucket: '', family: [], profile: '', anyProfile: true })
   })
 
   type Item =

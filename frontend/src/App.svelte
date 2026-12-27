@@ -31,6 +31,7 @@
   import { dirname, homeFolder, samePath, shortPath, type HomeFolder } from './lib/paths'
   import { transferFiles } from './lib/files'
   import { Lists } from './lib/lists.svelte'
+  import { SessionFamilies } from './lib/sessionFamily.svelte'
   import { Room } from './lib/room.svelte'
   import { route, type AttentionEvent } from './lib/attention'
   import { loadPrefs, prefs, stepUiScale } from './lib/prefs.svelte'
@@ -90,6 +91,7 @@
     refreshLists: () => void lists.refresh(),
   })
   const lists = new Lists()
+  const families = new SessionFamilies()
   const worktree = new WorktreeFlow(workspace, untouched, lists)
   /** the login dialog for a profile with no model; once it ends well, what failed for want of one starts again */
   const logIn = (profile: string) => loginTerm.start(profile, () => workspace.retryNoModel(profile))
@@ -543,6 +545,9 @@
     sessions={lists.sessions}
     folder={active?.host ? '' : (active?.cwd ?? '')}
     bucket={dirname(active?.localSession ?? '')}
+    profile={active?.profile ?? ''}
+    repo={!!active?.changes.inRepo}
+    {families}
     home={info.home ?? ''}
     profiles={lists.profiles}
     version={info.ompVersion ?? ''}

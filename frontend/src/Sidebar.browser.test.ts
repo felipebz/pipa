@@ -11,15 +11,20 @@ import './style.css'
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: never[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
-  return { overrides, svc }
+  /** each tab's session file, as omp's get_state has it */
+  const files: Record<string, string> = {}
+  return { overrides, svc, files, frames: (_tab: string, _frames: unknown[]) => {} }
 })
 vi.mock('./lib/bridge', () => {
   const off = () => () => {}
   return {
     svc: go.svc,
-    call: async () => null,
+    call: async (tab: string, command: string) => (command === 'get_state' && go.files[tab] ? { sessionFile: go.files[tab] } : null),
     respond: async () => {},
-    onFrames: off,
+    onFrames: (fn: typeof go.frames) => {
+      go.frames = fn
+      return () => {}
+    },
     onClosed: off,
     onRestarting: off,
     onRestarted: off,
@@ -46,6 +51,7 @@ let app: Record<string, unknown> | null = null
 beforeEach(() => {
   localStorage.clear()
   for (const k of Object.keys(go.overrides)) delete go.overrides[k]
+  for (const k of Object.keys(go.files)) delete go.files[k]
   let opened = 0
   go.overrides.Info = async () => ({ locale: 'en', ompVersion: '1.2.3' })
   go.overrides.StartupFolders = async () => []
@@ -187,4 +193,121 @@ test.each([
   expect(list().scrollHeight).toBe(list().clientHeight)
   expect(height(list())).toBeCloseTo(rows().reduce((sum, row) => sum + height(row), 0), 0)
   expect(rows()[0].getBoundingClientRect().top).toBeCloseTo(list().getBoundingClientRect().top, 0)
+})
+
+// A project and its worktrees, for the "Folder" filter and the message search.
+describe('the folder’s other checkouts', () => {
+  const S = '/agent/sessions'
+  const conv = (dir: string, cwd: string, title: string) => ({ file: `${S}/${dir}/${title}.jsonl`, cwd, title, preview: '', modified: '2026-01-01T00:00:00Z', model: '', size: 1, branches: 1, profile: '' })
+  let asked: unknown[][]
+  let searches: { folder: string; bucket: string; family: string[] | null }[]
+  let answers: Record<string, () => Promise<string[] | null>>
+  const saved = () => [...document.querySelectorAll('.side .scroll > .item')].map((e) => [e.querySelector('.head-row .ellipsis')!.textContent, e.querySelector('.sub')!.textContent!.split(' · ')[0].trim()])
+  const names = () => saved().map((r) => r[0])
+  beforeEach(() => {
+    asked = []
+    searches = []
+    answers = { '/w/proj': async () => [`${S}/proj`, `${S}/one`], '/wt/one': async () => [`${S}/proj`, `${S}/one`] }
+    const o = go.overrides
+    o.Preferences = async () => ({ reopenTabs: true, notify: { enabled: false } })
+    let n = 0
+    o.OpenTab = (async (cwd: string, session: string) => {
+      go.files[`tab-${++n}`] = session
+      return { id: `tab-${n}`, cwd, profile: '', state: { sessionFile: session } }
+    }) as never
+    o.Changes = async () => ({ repo: true, root: '', prefix: '', files: [] })
+    o.Sessions = async () => [conv('proj', '/w/proj', 'In the project'), conv('one', '/wt/one', 'In a worktree'), conv('other', '/w/other', 'Elsewhere')]
+    o.SessionFamily = (async (...args: string[]) => (asked.push(args), answers[args[1]]?.() ?? null)) as never
+    o.SearchSessions = (async (_id: number, _owner: string, _q: string, scope: (typeof searches)[number]) => void searches.push(scope)) as never
+    o.RestoreTabs = async () => ({
+      tabs: [
+        { cwd: '/w/proj', profile: '', session: `${S}/proj/a.jsonl`, title: 'A' },
+        { cwd: '/wt/one', profile: '', session: `${S}/one/b.jsonl`, title: 'B' },
+      ],
+      active: 0,
+      dropped: [],
+    })
+  })
+  async function start() {
+    await page.viewport(965, 625)
+    app = mount(App, { target: document.body })
+    await settle()
+    await settle()
+  }
+  const to = async (n: number) => {
+    await userEvent.keyboard(`{Control>}${n}{/Control}`)
+    await settle()
+    await settle()
+  }
+
+  test('they come into the list once omp said them, by the name of their folder, and into the search', async () => {
+    let say = (_: string[]) => {}
+    answers['/w/proj'] = () => new Promise((r) => (say = r))
+    await start()
+    expect(asked[0]).toEqual(['', '/w/proj', `${S}/proj`])
+    expect(names()).toEqual(['In the project'])
+    say([`${S}/proj`, `${S}/one`])
+    await settle()
+    expect(saved()).toEqual([
+      ['In the project', expect.not.stringContaining('proj')],
+      ['In a worktree', 'one'],
+    ])
+    await userEvent.type(filter(), 'project')
+    await new Promise((r) => setTimeout(r, 350))
+    expect(searches.at(-1)).toMatchObject({ folder: '/w/proj', bucket: `${S}/proj`, family: [`${S}/one`] })
+    await userEvent.clear(filter())
+    await to(2)
+    expect(saved()).toEqual([
+      ['In the project', 'proj'],
+      ['In a worktree', expect.not.stringContaining('one')],
+    ])
+  })
+
+  test('an answer that comes after the tab changed is of the other folder; back there it shows at once', async () => {
+    let say = (_: string[]) => {}
+    answers['/w/proj'] = () => new Promise((r) => (say = r))
+    answers['/wt/one'] = async () => null
+    await start()
+    await to(2)
+    say([`${S}/proj`, `${S}/other`])
+    await settle()
+    expect(names()).toEqual(['In a worktree'])
+    await userEvent.keyboard('{Control>}1{/Control}')
+    await settle()
+    expect(names()).toEqual(['In the project', 'Elsewhere'])
+  })
+
+  test('each folder is asked about as it comes to show, the list of conversations unchanged', async () => {
+    await start()
+    const before = asked.length
+    await to(2)
+    expect(asked.slice(before).map((a) => a[1])).toContain('/wt/one')
+    const message = { role: 'custom', customType: 'session-move', content: '', display: true, details: { fromCwd: '/wt/one', cwd: '/wt/two' }, timestamp: 5 }
+    go.files['tab-2'] = `${S}/two/b.jsonl`
+    go.frames('tab-2', [{ type: 'session_info_update' }, { type: 'message_start', message }, { type: 'message_end', message }])
+    await settle()
+    expect(asked.at(-1)).toEqual(['', '/wt/two', `${S}/two`])
+  })
+
+  test.each([
+    ['cannot tell', async () => null],
+    ['fails', async () => Promise.reject('no omp')],
+  ])('an omp that %s leaves the filter as it was, and says nothing', async (_name, answer) => {
+    answers['/w/proj'] = answer
+    await start()
+    expect(asked.length).toBeGreaterThan(0)
+    expect(names()).toEqual(['In the project'])
+    expect(document.querySelector('.toast, .list-error')).toBeNull()
+  })
+
+  test('out of git, and with every project listed, omp is not asked', async () => {
+    go.overrides.Changes = async () => ({ repo: false, root: '', prefix: '', files: [] })
+    await start()
+    expect([asked, names()]).toEqual([[], ['In the project']])
+    unmount(app!)
+    go.overrides.Changes = async () => ({ repo: true, root: '', prefix: '', files: [] })
+    localStorage.setItem('pipa.scope', 'all')
+    await start()
+    expect(asked).toEqual([])
+  })
 })

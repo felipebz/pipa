@@ -65,7 +65,7 @@ func TestMain(m *testing.M) {
 // "-copy"; navigate_tree writes the entry to navigate-n; the prompts it gets are added to prompts-n, and while
 // the file hold-plan is there /plan on waits. /move <dir> moves the session's
 // file there and says so. The folder it starts in goes to cwd-n. With PIPA_RENAME it does as
-// rename.ts, into the file renamed; PIPA_FAKE_OWNED says another omp has it.
+// rename.ts, into the file renamed, and with PIPA_FAMILY as family.ts, saying PIPA_FAKE_FAMILY; PIPA_FAKE_OWNED says another omp has it.
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
 // config-<profile>.yml and logs each run to config-calls; see fakeConfig.
@@ -106,6 +106,20 @@ func fakeOmp(plan, dir string) int {
 		fmt.Printf("an omp talks\n%s list %s\n", r.Mark, b)
 		if os.Getenv("PIPA_FAKE_NO_MODEL") != "" {
 			fmt.Fprintln(os.Stderr, "No models available.")
+			return 1
+		}
+		return 0
+	}
+	if ask := os.Getenv("PIPA_FAMILY"); ask != "" {
+		if plan == "dead" {
+			return 2
+		}
+		var r struct{ Mark, Cwd string }
+		_ = json.Unmarshal([]byte(ask), &r)
+		cwd, _ := os.Getwd()
+		_ = os.WriteFile(filepath.Join(dir, "family"), []byte(fmt.Sprintf("%s %s %v", os.Getenv("OMP_PROFILE"), r.Cwd, cwd == r.Cwd)), 0o644)
+		fmt.Printf("{\"type\":\"ready\"}\n\n%s %s\n", r.Mark, os.Getenv("PIPA_FAKE_FAMILY"))
+		if plan == "nomodel" {
 			return 1
 		}
 		return 0

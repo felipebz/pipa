@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,9 @@ type SearchScope struct {
 	// those omp keeps in that sessions folder.
 	Folder string `json:"folder"`
 	Bucket string `json:"bucket"`
+	// Family are the sessions folders of its other checkouts (SessionFamily),
+	// whose conversations are kept too.
+	Family []string `json:"family"`
 	// Profile keeps one profile's conversations ("" is the default one).
 	Profile    string `json:"profile"`
 	AnyProfile bool   `json:"anyProfile"`
@@ -108,7 +112,8 @@ func (sc SearchScope) covers(x agent.SessionSummary) bool {
 	if sc.Folder == "" {
 		return true
 	}
-	return samePath(x.Cwd, sc.Folder) || (sc.Bucket != "" && samePath(filepath.Dir(x.File), sc.Bucket))
+	dir := filepath.Dir(x.File)
+	return samePath(x.Cwd, sc.Folder) || samePath(dir, sc.Bucket) || slices.ContainsFunc(sc.Family, func(d string) bool { return samePath(dir, d) })
 }
 
 // samePath compares paths as the UI does (paths.ts): on Windows without case

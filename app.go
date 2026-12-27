@@ -90,6 +90,8 @@ type OmpService struct {
 	// search in them in progress (search.go).
 	sessions *agent.SessionIndex
 	search   searchRun
+	// families says which folders are checkouts of one repository (family.go).
+	families families
 	stop     context.CancelFunc
 	// overlay is the omp config overlay every tab runs with (overlay.go), "" without one.
 	overlay string
