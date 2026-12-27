@@ -39,6 +39,23 @@ function spotAt(view: Element): Spot | null {
 }
 
 /**
+ * Makes a change to what a view holds, and leaves what is at its top where it
+ * is; when the change took that away, what it was in shows from its top.
+ */
+export async function steady(view: HTMLElement, change: () => unknown) {
+  const spot = spotAt(view)
+  const at = spot?.el.getBoundingClientRect().top
+  await change()
+  if (!spot || at === undefined) return
+  let el: Element | null = spot.el
+  while (el && el !== view && !(el.checkVisibility() && el.getClientRects().length)) el = el.parentElement
+  if (!el || el === view) return
+  const now = el.getBoundingClientRect().top
+  const off = el === spot.el ? now - at : Math.min(0, now - view.getBoundingClientRect().top)
+  if (Math.abs(off) >= 1) view.scrollTop += off
+}
+
+/**
  * Keeps what is read in a scrolling view where it is when the view's width
  * changes: its text wraps anew, and what is above grows or shrinks. (The
  * browser holds a place of its own, by the top of a block: not the lines

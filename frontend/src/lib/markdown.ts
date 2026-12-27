@@ -341,6 +341,21 @@ export function markdownText(src: string): string {
       } else if (tok.type === 'table') {
         for (const cell of tok.header) walk(cell.tokens)
         for (const row of tok.rows) for (const cell of row) walk(cell.tokens)
+      } else if (tok.type === 'directive') {
+        const d = tok as unknown as DirectiveToken
+        const panels = d.name === 'tabs' || d.name === 'tab' ? groupPanels(d) : undefined
+        // A title of its own, a lone tab's being its label; else the one the page gives it.
+        if (d.title.length && !(panels && d.name === 'tab')) walk(d.title)
+        else if (d.name === 'details' || CALLOUTS.includes(d.name)) out.push(t(`md.${d.name}` as 'md.note'))
+        out.push('\n')
+        if (!panels) walk(d.tokens)
+        // As on the page: every tab, then what is under each.
+        panels?.forEach((p, i) => {
+          if (p.member.title.length) walk(p.member.title)
+          else out.push(t('md.tab', { n: i + 1 }))
+          out.push('\n')
+        })
+        panels?.forEach((p) => walk(p.blocks))
       } else if (any.tokens?.length || any.title?.length) {
         if (any.title) walk(any.title)
         walk(any.tokens ?? [])

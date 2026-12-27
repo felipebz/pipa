@@ -110,7 +110,7 @@
             {#if tab.host && running}<div class="faint small pad" role="status">{t('subagents.onHost')}</div>{/if}
           </div>
         </div>
-        <SearchBar messages={shown} {lazy} root={scroller} claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
+        <SearchBar messages={shown} tools={current.transcript.tools} {lazy} root={scroller} claims={(el) => !!el && !!panel?.contains(el)} onReveal={() => (pin.pinned = false)} />
       </div>
       {#if steer?.error}<div class="load-err small" role="alert">{steer.error}</div>{/if}
       <!-- One that ended with an instruction still typed keeps it on show: it was not sent. -->

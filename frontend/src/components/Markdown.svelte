@@ -181,6 +181,16 @@
     pickTab(group, i)
     if (focus) tabs[i].focus()
   }
+  // Search shows a tab a match is in, and gives back the one picked, by then or before, as it goes on.
+  $effect(() => {
+    const show = (e: Event) => {
+      const group = e.target as HTMLElement
+      const { detail } = e as CustomEvent<number | false>
+      pickTab(group, detail === false ? (picked.get(tabGroups().indexOf(group)) ?? 0) : detail)
+    }
+    root.addEventListener('pipa-search', show)
+    return () => root.removeEventListener('pipa-search', show)
+  })
   function click(e: MouseEvent) {
     const tab = (e.target as HTMLElement).closest<HTMLElement>('[role="tab"][data-tab]')
     if (tab && root.contains(tab)) choose(tab, Number(tab.dataset.tab), false)

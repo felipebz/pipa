@@ -1,6 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
-import { startsTurn, type Msg } from './transcript'
-import { toolLabel, toolSummary } from './tools'
+import { startsTurn, type Msg, type ToolRun } from './transcript'
+import { cardText } from './tools'
 
 /**
  * Which messages of a long list render in full: those near the view. The
@@ -68,12 +68,12 @@ export class LazyList {
  * written (markdown source) and a line per tool call, as the card heads it.
  * Thinking is left out, as a rendered message shows it folded.
  */
-export function plainText(msg: Msg): string {
+export function plainText(msg: Msg, tools: Record<string, ToolRun> = {}): string {
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
   const out: string[] = []
   for (const b of msg.content) {
     if (b?.type === 'text' && b.text) out.push(b.text)
-    else if (b?.type === 'toolCall') out.push(`${toolLabel(b.name)} ${toolSummary(b.name, b.arguments ?? {})}`)
+    else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b))
   }
   return out.join('\n\n')
 }

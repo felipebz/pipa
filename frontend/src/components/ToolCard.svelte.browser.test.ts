@@ -6,7 +6,7 @@ import '../style.css'
 vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => ({})), svc: {}, errorText: String }))
 
 import ToolCard from './ToolCard.svelte'
-import { closedCard, fold, rangesIn, shown } from '../lib/search'
+import { closedAround, fold, rangesIn, shown } from '../lib/search'
 
 let app: Record<string, unknown> | null = null
 afterEach(() => {
@@ -55,13 +55,13 @@ test('a match in a closed command is found, opens its card to be marked, and the
   const closed = rangesIn(card, q)
   expect(closed).toHaveLength(1)
   expect(shown(closed[0])).toBe(false)
-  expect(closedCard(closed[0])).toBe(card)
+  expect(closedAround(closed[0])[0].opens).toBe(card)
   card.dispatchEvent(new CustomEvent('pipa-search', { detail: true }))
   await tick()
   flushSync()
   const open = rangesIn(card, q)
   expect(open).toHaveLength(1)
-  expect(closedCard(open[0])).toBeNull()
+  expect(closedAround(open[0])).toEqual([])
   expect(shown(open[0])).toBe(true)
   card.dispatchEvent(new CustomEvent('pipa-search', { detail: false }))
   await tick()
@@ -94,7 +94,7 @@ test('a match in what the open card\'s steps leave out is shown by the whole com
   const card = document.querySelector<HTMLElement>('.tool')!
   expect(card.querySelector('.steps')?.textContent).not.toContain('needle')
   const [r] = rangesIn(card, fold('needle'))
-  expect(closedCard(r)).toBe(card)
+  expect(closedAround(r)[0].opens).toBe(card)
   card.dispatchEvent(new CustomEvent('pipa-search', { detail: true }))
   await tick()
   flushSync()

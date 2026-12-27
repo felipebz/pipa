@@ -1,5 +1,6 @@
 import { contentText, truncate } from './format'
 import { goalLine } from './context'
+import { phasesFrom, progress } from './todos'
 import { highlight, highlightLines } from './markdown'
 import type { ToolRun } from './transcript'
 import { has, t, tn } from './i18n.svelte'
@@ -142,6 +143,33 @@ export function toolSummary(name: string, args: any, run?: Pick<ToolRun, 'status
   }
   const first = Object.values(args).find((v) => typeof v === 'string') as string | undefined
   return first ? truncate(first.replace(/\s+/g, ' '), 120) : ''
+}
+
+/** A command that spans lines (a heredoc, a loop) on one: its first, and a mark that there is more. */
+const firstLine = (s: string) => (s.includes('\n') ? `${s.slice(0, s.indexOf('\n')).trimEnd()} …` : s)
+
+/** What a tool card's header shows beside its name; steps: a command's, when it was split. */
+export function cardSummary(name: string, args: any, run?: Pick<ToolRun, 'status' | 'result' | 'partial'>, steps?: ShellStep[] | null): string {
+  if (name === 'todo') {
+    const phases = (run?.result?.details ?? run?.partial?.details)?.phases
+    if (Array.isArray(phases)) {
+      const { done, total } = progress(phasesFrom(phases))
+      return t('todo.updated', { done, total })
+    }
+  }
+  if (name === 'edit') {
+    const files = editPaths(args)
+    return files.length > 1 ? `${files[0]} +${files.length - 1}` : (files[0] ?? '')
+  }
+  if (name === 'bash') return steps && steps.length > 1 ? `${firstLine(steps[0].text)} ${tn('tool.moreCommands', steps.length - 1)}` : firstLine(args?.command ?? '')
+  return toolSummary(name, args, run ?? { status: 'pending', result: undefined })
+}
+
+/** A tool card's text while it is closed, which search looks in: its header, a command whole. */
+export function cardText(run: ToolRun | undefined, block?: any): string {
+  const name = run?.name ?? block?.name ?? 'tool'
+  const args = parseArgs(run, block)
+  return `${toolLabel(name)} ${name === 'bash' ? (args.command ?? '') : cardSummary(name, args, run)}`
 }
 
 /** The arguments each tool's header summary shows. */

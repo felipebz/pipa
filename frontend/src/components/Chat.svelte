@@ -131,14 +131,14 @@
       {/if}
     {/if}
   </div>
-  {#if !pin.pinned && visible.length}
+  {#if !pin.pinned && !pin.fits && visible.length}
     <!-- Sticks to the bottom of the log, right above the composer; no height, so the log does not grow. -->
     <div class="jump-bar" transition:fade={{ duration: 120 }}>
       <div class="fade"><button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button></div>
     </div>
   {/if}
 </div>
-<SearchBar messages={visible} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} memory={tab.view} />
+<SearchBar messages={visible} tools={tab.transcript.tools} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} memory={tab.view} />
 
 <style>
   .scroller {

@@ -210,7 +210,7 @@ describe('a field that has the focus looks different', () => {
   test('the search in a conversation', async () => {
     const root = document.createElement('div')
     await show(SearchBar, { messages: [], lazy: new LazyList(), root, claims: () => true, request: { query: 'x', seq: 1 } })
-    await expectFocusShows(find('.search input'))
+    await expectFocusShows(find('.search input'), find('.search'))
   })
 
   test('the search of a model', async () => {

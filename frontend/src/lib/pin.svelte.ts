@@ -11,6 +11,8 @@ export const PIN_GAP = 48
  */
 export class Pin {
   pinned = $state(true)
+  /** all of the conversation is in view: there is no end to go to */
+  fits = $state(false)
 
   /** where the view was: how far down, and how far from the end */
   private top = 0
@@ -56,10 +58,10 @@ export class Pin {
 export function follow(pin: Pin): Attachment<HTMLElement> {
   return (node) => {
     const place = new Place(node)
-    // All of it in view, there is no end to go to.
     const fits = () => node.scrollHeight <= node.clientHeight
     const resized = () => {
-      if (fits()) pin.pinned = true
+      pin.fits = fits()
+      if (pin.fits) pin.pinned = true
       if (pin.pinned) node.scrollTop = node.scrollHeight
       place.resized(pin.pinned)
     }

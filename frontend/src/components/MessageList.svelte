@@ -50,7 +50,7 @@
     {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed === msg.key}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} />
     {:else}
-      <div class="far selectable">{plainText(msg)}</div>
+      <div class="far selectable">{plainText(msg, transcript.tools)}</div>
     {/if}
   </div>
 {/each}

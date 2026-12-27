@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte'
   import type { TabView } from '../lib/tab.svelte'
-  import type { Msg } from '../lib/transcript'
+  import type { Msg, ToolRun } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
-  import { closedCard, findMatches, fold, foldedText, rangesIn, scrollWithin, shown, type Match } from '../lib/search'
+  import { closedAround, findMatches, fold, foldedText, rangesIn, scrollWithin, shown, type Match } from '../lib/search'
+  import { steady } from '../lib/place'
   import { t } from '../lib/i18n.svelte'
   import { openModal } from '../lib/layers'
 
@@ -11,6 +12,7 @@
   // from the view included, and shows the matches one at a time.
   let {
     messages,
+    tools = {},
     lazy,
     root,
     claims,
@@ -19,6 +21,8 @@
     memory,
   }: {
     messages: Msg[]
+    /** its tool calls: their cards are searched as they show */
+    tools?: Record<string, ToolRun>
     lazy: LazyList
     /** the scrolling element of the conversation */
     root: HTMLElement | undefined
@@ -82,6 +86,8 @@
   /** the match the first search lands on: a request's message, or the one on show before */
   let target: string | undefined = saved?.key
   let targetIndex: number | undefined = saved?.index
+  /** the last request: one more on the same query searches again, for its own message */
+  let asked = $state(0)
   $effect(() => {
     const r = request
     if (!r || r.seq === handled) return
@@ -91,6 +97,7 @@
     query = r.query
     target = r.key
     targetIndex = undefined
+    asked = r.seq
     void tick().then(() => input?.select())
   })
 
@@ -107,20 +114,54 @@
   function close() {
     open = false
     lazy.revealed = null
-    release()
     layer?.remove()
     layer = undefined
+    const done = async () => {
+      release()
+      await tick()
+    }
+    if (root) void steady(root, done).then(leaveRoom)
   }
 
-  // Cards the search opened to show a match; each closes when the search goes elsewhere.
+  // What the search opened to show a match (cards, blocks of details, tabs); each goes back when the search goes elsewhere.
   const opened = new Set<HTMLElement>()
-  const tell = (card: HTMLElement, on: boolean) => card.dispatchEvent(new CustomEvent('pipa-search', { detail: on }))
-  function release(keep?: HTMLElement | null) {
-    for (const card of opened) {
-      if (card === keep) continue
-      tell(card, false)
-      opened.delete(card)
+  /** on: open, or which of the tabs; false: as it was */
+  function tell(el: HTMLElement, on: boolean | number) {
+    if (el instanceof HTMLDetailsElement) el.open = on !== false
+    else el.dispatchEvent(new CustomEvent('pipa-search', { detail: on, bubbles: true }))
+  }
+  function release(keep?: Node | null) {
+    for (const el of opened) {
+      if (keep && el.contains(keep)) continue
+      tell(el, false)
+      opened.delete(el)
     }
+  }
+
+  // The bar covers the top of the conversation, where its first messages cannot be scrolled down
+  // from under it: room above them, only while a match there needs it.
+  let bar = $state<HTMLDivElement>()
+  let room = 0
+  function setRoom(px: number) {
+    const inner = root?.firstElementChild as HTMLElement | null | undefined
+    if (!inner || px === room) return
+    inner.style.marginTop = px ? `${px}px` : ''
+    root!.scrollTop += px - room
+    room = px
+  }
+  /** The room goes once it is out of sight: before that, the conversation would move up. */
+  function leaveRoom() {
+    if (!open && room && root && root.scrollTop >= room) setRoom(0)
+  }
+  $effect(() => {
+    const el = root
+    el?.addEventListener('scroll', leaveRoom, { passive: true })
+    return () => el?.removeEventListener('scroll', leaveRoom)
+  })
+  /** How far down the view a match must be to clear the bar: 0 beside it. */
+  function clear(range: Range, view: DOMRect): number {
+    const b = bar?.getBoundingClientRect()
+    return b && [...range.getClientRects()].some((r) => r.right > b.left - 4 && r.left < b.right + 4) ? b.bottom - view.top + 8 : 0
   }
 
   const element = (key: string) => root?.querySelector<HTMLElement>(`.msg[data-key="${CSS.escape(key)}"]`) ?? null
@@ -135,8 +176,12 @@
     if (!open) return
     const q = query
     void messages.length
+    void asked
+    // A card says how its call went, and a reply is whole only once it ended.
+    void messages.at(-1)?.streaming
+    for (const id in tools) void tools[id].status
     const timer = setTimeout(() => {
-      const found = findMatches(messages, q)
+      const found = findMatches(messages, q, tools)
       const keep = q === lastQuery && current >= 0 ? found.findIndex((m) => m.key === matches[current]?.key && m.index === matches[current]?.index) : -1
       matches = found
       searched = q
@@ -170,7 +215,7 @@
     let i = 0
     let timer = setTimeout(function slice() {
       const end = Math.min(i + 100, list.length)
-      for (; i < end; i++) foldedText(list[i])
+      for (; i < end; i++) foldedText(list[i], tools)
       if (i < list.length) timer = setTimeout(slice)
     })
     return () => clearTimeout(timer)
@@ -186,7 +231,19 @@
       frame = requestAnimationFrame(paint)
     })
     ro.observe(root.firstElementChild)
+    // The user in the conversation: a tab picked may leave its size as it was; a block they open or close is theirs from then on.
+    const el = root
+    const used = (e: Event) => {
+      const block = e.type === 'click' && (e.target as Element).closest('summary')?.parentElement
+      if (block) opened.delete(block)
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(paint)
+    }
+    el.addEventListener('click', used)
+    el.addEventListener('keyup', used)
     return () => {
+      el.removeEventListener('click', used)
+      el.removeEventListener('keyup', used)
       cancelAnimationFrame(frame)
       ro.disconnect()
     }
@@ -201,6 +258,7 @@
     current = i
     const m = matches[i]
     if (!m || !root) {
+      release()
       paint()
       return
     }
@@ -214,27 +272,35 @@
     // around it settle their sizes as they come on screen: bring it into
     // view, then center the match itself, until it stays put.
     const q = fold(query.trim())
+    /** what was opened for this match: once each */
+    const tried = new Set<Element>()
     for (let tries = 0; tries < 8 && current === i; tries++) {
       const ranges = rangesIn(el, q)
       const range = ranges[m.index]
-      // A match in a closed command: the card opens to show it. Without a place for it at all,
-      // the commands of the reply open, in case the count differs from what the page holds.
-      const hidden = closedCard(range) ?? (range ? null : [...el.querySelectorAll<HTMLElement>('.tool')].find((c) => c.querySelector('.full') && !opened.has(c)) ?? null)
-      if (hidden && !opened.has(hidden)) {
-        release(hidden)
-        opened.add(hidden)
-        tell(hidden, true)
+      // A match in something closed (a command, details, a tab behind): it opens to show it. Without a
+      // place for it at all, the commands of the reply open, in case the count differs from what the page holds.
+      const command = range ? undefined : [...el.querySelectorAll<HTMLElement>('.tool')].find((c) => c.querySelector('.full') && !opened.has(c))
+      const closed = (command ? [{ hides: command, opens: command, part: undefined }] : closedAround(range)).filter((c) => !tried.has(c.hides))
+      release(range?.startContainer ?? command)
+      if (closed.length) {
+        for (const { hides, opens, part } of closed) {
+          tried.add(hides)
+          opened.add(opens)
+          tell(opens, part ?? true)
+        }
         await tick()
         continue
       }
-      release(range?.startContainer.parentElement?.closest<HTMLElement>('.tool, .shell'))
       // A block around it that scrolls (a long command) shows the match first.
       if (range && scrollWithin(range)) await frame()
       const box = range?.getBoundingClientRect()
       const view = root.getBoundingClientRect()
       if (!box || box.height === 0 || !shown(range)) el.scrollIntoView({ block: 'center' })
       else {
-        const off = box.top - view.top - root.clientHeight / 2 + box.height / 2
+        const least = clear(range!, view)
+        setRoom(Math.max(0, least - (box.top - view.top + root.scrollTop - room)))
+        const middle = (root.clientHeight - box.height) / 2
+        const off = range!.getBoundingClientRect().top - view.top - (least ? Math.max(least, middle) : middle)
         if (Math.abs(off) < 2) break
         root.scrollTop += off
       }
@@ -302,16 +368,19 @@
 <svelte:window onkeydown={keydown} onfocusin={focusMoved} />
 
 {#if open}
-  <div class="search" role="search">
-    <input bind:this={input} bind:value={query} onkeydown={inputKey} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} />
-    <span class="count faint">
-      {#if query.trim() && searched === query}
-        {matches.length ? t('search.count', { i: current + 1, n: matches.length }) : t('search.none')}
-      {/if}
-    </span>
-    <button class="btn ghost" onclick={() => step(-1)} disabled={!matches.length} title={t('search.previous')} aria-label={t('search.previous')}>↑</button>
-    <button class="btn ghost" onclick={() => step(1)} disabled={!matches.length} title={t('search.next')} aria-label={t('search.next')}>↓</button>
-    <button class="btn ghost" onclick={close} title={t('search.close')} aria-label={t('search.close')}>✕</button>
+  <div class="search" role="search" bind:this={bar}>
+    <div class="line">
+      <input bind:this={input} bind:value={query} onkeydown={inputKey} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} />
+      <span class="count faint">
+        {#if searched === query && matches.length}{t('search.count', { i: current + 1, n: matches.length })}{/if}
+      </span>
+      <button class="btn ghost" onclick={() => step(-1)} disabled={!matches.length} title={t('search.previous')} aria-label={t('search.previous')}>↑</button>
+      <button class="btn ghost" onclick={() => step(1)} disabled={!matches.length} title={t('search.next')} aria-label={t('search.next')}>↓</button>
+      <button class="btn ghost" onclick={close} title={t('search.close')} aria-label={t('search.close')}>✕</button>
+    </div>
+    {#if query.trim() && searched === query && !matches.length}
+      <div class="none faint" role="status" title={t('search.noneHint')}>{t('search.none')}</div>
+    {/if}
   </div>
 {/if}
 
@@ -323,14 +392,23 @@
     /* in the narrow subagent panel, it fits */
     max-width: calc(100% - 30px);
     z-index: 6;
-    display: flex;
-    align-items: center;
-    gap: 4px;
     padding: 4px 4px 4px 10px;
     background: var(--bg-elev);
     border: 1px solid var(--field-border);
     border-radius: var(--radius);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  /* Under the field, in the bar's own width: neither moves. */
+  .none {
+    width: 0;
+    min-width: 100%;
+    padding: 2px 6px 3px 0;
+    font-size: var(--fs-xs);
   }
   input {
     width: 200px;

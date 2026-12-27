@@ -2,13 +2,14 @@
 // so a reply far from the view (shown as plain text, see lazy.svelte.ts)
 // counts like one on screen; on screen they are marked with the CSS Custom
 // Highlight API, which leaves the page's DOM alone.
-import type { Msg } from './transcript'
+import type { Msg, ToolRun } from './transcript'
 import { contentText } from './format'
 import { mentionText } from './modelMentions'
 import { promptText } from './prompt'
 import { markdownText } from './markdown'
-import { toolLabel, toolSummary } from './tools'
+import { cardText } from './tools'
 import { cardJobs } from './jobs'
+import { CONTINUATION } from './goal'
 import { t } from './i18n.svelte'
 import { Lru } from './lru'
 
@@ -42,9 +43,12 @@ const folds = new Lru<string, string>(5000)
  * The text a message shows by default, which search looks in: a reply's
  * text without markdown and its tool cards' heads, a prompt's text, a note.
  * Folded thinking and tool output are left out, as they are not on screen
- * until opened.
+ * until opened. tools: the conversation's calls, whose cards say how they went.
  */
-export function searchText(msg: Msg): string {
+export function searchText(msg: Msg, tools: Record<string, ToolRun> = {}): string {
+  // A divider, and what the conversation does not show at all.
+  if (msg.mark || msg.customType === CONTINUATION || (msg.display === false && msg.role === 'custom')) return ''
+  if (msg.advisor) return msg.advisor.map((n) => markdownText(n.note)).join('\n')
   // A command: what was typed, and its output as it shows, without markdown.
   if (msg.role === 'command') return [msg.command, markdownText(String(msg.content ?? ''))].filter(Boolean).join('\n')
   // The user's shell command and what it printed, as they are.
@@ -60,7 +64,7 @@ export function searchText(msg: Msg): string {
       let text = texts.get(b.text)
       if (text === undefined) texts.set(b.text, (text = markdownText(b.text)))
       out.push(text)
-    } else if (b?.type === 'toolCall') out.push(`${toolLabel(b.name)} ${toolSummary(b.name, b.arguments ?? {})}`)
+    } else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b))
   }
   return out.join('\n')
 }
@@ -83,20 +87,20 @@ export interface Match {
  * A message's search text, folded. Kept per text: typing a query searches
  * the same messages again and again, and opening the bar prepares them all.
  */
-export function foldedText(m: Msg): string {
-  const text = searchText(m)
+export function foldedText(m: Msg, tools?: Record<string, ToolRun>): string {
+  const text = searchText(m, tools)
   let folded = folds.get(text)
   if (folded === undefined) folds.set(text, (folded = fold(text)))
   return folded
 }
 
 /** Every match of query in the messages, in order. */
-export function findMatches(messages: Msg[], query: string): Match[] {
+export function findMatches(messages: Msg[], query: string, tools?: Record<string, ToolRun>): Match[] {
   const q = fold(query.trim())
   const out: Match[] = []
   if (!q) return out
   for (const m of messages) {
-    const n = occurrences(foldedText(m), q).length
+    const n = occurrences(foldedText(m, tools), q).length
     for (let i = 0; i < n; i++) out.push({ key: m.key, index: i })
   }
   return out
@@ -151,7 +155,7 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
 
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .uactions, .meta, .job-facts, .job .sys-body, .tool .sum .vis, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .thinking, .typing'
+  '.code-head, .diagram, .step-mark, .remote-img, .inline-img-failed, .uactions, .meta, .mark, .adv-head, .adv-meta, .btw .from, .sys:not(.job) > summary, .job-facts, .job .sys-body, .tool .sum .vis, .tool .wait, .tool .count, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .thinking, .typing'
 
 /**
  * A text node's data folded as fold does, with where each folded character
@@ -269,11 +273,30 @@ export function scrollWithin(r: Range): boolean {
 
 /** Whether a match has a place on the page to be marked at. */
 export function shown(r: Range | undefined): boolean {
-  return !!r && !clipped(r) && [...r.getClientRects()].some((b) => b.width > 0)
+  return !!r && !closedAround(r).length && !clipped(r) && [...r.getClientRects()].some((b) => b.width > 0)
 }
 
-/** The card a match is in that keeps it out of sight (a closed command, a folded output), which opening shows. */
-export function closedCard(r: Range | undefined): HTMLElement | null {
+/** Something closed around a match, which search opens to show it. */
+export interface Closed {
+  /** what keeps the match out of sight */
+  hides: Element
+  /** what is told to open (SearchBar), and which of its parts, for tabs */
+  opens: HTMLElement
+  part?: number
+}
+
+/** All that is closed around a match: a card (a command, a folded output), blocks of details, tabs behind another, one in the other too. */
+export function closedAround(r: Range | undefined): Closed[] {
+  const out: Closed[] = []
   const at = r?.startContainer.parentElement
-  return at?.closest('.full')?.closest<HTMLElement>('.tool') ?? at?.closest('.shell-body.folded')?.closest<HTMLElement>('.shell') ?? null
+  const card = at?.closest('.full')?.closest<HTMLElement>('.tool') ?? at?.closest('.shell-body.folded')?.closest<HTMLElement>('.shell')
+  if (card) out.push({ hides: card, opens: card })
+  for (let el = at ?? null, from: Element | null = null; el && !el.matches('.msg'); from = el, el = el.parentElement) {
+    if (el instanceof HTMLDetailsElement && !el.open && !from?.matches('summary')) out.push({ hides: el, opens: el })
+    else if (el.hidden && el.matches('[role="tabpanel"]')) {
+      const group = el.parentElement!
+      out.push({ hides: el, opens: group, part: [...group.querySelectorAll(':scope > [role="tabpanel"]')].indexOf(el) })
+    }
+  }
+  return out
 }
