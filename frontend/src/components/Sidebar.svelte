@@ -7,11 +7,12 @@
   import { type TabState } from '../lib/tab.svelte'
   import StatusDot from './StatusDot.svelte'
   import { t as tr, tn } from '../lib/i18n.svelte'
-  import { bytes, modelName, relTime } from '../lib/format'
+  import { relTime } from '../lib/format'
   import { basename, isInside, samePath, shortPath } from '../lib/paths'
   import { inFolder, type SessionFamilies } from '../lib/sessionFamily.svelte'
   import { errorText, type SearchHit, type SessionSummary } from '../lib/bridge'
   import { snippet } from '../lib/search'
+  import { sessionTip } from '../lib/sessionRow'
   import { MessageSearch, PAGE, matchesFilter, searchable as canSearch } from '../lib/sessionSearch.svelte'
   import { showProfiles, type Profile } from '../lib/profiles'
   import { progress } from '../lib/todos'
@@ -339,7 +340,7 @@
         oncontextmenu={(e) => sessionMenu.show(e, s.file)}
         onclick={() => editing !== s.file && confirming !== s.file && busy !== s.file && onOpenSession(s)}
         onkeydown={(e) => sessionKeys(e, s)}
-        title={[shortPath(s.cwd, home), s.model, bytes(s.size)].filter(Boolean).join('\n')}
+        title={sessionTip(s, home)}
       >
         <div class="txt">
           <div class="head-row">
@@ -356,6 +357,7 @@
             {:else}
               <span class="ellipsis">{label}</span>
               {#if multi && !byProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+              {#if confirming !== s.file && failure?.key !== s.file}<span class="when faint">{relTime(s.modified)}</span>{/if}
             {/if}
           </div>
           {#if confirming === s.file}
@@ -388,17 +390,8 @@
             </div>
           {:else if failure?.key === s.file}
             <div class="sub fail">{failure?.message}</div>
-          {:else}
-            <div class="sub faint ellipsis">
-              {[
-                folderOf(s),
-                s.branches > 1 ? tr('sidebar.branches', { n: s.branches }) : '',
-                relTime(s.modified),
-                modelName(s.model),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </div>
+          {:else if folderOf(s)}
+            <div class="sub faint ellipsis">{folderOf(s)}</div>
           {/if}
         </div>
         {#if busy === s.file || (opening && samePath(opening, s.file))}
@@ -436,13 +429,14 @@
         {const s = $derived(r.session)}
         {const hits = $derived(r.hits ?? [])}
         <div class="result">
-          <div class="item" role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => pressed(e) && onOpenResult(s, hits[0], searched)} title={shortPath(s.cwd, home)}>
+          <div class="item" role="button" tabindex="0" oncontextmenu={(e) => sessionMenu.show(e, s.file)} onclick={() => onOpenResult(s, hits[0], searched)} onkeydown={(e) => pressed(e) && onOpenResult(s, hits[0], searched)} title={sessionTip(s, home)}>
             <div class="txt">
               <div class="head-row">
                 <span class="ellipsis">{s.title || s.preview}</span>
                 {#if multi && !byProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+                <span class="when faint">{relTime(s.modified)}</span>
               </div>
-              <div class="sub faint ellipsis">{[folderOf(s), relTime(s.modified)].filter(Boolean).join(' · ')}</div>
+              {#if folderOf(s)}<div class="sub faint ellipsis">{folderOf(s)}</div>{/if}
             </div>
           </div>
           {#each hits as h, i (i)}
@@ -576,6 +570,10 @@
     border-radius: var(--radius);
     cursor: pointer;
   }
+  /* A row of one line is lower than the fade before its buttons. */
+  .scroll .item {
+    overflow: hidden;
+  }
   /* --row-bg lets the row actions cover the text with the row's own background. */
   .item:hover,
   .item:focus-visible,
@@ -686,6 +684,21 @@
   .sub {
     font-size: var(--fs-xs);
   }
+  /* Never cut: the title gives way. */
+  .when {
+    flex: none;
+    margin-left: auto;
+    padding-left: 4px;
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  /* The buttons take its place; unseen and still in the row's name. */
+  .item:has(.actions):hover .when,
+  .item:has(.actions):focus-visible .when,
+  .item:has(.actions):has(:focus-visible) .when {
+    opacity: 0;
+  }
   .jobs-left {
     display: inline-flex;
     flex: none;
@@ -693,6 +706,7 @@
   }
   /* --text-faint drops below 4.5:1 on the hover/active backgrounds */
   .item:hover .sub,
+  .item:hover .when,
   .item.active .sub,
   .item:hover .x,
   .item.active .x {

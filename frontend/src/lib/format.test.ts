@@ -2,7 +2,23 @@ import { expect, test, vi } from 'vitest'
 
 vi.mock('./i18n.svelte', () => ({ i18n: { locale: 'pt-BR' }, t: (key: string) => key }))
 
-import { stamp, tokenRate } from './format'
+import { i18n } from './i18n.svelte'
+import { relTime, stamp, tokenRate } from './format'
+
+test.each([
+  ['pt-BR', ['time.now', '59 min', '23 h', '6 d', '16 dez', 'dez 2025']],
+  ['en', ['time.now', '59 min', '23 h', '6 d', 'Dec 16', 'Dec 2025']],
+])('how long ago is short in %s: past a week the day, in another year the month', (locale, want) => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 27, 12, 0) })
+  i18n.locale = locale as typeof i18n.locale
+  try {
+    const ago = [new Date(2026, 11, 27, 11, 59, 30), new Date(2026, 11, 27, 11, 1), new Date(2026, 11, 26, 13), new Date(2026, 11, 21, 11), new Date(2026, 11, 16), new Date(2025, 11, 31)]
+    expect(ago.map(relTime)).toEqual(want)
+  } finally {
+    i18n.locale = 'pt-BR'
+    vi.useRealTimers()
+  }
+})
 
 test('a message sent today shows its time; earlier ones, the day; other years, the year', () => {
   const now = new Date(2026, 11, 18, 15, 0)

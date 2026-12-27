@@ -139,7 +139,7 @@ test('Resending the prompt of a reply takes the view to the end of the conversat
   const view = scroller().getBoundingClientRect()
   const retry = [...document.querySelectorAll<HTMLButtonElement>('.meta button')].find((b) => {
     const r = b.getBoundingClientRect()
-    return b.textContent === 'Resend as a new branch' && r.top >= view.top && r.bottom <= view.bottom - 60
+    return b.textContent === 'Resend as a new variant' && r.top >= view.top && r.bottom <= view.bottom - 60
   })!
   // omp rewinds past the prompt of that reply.
   const reply = Number(retry.closest<HTMLElement>('.msg')!.textContent!.match(/Step (\d+) checked/)![1])

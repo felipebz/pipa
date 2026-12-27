@@ -202,7 +202,7 @@ describe('the folder’s other checkouts', () => {
   let asked: unknown[][]
   let searches: { folder: string; bucket: string; family: string[] | null }[]
   let answers: Record<string, () => Promise<string[] | null>>
-  const saved = () => [...document.querySelectorAll('.side .scroll > .item')].map((e) => [e.querySelector('.head-row .ellipsis')!.textContent, e.querySelector('.sub')!.textContent!.split(' · ')[0].trim()])
+  const saved = () => [...document.querySelectorAll('.side .scroll > .item')].map((e) => [e.querySelector('.head-row .ellipsis')!.textContent, e.querySelector('.sub')?.textContent ?? ''])
   const names = () => saved().map((r) => r[0])
   beforeEach(() => {
     asked = []
@@ -249,7 +249,7 @@ describe('the folder’s other checkouts', () => {
     say([`${S}/proj`, `${S}/one`])
     await settle()
     expect(saved()).toEqual([
-      ['In the project', expect.not.stringContaining('proj')],
+      ['In the project', ''],
       ['In a worktree', 'one'],
     ])
     await userEvent.type(filter(), 'project')
@@ -259,7 +259,7 @@ describe('the folder’s other checkouts', () => {
     await to(2)
     expect(saved()).toEqual([
       ['In the project', 'proj'],
-      ['In a worktree', expect.not.stringContaining('one')],
+      ['In a worktree', ''],
     ])
   })
 
@@ -309,5 +309,58 @@ describe('the folder’s other checkouts', () => {
     localStorage.setItem('pipa.scope', 'all')
     await start()
     expect(asked).toEqual([])
+  })
+})
+
+// What a saved conversation's row says, and what it leaves for its tooltip.
+describe('a saved conversation’s row', () => {
+  const LONG = 'Review the login flow with more than one provider and a very long title'
+  const conv = (title: string, cwd: string, more = {}) => ({ file: `/s/${title}.jsonl`, cwd, title, preview: '', modified: new Date(Date.now() - 4 * 3600e3).toISOString(), model: 'anthropic/claude-opus-5-6', size: 2048, branches: 1, profile: '', ...more })
+  const row = (title: string) => [...document.querySelectorAll<HTMLElement>('.side .scroll > .item')].find((e) => e.textContent!.includes(title))!
+  const parts = (r: HTMLElement) => ['.head-row .ellipsis', '.when', '.sub'].map((q) => r.querySelector(q)?.textContent?.trim())
+  async function start(scope: 'folder' | 'all') {
+    localStorage.setItem('pipa.scope', scope)
+    go.overrides.RestoreTabs = async () => ({ tabs: [{ cwd: '/work/proj', profile: '', session: '/s/open.jsonl', title: 'Open' }], active: 0, dropped: [] })
+    go.overrides.Sessions = async () => [conv(LONG, '/work/proj'), conv('Elsewhere', '/work/api', { branches: 3, profile: 'work' })]
+    go.overrides.Profiles = async () => [{ name: '' }, { name: 'work' }]
+    await page.viewport(965, 625)
+    app = mount(App, { target: document.body })
+    await settle()
+    await settle()
+  }
+
+  test('one line in its own folder; with the folder’s name under it elsewhere, the rest in the tooltip', async () => {
+    await start('folder')
+    expect(parts(row(LONG))).toEqual([LONG, '4 h', undefined])
+    await userEvent.click([...document.querySelectorAll('button')].find((b) => b.textContent === 'All')!)
+    await settle()
+    expect(parts(row(LONG))).toEqual([LONG, '4 h', 'proj'])
+    expect(parts(row('Elsewhere'))).toEqual(['Elsewhere', '4 h', 'api'])
+    expect(row('Elsewhere').title.split('\n')).toEqual(['/work/api', 'anthropic/claude-opus-5-6', '3 variants', '2.0 KB'])
+    expect(row(LONG).title).not.toContain('variant')
+    // All of it is the row's name, the time too.
+    await expect.element(page.getByRole('button', { name: /Elsewhere.*work.*4 h.*api/ })).toBeInTheDocument()
+  })
+
+  test('the title gives way, never the time, which goes for the buttons, the question and the new name', async () => {
+    await start('all')
+    const r = row(LONG)
+    const [title, when] = [r.querySelector<HTMLElement>('.head-row .ellipsis')!, r.querySelector<HTMLElement>('.when')!]
+    expect(title.scrollWidth).toBeGreaterThan(title.clientWidth)
+    expect(when.scrollWidth).toBeLessThanOrEqual(when.clientWidth)
+    expect(when.getBoundingClientRect().right).toBeLessThanOrEqual(r.getBoundingClientRect().right)
+    r.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    await settle()
+    expect(getComputedStyle(when).opacity).toBe('0')
+    await userEvent.keyboard('{F2}')
+    await settle()
+    expect(r.querySelector('.when')).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    r.focus()
+    await userEvent.keyboard('{Delete}')
+    await settle()
+    expect(r.querySelector('.when')).toBeNull()
+    expect(r.querySelector('.ask')).not.toBeNull()
   })
 })

@@ -33,6 +33,7 @@ export function duration(ms: number | undefined | null): string {
   return `${m}m${Math.round(s % 60)}s`
 }
 
+/** How long ago, in short; past a week the day, or the month and year of another year. */
 export function relTime(iso: string | Date): string {
   const d = typeof iso === 'string' ? new Date(iso) : iso
   const diff = (Date.now() - d.getTime()) / 1000
@@ -40,7 +41,13 @@ export function relTime(iso: string | Date): string {
   if (diff < 3600) return `${Math.floor(diff / 60)} min`
   if (diff < 86400) return `${Math.floor(diff / 3600)} h`
   if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} d`
-  return d.toLocaleDateString(i18n.locale, { day: '2-digit', month: 'short' })
+  const thisYear = d.getFullYear() === new Date().getFullYear()
+  // In the locale's order, without its "de" and full stops.
+  return new Intl.DateTimeFormat(i18n.locale, thisYear ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' })
+    .formatToParts(d)
+    .filter((p) => p.type !== 'literal')
+    .map((p) => p.value.replace('.', ''))
+    .join(' ')
 }
 
 /** When a message was sent: the time today, else the day and time, with the year when not this one. */
@@ -71,11 +78,4 @@ export function bytes(n: number | undefined | null): string {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(n < 10 * 1024 ? 1 : 0)} KB`
   return `${(n / 1024 / 1024).toFixed(1)} MB`
-}
-
-/** "anthropic/claude-opus-5-5" -> "claude-opus-5-5" */
-export function modelName(id: string | undefined | null): string {
-  if (!id) return ''
-  const i = id.indexOf('/')
-  return i >= 0 ? id.slice(i + 1) : id
 }

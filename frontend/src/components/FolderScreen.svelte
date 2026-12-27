@@ -2,8 +2,9 @@
   // A folder just opened, like omp --resume: its conversations first, a new one a key away.
   import { t } from '../lib/i18n.svelte'
   import { basename, shortPath } from '../lib/paths'
-  import { modelName, relTime } from '../lib/format'
+  import { relTime } from '../lib/format'
   import { snippet } from '../lib/search'
+  import { sessionTip } from '../lib/sessionRow'
   import { MessageSearch, PAGE, matchesFilter } from '../lib/sessionSearch.svelte'
   import type { SearchHit, SessionSummary } from '../lib/bridge'
   import { sessionMenu } from '../lib/sessionMenu.svelte'
@@ -112,6 +113,14 @@
   }
 </script>
 
+{#snippet head(s: SessionSummary)}
+  <span class="head-row">
+    <span class="title ellipsis">{s.title || s.preview}</span>
+    {#if multiProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
+    <span class="when faint">{relTime(s.modified)}</span>
+  </span>
+{/snippet}
+
 <div class="folder">
   <div class="card">
     <h1><Kite size={22} /><span class="ellipsis">{basename(dir)}</span></h1>
@@ -140,26 +149,22 @@
               {t('search.showMore', { n: saved.length - limit })}
             </button>
           {:else if x.kind === 'hit'}
-            <button class={['row', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, x.s.file)} onclick={() => choose(x)}>
+            <button class={['row', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" title={sessionTip(x.s, home)} onmouseenter={() => (sel = i)} oncontextmenu={(e) => sessionMenu.show(e, x.s.file)} onclick={() => choose(x)}>
               <span class="txt">
-                <span class="title ellipsis">{x.s.title || x.s.preview}</span>
+                {@render head(x.s)}
                 <span class="sub faint ellipsis hit"
                   >{#each snippet(x.hit.text, messages.searched, { before: x.hit.before, after: x.hit.after, lead: 30, length: 110 }) as p, j (j)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span
                 >
               </span>
-              {#if multiProfile}<ProfileBadge name={x.s.profile ?? ''} />{/if}
             </button>
           {:else}
             {const s = $derived(x.s)}
-            <button class={['row', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" title={copies(x) ? t('folder.copyHint') : undefined} onmouseenter={() => (sel = i)} oncontextmenu={host ? undefined : (e) => sessionMenu.show(e, s.file)} onclick={() => choose(x)}>
+            <button class={['row', { on: i === sel }]} role="option" aria-selected={i === sel} tabindex="-1" title={[copies(x) && t('folder.copyHint'), sessionTip(s, home)].filter(Boolean).join('\n\n')} onmouseenter={() => (sel = i)} oncontextmenu={host ? undefined : (e) => sessionMenu.show(e, s.file)} onclick={() => choose(x)}>
               <span class="txt">
-                <span class="title ellipsis">{s.title || s.preview}</span>
-                <span class="sub faint ellipsis">
-                  {#if copies(x)}<span class="held">{t('folder.inUse')}</span>{' · '}{/if}{[s.branches > 1 ? t('sidebar.branches', { n: s.branches }) : '', relTime(s.modified), modelName(s.model)].filter(Boolean).join(' · ')}
-                </span>
+                {@render head(s)}
+                {#if copies(x)}<span class="sub ellipsis held">{t('folder.inUse')}</span>{/if}
               </span>
               {#if x.kind === 'open'}<span class="tag">{t('folder.alreadyOpen')}</span>{:else if copies(x)}<span class="btn copy">{t('folder.copy')}</span>{/if}
-              {#if multiProfile}<ProfileBadge name={s.profile ?? ''} />{/if}
             </button>
           {/if}
         {/each}
@@ -255,8 +260,26 @@
     min-width: 0;
     flex: 1;
   }
+  .head-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
   .title {
     color: var(--text);
+  }
+  /* Never cut: the title gives way. */
+  .when {
+    flex: none;
+    margin-left: auto;
+    padding-left: 4px;
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .row.on .when {
+    color: var(--text-dim);
   }
   .sub {
     font-size: var(--fs-xs);
