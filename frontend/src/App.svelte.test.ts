@@ -871,7 +871,7 @@ describe('the folder screen and the sidebar find the same', () => {
     await settle()
   }
   const openFolderScreen = async () => {
-    document.querySelector<HTMLButtonElement>('.side button[title="sidebar.openFolder"]')!.click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true }))
     await settle()
   }
   const rows = (root: string) => [...document.querySelectorAll(`${root}`)].map((e) => e.textContent!.replace(/\s+/g, ' ').trim())
@@ -1033,7 +1033,7 @@ describe('when something fails, it says what to do', () => {
 
     fail = true
     // Opening a folder reads the list again once its tab is up.
-    document.querySelector<HTMLButtonElement>('.side button[title="sidebar.openFolder"]')!.click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true }))
     await settle()
     expect(document.querySelector('.side .list-error')?.textContent).toContain('sidebar.listStale')
     // Every project's list: the old conversation is still in it.

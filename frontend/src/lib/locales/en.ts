@@ -411,7 +411,8 @@ const en = {
   'models.defaultSetLost': 'New conversations start with {model} at its default reasoning level: it does not have {level}',
 
   // Sidebar
-  'sidebar.openFolder': 'Open folder (Ctrl+O)',
+  'sidebar.openFolder': 'Open a folder, here or on another machine',
+  'folderMenu.recent': 'Recent',
   'sidebar.newConversation': 'New conversation (Ctrl+T)',
   'sidebar.open': 'Open',
   'sidebar.subagents': '{n} subagents',

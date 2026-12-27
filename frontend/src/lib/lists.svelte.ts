@@ -23,12 +23,16 @@ export class Lists {
       // The list read before stays: a failed read is not an empty list.
       this.error = errorText(e)
     }
+    await this.refreshRecent()
+    await this.refreshProfiles()
+  }
+
+  async refreshRecent() {
     try {
       this.recent = (await svc.RecentProjects()) ?? []
     } catch {
       this.recent = []
     }
-    await this.refreshProfiles()
   }
 
   async refreshProfiles() {

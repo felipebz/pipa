@@ -398,7 +398,8 @@ const ptBR: Record<Key, string> = {
   'models.defaultSet': 'As novas conversas começam com {model}',
   'models.defaultSetLost': 'As novas conversas começam com {model}, no nível de raciocínio padrão dele: ele não tem o nível {level}',
 
-  'sidebar.openFolder': 'Abrir pasta (Ctrl+O)',
+  'sidebar.openFolder': 'Abrir uma pasta, aqui ou em outra máquina',
+  'folderMenu.recent': 'Recentes',
   'sidebar.newConversation': 'Nova conversa (Ctrl+T)',
   'sidebar.open': 'Abertas',
   'sidebar.subagents': '{n} subagentes',

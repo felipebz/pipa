@@ -309,6 +309,9 @@
     openOnHost({ ...r, accounts: known?.last?.[r.host] ?? '' })
   }
 
+  /** A recent folder, here or there, shows its conversations. */
+  const openProject = (r: { host: string; dir: string; profile: string }) => (r.host ? openRecentOnHost(r) : chooseIn(r.dir, r.profile))
+
   function newConversation() {
     if (workspace.choosing) workspace.choose(null)
     else if (chooser) void startProject(chooser.dir, chooser.profile)
@@ -547,7 +550,20 @@
     }}
     onClose={requestClose}
     onNew={newConversation}
-    onOpenFolder={openFolder}
+    recent={lists.recent}
+    onFolderMenu={() => void lists.refreshRecent()}
+    onOpenFolder={() => {
+      room.closeSidebar()
+      void openFolder()
+    }}
+    onOpenHost={() => {
+      room.closeSidebar()
+      askingHost = true
+    }}
+    onOpenProject={(r) => {
+      room.closeSidebar()
+      void openProject(r)
+    }}
     onOpenSession={(s) => workspace.open(s.cwd, s.file, s.profile)}
     onRenameTab={renameTab}
     onRenameSession={(s, title) => lists.renameSession(s, title)}
@@ -721,7 +737,7 @@
         omp={info.ompError ? { path: info.ompPath ?? '', from: info.ompFrom ?? '', error: info.ompError } : null}
         onOpenFolder={openFolder}
         onOpenHost={() => (askingHost = true)}
-        onOpenProject={(r) => (r.host ? openRecentOnHost(r) : chooseIn(r.dir, r.profile))}
+        onOpenProject={openProject}
         onLocateOmp={locateOmp}
         onRetryOmp={retryOmp}
         onOpenUrl={(url) => void svc.OpenURL(url)}

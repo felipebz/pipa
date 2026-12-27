@@ -13,6 +13,7 @@
   import { MessageSearch, PAGE, matchesFilter, searchable as canSearch } from '../lib/sessionSearch.svelte'
   import { showProfiles, type Profile } from '../lib/profiles'
   import { progress } from '../lib/todos'
+  import FolderMenu from './FolderMenu.svelte'
   import Icon from './Icon.svelte'
   import { sessionMenu } from '../lib/sessionMenu.svelte'
   import { focusOnMount, selectOnMount } from '../lib/focus'
@@ -33,7 +34,11 @@
     onSelect,
     onClose,
     onNew,
+    recent,
+    onFolderMenu,
     onOpenFolder,
+    onOpenHost,
+    onOpenProject,
     onOpenSession,
     onRenameTab,
     onRenameSession,
@@ -58,7 +63,14 @@
     onSelect: (id: string) => void
     onClose: (id: string) => void
     onNew: () => void
+    /** the folders opened last, here and on other machines */
+    recent: { host: string; dir: string; profile: string }[]
+    /** the folder icon's menu opens: recent is to be read again */
+    onFolderMenu: () => void
     onOpenFolder: () => void
+    /** a folder on another machine */
+    onOpenHost: () => void
+    onOpenProject: (r: { host: string; dir: string; profile: string }) => void
     onOpenSession: (s: any) => void
     onRenameTab: (t: TabState, title: string) => Promise<void>
     onRenameSession: (s: any, title: string) => Promise<void>
@@ -197,13 +209,22 @@
   const found = $derived(messages.found)
   const searching = $derived(messages.searching)
   const searched = $derived(messages.searched)
+
+  /** where the folder icon's menu is, while it is open */
+  let folderMenu = $state<{ x: number; y: number } | null>(null)
+  function openFolderMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    folderMenu = { x: r.left, y: r.bottom + 4 }
+    onFolderMenu()
+  }
 </script>
 
 <nav class="side">
   <div class="top">
     <span class="brand"><Kite size={11} />pipa</span>
     <span class="spacer"></span>
-    <button class="btn ghost icon" onclick={onOpenFolder} title={tr('sidebar.openFolder')} aria-label={tr('sidebar.openFolder')}><Icon name="folder" /></button>
+    <button class="btn ghost icon" onclick={openFolderMenu} title={tr('sidebar.openFolder')} aria-label={tr('sidebar.openFolder')} aria-haspopup="menu" aria-expanded={!!folderMenu}><Icon name="folder" /></button>
+    {#if folderMenu}<FolderMenu {recent} {home} at={folderMenu} {onOpenFolder} {onOpenHost} {onOpenProject} onClose={() => (folderMenu = null)} />{/if}
     <button class="btn ghost icon" onclick={onNew} title={tr('sidebar.newConversation')} aria-label={tr('sidebar.newConversation')}><Icon name="edit" /></button>
   </div>
 
