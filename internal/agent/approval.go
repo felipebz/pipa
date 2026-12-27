@@ -24,12 +24,23 @@ func ValidApprovalMode(mode string) bool {
 
 // ProfileApprovalMode is the tools.approvalMode omp reads for the tab: its
 // profile's config.yml, under the project's in the tab's folder. A tab's own
-// mode (ApprovalMode) is not part of it.
+// mode (ApprovalMode) is not part of it. On a Host it is the one read as omp
+// last started there: a change to the config since is not known.
 func (t *Tab) ProfileApprovalMode(ctx context.Context) (string, error) {
+	if t.Host != "" {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		return approvalModeOf([]byte(t.hostMode))
+	}
 	out, err := t.config(ctx, "get", "tools.approvalMode", "--json")
 	if err != nil {
 		return "", err
 	}
+	return approvalModeOf(out)
+}
+
+// approvalModeOf reads what omp config get says of it.
+func approvalModeOf(out []byte) (string, error) {
 	var r struct {
 		Value string `json:"value"`
 	}

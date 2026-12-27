@@ -1155,6 +1155,8 @@ const ptBR: Record<Key, string> = {
   'approval.unknown': 'Aprovação desconhecida',
   'approval.unknownHint': 'Não foi possível ler o modo de aprovação de ferramentas: o omp pode estar usando qualquer um. Clique para ver o motivo',
   'approval.unreadable': 'Não foi possível ler o modo do perfil: {error}',
+  'approval.hostRead': 'Modo lido em {host} quando o omp iniciou.',
+  'approval.hostUnread': 'O omp de {host} não informou o modo que usa. Escolha um para esta conversa, se quiser.',
   'approval.retry': 'Ler de novo',
   'search.placeholder': 'Buscar na conversa',
   'search.count': '{i} de {n}',

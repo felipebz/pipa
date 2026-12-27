@@ -88,7 +88,12 @@
     {#if open}
       <div class="menu" role="dialog" aria-label={t('approval.title')} tabindex="-1" {@attach layer(() => (open = false))} {@attach focusOnMount}>
         <div class="label faint">{t('approval.title')}</div>
-        {#if tab.approval.error}
+        {#if tab.host}
+          <!-- Its config is read there as omp starts, and not again: asking once more changes nothing. -->
+          {#if !tab.approval.info.own}
+            <p class="there faint">{t(mode ? 'approval.hostRead' : 'approval.hostUnread', { host: tab.host })}</p>
+          {/if}
+        {:else if tab.approval.error}
           <div class="problem" role="alert">
             <div class="why selectable">{t('approval.unreadable', { error: tab.approval.error })}</div>
             <button class="btn" onclick={() => void tab.approval.load()}>{t('approval.retry')}</button>
@@ -184,6 +189,12 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--err);
+  }
+  .there {
+    margin: 0;
+    padding: 0 14px 8px;
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
   .menu:focus {
     outline: none;

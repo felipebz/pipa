@@ -204,6 +204,8 @@ func remoteOmp(env, args []string, h hostStart, lend bool) []string {
 		lines = append(lines, `case $(LC_ALL=C grep '"type":"mode_change"' `+shQuote(h.reopened)+` 2>/dev/null | tail -n 1) in *'"mode":"plan"'*) say plan ;; esac`)
 	}
 	lines = append(lines, exports(env)...)
+	// omp says nothing of it once it runs.
+	lines = append(lines, `say "mode $(omp config get tools.approvalMode --json </dev/null 2>/dev/null | tr -d '\n')"`)
 	words := []string{"omp"}
 	for _, a := range args {
 		words = append(words, shQuote(a))
@@ -271,6 +273,8 @@ type greeting struct {
 	machine string
 	// cleared: the script ended the runs before.
 	cleared bool
+	// mode is what omp config said of the approval mode there.
+	mode string
 	// plan: the conversation was left in plan mode.
 	plan bool
 	// nothing: the start failed, and nothing of it can be on the host.
@@ -325,6 +329,13 @@ func (g *greeting) look() {
 	g.rest = after
 	if g.choosing != nil && (said == "list" || said == "nolist") {
 		g.choosing.heard(said, more)
+		g.look()
+		return
+	}
+	if said == "mode" {
+		g.mu.Lock()
+		g.mode = more
+		g.mu.Unlock()
 		g.look()
 		return
 	}

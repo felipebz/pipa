@@ -373,6 +373,33 @@ func TestHostTabStartsAgainWithAnotherMode(t *testing.T) {
 	}
 }
 
+// The mode of the omp there is the one its config has as it starts.
+func TestHostTabKnowsTheApprovalModeThere(t *testing.T) {
+	tab, sink, dir := startOnHost(t, Options{Cwd: "/"})
+	mode := func(want string) {
+		t.Helper()
+		if got, err := tab.ProfileApprovalMode(context.Background()); err != nil || got != want {
+			t.Errorf("mode %q, %v; want %q", got, err, want)
+		}
+	}
+	mode("yolo")
+	if err := os.WriteFile(filepath.Join(dir, "config-.yml"), []byte("write"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	crash(t, tab)
+	sink.next(t, "closed")
+	if err := tab.Reconnect(context.Background(), Reconnection{}); err != nil {
+		t.Fatal(err)
+	}
+	mode("write")
+
+	// An omp without the setting starts all the same.
+	tab, _, _ = startOnHost(t, Options{Cwd: "/"}, "PIPA_FAKE_OLD_OMP=1")
+	if got, err := tab.ProfileApprovalMode(context.Background()); err == nil {
+		t.Errorf("mode %q", got)
+	}
+}
+
 func TestClosingAHostTabEndsWhatRunsFirst(t *testing.T) {
 	tab, _, dir := startOnHost(t, Options{Cwd: "/"})
 	start := time.Now()

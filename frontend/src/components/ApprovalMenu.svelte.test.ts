@@ -93,6 +93,24 @@ describe('approval chip', () => {
     expect(ui.chip()!.textContent).toContain('approval.own')
   })
 
+  test('on another machine a mode not read is no failure to try again, and one read says when', () => {
+    const tab = Object.assign(fakeTab({ profile: null, own: null }), { host: 'box' })
+    tab.approval.error = 'unexpected end of JSON input'
+    let ui = show(tab)
+    ui.click(ui.chip())
+    const menu = () => document.querySelector('.menu')!
+    expect(menu().textContent).toContain('approval.hostUnread')
+    expect(menu().textContent).not.toContain('JSON')
+    expect(menu().querySelector('[role="alert"]')).toBeNull()
+    expect(ui.button('approval.retry')).toBeUndefined()
+    unmount(app!)
+    const read = Object.assign(fakeTab({ profile: 'write', own: null }), { host: 'box' })
+    ui = show(read)
+    ui.click(ui.chip())
+    expect(ui.chip()!.textContent).toContain('approval.mode.write')
+    expect(menu().textContent).toContain('approval.hostRead')
+  })
+
   test('a mode that could not be read is said, never the one read before; a tab with its own mode still shows it', () => {
     const tab = fakeTab({ profile: 'yolo', own: null })
     const ui = show(tab)

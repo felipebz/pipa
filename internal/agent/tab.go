@@ -144,6 +144,8 @@ type Tab struct {
 	// whether it had messages.
 	sessionFile string
 	saved       bool
+	// hostMode is what the omp config of the host said of the approval mode as omp last started.
+	hostMode string
 	// planning: omp was last known in plan mode, which the next process does not come back to by itself.
 	planning bool
 	// moving is the process Fork moves between sessions: what it says of the one
@@ -331,6 +333,9 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		}
 		if err == nil {
 			run.Machine = hello.machine
+			t.mu.Lock()
+			t.hostMode = hello.mode
+			t.mu.Unlock()
 			p.run = run
 			t.opts.Runs.Keep(run, session)
 		}

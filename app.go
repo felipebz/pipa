@@ -432,13 +432,9 @@ func (s *OmpService) ApprovalMode(id string) (ApprovalInfo, error) {
 }
 
 // approvalInfo reads tab's mode; an omp that cannot say leaves Profile "",
-// with why in Error. A profile on another machine cannot be read from here.
+// with why in Error.
 func approvalInfo(tab *agent.Tab) ApprovalInfo {
 	info := ApprovalInfo{Own: tab.ApprovalMode()}
-	if tab.Host != "" {
-		info.Error = errOnHost(tab).Error()
-		return info
-	}
 	mode, err := tab.ProfileApprovalMode(context.Background())
 	if err != nil {
 		info.Error = err.Error()

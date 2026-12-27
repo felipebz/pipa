@@ -1174,6 +1174,8 @@ const en = {
   'approval.unknown': 'Approval unknown',
   'approval.unknownHint': 'The tool approval mode could not be read: omp may be using any of them. Click to see why',
   'approval.unreadable': 'The profile\'s mode could not be read: {error}',
+  'approval.hostRead': 'Mode read on {host} when omp started.',
+  'approval.hostUnread': 'The omp on {host} did not say which mode it uses. Choose one for this conversation if you want.',
   'approval.retry': 'Read again',
   'search.placeholder': 'Find in conversation',
   'search.count': '{i} of {n}',

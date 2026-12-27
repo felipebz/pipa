@@ -27,6 +27,10 @@ func TestMain(m *testing.M) {
 		return
 	}
 	if session := os.Getenv("PIPA_FAKE_OMP"); session != "" {
+		if len(os.Args) > 1 && os.Args[1] == "config" {
+			fmt.Println(`{"value":"write"}`)
+			os.Exit(0)
+		}
 		fmt.Println(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 			var cmd struct{ ID, Type string }
@@ -347,7 +351,7 @@ func TestEveryMethodIsSafeOnAHost(t *testing.T) {
 	if got, err := s.Entries(info.ID, ""); err != nil || len(got.Entries) != 1 || got.Entries[0].Text != "hi" || got.LeafID != "e1" {
 		t.Errorf("entries: %+v, %v", got, err)
 	}
-	if got, err := s.ApprovalMode(info.ID); err != nil || got.Error != refused || got.Profile != "" {
+	if got, err := s.ApprovalMode(info.ID); err != nil || got != (ApprovalInfo{Profile: "write"}) {
 		t.Errorf("approval mode: %+v, %v", got, err)
 	}
 }
