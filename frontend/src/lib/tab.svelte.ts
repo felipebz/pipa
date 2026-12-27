@@ -61,6 +61,16 @@ interface RemovedQueued {
 export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
 
 /** What closing a tab would lose: a reply in progress, running subagents, the user's shell command, background jobs, a pending request, queued messages, an unsent draft. */
+/** A move in the session's tree that happened. */
+type Move = {
+  /** the text of the prompt it went back to before, and its images */
+  editorText?: string
+  images: Attachment[]
+  /** the leaf before the move, and the conversation as it showed */
+  back: string
+  before: Transcript
+}
+
 export type CloseRisk = 'reply' | 'subagents' | 'shell' | 'jobs' | 'request' | 'queue' | 'draft'
 
 /** Where the user was in a tab: restored when it shows again. */
@@ -624,6 +634,7 @@ export class TabState {
   async onWoke(state: unknown, changed: boolean, newSession: boolean, planLost = '') {
     this.restarting = null
     this.state = state ?? {}
+    await this.keepEdit(newSession)
     this.loop = loopFrom(this.state.loop)
     this.mcp.started()
     this.plugins.started()
@@ -772,9 +783,11 @@ export class TabState {
   /**
    * Moves the session's leaf to entryId, as omp's /tree does: a prompt rewinds past
    * itself and comes back as editorText; the path left stays as a branch. Then the
-   * conversation reloads as on reopen. Null when the move did not happen.
+   * conversation reloads as on reopen. Gives where the session was too, and the
+   * images of the prompt. Null when the move did not happen.
    */
-  async navigate(entryId: string, summarize = false): Promise<{ editorText?: string } | null> {
+  async navigate(entryId: string, summarize = false): Promise<Move | null> {
+    if (this.asleep && !(await this.ready())) return null
     const block = this.branchBlock
     if (block) {
       this.toast('warning', block)
@@ -782,10 +795,15 @@ export class TabState {
     }
     this.moving = summarize ? 'summarizing' : 'moving'
     try {
+      await this.loadEntries()
+      const back = this.leafId
+      const before = this.transcript
+      const msg = before.messages.find((m) => this.tree.entryOf(m) === entryId)
       const r = (await call(this.id, 'navigate_tree', { entryId, summarize })) as any
       if (r?.cancelled) return null
+      if (r?.editorText != null && !msg && this.tree.get(entryId)?.images) this.toast('warning', t('branch.imagesLeft'))
       await this.reload()
-      return { editorText: r?.editorText && typedPrompt(r.editorText) }
+      return { editorText: r?.editorText && typedPrompt(r.editorText), images: msg ? this.imagesOf(msg) : [], back, before }
     } catch (e) {
       this.toast('error', branchError(e))
       return null
@@ -813,21 +831,65 @@ export class TabState {
   /** Edit: back to before a prompt, with its text and images in the composer. */
   async edit(msg: Msg) {
     const id = this.tree.entryOf(msg)
-    if (!id) return
-    const images = this.imagesOf(msg)
-    const r = await this.navigate(id)
-    if (!r) return
-    this.editorText = r.editorText ?? contentText(msg.content)
-    this.draft.setAttachments(images, this.draft.files)
+    const r = id && (await this.navigate(id))
+    if (r) this.startEdit(id, r, r.editorText ?? contentText(msg.content))
+  }
+
+  /** The composer takes a message the conversation went back to before; the draft is kept until the edit ends. */
+  private startEdit(target: string, { images, back, before }: Move, text: string) {
+    this.draft.startEdit({ target, back, before, at: this.tree.tip, session: this.state?.sessionId ?? '' }, text, images)
+  }
+
+  /** Goes to a point of the tree: a prompt there is edited. False when the move did not happen. */
+  async moveTo(entryId: string, summarize = false): Promise<boolean> {
+    const r = await this.navigate(entryId, summarize)
+    if (!r) return false
+    if (r.editorText != null) this.startEdit(entryId, r, r.editorText)
+    else this.draft.endEdit()
+    return true
+  }
+
+  /** Gives the edit up: the conversation is again where it was before it, and the draft is back. */
+  async cancelEdit() {
+    const edit = this.draft.edit
+    if (!edit || !(await this.navigate(edit.back))) return
+    keepTail(this.transcript, edit.before)
+    this.draft.endEdit()
+  }
+
+  /**
+   * An omp that opens the conversation may be at another point of it than the
+   * edit under way: it goes back there before the conversation is read. The
+   * edit ends when it cannot.
+   */
+  async keepEdit(newSession = false) {
+    if (!this.draft.edit) return
+    await this.loadEntries(true)
+    const edit = this.draft.edit
+    if (!edit) return
+    if (!newSession && !this.entriesError && this.tree.get(edit.target) && this.tree.get(edit.back)) {
+      if (this.tree.tip === edit.at) return
+      this.moving = 'moving'
+      try {
+        const r = (await call(this.id, 'navigate_tree', { entryId: edit.target, summarize: false })) as { cancelled?: boolean } | null
+        if (!r?.cancelled) return
+      } catch {
+        // The conversation is read where it is.
+      } finally {
+        this.moving = ''
+      }
+    }
+    this.draft.endEdit()
   }
 
   /** Sends a prompt again: back to before it, as a new branch. */
   async retry(msg: Msg) {
     const id = this.tree.entryOf(msg)
     if (!id) return
-    const images = this.imagesOf(msg)
     const r = await this.navigate(id)
-    if (r) await this.send(r.editorText ?? contentText(msg.content), 'prompt', images)
+    if (!r) return
+    this.draft.endEdit()
+    await this.send(r.editorText ?? contentText(msg.content), 'prompt', this.imagesOf(msg))
   }
 
   /**
@@ -855,9 +917,8 @@ export class TabState {
 
   /** Shows another branch at a prompt: its newest point becomes the leaf. */
   async switchBranch(promptId: string) {
-    const r = await this.navigate(this.tree.branchLeaf(promptId))
     // A branch whose prompt was never answered ends at the prompt, which comes back to the composer.
-    if (r?.editorText != null) this.editorText = r.editorText
+    await this.moveTo(this.tree.branchLeaf(promptId))
   }
 
   /**
@@ -938,6 +999,8 @@ export class TabState {
         this.btwSession = session
         void this.loadBtw()
       }
+      // Another session took the tab's place: the message edited is not in it.
+      if (this.draft.edit?.session && this.draft.edit.session !== session) this.draft.endEdit()
       this.dirs.open(session)
       void this.loadFileTitle(this.state?.sessionFile)
     } catch {
@@ -1774,6 +1837,7 @@ export class TabState {
     void this.approval.load()
     void this.loadCommands()
     const before = this.transcript
+    await this.keepEdit(newSession)
     await this.loadHistory()
     const calls = this.cutCalls()
     if (dropped) {
@@ -1950,6 +2014,7 @@ export class TabState {
         this.retryNote = null
         this.transcript = newTranscript()
         this.subagents.clear()
+        this.draft.endEdit()
         void this.loadEntries(true)
       }
     } catch (e) {

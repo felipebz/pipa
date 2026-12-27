@@ -165,3 +165,41 @@ test('a message queued while the agent is busy leaves the view where it was', as
   expect(scroller().scrollTop).toBe(before)
   expect(jump()).not.toBeNull()
 })
+
+test.each([
+  [965, 625],
+  [720, 480],
+])('at %ix%i, the first message edited from a scrolled view: the edit line shows whole, and nothing offers to go to the end of an empty conversation', async (w, h) => {
+  await page.viewport(w, h)
+  await settle()
+  await scrollUp()
+  scroller().scrollTop = 0
+  await settle()
+  go.overrides.Messages = async () => []
+  const first = document.querySelector<HTMLElement>('.msg')!
+  ;[...first.querySelectorAll<HTMLButtonElement>('.uactions button')].find((b) => b.textContent === 'Edit')!.click()
+  await settle()
+  await expect.poll(() => composer().value).toBe('Step 1: look at the cluster')
+  await expect.poll(jump).toBeNull()
+  const line = document.querySelector<HTMLElement>('.editing')!
+  const back = line.querySelector('button')!
+  expect(line.textContent).toContain('Editing an earlier message')
+  for (const el of [line, back, composer()]) {
+    const r = el.getBoundingClientRect()
+    expect(r.height).toBeGreaterThan(10)
+    expect(r.bottom).toBeLessThanOrEqual(h)
+    expect(r.right).toBeLessThanOrEqual(w)
+  }
+  expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+  expect(getComputedStyle(line).borderLeftWidth).toBe('0px')
+})
+
+test('a conversation that fits has no end to go to: the wheel turned up does not offer it', async () => {
+  go.overrides.Messages = async () => HISTORY.slice(0, 1)
+  document.querySelector<HTMLElement>('.msg')!.querySelector<HTMLButtonElement>('.uactions button')!.click()
+  await settle()
+  await expect.poll(() => scroller().scrollHeight <= scroller().clientHeight).toBe(true)
+  await userEvent.wheel(scroller(), { delta: { y: -300 } })
+  await settle()
+  expect(jump()).toBeNull()
+})

@@ -40,7 +40,10 @@ export class Pin {
 export function follow(pin: Pin): Attachment<HTMLElement> {
   return (node) => {
     const place = new Place(node)
+    // All of it in view, there is no end to go to.
+    const fits = () => node.scrollHeight <= node.clientHeight
     const resized = () => {
+      if (fits()) pin.pinned = true
       if (pin.pinned) node.scrollTop = node.scrollHeight
       place.resized(pin.pinned)
     }
@@ -50,8 +53,8 @@ export function follow(pin: Pin): Attachment<HTMLElement> {
     const scroll = () => {
       if (place.scrolled()) pin.scrolled(node.scrollHeight, node.scrollTop, node.clientHeight)
     }
-    const wheel = (e: WheelEvent) => pin.wheel(e.deltaY)
-    const key = (e: KeyboardEvent) => pin.key(e.key)
+    const wheel = (e: WheelEvent) => fits() || pin.wheel(e.deltaY)
+    const key = (e: KeyboardEvent) => fits() || pin.key(e.key)
     const press = (e: PointerEvent) => pin.press(e.offsetX, node.clientWidth)
     node.addEventListener('scroll', scroll, { passive: true })
     node.addEventListener('wheel', wheel, { passive: true })

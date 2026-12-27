@@ -230,6 +230,7 @@ export class Workspace {
       this.tabs[i] = woken
       if (this.activeId === tab.id) this.activeId = woken.id
       if (s.session) {
+        await woken.keepEdit()
         await woken.loadHistory()
         woken.noteReopened()
         woken.noteMoveLost(r.moveLost)

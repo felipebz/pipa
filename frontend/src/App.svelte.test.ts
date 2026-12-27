@@ -1528,6 +1528,37 @@ describe('closing a tab', () => {
     }
   }
 
+  test('the draft kept while an earlier message is edited is named too; closed and brought back, both are there', async () => {
+    const message = { role: 'user', content: 'hello', timestamp: 1 }
+    go.overrides.Messages = async () => [message]
+    go.overrides.Entries = async () => ({ entries: [{ id: 'u1', type: 'message', role: 'user', msgTime: 1, time: '2026-01-01T00:00:00Z', text: 'hello' }], leafId: 'u1' })
+    const ta = await open()
+    type(ta, 'half a thought')
+    go.emit.dropped([{ name: 'notes.md', kind: 'text', path: '/home/me/notes.md', size: 2048, mimeType: '', data: '', error: '' }])
+    await settle()
+    ;[...document.querySelectorAll('button')].find((b) => b.textContent === 'branch.edit')!.click()
+    await settle()
+    expect(document.querySelector('textarea')!.value).toBe('hello')
+    expect(document.querySelector('.file-chip')).toBeNull()
+    expect(document.querySelector('.editing')?.textContent).toContain('composer.draftKept')
+    type(document.querySelector('textarea')!, '')
+    ctrlW()
+    await settle()
+    const note = confirmBox()!.querySelector('.note')!.textContent!
+    expect(note).toContain('closeTab.what.text')
+    expect(note).toContain('notes.md')
+    ;[...confirmBox()!.querySelectorAll('button')].find((b) => b.textContent === 'close.quit')!.click()
+    await settle()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true, cancelable: true }))
+    await settle()
+    const back = document.querySelector<HTMLButtonElement>('.editing button')!
+    back.click()
+    await settle()
+    expect(document.querySelector('textarea')!.value).toBe('half a thought')
+    expect(document.querySelector('.file-chip')?.textContent).toContain('notes.md')
+    expect(document.querySelector('.editing')).toBeNull()
+  })
+
   describe('closing the window', () => {
     let quits = 0
     beforeEach(() => {

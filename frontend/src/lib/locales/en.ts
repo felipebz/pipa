@@ -43,6 +43,7 @@ const en = {
   'branch.notFound': 'That point is no longer in the conversation.',
   'branch.failed': 'Could not move in the conversation: {error}',
   'branch.cancelled': 'An omp extension prevented the copy.',
+  'branch.imagesLeft': 'The images of that message are not on this path and did not come back with its text.',
   'branch.edit': 'Edit',
   'branch.retry': 'Resend as a new variant',
   // The start of the name above, alone where there is no room for all of it; the same for the fork.
@@ -130,6 +131,9 @@ const en = {
   'composer.removeQueued': 'Remove from the queue',
   'composer.queuedCount.one': '{n} queued',
   'composer.queuedCount.other': '{n} queued',
+  'composer.editing': 'Editing an earlier message',
+  'composer.editBack': 'Go back',
+  'composer.editBackHint': 'Drops the edit: the conversation goes back to where it was, and your draft to the composer',
   'composer.draftKept': 'Draft kept',
   'composer.draftKeptHint': 'Your draft is all here; the composer opens again once the request is answered',
   'composer.draftLines.one': '{n} line',

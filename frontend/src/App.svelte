@@ -290,7 +290,7 @@
   /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */
   function untouched(tab: TabState): boolean {
     const draft = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.value ?? ''
-    return tab.transcript.messages.length === 0 && !tab.draft.images.length && !tab.draft.files.length && !tab.working && !tab.ui.length && !draft.trim()
+    return tab.transcript.messages.length === 0 && !tab.draft.edit && !tab.draft.images.length && !tab.draft.files.length && !tab.working && !tab.ui.length && !draft.trim()
   }
 
   async function openFolder() {
@@ -358,11 +358,12 @@
   /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text, images and files; "" for nothing. */
   function recoverable(tab: TabState): string {
     const parts: string[] = []
-    if (tab.draft.saved.text.trim() || tab.draft.saved.chips.length) parts.push(t('closeTab.what.text'))
-    const n = tab.draft.images.length
-    if (n) parts.push(tn('closeTab.what.images', n, { names: tab.draft.images.map((a, i) => a.name || `#${i + 1}`).join(', ') }))
-    const f = tab.draft.files.length
-    if (f) parts.push(tn('closeTab.what.files', f, { names: tab.draft.files.map((x) => x.name).join(', ') }))
+    const all = tab.draft.all
+    if (all.some((c) => c.text.trim() || c.chips.length)) parts.push(t('closeTab.what.text'))
+    const images = all.flatMap((c) => c.images)
+    if (images.length) parts.push(tn('closeTab.what.images', images.length, { names: images.map((a, i) => a.name || `#${i + 1}`).join(', ') }))
+    const files = all.flatMap((c) => c.files)
+    if (files.length) parts.push(tn('closeTab.what.files', files.length, { names: files.map((x) => x.name).join(', ') }))
     return parts.length ? t('closeTab.recover', { what: parts.join(t('closeTab.what.and')) }) : ''
   }
 

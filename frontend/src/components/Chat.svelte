@@ -129,7 +129,7 @@
       {/if}
     {/if}
   </div>
-  {#if !pin.pinned}
+  {#if !pin.pinned && visible.length}
     <!-- Sticks to the bottom of the log, right above the composer; no height, so the log does not grow. -->
     <div class="jump-bar" transition:fade={{ duration: 120 }}>
       <div class="fade"><button class="jump btn" onclick={toBottom}>{t('chat.jump')}</button></div>

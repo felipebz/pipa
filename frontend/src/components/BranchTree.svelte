@@ -15,10 +15,7 @@
   const kinds = { user: 'tree.user', assistant: 'tree.assistant', summary: 'tree.summary', compaction: 'tree.compaction' } as const
 
   async function jump(id: string) {
-    const r = await tab.navigate(id, summarize)
-    if (!r) return
-    if (r.editorText != null) tab.editorText = r.editorText
-    onClose()
+    if (await tab.moveTo(id, summarize)) onClose()
   }
 
   // While it moves, the tree stays: Esc and a click outside wait for it.

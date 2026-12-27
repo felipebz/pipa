@@ -23,6 +23,7 @@
   } from '../lib/modelMentions'
   import { caretOffset } from '../lib/caret'
   import { bytes } from '../lib/format'
+  import type { ComposerState } from '../lib/draft.svelte'
   import { FRAME_LIMIT, commandBytes, promptParams, type Attachment } from '../lib/images'
   import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
   import { shellInput, shellMode, withExcluded } from '../lib/shellInput'
@@ -55,10 +56,10 @@
   }
   let histPos = -1
   /** the draft ↑ left for the history, back when ↓ returns past the newest message */
-  let parked: { text: string; chips: ModelChip[]; start: number; end: number; dir: 'forward' | 'backward' | 'none' } | null = null
+  let parked: ComposerState | null = null
   let mirror = $state<HTMLDivElement>()
   /** the text starts with something pasted: a ! there is not a shell command, as in omp */
-  let leadPasted = $state(false)
+  let leadPasted = $state(saved.pasted ?? false)
   /** the text is a shell command: the box becomes a shell's. With an attachment it is a message, whatever it starts with. */
   const shell = $derived(tab.draft.images.length || tab.draft.files.length ? null : shellMode(text, leadPasted))
 
@@ -77,7 +78,7 @@
   let chipsText = $state(saved.text)
 
   $effect(() => {
-    tab.draft.saved = { text, chips }
+    tab.draft.saved = { text, chips, pasted: leadPasted || undefined }
   })
   /** the chips of recent texts, for undo and redo to bring them back */
   const chipMemo = new Map<string, ModelChip[]>()
@@ -142,6 +143,40 @@
         ta?.focus()
       })
     }
+  })
+
+  /** What the composer holds, and where in it the user is. */
+  function holds(): ComposerState {
+    const selection = ta ? { start: ta.selectionStart, end: ta.selectionEnd, dir: ta.selectionDirection } : null
+    return { text, chips, pasted: leadPasted || undefined, selection, walk: histPos >= 0 && parked ? { at: history[histPos], parked } : null }
+  }
+  $effect(() => {
+    const { draft } = tab
+    draft.composer = holds
+    return () => {
+      if (draft.composer === holds) draft.composer = null
+    }
+  })
+
+  // An edit starts or ends: the composer's content changes whole.
+  $effect(() => {
+    const p = tab.draft.placed
+    if (!p) return
+    untrack(() => {
+      tab.draft.placed = null
+      histPos = p.walk ? history.indexOf(p.walk.at) : -1
+      parked = p.walk?.parked ?? null
+      leadPasted = !!p.pasted
+      if (p.fromOmp) void loadDraft('', p.text)
+      else setDraft(p.text, p.chips)
+      void tick().then(() => {
+        const at = p.selection ?? { start: text.length, end: text.length, dir: 'none' as const }
+        ta?.setSelectionRange(at.start, at.end, at.dir)
+        syncCaret()
+        resize()
+        ta?.focus()
+      })
+    })
   })
 
   // Queued input taken back is added to the draft, not put in its place.
@@ -437,11 +472,8 @@
       if (!run) return
       const sent = { text, chips }
       history.unshift(sent)
-      histPos = -1
-      parked = null
-      setDraft('')
-      queueMicrotask(resize)
-      void tab.runShell(run.command, run.excluded).then((ok) => ok || recover(sent, [], []))
+      const edit = leave()
+      void tab.runShell(run.command, run.excluded).then((ok) => ok || (edit ? tab.draft.resumeEdit(edit) : recover(sent, [], [])))
       return
     }
     if (images.length && !tab.draft.imagesAllowed) {
@@ -457,12 +489,20 @@
     }
     const sent = { text, chips }
     if (typed) history.unshift(sent)
+    const edit = leave()
+    void tab.send(msg, mode, images).then((ok) => ok || (edit ? tab.draft.resumeEdit(edit) : recover(sent, images, files)))
+  }
+
+  /** What the composer holds was sent: it is left empty or, after an edit, with the draft from before it. */
+  function leave() {
     histPos = -1
     parked = null
+    const edit = tab.draft.endEdit()
+    if (edit) return edit
     setDraft('')
     tab.draft.clearAttachments()
     queueMicrotask(resize)
-    void tab.send(msg, mode, images).then((ok) => ok || recover(sent, images, files))
+    return null
   }
 
   /**
@@ -530,7 +570,7 @@
    * brings it back as it was. Edits to a message on the way are dropped, as in a shell.
    */
   function recall(i: number) {
-    if (histPos < 0 && i >= 0) parked = { text, chips, start: ta.selectionStart, end: ta.selectionEnd, dir: ta.selectionDirection }
+    if (histPos < 0 && i >= 0) parked = holds()
     histPos = i
     if (i >= 0) {
       setDraft(history[i].text, history[i].chips)
@@ -539,9 +579,10 @@
     const p = parked
     parked = null
     setDraft(p?.text ?? '', p?.chips ?? [])
-    if (p)
+    const at = p?.selection
+    if (at)
       void tick().then(() => {
-        ta.setSelectionRange(p.start, p.end, p.dir)
+        ta.setSelectionRange(at.start, at.end, at.dir)
         syncCaret()
         resize()
       })
@@ -718,6 +759,14 @@
         {/snippet}
       </Suggestions>
     {/if}
+    {#if !waiting && tab.draft.edit}
+      {const block = $derived(tab.dormant ? t('branch.closed') : tab.branchBlock)}
+      <div class="editing">
+        <span class="ico"><Icon name="edit" size={13} /></span>
+        <span class="what" role="status">{t('composer.editing')}{#if tab.draft.keeps}<span class="faint">{` · ${t('composer.draftKept')}`}</span>{/if}</span>
+        <button class="btn" disabled={!!block} title={block ?? t('composer.editBackHint')} onclick={() => void tab.cancelEdit()}>{t('composer.editBack')}</button>
+      </div>
+    {/if}
     {#if !waiting && (tab.draft.images.length || tab.draft.files.length)}
       <AttachmentStrip {tab} />
     {/if}
@@ -868,6 +917,23 @@
     padding: 0 14px 2px;
     font-size: var(--fs-xs);
     text-align: right;
+  }
+  /* The composer holds an earlier message. */
+  .editing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 12px;
+    border-bottom: 1px solid var(--border-soft);
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+  }
+  .editing .what {
+    flex: 1;
+    min-width: 0;
+  }
+  .editing .btn {
+    flex: none;
   }
   /* The prompt line of the log. */
   .input {

@@ -4,7 +4,7 @@ import type { RestoredTabs, SavedTab, SavedTabs } from './bridge'
 import { approvalMode } from './approval'
 import type { Attachment } from './images'
 import type { FileAttachment } from './files'
-import type { DraftText } from './draft.svelte'
+import type { DraftText, Edit } from './draft.svelte'
 import { TabState, type SidePanel } from './tab.svelte'
 
 const PANELS: readonly SidePanel[] = ['subagents', 'changes', 'btw']
@@ -16,7 +16,8 @@ const PANELS: readonly SidePanel[] = ['subagents', 'changes', 'btw']
 export function savedTab(tab: TabState): SavedTab {
   const panel = tab.side ?? ''
   if (tab.dormant) return { ...tab.dormant, panel }
-  const sent = tab.loading || tab.transcript.messages.some((m) => m.role === 'user' || m.role === 'assistant')
+  // While its first message is edited, the conversation shows none.
+  const sent = tab.loading || !!tab.draft.edit || tab.transcript.messages.some((m) => m.role === 'user' || m.role === 'assistant')
   const session = sent ? String(tab.state?.sessionFile ?? '') : ''
   const where = tab.host ? { host: tab.host, ...(tab.accounts && { accounts: tab.accounts }), cwd: tab.cwd } : { cwd: tab.cwd }
   return { ...where, profile: tab.profile, session, title: session ? tab.title : '', approval: tab.approval.info.own ?? '', panel }
@@ -47,15 +48,16 @@ export interface ClosedTab {
   draft: DraftText
   attachments: Attachment[]
   files: FileAttachment[]
+  edit: Edit | null
 }
 
 export function closedTab(tab: TabState): ClosedTab {
-  return { saved: savedTab(tab), draft: tab.draft.saved, attachments: [...tab.draft.images], files: [...tab.draft.files] }
+  return { saved: savedTab(tab), draft: tab.draft.saved, attachments: [...tab.draft.images], files: [...tab.draft.files], edit: tab.draft.edit }
 }
 
 /** A closed tab back, not started yet, its draft in the composer. */
 export function reopenedTab(c: ClosedTab, id: string): TabState {
   const tab = dormantTab(c.saved, id)
-  tab.draft.copyFrom({ saved: c.draft, images: c.attachments, files: c.files })
+  tab.draft.copyFrom({ saved: c.draft, images: c.attachments, files: c.files, edit: c.edit })
   return tab
 }
