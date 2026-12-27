@@ -63,7 +63,8 @@ func TestMain(m *testing.M) {
 // there is one, and plan mode is off in each new process and session opened,
 // recorded in a session left in it; fork copies the session's file, to
 // "-copy"; navigate_tree writes the entry to navigate-n; the prompts it gets are added to prompts-n, and while
-// the file hold-plan is there /plan on waits. With PIPA_RENAME it does as
+// the file hold-plan is there /plan on waits. /move <dir> moves the session's
+// file there and says so. The folder it starts in goes to cwd-n. With PIPA_RENAME it does as
 // rename.ts, into the file renamed; PIPA_FAKE_OWNED says another omp has it.
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
@@ -135,6 +136,8 @@ func fakeOmp(plan, dir string) int {
 	profile, set := os.LookupEnv("OMP_PROFILE")
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("profile-%d", n)), []byte(fmt.Sprintf("%v %q %q", set, profile, os.Args[1:])), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("title-env-%d", n)), []byte(os.Getenv("PI_RPC_EMIT_TITLE")), 0o644)
+	cwd, _ := os.Getwd()
+	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("cwd-%d", n)), []byte(cwd), 0o644)
 	mode := modes[min(n, len(modes))-1]
 	switch mode {
 	case "dead":
@@ -271,6 +274,15 @@ func fakeOmp(plan, dir string) int {
 			case cmd.Message == "/plan off":
 				planning, said = false, "Plan mode off."
 				record("none")
+			case strings.HasPrefix(cmd.Message, "/move "):
+				// As omp does: the file goes first, then the message says so.
+				from, _ := os.Getwd()
+				to := strings.TrimPrefix(cmd.Message, "/move ")
+				file := filepath.Join(to, filepath.Base(session))
+				_ = os.Rename(session, file)
+				session = file
+				send(fmt.Sprintf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":%q,"cwd":%q}}}`, from, to))
+				said = "Moved to " + to + "."
 			case strings.HasPrefix(cmd.Message, "/plan "):
 				planning = true
 				record("plan")
@@ -283,7 +295,7 @@ func fakeOmp(plan, dir string) int {
 		case "ping":
 			send(`{"type":"notice","level":"info","message":"pong"}`)
 		case "get_state":
-			data = fmt.Sprintf(`{"sessionFile":%q,"sessionName":%q,"model":%s,"planModeEnabled":%t}`, session, name, cmp.Or(os.Getenv("PIPA_FAKE_MODEL"), "null"), planning)
+			data = fmt.Sprintf(`{"sessionFile":%[1]q,"sessionId":%[5]q,"sessionName":%[2]q,"model":%[3]s,"planModeEnabled":%[4]t}`, session, name, cmp.Or(os.Getenv("PIPA_FAKE_MODEL"), "null"), planning, filepath.Base(session))
 		case "switch_session":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switch-%d", n)), []byte(cmd.SessionPath), 0o644)
 			move(cmd.SessionPath)
@@ -298,7 +310,7 @@ func fakeOmp(plan, dir string) int {
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("name-%d", n)), []byte(name), 0o644)
 		}
 		if count := os.Getenv("PIPA_FAKE_MESSAGES"); count != "" && cmd.Type == "get_state" {
-			data = fmt.Sprintf(`{"sessionFile":%q,"messageCount":%s,"planModeEnabled":%t}`, session, count, planning)
+			data = fmt.Sprintf(`{"sessionFile":%q,"sessionId":%q,"messageCount":%s,"planModeEnabled":%t}`, session, filepath.Base(session), count, planning)
 		}
 		send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":true,"data":%s}`, cmd.ID, cmd.Type, data))
 		if mode == "crashsoon" && cmd.Type == "get_state" {
@@ -546,7 +558,7 @@ func goalActive(file string) bool {
 }
 
 type event struct {
-	kind       string // restarting, restarted, closed
+	kind       string // restarting, restarted, closed, moved, session-moved
 	attempt    int
 	max        int
 	reason     string
@@ -581,6 +593,12 @@ func (s *testSink) Restarted(_ string, state json.RawMessage, newSession bool, p
 
 func (s *testSink) Closed(_ string, reason string) {
 	s.events <- event{kind: "closed", reason: reason}
+}
+
+func (s *testSink) Moved(_, cwd string) { s.events <- event{kind: "moved", state: cwd} }
+
+func (s *testSink) SessionMoved(_, from, to string) {
+	s.events <- event{kind: "session-moved", state: from + " > " + to}
 }
 
 func (s *testSink) next(t *testing.T, kind string) event {

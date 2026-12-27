@@ -57,3 +57,7 @@ export function shortPath(p: string, home: string): string {
   if (!isInside(p, home)) return p
   return '~' + p.slice(trimEnd(home).length)
 }
+
+/** The key of the context the app gives its home folder in, '' until it is known. */
+export const homeFolder = Symbol('homeFolder')
+export type HomeFolder = () => string

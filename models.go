@@ -15,7 +15,7 @@ func (s *OmpService) ModelRoles(tabID, profile string) (agent.ModelRoles, error)
 		if err != nil {
 			return agent.ModelRoles{}, err
 		}
-		dir = t.Cwd
+		dir = t.Cwd()
 	}
 	opts, err := s.ompOptions(profile)
 	if err != nil {

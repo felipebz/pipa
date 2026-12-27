@@ -2,7 +2,7 @@ import { errorText, svc } from './bridge'
 import { t } from './i18n.svelte'
 import { truncate } from './format'
 import { toolSummary, type DiffLine } from './tools'
-import { READ_ONLY_TOOLS, agentDiffs, changedSince, inRepo, listedPath, mergeRepos, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
+import { READ_ONLY_TOOLS, agentDiffs, carriedPaths, changedSince, foldersLeft, inRepo, listedPath, mergeRepos, touchedPaths, writtenBetween, type ChangeList, type ChangedFile } from './changes'
 import type { Transcript } from './transcript'
 
 /** What the change tracker reads from its tab. */
@@ -13,7 +13,8 @@ export const DIFF_CHANGED = Symbol('diff changed')
 
 export type ChangeDeps = {
   id: string
-  cwd: string
+  /** the tab's folder now: /wt and /move change it */
+  cwd: () => string
   /** the agent, or subagents an abort left running, still work */
   working: () => boolean
   /** the tab's omp has not started yet: nothing to read */
@@ -66,12 +67,16 @@ export class ChangeTracker {
 
   constructor(private d: ChangeDeps) {}
 
+  /** the folders the conversation left: what the agent did there was not in the tab's */
+  private left = $derived.by(() => foldersLeft(this.d.transcripts()[0]))
+
   /** The listed paths of the files this conversation's edits and writes changed, subagents' included; absolute ones without git. */
   touched = $derived.by(() => {
-    const abs = touchedPaths(this.d.transcripts(), this.d.cwd)
+    const cwd = this.d.cwd()
+    const abs = touchedPaths(this.d.transcripts(), cwd, this.left)
     if (!this.status?.repo) return abs
-    const at = listedPath(this.status, this.d.cwd)
-    return new Set([...abs].map(at).filter((p) => p !== null))
+    const at = listedPath(this.status, cwd)
+    return new Set([...[...abs].map(at).filter((p) => p !== null), ...carriedPaths(this.d.transcripts(), cwd, this.left, this.status.files)])
   })
 
   /**
@@ -81,8 +86,8 @@ export class ChangeTracker {
   agentFiles = $derived.by<Map<string, DiffLine[]> | null>(() => {
     const s = this.status
     if (!s) return null
-    const at = s.repo ? listedPath(s, this.d.cwd) : null
-    return agentDiffs(this.d.transcripts(), this.d.cwd, at ? (abs) => at(abs) === null : undefined)
+    const at = s.repo ? listedPath(s, this.d.cwd()) : null
+    return agentDiffs(this.d.transcripts(), this.d.cwd(), at ? (abs) => at(abs) === null : undefined, this.left)
   })
 
   /** How many files the panel lists, as the header counts them. */
@@ -126,7 +131,7 @@ export class ChangeTracker {
     const dirs = this.d.dirs()
     let next: ChangeList
     try {
-      next = mergeRepos((await svc.Changes(this.d.id, dirs)) as ChangeList, this.d.cwd)
+      next = mergeRepos((await svc.Changes(this.d.id, dirs)) as ChangeList, this.d.cwd())
     } catch (e) {
       // git missing or failing: the panel says so and works from the agent's edits.
       next = { repo: false, root: '', prefix: '', files: [], gitError: errorText(e) }
@@ -161,6 +166,22 @@ export class ChangeTracker {
     }
     for (const [id, w] of this.toolWindows) if (w.to !== null && w.to < seq) this.toolWindows.delete(id)
     this.status = next
+  }
+
+  /**
+   * The tab's folder is another one: what was read of the one before goes, a
+   * read of it still under way included, and nothing is compared with it.
+   */
+  moved() {
+    if (this.d.dormant()) return
+    clearTimeout(this.timer)
+    this.seq++
+    this.byAgent = false
+    this.status = null
+    this.toolWindows.clear()
+    this.toolWritten = new Map()
+    this.replyWritten = new Set()
+    void this.read()
   }
 
   /**

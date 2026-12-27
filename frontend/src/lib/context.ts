@@ -3,6 +3,7 @@
 
 import { t } from './i18n.svelte'
 import { duration, tokens, truncate } from './format'
+import { shortPath } from './paths'
 import { markdownText } from './markdown'
 import type { Mark } from './transcript'
 
@@ -26,8 +27,9 @@ export function commandLine(name: string, mode?: string, focus?: string): string
   return ['/' + name, mode, focus?.trim()].filter(Boolean).join(' ')
 }
 
-/** A divider's text: what ran, and the context tokens before and after; or what happened to a goal, and what it took. */
-export function markText(m: Mark): string {
+/** A divider's text: what ran, and the context tokens before and after; or what happened to a goal, and what it took; or the folder it went to, from home. */
+export function markText(m: Mark, home = ''): string {
+  if (m.kind === 'move') return t('mark.move', { dir: shortPath(m.to, home) })
   if (m.kind === 'plan') return t(m.on ? 'plan.mark.on' : 'plan.mark.off')
   if (m.kind === 'goal') {
     const head = t(`goal.mark.${m.status}`, { objective: truncate(goalLine(m.objective), 80) })
@@ -40,6 +42,11 @@ export function markText(m: Mark): string {
   if (m.before != null && m.after != null) return `${label}: ${t('mark.tokens', { before: tokens(m.before), after: tokens(m.after) })}`
   if (m.freed) return `${label}: ${t('mark.freed', { freed: tokens(m.freed) })}`
   return label
+}
+
+/** A divider's tooltip, for one that says less than it knows. */
+export function markHint(m: Mark): string | undefined {
+  return m.kind === 'move' ? t('mark.moveHint', { from: m.from, to: m.to }) : undefined
 }
 
 const HEADING = /^ {0,3}#{1,6}[ \t]+(.*)$/

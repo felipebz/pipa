@@ -885,6 +885,8 @@ const ptBR: Record<Key, string> = {
   'mark.handoff': 'Handoff',
   'mark.clear': 'Contexto limpo',
   'mark.tokens': '{before} → {after} tokens',
+  'mark.move': 'Conversa movida para {dir}',
+  'mark.moveHint': 'De {from}\nPara {to}',
   'mark.freed': '{freed} tokens liberados',
   'screen.close': 'Fechar',
   'screen.refresh': 'Ler a lista de novo',

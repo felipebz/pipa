@@ -45,7 +45,7 @@ type McpOAuth struct {
 func (t *Tab) McpConfigPath(ctx context.Context, scope string) (string, error) {
 	switch scope {
 	case "project":
-		return filepath.Join(t.Cwd, ".omp", "mcp.json"), nil
+		return filepath.Join(t.Cwd(), ".omp", "mcp.json"), nil
 	case "user":
 		out, err := t.config(ctx, "path")
 		if err != nil {

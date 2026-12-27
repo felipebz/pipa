@@ -30,7 +30,7 @@ export interface Msg {
   files?: { path: string; skippedReason?: string }[]
   /** a prompt's ^ model mentions omp registered, from its richText */
   mentions?: ModelMention[]
-  /** a divider: a change to the model's context (compaction, shake, clear) or to the goal */
+  /** a divider: a change to the model's context (compaction, shake, clear), to the goal or of folder */
   mark?: Mark
   /** a command note: the / command typed that omp ran itself, which the note's output (its content) answers */
   command?: string
@@ -64,7 +64,14 @@ export interface ShellRun {
 }
 
 /** A divider's facts. */
-export type Mark = ContextMark | GoalMark | PlanMark
+export type Mark = ContextMark | GoalMark | PlanMark | MoveMark
+
+/** The conversation went on in another folder (/wt, /move). */
+export interface MoveMark {
+  kind: 'move'
+  from: string
+  to: string
+}
 
 /** What a context action did: a divider in the conversation. */
 export interface ContextMark {
@@ -116,10 +123,17 @@ export function markOf(m: { method?: string; tokensBefore?: number; tokensAfter?
   }
 }
 
-function messageMark(m: any): ContextMark | undefined {
+/** The move a message of omp's tells of, undefined for any other. */
+export function moveOf(m: any): MoveMark | undefined {
+  if (m?.role !== 'custom' || m.customType !== 'session-move') return undefined
+  const { fromCwd, cwd } = m.details ?? {}
+  return typeof fromCwd === 'string' && typeof cwd === 'string' && cwd ? { kind: 'move', from: fromCwd, to: cwd } : undefined
+}
+
+function messageMark(m: any): ContextMark | MoveMark | undefined {
   if (m?.role === 'compactionSummary') return markOf(m)
   if (m?.role === 'custom' && m.customType === MARKER && m.details) return markOf(m.details)
-  return undefined
+  return moveOf(m)
 }
 
 export interface ToolRun {
@@ -173,10 +187,12 @@ function hiddenCommand(m: any): string | undefined {
 function fromMessage(key: string, m: any, streaming: boolean): Msg {
   const hidden = hiddenCommand(m)
   if (hidden) return { key, role: 'command', command: hidden, content: '', streaming: false, timestamp: m.timestamp }
+  const mark = messageMark(m)
   return {
     key,
     role: m?.role ?? 'unknown',
-    content: m?.role === 'user' ? promptContent(m.content) : cloneContent(m?.content),
+    // What a move says is for the model: its divider is all that shows.
+    content: m?.role === 'user' ? promptContent(m.content) : mark?.kind === 'move' ? '' : cloneContent(m?.content),
     streaming,
     model: m?.model,
     provider: m?.provider,
@@ -191,7 +207,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     display: m?.display,
     files: Array.isArray(m?.files) ? m.files.map((f: any) => ({ path: String(f?.path ?? ''), skippedReason: f?.skippedReason })) : undefined,
     mentions: registeredMentions(m?.richText),
-    mark: messageMark(m),
+    mark,
     skill: m?.role === 'custom' && m.customType === 'skill-prompt' && typeof m.details?.name === 'string' ? m.details.name : undefined,
     advisor: advisorNotes(m),
     jobs: finishedJobs(m),

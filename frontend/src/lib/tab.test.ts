@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { frames, names, recording, type Line } from './__fixtures__/recordings'
 import { call, svc, type SavedTab } from './bridge'
 import { TabState, TODO_HIDE_MS, reloadFreeTabs } from './tab.svelte'
+import { savedTab } from './restore'
 import { reloadAfterUpdate } from './ompUpdate.svelte'
 import type { AttentionEvent } from './attention'
 import { CONTINUATION } from './goal'
@@ -1827,6 +1828,89 @@ test('a / command\'s output that arrives after omp\'s answer still goes under it
   await tab.send('/jobs')
   tab.handle({ type: 'command_output', text: 'No background jobs running.' })
   expect(tab.transcript.messages.filter((m) => m.role === 'command').map((m) => [m.command, m.content])).toEqual([['/jobs', 'No background jobs running.']])
+})
+
+describe('a conversation omp takes to another folder', () => {
+  const WT = '/home/me/.omp/wt/one'
+  const message = { role: 'custom', customType: 'session-move', content: "This session's working directory moved", display: true, details: { fromCwd: '/w', cwd: WT }, timestamp: 5 }
+  const SUMMARY = `Moved to worktree ${WT} on branch one (checked out, uncommitted changes carried over).`
+  const move = (tab: TabState) => {
+    tab.handle({ type: 'message_start', message })
+    tab.handle({ type: 'message_end', message })
+  }
+  const say = (tab: TabState, text: string) => tab.handle({ type: 'command_output', text })
+  const shown = (tab: TabState) => tab.transcript.messages.map((m) => (m.mark?.kind === 'move' ? `→ ${m.mark.to}` : `${m.command ?? m.role}: ${m.content}`))
+
+  test.each([
+    ['before omp answers', true],
+    ['after it, as frames come in batches', false],
+  ])('leaves the command and a divider, the warnings but not the summary: %s', async (_name, first) => {
+    const tab = new TabState('t', '/w', {})
+    const frames = () => {
+      move(tab)
+      say(tab, SUMMARY)
+      say(tab, 'Warning: Worktree created, but post-checkout hook exited with 1')
+    }
+    vi.mocked(call).mockImplementationOnce(async () => {
+      if (first) frames()
+      return { agentInvoked: false }
+    })
+    await tab.send('/wt one')
+    if (!first) frames()
+    expect(tab.cwd).toBe(WT)
+    expect(shown(tab)).toEqual(['/wt one: Warning: Worktree created, but post-checkout hook exited with 1', `→ ${WT}`])
+    // The next start opens the tab there.
+    expect(savedTab(tab).cwd).toBe(WT)
+  })
+
+  test('one that omp refused says why, and nothing moves', async () => {
+    const tab = new TabState('t', '/w', {})
+    vi.mocked(call).mockImplementationOnce(async () => {
+      say(tab, "Worktree creation failed: Branch 'one' already exists; pick another name.")
+      return { agentInvoked: false }
+    })
+    await tab.send('/wt one')
+    expect(tab.cwd).toBe('/w')
+    expect(shown(tab)).toEqual(["/wt one: Worktree creation failed: Branch 'one' already exists; pick another name."])
+    expect(svc.Changes).not.toHaveBeenCalled()
+  })
+
+  test('the changes are read there, and what a read of the folder before says is dropped', async () => {
+    const answers: ((l: ChangeList) => void)[] = []
+    vi.mocked(svc.Changes).mockImplementation((() => new Promise((r) => answers.push(r as never))) as never)
+    const list = (root: string, path: string) => ({ repo: true, root, prefix: '', files: [{ path }] }) as unknown as ChangeList
+    const tab = new TabState('t', '/w', {})
+    void tab.changes.read()
+    move(tab)
+    expect(answers).toHaveLength(2)
+    answers[1](list(WT, 'there.ts'))
+    answers[0](list('/w', 'here.ts'))
+    await vi.waitFor(() => expect(tab.changes.status?.root).toBe(WT))
+    await new Promise((r) => setTimeout(r))
+    expect(tab.changes.status?.files.map((f) => f.path)).toEqual(['there.ts'])
+    vi.mocked(svc.Changes).mockReset()
+    // The mode of the folder's own config too.
+    expect(svc.ApprovalMode).toHaveBeenCalled()
+  })
+
+  test('a move read from the history shows, and moves nothing', async () => {
+    const tab = new TabState('t', '/elsewhere', {})
+    vi.mocked(svc.Messages).mockResolvedValueOnce([{ role: 'user', content: 'hi', timestamp: 1 }, message] as never)
+    vi.mocked(svc.Entries).mockResolvedValueOnce({ entries: [], leafId: '' } as never)
+    vi.mocked(call).mockResolvedValue({})
+    await tab.loadHistory()
+    expect(shown(tab).at(-1)).toBe(`→ ${WT}`)
+    expect(tab.cwd).toBe('/elsewhere')
+    vi.mocked(call).mockReset()
+    vi.mocked(call).mockImplementation((async (_tab: string, command: string, params?: Record<string, unknown>) => replayer.next(command, params)) as never)
+  })
+
+  test('on another machine it goes there too, with nothing read on this one', () => {
+    const tab = new TabState('t', '/w', {}, '', 'box')
+    move(tab)
+    expect(tab.cwd).toBe(WT)
+    expect(svc.Changes).not.toHaveBeenCalled()
+  })
 })
 
 describe('extensions\' widgets and title', () => {

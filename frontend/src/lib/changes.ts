@@ -160,24 +160,81 @@ function runFiles(run: ToolRun): { path: string; diff?: string }[] {
   return out
 }
 
+/** A folder the conversation left for another (/wt, /move), and when. */
+export interface Left {
+  dir: string
+  at: number
+}
+
+/** The folders a conversation left, oldest first. */
+export function foldersLeft(tr: Transcript | undefined): Left[] {
+  return (tr?.messages ?? []).flatMap((m) => (m.mark?.kind === 'move' ? [{ dir: slashes(m.mark.from), at: m.timestamp ?? 0 }] : []))
+}
+
+/** Tells the folder a run was made in, when the conversation left it since: by the time of the message that called it. */
+function leftSince(tr: Transcript, left: Left[]): (run: ToolRun) => string | undefined {
+  if (!left.length) return () => undefined
+  const at = new Map<string, number>()
+  for (const m of tr.messages) {
+    if (m.role !== 'assistant' || !Array.isArray(m.content) || m.timestamp === undefined) continue
+    for (const b of m.content) if (b?.type === 'toolCall') at.set(b.id, m.timestamp)
+  }
+  return (run) => {
+    const called = at.get(run.id)
+    return called === undefined ? undefined : left.find((l) => l.at > called)?.dir
+  }
+}
+
+/** What a finished edit or write run of the agent's names: the file's absolute path, and the folder it was made in if the conversation left it since. */
+interface Edit {
+  run: ToolRun
+  path: string
+  diff?: string
+  left?: string
+}
+
+function edits(transcripts: Transcript[], cwd: string, left: Left[]): Edit[] {
+  const base = slashes(cwd)
+  return transcripts.flatMap((tr) => {
+    const since = leftSince(tr, left)
+    return Object.values(tr.tools)
+      .filter((run) => FILE_TOOLS[run.name] && run.status === 'done')
+      .flatMap((run) => {
+        const was = since(run)
+        return runFiles(run).map((f) => {
+          const s = slashes(f.path)
+          return { run, path: normalize(absolute(s) ? s : `${was ?? base}/${s}`), diff: f.diff, left: was }
+        })
+      })
+  })
+}
+
 /**
  * The files the agent changed in these transcripts, as absolute paths with
  * forward slashes: what its finished edit and write runs name. Shell commands
  * are left out, as nothing says what they touched.
  */
-export function touchedPaths(transcripts: Transcript[], cwd: string): Set<string> {
-  const base = slashes(cwd)
-  const out = new Set<string>()
-  for (const tr of transcripts) {
-    for (const run of Object.values(tr.tools)) {
-      if (!FILE_TOOLS[run.name] || run.status !== 'done') continue
-      for (const f of runFiles(run)) {
-        const s = slashes(f.path)
-        out.add(normalize(absolute(s) ? s : `${base}/${s}`))
-      }
+export function touchedPaths(transcripts: Transcript[], cwd: string, left: Left[] = []): Set<string> {
+  return new Set(edits(transcripts, cwd, left).map((e) => e.path))
+}
+
+/**
+ * The listed files that the agent changed in a folder the conversation left:
+ * /wt carries the uncommitted changes to a worktree, where each file has the
+ * path in the repository it had before. Which folder was the top of that one is
+ * not known: the outermost that gives a file of the list.
+ */
+export function carriedPaths(transcripts: Transcript[], cwd: string, left: Left[], files: ChangedFile[]): string[] {
+  if (!left.length) return []
+  const own = new Set(files.filter((f) => !f.repo).map((f) => f.path))
+  return edits(transcripts, cwd, left).flatMap((e) => {
+    if (e.left === undefined) return []
+    for (let at = e.path.indexOf('/'); at >= 0 && at <= e.left.length; at = e.path.indexOf('/', at + 1)) {
+      if (key(e.path.slice(0, at)) !== key(e.left.slice(0, at))) return []
+      if (own.has(e.path.slice(at + 1))) return [e.path.slice(at + 1)]
     }
-  }
-  return out
+    return []
+  })
 }
 
 /**
@@ -311,32 +368,25 @@ export function parseUnified(text: string): DiffLine[] {
 /**
  * Without git, the changes are what the agent's runs say: per file (absolute
  * path), each edit's diff in order, a write as its whole content added. only
- * chooses the files: the diffs of the others are not read.
+ * chooses the files: the diffs of the others are not read. What was changed in
+ * a folder before the conversation left it is not of the tab's folder.
  */
-export function agentDiffs(transcripts: Transcript[], cwd: string, only?: (abs: string) => boolean): Map<string, DiffLine[]> {
-  const base = slashes(cwd)
+export function agentDiffs(transcripts: Transcript[], cwd: string, only?: (abs: string) => boolean, left: Left[] = []): Map<string, DiffLine[]> {
+  const base = key(slashes(cwd)) + '/'
   const out = new Map<string, DiffLine[]>()
-  const runs = transcripts
-    .flatMap((t) => Object.values(t.tools))
-    .filter((r) => FILE_TOOLS[r.name] && r.status === 'done')
-    .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
-  for (const run of runs) {
-    for (const f of runFiles(run)) {
-      const s = slashes(f.path)
-      const abs = normalize(absolute(s) ? s : `${base}/${s}`)
-      if (only && !only(abs)) continue
-      let lines: DiffLine[] | null = null
-      if (f.diff !== undefined) lines = parseDiff(f.diff)
-      else if (run.name === 'write' && typeof run.args?.content === 'string') {
-        const rows = run.args.content.split('\n')
-        if (rows.at(-1) === '') rows.pop()
-        lines = rows.map((text: string, i: number) => ({ kind: '+' as const, num: String(i + 1), text }))
-      }
-      if (!lines) continue
-      const all = out.get(abs) ?? []
-      all.push({ kind: '@', num: '', text: run.name }, ...lines)
-      out.set(abs, all)
+  for (const { run, path, diff, left: was } of edits(transcripts, cwd, left).sort((a, b) => (a.run.endedAt ?? 0) - (b.run.endedAt ?? 0))) {
+    if ((only && !only(path)) || (was !== undefined && !key(path).startsWith(base))) continue
+    let lines: DiffLine[] | null = null
+    if (diff !== undefined) lines = parseDiff(diff)
+    else if (run.name === 'write' && typeof run.args?.content === 'string') {
+      const rows = run.args.content.split('\n')
+      if (rows.at(-1) === '') rows.pop()
+      lines = rows.map((text: string, i: number) => ({ kind: '+' as const, num: String(i + 1), text }))
     }
+    if (!lines) continue
+    const all = out.get(path) ?? []
+    all.push({ kind: '@', num: '', text: run.name }, ...lines)
+    out.set(path, all)
   }
   return out
 }

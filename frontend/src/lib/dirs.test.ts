@@ -137,6 +137,20 @@ describe('the folders of a tab', () => {
     expect(sent()).toEqual(['/dirs', '/dirs', '/dirs'])
   })
 
+  test('stay as they are when the conversation moves, until omp says them again', async () => {
+    omp.extra = ['/work/lib', '/work/wt']
+    await opened()
+    omp.extra = ['/work/lib']
+    tab.handle({ type: 'message_start', message: { role: 'custom', customType: 'session-move', details: { fromCwd: '/work/app', cwd: '/work/wt' }, timestamp: 1 } })
+    expect(tab.dirs.extra).toEqual(['/work/lib', '/work/wt'])
+    // What the command that did it still has to say is not the folders'.
+    tab.handle({ type: 'command_output', text: 'Moved to /work/wt.' })
+    tab.handle({ type: 'command_output', text: 'Warning: a hook failed' })
+    await settle()
+    expect(tab.dirs.extra).toEqual(['/work/lib'])
+    expect(tab.transcript.messages.map((m) => m.content).filter(Boolean)).toEqual(['Warning: a hook failed'])
+  })
+
   test('an answer that is not the list shows nothing, neither folders nor a way to add one, nor the text', async () => {
     omp.answer = () => 'Something else'
     await opened()

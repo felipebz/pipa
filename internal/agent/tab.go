@@ -60,6 +60,12 @@ type Sink interface {
 	Restarted(tabID string, state json.RawMessage, newSession bool, planLost string)
 	// Closed reports that omp stopped and could not be restarted.
 	Closed(tabID string, reason string)
+	// Moved reports that omp took the conversation to another folder, before
+	// the frame that says so goes to Frames.
+	Moved(tabID, cwd string)
+	// SessionMoved reports that the file of the tab's session is another one
+	// now, of the same session: a new, forked or switched one is not that.
+	SessionMoved(tabID, from, to string)
 }
 
 // Options start a tab.
@@ -114,7 +120,6 @@ type Tab struct {
 	ID string
 	// Host is the machine the tab's omp runs on, "" for this one.
 	Host string
-	Cwd  string
 	// Profile is the omp profile the tab runs, "" for the default.
 	Profile string
 	// PlanLost says why the conversation it started on, left in plan mode, is
@@ -128,6 +133,8 @@ type Tab struct {
 	cancel context.CancelFunc
 
 	mu sync.Mutex
+	// cwd is the folder omp works in, which /wt and /move change (follow).
+	cwd string
 	// proc is the live process: nil while restarting and once stopped.
 	proc *process
 	// stopped: omp could not be restarted and no supervisor runs.
@@ -141,10 +148,12 @@ type Tab struct {
 	// one, not because it crashed.
 	relaunching bool
 	// sessionFile is the last session omp reported, for restarts, and saved
-	// whether it had messages.
+	// whether it had messages. sessionID tells a file that moved from another session's.
 	sessionFile string
+	sessionID   string
 	saved       bool
-	// hostMode is what the omp config of the host said of the approval mode as omp last started.
+	// hostMode is what the omp config of the host said of the approval mode as
+	// omp last started, "" once omp works in another folder than then.
 	hostMode string
 	// planning: omp was last known in plan mode, which the next process does not come back to by itself.
 	planning bool
@@ -211,7 +220,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 		}
 		rec.mark("start", map[string]any{"cwd": opts.Cwd, "agentDir": AgentDir(profile), "profile": profile, "profiles": profiles})
 	}
-	t := &Tab{ID: opts.ID, Host: opts.Host, Cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
+	t := &Tab{ID: opts.ID, Host: opts.Host, cwd: opts.Cwd, Profile: profile, opts: opts, rec: rec, sink: sink, done: make(chan struct{})}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	// Now: omp records that plan mode is off as it opens the conversation.
 	plan := opts.Host == "" && opts.Resume != "" && lastMode(opts.Resume) == "plan"
@@ -228,8 +237,7 @@ func Start(ctx context.Context, opts Options, sink Sink) (*Tab, error) {
 		return nil, err
 	}
 	if t.Host != "" {
-		_, t.Cwd = p.hello.status()
-		t.opts.Cwd = t.Cwd
+		_, t.cwd = p.hello.status()
 	}
 	t.proc = p
 	go t.supervise(p, t.done)
@@ -278,6 +286,7 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 	args := t.args(overlay, "--resume", resume, mode)
 	// Extensions' setTitle reaches RPC hosts only when asked for: the tab shows it as its name.
 	env := append(slices.Clip(t.opts.Env), "PI_RPC_EMIT_TITLE=1")
+	cwd := t.Cwd()
 	var p *process
 	var err error
 	if t.opts.Host != "" {
@@ -297,9 +306,9 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		if h.choose == nil {
 			// Before: pipa may be killed while omp starts there.
 			t.opts.Runs.Keep(run, session)
-			command = remoteCommand(hello.mark, t.opts.Cwd, env, args, h, lend != nil)
+			command = remoteCommand(hello.mark, cwd, env, args, h, lend != nil)
 		} else {
-			command = remoteScript(append(remoteHead(hello.mark, t.opts.Cwd), remoteList(hello.mark, t.opts.Env)...))
+			command = remoteScript(append(remoteHead(hello.mark, cwd), remoteList(hello.mark, t.opts.Env)...))
 			hello.choosing = &choosing{ctx: sshCtx, gone: make(chan struct{}), pick: func(ctx context.Context, l HostSessions) (string, error) {
 				clock.pause()
 				defer clock.resume()
@@ -340,7 +349,7 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 			t.opts.Runs.Keep(run, session)
 		}
 	} else {
-		p, err = startProcess(ctx, exe, args, t.opts.Cwd, env, nil)
+		p, err = startProcess(ctx, exe, args, cwd, env, nil)
 	}
 	if err != nil {
 		return nil, err
@@ -574,6 +583,7 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 // session is what a get_state says of the session omp is on.
 type session struct {
 	File         string `json:"sessionFile"`
+	ID           string `json:"sessionId"`
 	MessageCount int    `json:"messageCount"`
 	Planning     bool   `json:"planModeEnabled"`
 }
@@ -595,12 +605,66 @@ func (t *Tab) session(ctx context.Context, p *process) (session, error) {
 // keep makes s, which p is on, the tab's session, for restarts.
 func (t *Tab) keep(p *process, s session) {
 	t.mu.Lock()
-	moved := t.sessionFile != s.File
-	t.sessionFile, t.saved, t.planning = s.File, s.MessageCount > 0, s.Planning
+	from, same := t.sessionFile, s.ID != "" && s.ID == t.sessionID
+	t.sessionFile, t.sessionID, t.saved, t.planning = s.File, s.ID, s.MessageCount > 0, s.Planning
 	t.mu.Unlock()
-	if moved && t.Host != "" {
+	if from == s.File {
+		return
+	}
+	if t.Host != "" {
 		t.opts.Runs.Keep(p.run, s.File)
 	}
+	if same && from != "" && s.File != "" {
+		t.sink.SessionMoved(t.ID, from, s.File)
+	}
+}
+
+// Cwd is the folder omp works in: the one the tab opened on, or the one /wt or
+// /move took the conversation to. On a Host it is a path there.
+func (t *Tab) Cwd() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cwd
+}
+
+// movedTo is the folder a frame says omp took the conversation to, "" for any
+// other frame. omp says it with a message of its own; the get_state has no
+// folder, only the file, which moved along.
+func movedTo(frame omprpc.RpcServerFrameVariant) string {
+	start, ok := frame.(omprpc.MessageStartEvent)
+	if !ok {
+		return ""
+	}
+	m, ok := start.Message.Value.(omprpc.CustomMessage)
+	if !ok || m.CustomType != "session-move" {
+		return ""
+	}
+	var d struct {
+		Cwd string `json:"cwd"`
+	}
+	_ = json.Unmarshal(m.Details, &d)
+	return d.Cwd
+}
+
+// follow makes cwd, which p works in now, the tab's folder, and asks for the
+// session's file: a restart before the next get_state would look for the old one.
+func (t *Tab) follow(p *process, cwd string) {
+	if !isAbsOn(t.Host, cwd) || t.Host != "" && !ValidHostDir(cwd) {
+		return
+	}
+	t.mu.Lock()
+	same := t.cwd == cwd
+	if !same {
+		t.cwd, t.hostMode = cwd, ""
+	}
+	t.mu.Unlock()
+	if same {
+		return
+	}
+	t.rec.mark("moved", map[string]any{"cwd": cwd})
+	t.sink.Moved(t.ID, cwd)
+	// Not here: the answer comes behind frames that wait for this one.
+	go func() { _, _ = t.callOn(t.ctx, p, "get_state", nil) }()
 }
 
 func isPlanCommand(params any) bool {
@@ -854,7 +918,7 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	// Close waits for it.
 	done := make(chan struct{})
 	t.done = done
-	file, saved, plan := t.sessionFile, t.saved, t.planning
+	file, id, saved, plan := t.sessionFile, t.sessionID, t.saved, t.planning
 	t.mu.Unlock()
 	t.rec.mark("reconnecting", map[string]any{"left": len(r.Left), "anyway": r.Anyway})
 
@@ -879,7 +943,7 @@ func (t *Tab) Reconnect(ctx context.Context, r Reconnection) error {
 	t.reconnecting = false
 	if err != nil {
 		// The session is the one to go on with, whatever that omp said of its own.
-		t.sessionFile, t.saved, t.planning = file, saved, plan
+		t.sessionFile, t.sessionID, t.saved, t.planning = file, id, saved, plan
 	}
 	if err != nil || t.closed {
 		closed := t.closed
@@ -1037,12 +1101,12 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 func (t *Tab) relaunch() (p *process, state json.RawMessage, fresh bool, planLost string, err error) {
 	// Now: the new omp reports a session and a mode of its own as it starts.
 	t.mu.Lock()
-	file, saved, plan := t.sessionFile, t.saved, t.planning
+	file, id, saved, plan := t.sessionFile, t.sessionID, t.saved, t.planning
 	t.mu.Unlock()
 	defer func() {
 		if err != nil {
 			t.mu.Lock()
-			t.sessionFile, t.saved, t.planning = file, saved, plan
+			t.sessionFile, t.sessionID, t.saved, t.planning = file, id, saved, plan
 			t.mu.Unlock()
 		}
 	}()
@@ -1109,9 +1173,15 @@ func (t *Tab) pump(p *process) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	timer.Stop()
+	add := func(frame omprpc.RpcServerFrame) {
+		if cwd := movedTo(frame.Value); cwd != "" {
+			t.follow(p, cwd)
+		}
+		out.add(frame, time.Now())
+	}
 	armed := len(p.early) > 0
 	for _, frame := range p.early {
-		out.add(frame, time.Now())
+		add(frame)
 	}
 	p.early = nil
 	if armed {
@@ -1136,7 +1206,7 @@ func (t *Tab) pump(p *process) {
 			if p.divert(frame) {
 				continue
 			}
-			out.add(frame, time.Now())
+			add(frame)
 			if !armed {
 				armed = true
 				timer.Reset(flushInterval)

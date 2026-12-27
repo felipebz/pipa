@@ -183,7 +183,7 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestConfigPathByScope(t *testing.T) {
-	tab := &Tab{Cwd: filepath.Join("work", "proj")}
+	tab := &Tab{cwd: filepath.Join("work", "proj")}
 	if got, err := tab.McpConfigPath(t.Context(), "project"); err != nil || got != filepath.Join("work", "proj", ".omp", "mcp.json") {
 		t.Fatalf("project: %q, %v", got, err)
 	}

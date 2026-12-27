@@ -20,7 +20,8 @@ import (
 )
 
 // TestMain turns the test binary into an omp that answers every command when
-// PIPA_FAKE_OMP is set: the omp of a tab on another machine.
+// PIPA_FAKE_OMP is set, to its session: the omp of a tab. /move <dir> moves the
+// session there and says so.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Getenv("PIPA_FAKE_HERE") != "" {
 		fakeHere(os.Args[1])
@@ -33,9 +34,15 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Println(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
-			var cmd struct{ ID, Type string }
+			var cmd struct{ ID, Type, Message string }
 			if json.Unmarshal(in.Bytes(), &cmd) == nil {
-				fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
+				if to, ok := strings.CutPrefix(cmd.Message, "/move "); ok {
+					file := filepath.Join(to, filepath.Base(session))
+					_ = os.Rename(session, file)
+					session = file
+					fmt.Printf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":"/","cwd":%q}}}`+"\n", to)
+				}
+				fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"sessionId":"s1","entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
 			}
 		}
 		os.Exit(0)

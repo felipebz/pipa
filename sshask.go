@@ -51,7 +51,7 @@ func (s *OmpService) askSSH(host string) func(context.Context, agent.SSHQuestion
 		}
 		w.waiting[id] = answer
 		w.mu.Unlock()
-		eventSink{s}.emit("pipa:ssh-question", SSHQuestion{ID: id, Host: host, Kind: q.Kind, Text: q.Text, Again: q.Again})
+		eventSink{s: s}.emit("pipa:ssh-question", SSHQuestion{ID: id, Host: host, Kind: q.Kind, Text: q.Text, Again: q.Again})
 		select {
 		case a := <-answer:
 			return a.text, a.ok
@@ -59,7 +59,7 @@ func (s *OmpService) askSSH(host string) func(context.Context, agent.SSHQuestion
 			w.mu.Lock()
 			delete(w.waiting, id)
 			w.mu.Unlock()
-			eventSink{s}.emit("pipa:ssh-question-over", SSHQuestionOver{ID: id})
+			eventSink{s: s}.emit("pipa:ssh-question-over", SSHQuestionOver{ID: id})
 			return "", false
 		}
 	}

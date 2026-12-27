@@ -155,7 +155,7 @@ func (s *OmpService) gatewayChanged(profile string, up bool, detail string) {
 	}
 	s.mu.Unlock()
 	slices.Sort(tabs)
-	eventSink{s}.emit("pipa:gateway", GatewayChanged{Tabs: tabs, Up: up, Detail: detail})
+	eventSink{s: s}.emit("pipa:gateway", GatewayChanged{Tabs: tabs, Up: up, Detail: detail})
 }
 
 // UsageHere runs /usage, or /usage reset, in an omp of this machine with

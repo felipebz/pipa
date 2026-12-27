@@ -364,7 +364,7 @@ describe('a folder of several repositories', () => {
         { dir: 'site', root: '/w/site', branch: 'main', files: [] },
       ],
     })
-    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [tr], dirs: () => [] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: () => '/w', working: () => false, dormant: () => false, transcripts: () => [tr], dirs: () => [] })
     await changes.read()
     const tab = { ...changesTab(), changes } as unknown as ChangesPanelTab
     app = mountPanel(tab)
@@ -481,7 +481,7 @@ describe('with folders added to the conversation', () => {
     write('done', '/home/me/app/old.go')
     write('out', '/home/me/notes.md')
     go.svc.Changes.mockResolvedValue({ repo: true, root: '/home/me/app', branch: 'main', prefix: '', files: [file('src/a.go')] })
-    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/home/me/app', working: () => false, dormant: () => false, transcripts: () => [tr], dirs: () => [] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: () => '/home/me/app', working: () => false, dormant: () => false, transcripts: () => [tr], dirs: () => [] })
     await changes.read()
     show({ ...changesTab(), changes } as unknown as ChangesPanelTab)
     expect(names()).toEqual(['changes.outside  1'])
@@ -500,7 +500,7 @@ describe('reverting what was shown', () => {
 
   test('a file that changed since its diff was shown is not reverted: the diff is read again, the note says so and the confirmation stays', async () => {
     go.svc.Changes.mockResolvedValue({ repo: true, root: '/w', prefix: '', files: [file('a.go')], repos: [] })
-    const changes = new ChangeTracker({ id: 'tab-1', cwd: '/w', working: () => false, dormant: () => false, transcripts: () => [newTranscript()], dirs: () => [] })
+    const changes = new ChangeTracker({ id: 'tab-1', cwd: () => '/w', working: () => false, dormant: () => false, transcripts: () => [newTranscript()], dirs: () => [] })
     await changes.read()
     app = mountPanel({ ...changesTab(), changes } as unknown as ChangesPanelTab)
     flushSync()

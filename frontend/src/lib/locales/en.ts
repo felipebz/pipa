@@ -904,6 +904,8 @@ const en = {
   'mark.handoff': 'Handed off',
   'mark.clear': 'Context cleared',
   'mark.tokens': '{before} → {after} tokens',
+  'mark.move': 'Conversation moved to {dir}',
+  'mark.moveHint': 'From {from}\nTo {to}',
   'mark.freed': '{freed} tokens freed',
   'screen.close': 'Close',
   'screen.refresh': 'Read the list again',

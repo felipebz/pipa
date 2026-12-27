@@ -25,7 +25,8 @@ func ValidApprovalMode(mode string) bool {
 // ProfileApprovalMode is the tools.approvalMode omp reads for the tab: its
 // profile's config.yml, under the project's in the tab's folder. A tab's own
 // mode (ApprovalMode) is not part of it. On a Host it is the one read as omp
-// last started there: a change to the config since is not known.
+// last started there, and unknown once it works in another folder: a change to
+// the config since is not known.
 func (t *Tab) ProfileApprovalMode(ctx context.Context) (string, error) {
 	if t.Host != "" {
 		t.mu.Lock()
@@ -73,7 +74,7 @@ func (t *Tab) config(ctx context.Context, args ...string) ([]byte, error) {
 func (t *Tab) cli(ctx context.Context, args ...string) ([]byte, error) {
 	// The tab's profile, also when it came from a --profile in ExtraArgs.
 	env := append(slices.Clip(t.opts.Env), "OMP_PROFILE="+t.Profile)
-	return runCLI(ctx, t.opts.Executable, t.Cwd, env, 30*time.Second, args...)
+	return runCLI(ctx, t.opts.Executable, t.Cwd(), env, 30*time.Second, args...)
 }
 
 // runCLI runs an omp command that answers and exits, in dir with env added,

@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 import { contentText, truncate } from './format'
 import { mentionText } from './modelMentions'
@@ -171,7 +171,8 @@ export interface RequestDraft {
 
 export class TabState {
   id: string
-  cwd: string
+  /** the folder omp works in: /wt and /move take the conversation to another (goTo) */
+  cwd = $state('')
   state = $state<any>({})
   stats = $state<any>(null)
   transcript = $state<Transcript>(newTranscript())
@@ -245,6 +246,8 @@ export class TabState {
    * key: the note that shows it in the conversation, once there is one.
    */
   private slashSent: { text: string; key: string | null }[] = []
+  /** the folder of a move whose command has yet to say where it went, which the divider says already */
+  private moveUnsaid = ''
   /** the conversation's entry for the shell command (a ! in the composer) running now */
   private shellKey = $state<string | null>(null)
   /** omp's answer to that command, to come when it ends */
@@ -423,7 +426,7 @@ export class TabState {
     })
     this.changes = new ChangeTracker({
       id,
-      cwd,
+      cwd: () => this.cwd,
       working: () => this.working,
       dormant: () => !!this.dormant || !!this.host,
       transcripts: () => [this.transcript, ...Object.values(this.subagents.byId).map((s) => s.transcript)],
@@ -1110,6 +1113,8 @@ export class TabState {
       this.context.shaken(frame.message.details.tokensBefore)
       return
     }
+    const move = frame.type === 'message_start' && moveOf(frame.message)
+    if (move) this.goTo(move.to)
     if (applyEvent(this.transcript, frame)) {
       if (frame.type === 'message_end' && frame.message?.role === 'assistant' && frame.message.stopReason === 'error') {
         const error = frame.message.errorMessage || t('tab.modelError')
@@ -1182,6 +1187,7 @@ export class TabState {
       case 'command_output':
         // /context and /usage run at once, even during a reply, so their
         // output comes before that of an action sent after them.
+        if (this.saidMove(frame.text ?? '')) break
         if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) {
           this.dirs.seen(frame.text ?? '')
           this.commandOutput(frame.text ?? '')
@@ -1253,6 +1259,27 @@ export class TabState {
         this.changes.toolFrame(frame.payload.event, `${frame.payload.id}/`)
         break
     }
+  }
+
+  /** omp took the conversation to another folder; its message, a divider, comes next. */
+  private goTo(cwd: string) {
+    // The command that did it stands over the divider.
+    const slash = this.slashSent[0]
+    if (slash && !slash.key) slash.key = addCommand(this.transcript, slash.text)
+    this.moveUnsaid = cwd
+    if (cwd === this.cwd) return
+    this.cwd = cwd
+    this.changes.moved()
+    this.dirs.moved()
+    // The folder's own config counts from now on.
+    void this.approval.load()
+  }
+
+  /** Whether an output is only the command's word for the move the divider shows. Its warnings and errors come apart. */
+  private saidMove(text: string): boolean {
+    if (!this.moveUnsaid || !text.startsWith('Moved to ') || !text.includes(this.moveUnsaid) || text.trim().includes('\n')) return false
+    this.moveUnsaid = ''
+    return true
   }
 
   private handleUi(req: any) {
@@ -1405,7 +1432,7 @@ export class TabState {
    */
   private commandOutput(text: string) {
     const slash = this.slashSent[0]
-    const prev = this.transcript.messages.at(-1)
+    const prev = this.transcript.messages.findLast((m) => m.mark?.kind !== 'move')
     if (slash?.key) appendOutput(this.transcript, slash.key, text)
     else if (slash) slash.key = addCommand(this.transcript, slash.text, text)
     else if (prev?.role === 'command' && prev.command) appendOutput(this.transcript, prev.key, text)

@@ -103,6 +103,23 @@ func TestApprovalOfAGoneConversationGoes(t *testing.T) {
 	}
 }
 
+func TestAChosenApprovalFollowsItsConversationsFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	p := &persisted{path: path}
+	a, b, plain := session(t, dir, "a.jsonl"), session(t, dir, "b.jsonl"), session(t, dir, "plain.jsonl")
+	p.setSessionApproval(a, "write")
+	p.setSessionApproval(b, "yolo")
+	moved := filepath.Join(dir, "wt", "a.jsonl")
+	p.moveSessionApproval(a, moved)
+	// One that follows its profile's still does.
+	p.moveSessionApproval(plain, filepath.Join(dir, "wt", "plain.jsonl"))
+	p.moveSessionApproval("ssh://box/s/c.jsonl", "ssh://box/wt/c.jsonl")
+	if got := savedApprovals(t, path); len(got) != 2 || got[moved] != "write" || got[b] != "yolo" {
+		t.Fatalf("state.json: %v", got)
+	}
+}
+
 func TestDeletingAConversationDropsItsApproval(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -44,8 +44,8 @@ func TestHostTabDoesNotLookAtThisDisk(t *testing.T) {
 	if got := string(args); !strings.Contains(got, session) || strings.Contains(got, "overlay") {
 		t.Errorf("omp's arguments: %s", got)
 	}
-	if want := filepath.Dir(tab.opts.Executable); tab.Cwd != want {
-		t.Errorf("in %q, want %q", tab.Cwd, want)
+	if want := filepath.Dir(tab.opts.Executable); tab.Cwd() != want {
+		t.Errorf("in %q, want %q", tab.Cwd(), want)
 	}
 }
 

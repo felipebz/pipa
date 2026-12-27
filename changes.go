@@ -102,6 +102,11 @@ func (n *nestedRepos) root(id, dir string) (string, bool) {
 	return root, ok
 }
 
+// clear drops what the reads begun so far list: the tab's folder is another one.
+func (n *nestedRepos) clear(id string) {
+	n.set(id, n.begin(), nil)
+}
+
 func (n *nestedRepos) forget(id string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -119,15 +124,17 @@ func (s *OmpService) Changes(id string, dirs []string) (ChangeList, error) {
 	}
 	ctx := context.Background()
 	seq := s.nested.begin()
+	// The conversation may move while this reads: all of it is of one folder.
+	cwd := t.Cwd()
 	list := ChangeList{Files: []changes.File{}}
 	others := repoList{s: s, seen: map[string]bool{}}
-	r, err := s.openRepo(ctx, t.Cwd)
+	r, err := s.openRepo(ctx, cwd)
 	switch {
 	case errors.Is(err, changes.ErrNotRepo):
 		// A folder on another machine is not searched: listing it would reach the host.
-		if !networkPath(t.Cwd, t.Cwd) {
-			others.cwd = realPath(t.Cwd)
-			others.under(t.Cwd)
+		if !networkPath(cwd, cwd) {
+			others.cwd = realPath(cwd)
+			others.under(cwd)
 		}
 	case err != nil:
 		return ChangeList{}, err
@@ -140,7 +147,7 @@ func (s *OmpService) Changes(id string, dirs []string) (ChangeList, error) {
 			list.Files = files
 		}
 		list.Repo, list.Root, list.Branch, list.Untrusted = true, r.Root, branch, untrusted(r)
-		if rel, err := filepath.Rel(r.Root, realPath(t.Cwd)); err == nil && rel != "." {
+		if rel, err := filepath.Rel(r.Root, realPath(cwd)); err == nil && rel != "." {
 			list.Prefix = filepath.ToSlash(rel)
 		}
 		others.seen[realPath(r.Root)] = true
@@ -156,7 +163,7 @@ func (s *OmpService) Changes(id string, dirs []string) (ChangeList, error) {
 	}
 	if list.Prefix != "" {
 		// The tab's folder reached through a link: so is the rest of its repository.
-		if top, ok := strings.CutSuffix(filepath.ToSlash(filepath.Clean(t.Cwd)), "/"+list.Prefix); ok {
+		if top, ok := strings.CutSuffix(filepath.ToSlash(filepath.Clean(cwd)), "/"+list.Prefix); ok {
 			if top := filepath.FromSlash(top); realPath(top) == realPath(r.Root) {
 				link(top, r.Root)
 			}
@@ -389,7 +396,7 @@ func (s *OmpService) repo(id, dir string) (*changes.Repo, error) {
 		return nil, err
 	}
 	if dir == "" {
-		return s.openRepo(context.Background(), t.Cwd)
+		return s.openRepo(context.Background(), t.Cwd())
 	}
 	root, ok := s.nested.root(id, dir)
 	if !ok {

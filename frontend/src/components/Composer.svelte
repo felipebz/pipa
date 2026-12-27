@@ -256,6 +256,7 @@
 
   $effect(() => {
     const m = mention
+    void tab.cwd // other files, once the conversation moved
     if (!m || dismissed === m.start) {
       if (!m && !modelToken) dismissed = null
       hits = []

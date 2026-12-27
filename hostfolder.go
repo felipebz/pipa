@@ -65,7 +65,7 @@ func (s *OmpService) chooseOn(host string) func(context.Context, agent.HostSessi
 		id := c.last
 		c.waiting = answer
 		c.mu.Unlock()
-		eventSink{s}.emit("pipa:host-sessions", HostSessions{ID: id, Host: host, HostSessions: l})
+		eventSink{s: s}.emit("pipa:host-sessions", HostSessions{ID: id, Host: host, HostSessions: l})
 		var a hostChoice
 		select {
 		case a = <-answer:

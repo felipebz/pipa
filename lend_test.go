@@ -72,7 +72,7 @@ func TestOpenTabWithTheAccountsHere(t *testing.T) {
 	s.CloseTab(a.ID)
 	s.CloseTab(again.ID)
 	// A tab whose connection is lost stays, and gives back what it was lent.
-	eventSink{s}.Closed(b.ID, "host(lost): ")
+	eventSink{s: s}.Closed(b.ID, "host(lost): ")
 	if len(s.leases) != 0 {
 		t.Errorf("left: %+v", s.leases)
 	}

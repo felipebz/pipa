@@ -14,7 +14,7 @@ function tracker() {
   const now = { files: [] as ChangedFile[], repos: [] as NestedRepo[], dirs: [] as string[], working: false }
   vi.mocked(svc.Changes).mockReset()
   vi.mocked(svc.Changes).mockImplementation((async () => ({ repo: true, root: '/w', prefix: '', files: now.files, repos: now.repos }) satisfies ChangeList) as unknown as typeof svc.Changes)
-  const changes = new ChangeTracker({ id: 't', cwd: '/w', working: () => now.working, dormant: () => false, transcripts: () => [], dirs: () => now.dirs })
+  const changes = new ChangeTracker({ id: 't', cwd: () => '/w', working: () => now.working, dormant: () => false, transcripts: () => [], dirs: () => now.dirs })
   const tool = (type: 'start' | 'end') => changes.toolFrame({ type: `tool_execution_${type}`, toolCallId: 'b', toolName: 'bash', args: { command: 'make' } }, '')
   const marks = () => ({ tools: [...changes.toolWritten.keys()], reply: [...changes.replyWritten] })
   return { now, changes, tool, marks }

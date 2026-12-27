@@ -9,7 +9,8 @@ import (
 // state.json (sessionApprovals, by session file): reopening the conversation
 // from the history, at a start, with Ctrl+Shift+T, or forking it, runs omp
 // with it again. Only a choice is kept: a tab that follows its profile's mode
-// has no entry, and going back to it removes the entry. A conversation on
+// has no entry, and going back to it removes the entry; one whose file omp
+// moves (/wt, /move) keeps it under the new path. A conversation on
 // another machine goes by its name there (onHost), and nobody here can tell
 // whether its file is gone.
 
@@ -72,6 +73,20 @@ func (p *persisted) setSessionApproval(file, mode string) {
 		}
 		p.SessionApprovals[k] = mode
 	}
+	p.save()
+}
+
+// moveSessionApproval has the mode chosen for a session follow its file to another place.
+func (p *persisted) moveSessionApproval(from, to string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	from, to = sessionKey(from), sessionKey(to)
+	mode, ok := p.SessionApprovals[from]
+	if !ok || from == to {
+		return
+	}
+	delete(p.SessionApprovals, from)
+	p.SessionApprovals[to] = mode
 	p.save()
 }
 

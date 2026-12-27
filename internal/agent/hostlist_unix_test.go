@@ -122,8 +122,8 @@ func TestChoosingAConversationOnAHost(t *testing.T) {
 	if got := prompts(f.dir, 1); !slices.Equal(got, []string{"/plan on"}) || tab.PlanLost != "" {
 		t.Errorf("sent %q, lost %q", got, tab.PlanLost)
 	}
-	if tab.SessionFile() != file || tab.ApprovalMode() != "write" || tab.Cwd != "/" {
-		t.Errorf("on %q in %q, mode %q", tab.SessionFile(), tab.Cwd, tab.ApprovalMode())
+	if tab.SessionFile() != file || tab.ApprovalMode() != "write" || tab.Cwd() != "/" {
+		t.Errorf("on %q in %q, mode %q", tab.SessionFile(), tab.Cwd(), tab.ApprovalMode())
 	}
 	if f.runs.kept[0] != file || !slices.Contains(f.runs.dropped, old.ID) {
 		t.Errorf("runs: %+v", f.runs)

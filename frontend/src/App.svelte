@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, setContext, untrack } from 'svelte'
   import { t, tn, useSystemLocale } from './lib/i18n.svelte'
   import {
     svc,
@@ -27,7 +27,7 @@
   import { Workspace } from './lib/workspace.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
   import { pipaUpdates } from './lib/pipaUpdate.svelte'
-  import { dirname, samePath, shortPath } from './lib/paths'
+  import { dirname, homeFolder, samePath, shortPath, type HomeFolder } from './lib/paths'
   import { transferFiles } from './lib/files'
   import { Lists } from './lib/lists.svelte'
   import { Room } from './lib/room.svelte'
@@ -103,6 +103,7 @@
   /** what ssh waits for an answer to, the first first */
   let sshQuestions = $state<SSHQuestion[]>([])
   let info = $state<Partial<AppInfo>>({})
+  setContext<HomeFolder>(homeFolder, () => info.home ?? '')
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)

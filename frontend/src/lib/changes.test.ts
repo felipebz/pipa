@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { agentDiffs, groupByFolder, inRepo, listedPath, mergeRepos, parseUnified, touchedPaths, type ChangedFile, type NestedRepo } from './changes'
+import { agentDiffs, carriedPaths, foldersLeft, groupByFolder, inRepo, listedPath, mergeRepos, parseUnified, touchedPaths, type ChangedFile, type NestedRepo } from './changes'
 import { applyEvent, fromHistory, newTranscript, type Transcript } from './transcript'
 import { history, recording, sessionMessages } from './__fixtures__/recordings'
 
@@ -28,6 +28,32 @@ function run(name: string, args: Record<string, unknown>, details?: Record<strin
   t.tools.x = { id: 'x', name, args, status, result: details ? { details } : undefined }
   return t
 }
+
+describe('a conversation that left a folder', () => {
+  const write = (id: string, path: string, timestamp: number) => [
+    { role: 'assistant', timestamp, content: [{ type: 'toolCall', id, name: 'write', arguments: { path, content: 'x\n' } }] },
+    { role: 'toolResult', timestamp: timestamp + 1, toolCallId: id, toolName: 'write', content: [], details: {} },
+  ]
+  const move = (fromCwd: string, cwd: string, timestamp: number) => ({ role: 'custom', customType: 'session-move', timestamp, details: { fromCwd, cwd } })
+
+  it('has what the agent did there in the worktree it went to, wherever in the repository it was', () => {
+    // From a folder inside the repository: omp goes to the top of the worktree.
+    const t = fromHistory([...write('a', 'b.ts', 1), ...write('b', '/repo/top.ts', 3), ...write('c', '/tmp/out.ts', 5), move('/repo/sub', '/wt', 7), ...write('d', 'new.ts', 8), ...write('e', '/repo/sub/again.ts', 10)])
+    const left = foldersLeft(t)
+    expect([...touchedPaths([t], '/wt', left)]).toEqual(['/repo/sub/b.ts', '/repo/top.ts', '/tmp/out.ts', '/wt/new.ts', '/repo/sub/again.ts'])
+    const files = ['sub/b.ts', 'top.ts', 'new.ts', 'sub/again.ts', 'out.ts'].map((p) => file(p))
+    // Written in the folder left after leaving it: not carried.
+    expect(carriedPaths([t], '/wt', left, files)).toEqual(['sub/b.ts', 'top.ts'])
+    // And it is not listed as made out of the repository, unlike what was since.
+    const at = listedPath({ root: '/wt', prefix: '' }, '/wt')
+    expect([...agentDiffs([t], '/wt', (abs) => at(abs) === null, left).keys()]).toEqual(['/repo/sub/again.ts'])
+  })
+
+  it('keeps what is still in its folder', () => {
+    const t = fromHistory([...write('a', 'b.ts', 1), move('/work/sub', '/work', 3)])
+    expect([...agentDiffs([t], '/work', undefined, foldersLeft(t)).keys()]).toEqual(['/work/sub/b.ts'])
+  })
+})
 
 describe('files the agent touched', () => {
   it('come from the write and edit of a recording, live and reopened', () => {

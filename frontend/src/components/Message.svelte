@@ -28,7 +28,8 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { svc, errorText } from '../lib/bridge'
   import { copyError, copyFrom } from '../lib/clipboard'
-  import { markText } from '../lib/context'
+  import { markHint, markText } from '../lib/context'
+  import { homeFolder, type HomeFolder } from '../lib/paths'
   import { CONTINUATION } from '../lib/goal'
   import { isBtwInject, startsTurn } from '../lib/transcript'
   import { thinkingHidden, thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
@@ -75,6 +76,9 @@
   let viewing = $state<string | null>(null)
 
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
+  const homeOf = getContext<HomeFolder | undefined>(homeFolder)
+  /** none for a conversation on another machine: this one's is not its */
+  const home = () => (conversation?.tab().host ? '' : (homeOf?.() ?? ''))
   function openMentioned(path: string) {
     conversation?.mentioned(path)
   }
@@ -159,7 +163,7 @@
 </script>
 
 {#if msg.mark}
-  <div class="mark" role="separator"><span>{markText(msg.mark)}</span></div>
+  <div class="mark" role="separator" title={markHint(msg.mark)}><span>{markText(msg.mark, home())}</span></div>
 {:else if msg.role === 'custom' && msg.customType === CONTINUATION}
   <div class="mark cont" role="separator"><span>↻ {t('goal.continued')}</span></div>
 {:else if msg.advisor}
@@ -376,10 +380,16 @@
     color: var(--text-faint);
     font: var(--fs-xs)/1.4 var(--mono);
   }
+  .mark span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
   .mark::before,
   .mark::after {
     content: '';
     flex: 1;
+    min-width: 24px;
     border-top: 1px solid var(--border);
   }
   .mark.cont {

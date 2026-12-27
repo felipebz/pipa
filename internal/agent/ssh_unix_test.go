@@ -400,6 +400,38 @@ func TestHostTabKnowsTheApprovalModeThere(t *testing.T) {
 	}
 }
 
+// Connected again, omp is in the folder it took the conversation to there. The
+// approval mode read in the one before is not that folder's.
+func TestReconnectingGoesWhereTheConversationMoved(t *testing.T) {
+	to := realDir(t)
+	tab, sink, dir := startOnHost(t, Options{Cwd: "/"}, "PIPA_FAKE_SESSION=/nowhere/here/a.jsonl", "PIPA_FAKE_MESSAGES=2")
+	if _, err := tab.Call(context.Background(), "get_state", nil); err != nil {
+		t.Fatal(err)
+	}
+	prompt(t, tab, "/move "+to)
+	if e := sink.next(t, "moved"); e.state != to {
+		t.Fatalf("moved to %q", e.state)
+	}
+	sink.next(t, "session-moved")
+	if got, err := tab.ProfileApprovalMode(context.Background()); err == nil {
+		t.Errorf("mode %q, read in another folder", got)
+	}
+	crash(t, tab)
+	sink.next(t, "closed")
+	if err := tab.Reconnect(context.Background(), Reconnection{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := startedIn(dir, "2"); got != to || tab.Cwd() != to {
+		t.Errorf("connected again in %q, the tab in %q; want %q", got, tab.Cwd(), to)
+	}
+	if got := launchedProfile(t, dir, 2); !strings.Contains(got, filepath.Join(to, "a.jsonl")) {
+		t.Errorf("the new process: %s", got)
+	}
+	if got, err := tab.ProfileApprovalMode(context.Background()); err != nil || got != "yolo" {
+		t.Errorf("mode %q, %v", got, err)
+	}
+}
+
 func TestClosingAHostTabEndsWhatRunsFirst(t *testing.T) {
 	tab, _, dir := startOnHost(t, Options{Cwd: "/"})
 	start := time.Now()

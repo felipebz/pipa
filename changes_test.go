@@ -13,6 +13,7 @@ import (
 
 	"github.com/felipebz/pipa/internal/agent"
 	"github.com/felipebz/pipa/internal/changes"
+	"github.com/felipebz/pipa/internal/fileindex"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) {
@@ -51,7 +52,7 @@ func TestDiscoverReadsARepositoryInsideAnotherAsItsOwn(t *testing.T) {
 	writeIn(t, inner, "src/A.kt", "y\n")
 	gitIn(t, inner, "init", "-q", "-b", "dev")
 
-	s := openIn(ws)
+	s := openIn(t, ws)
 	list, err := s.Changes("tab", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +81,8 @@ func TestTrustRepoTrustsWhatWasListed(t *testing.T) {
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "base")
 	gitIn(t, dir, "config", "core.fsmonitor", "./hook")
-	s := &OmpService{state: &persisted{path: filepath.Join(t.TempDir(), "state.json")}, tabs: map[string]*agent.Tab{"tab": {Cwd: dir}}}
+	s := openIn(t, dir)
+	s.state.path = filepath.Join(t.TempDir(), "state.json")
 
 	list, err := s.Changes("tab", nil)
 	if err != nil || !slices.Equal(list.Untrusted, []string{"core.fsmonitor=./hook"}) {
@@ -113,8 +115,30 @@ func repoIn(t *testing.T, dir, branch string) {
 	writeIn(t, dir, "src/a.txt", "two\n")
 }
 
-func openIn(cwd string) *OmpService {
-	return &OmpService{state: &persisted{}, tabs: map[string]*agent.Tab{"tab": {Cwd: cwd}}}
+// openIn is a service with a tab, "tab", open in cwd.
+func openIn(t *testing.T, cwd string) *OmpService {
+	t.Helper()
+	s := &OmpService{state: &persisted{}, tabs: map[string]*agent.Tab{}, indexes: map[string][]*fileindex.Index{"tab": {fileindex.New(cwd)}}}
+	startIn(t, s, cwd, filepath.Join(t.TempDir(), "session.jsonl"))
+	return s
+}
+
+// startIn starts the omp of the tab "tab" in cwd, on session (TestMain).
+func startIn(t *testing.T, s *OmpService, cwd, session string) *agent.Tab {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, err := agent.Start(context.Background(), agent.Options{ID: "tab", Cwd: cwd, Executable: exe, Env: []string{"PIPA_FAKE_OMP=" + session}}, eventSink{s: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tab.Close)
+	s.mu.Lock()
+	s.tabs["tab"] = tab
+	s.mu.Unlock()
+	return tab
 }
 
 // listed sums up a list: "." for the tab's own repository, then each other's
@@ -192,7 +216,7 @@ func TestChangesListsTheRepositoriesOfAddedFolders(t *testing.T) {
 		for _, d := range c.dirs {
 			dirs = append(dirs, at(d))
 		}
-		list, err := openIn(at(c.cwd)).Changes("tab", dirs)
+		list, err := openIn(t, at(c.cwd)).Changes("tab", dirs)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		} else if got := listed(t, ws, list); !slices.Equal(got, c.want) {
@@ -200,13 +224,13 @@ func TestChangesListsTheRepositoriesOfAddedFolders(t *testing.T) {
 		}
 	}
 
-	list, err := openIn(at("app")).Changes("tab", []string{at("link")})
+	list, err := openIn(t, at("app")).Changes("tab", []string{at("link")})
 	if want := map[string]string{filepath.ToSlash(at("link")): filepath.ToSlash(realPath(at("lib")))}; err != nil || !maps.Equal(list.Links, want) {
 		t.Errorf("where a link leads: %v, %v", list.Links, err)
 	}
 	if runtime.GOOS != "windows" {
 		// Written as a folder on another machine: never looked at, though here it is there.
-		if list, err := openIn(at("app")).Changes("tab", []string{"/" + at("lib")}); err != nil || len(list.Repos) != 0 {
+		if list, err := openIn(t, at("app")).Changes("tab", []string{"/" + at("lib")}); err != nil || len(list.Repos) != 0 {
 			t.Errorf("a network folder was read: %+v, %v", list.Repos, err)
 		}
 	}
@@ -221,7 +245,7 @@ func TestARepositoryOfAnAddedFolder(t *testing.T) {
 	repoIn(t, lib, "dev")
 	writeIn(t, lib, "new file.txt", "new\n")
 	key := filepath.ToSlash(realPath(lib))
-	s := openIn(app)
+	s := openIn(t, app)
 
 	if _, err := s.FileDiff("tab", key, "src/a.txt"); err == nil {
 		t.Fatal("a repository no Changes listed was read")
@@ -284,7 +308,7 @@ func TestTrustARepositoryOfAnAddedFolder(t *testing.T) {
 	repoIn(t, app, "main")
 	repoIn(t, lib, "dev")
 	gitIn(t, lib, "config", "core.fsmonitor", "./hook")
-	s := openIn(app)
+	s := openIn(t, app)
 	s.state.path = filepath.Join(ws, "state.json")
 	list, err := s.Changes("tab", []string{lib})
 	if err != nil || len(list.Repos) != 1 || !slices.Equal(list.Repos[0].Untrusted, []string{"core.fsmonitor=./hook"}) || list.Untrusted != nil {

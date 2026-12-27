@@ -59,17 +59,25 @@ export class DirsState {
     void this.load()
   }
 
-  private async load() {
+  /** The conversation went to another folder, maybe one of those added: they are read again, and stay as they are until then. */
+  moved() {
+    if (this.session && !this.d.closed()) void this.load(true)
+  }
+
+  private async load(amid = false) {
     const session = this.session
-    const text = await this.read()
+    const text = await this.read(amid)
     if (session === this.session) this.set(text == null ? null : parseDirs(text))
   }
 
-  /** The answer to /dirs, whatever it says; null when it gave none. */
-  private read(): Promise<string | null> {
+  /**
+   * The answer to /dirs, whatever it says; null when it gave none. amid: a
+   * command that is ending may still say something: only a list is the answer.
+   */
+  private read(amid = false): Promise<string | null> {
     return new Promise((resolve) => {
       const take = (text: string) => {
-        if (!parseDirs(text) && this.d.expecting()) return NOT_MINE
+        if (!parseDirs(text) && (amid || this.d.expecting())) return NOT_MINE
         resolve(text)
       }
       void this.d.outputs.promptFor('/dirs', take).then((sent) => sent || resolve(null))

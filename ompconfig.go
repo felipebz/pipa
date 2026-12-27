@@ -28,7 +28,7 @@ func (s *OmpService) OmpConfig(tabID, profile, scope string) (agent.ConfigList, 
 		if err != nil {
 			return agent.ConfigList{}, err
 		}
-		dir = t.Cwd
+		dir = t.Cwd()
 	}
 	opts, err := s.ompOptions(profile)
 	if err != nil {

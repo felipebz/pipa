@@ -251,7 +251,7 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
 	if err != nil {
 		cancel()
 		if lend != nil {
@@ -280,11 +280,11 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	s.cancelOpen = nil
 	s.tabs[id] = tab
 	if host == "" {
-		s.indexes[id] = []*fileindex.Index{fileindex.New(cwd)}
+		s.indexes[id] = []*fileindex.Index{fileindex.New(tab.Cwd())}
 	}
 	s.mu.Unlock()
-	s.state.addRecent(onHost(host, tab.Cwd), tab.Profile)
-	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd, Profile: tab.Profile, State: trimState(state), PlanLost: tab.PlanLost}, nil
+	s.state.addRecent(onHost(host, tab.Cwd()), tab.Profile)
+	return TabInfo{ID: id, Host: host, Accounts: accounts, Cwd: tab.Cwd(), Profile: tab.Profile, State: trimState(state), PlanLost: tab.PlanLost}, nil
 }
 
 // CancelOpen gives up the tab being opened: its OpenTab fails.
@@ -641,7 +641,11 @@ func (s *OmpService) tab(id string) (*agent.Tab, error) {
 
 // eventSink forwards tab output to the UI as Wails events. It is a separate
 // type so these methods are not exposed as bindings.
-type eventSink struct{ s *OmpService }
+type eventSink struct {
+	s *OmpService
+	// host is the machine the tab's omp runs on, "" for this one.
+	host string
+}
 
 func (e eventSink) Frames(tabID string, frames []json.RawMessage) {
 	e.emit("omp:frames", FrameBatch{Tab: tabID, Frames: frames})
@@ -659,6 +663,27 @@ func (e eventSink) Closed(tabID string, reason string) {
 	// A host's tab does not start again: what it was lent goes back.
 	e.s.endLease(tabID)
 	e.emit("omp:closed", TabClosed{Tab: tabID, Reason: reason})
+}
+
+// Moved has what this side keeps of the tab's folder be of the new one; the
+// folders added to the conversation stay. The UI learns it from the frame that follows.
+func (e eventSink) Moved(tabID, cwd string) {
+	e.s.mu.Lock()
+	if old := e.s.indexes[tabID]; len(old) > 0 {
+		next := []*fileindex.Index{fileindex.New(cwd)}
+		for _, ix := range old[1:] {
+			if ix.Root() != cwd {
+				next = append(next, ix)
+			}
+		}
+		e.s.indexes[tabID] = next
+	}
+	e.s.mu.Unlock()
+	e.s.nested.clear(tabID)
+}
+
+func (e eventSink) SessionMoved(_, from, to string) {
+	e.s.state.moveSessionApproval(onHost(e.host, from), onHost(e.host, to))
 }
 
 // emit does nothing without an app, as in the tests.
