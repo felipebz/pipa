@@ -41,6 +41,4 @@ export default async function (pi: any) {
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 	}
-	// Before omp starts anything of the host's.
-	process.exit(0);
 }

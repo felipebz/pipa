@@ -168,7 +168,13 @@ type choosing struct {
 }
 
 // heard takes a word of the script's about the listing.
+//
+// An omp that listed them may still end badly: without an account there it has
+// no model to start with. The list counts, not how omp ended.
 func (c *choosing) heard(said, more string) {
+	if said == "nolist" && c.told {
+		return
+	}
 	c.told = true
 	if said == "list" {
 		c.list = readHostSessions(more)

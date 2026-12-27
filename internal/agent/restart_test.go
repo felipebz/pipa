@@ -51,7 +51,7 @@ func TestMain(m *testing.M) {
 //     an omp without overlays would; serves otherwise
 //
 // With PIPA_LIST it lists what the file PIPA_FAKE_LIST holds as list.ts does
-// (ends with status 9 without one), and "session lease" tells of the ids in the
+// (ends with status 9 without one, and with 1 after it with PIPA_FAKE_NO_MODEL), and "session lease" tells of the ids in the
 // file "held". --fork opens a copy of the session.
 //
 // In every serving mode the "crash" command exits with status 3, and "ping"
@@ -103,6 +103,10 @@ func fakeOmp(plan, dir string) int {
 		var r struct{ Mark string }
 		_ = json.Unmarshal([]byte(ask), &r)
 		fmt.Printf("an omp talks\n%s list %s\n", r.Mark, b)
+		if os.Getenv("PIPA_FAKE_NO_MODEL") != "" {
+			fmt.Fprintln(os.Stderr, "No models available.")
+			return 1
+		}
 		return 0
 	}
 	if ask := os.Getenv("PIPA_RENAME"); ask != "" {

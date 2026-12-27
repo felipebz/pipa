@@ -269,6 +269,28 @@ func TestAHostThatCannotList(t *testing.T) {
 	}
 }
 
+// An omp with no account there lists, and then ends for want of a model: with
+// the accounts of this machine that is how a host usually is.
+func TestAHostWithoutAccountsLists(t *testing.T) {
+	f := hostFolder(t, first)
+	f.opts.Env = append(f.opts.Env, "PIPA_FAKE_NO_MODEL=1")
+	row := f.listed(t, "one", "One", "")
+	f.has(t, false, row)
+	if _, err := f.open(t); err != nil {
+		t.Fatal(err)
+	}
+	if f.asked == nil || f.asked.Error != "" || len(f.asked.Sessions) != 1 {
+		t.Errorf("asked with %+v", f.asked)
+	}
+	// None there is no failure either: a new one opens at once.
+	f = hostFolder(t, first)
+	f.opts.Env = append(f.opts.Env, "PIPA_FAKE_NO_MODEL=1")
+	f.has(t, false)
+	if _, err := f.open(t); err != nil || f.asked != nil {
+		t.Errorf("%v, asked with %+v", err, f.asked)
+	}
+}
+
 // waiting starts to open a folder, and returns once the choice is asked for,
 // with the PID of ssh, which is the host's script too.
 func waiting(t *testing.T, ctx context.Context, answer <-chan HostPick) (pid string, done <-chan error) {

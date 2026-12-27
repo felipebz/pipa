@@ -274,7 +274,7 @@
   }
   .problem {
     margin: 0 0 4px;
-    color: var(--err);
+    color: var(--warn);
   }
   .why {
     margin: 0 0 16px;
