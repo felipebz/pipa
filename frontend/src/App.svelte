@@ -8,6 +8,8 @@
     onClosed,
     onRestarting,
     onRestarted,
+    onSlept,
+    onWoke,
     onFilesDropped,
     onCloseRequested,
     onActivateTab,
@@ -196,6 +198,10 @@
       if (tab.host) throw new Error(t('host.unavailable', { host: tab.host }))
       const named = await svc.RenameSession(tab.dormant.session, title)
       tab.dormant = { ...tab.dormant, title: named || title }
+    } else if (tab.sleeping) {
+      // Its omp need not start for this.
+      const named = await svc.RenameSession(tab.localSession, title)
+      tab.state = { ...tab.state, sessionName: named || title }
     } else {
       await call(tab.id, 'set_session_name', { name: title })
       await tab.refresh()
@@ -217,6 +223,8 @@
     const offClosed = onClosed((id, reason) => workspace.find(id)?.onClosed(reason))
     const offRestarting = onRestarting((id, attempt, max, reason) => workspace.find(id)?.onRestarting(attempt, max, reason))
     const offRestarted = onRestarted((id, state, newSession, planLost, moveLost) => void workspace.find(id)?.onRestarted(state, newSession, planLost, moveLost))
+    const offSlept = onSlept((id) => workspace.find(id)?.onSlept())
+    const offWoke = onWoke((id, state, changed, newSession, planLost) => void workspace.find(id)?.onWoke(state, changed, newSession, planLost))
     const offDropped = onFilesDropped((files) => void active?.draft.attachDropped(files))
     const offClose = onCloseRequested(closeRequested)
     const offActivate = onActivateTab(showTab)
@@ -234,7 +242,7 @@
     const offSessions = onSessionsChanged(() => void lists.refresh())
     // A login or logout reaches a running omp only when it starts again: see the effect below.
     const offAccounts = accounts.onCredentialsChanged((profile) => {
-      for (const t of workspace.tabs) if (!t.host && t.profile === profile && !t.dormant) t.reloadWanted = { kind: 'credentials' }
+      for (const t of workspace.tabs) if (!t.host && t.profile === profile && !t.dormant && !t.sleeping) t.reloadWanted = { kind: 'credentials' }
     })
     // So does a new omp; the version About shows changes too. Both are this machine's.
     const offUpdated = ompUpdates.onUpdated((version) => {
@@ -253,6 +261,8 @@
       offClosed()
       offRestarting()
       offRestarted()
+      offSlept()
+      offWoke()
       offDropped()
       offClose()
       offActivate()

@@ -20,6 +20,8 @@ func init() {
 	application.RegisterEvent[TabClosed]("omp:closed")
 	application.RegisterEvent[TabRestarting]("omp:restarting")
 	application.RegisterEvent[TabRestarted]("omp:restarted")
+	application.RegisterEvent[string]("omp:slept")
+	application.RegisterEvent[TabWoke]("omp:woke")
 	application.RegisterEvent[FilesDropped]("pipa:files-dropped")
 	application.RegisterEvent[LoginOutput]("login:output")
 	application.RegisterEvent[LoginExit]("login:exit")

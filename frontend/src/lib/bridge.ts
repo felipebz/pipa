@@ -64,6 +64,16 @@ export function onRestarted(fn: (tab: string, state: unknown, newSession: boolea
   return Events.On('omp:restarted', (ev) => fn(ev.data.tab, ev.data.state, ev.data.newSession, ev.data.planLost, ev.data.moveLost))
 }
 
+/** The tab's omp ended because nothing went on in it. */
+export function onSlept(fn: (tab: string) => void): () => void {
+  return Events.On('omp:slept', (ev) => fn(ev.data))
+}
+
+/** A new omp serves a tab that slept; changed: its conversation is not what it was; the rest as in onRestarted. */
+export function onWoke(fn: (tab: string, state: unknown, changed: boolean, newSession: boolean, planLost: string) => void): () => void {
+  return Events.On('omp:woke', (ev) => fn(ev.data.tab, ev.data.state, ev.data.changed, ev.data.newSession, ev.data.planLost))
+}
+
 /** The gateway of this machine, which `tabs` get their models through, ended by itself: it is back (`up`), or will not be. */
 export function onGateway(fn: (tabs: string[], up: boolean, detail: string) => void): () => void {
   return Events.On('pipa:gateway', (ev) => fn(ev.data.tabs ?? [], ev.data.up, ev.data.detail))

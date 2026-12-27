@@ -9,6 +9,8 @@ import type { Stranded } from './elsewhere.svelte'
 import { TabState, reloadFreeTabs, type SessionCopy } from './tab.svelte'
 import { closedTab, dormantTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
+import { prefs } from './prefs.svelte'
+import { Sleeper } from './sleep.svelte'
 
 /** What the workspace asks of the app. */
 export type WorkspaceDeps = {
@@ -92,6 +94,11 @@ export class Workspace {
       const tab = this.active
       if (tab?.dormant && !tab.host && !this.opening && !this.wakeFailed[tab.id]) untrack(() => void this.wake(tab))
     })
+    new Sleeper({ tabs: () => this.tabs, active: () => this.active, after: () => prefs.sleepAfter, sleep: (id) => svc.SleepTab(id) })
+    $effect(() => {
+      const tab = this.active
+      if (tab?.sleeping) untrack(() => void tab.wake())
+    })
   }
 
   find(id: string): TabState | undefined {
@@ -105,7 +112,7 @@ export class Workspace {
    */
   readApproval(profile: string, but?: TabState) {
     // The config written is this machine's: a tab on another one has its own.
-    for (const t of this.tabs) if (!t.host && t.profile === profile && t !== but && !t.dormant) void t.approval.load()
+    for (const t of this.tabs) if (!t.host && t.profile === profile && t !== but && !t.dormant && !t.sleeping) void t.approval.load()
   }
 
   /** A tab's frames; held for a tab still opening. */

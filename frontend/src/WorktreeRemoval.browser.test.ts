@@ -21,6 +21,8 @@ vi.mock('./lib/bridge', () => {
     respond: async () => {},
     onFrames: (fn: typeof go.frames) => ((go.frames = fn), () => {}),
     onClosed: off,
+    onSlept: () => () => {},
+    onWoke: () => () => {},
     onRestarting: off,
     onRestarted: off,
     onCloseRequested: off,

@@ -143,6 +143,9 @@ export const TODO_HIDE_MS = 60_000
 /** How long omp may take to cancel the user's shell command before it is ended without its answer. */
 const SHELL_WAIT_MS = 2000
 
+/** How long extensions may take to show again what they do as omp starts. */
+const SHOWN_WAIT_MS = 5000
+
 /** What was going on when the connection to a host was lost: a turn, a command of its, or one apart from it (the user's, a background job); partial: some of the turn is on screen. */
 type Dropped = { busy: boolean; command: boolean; alone: boolean; partial: boolean }
 
@@ -214,6 +217,14 @@ export class TabState {
   reconnecting = $state(false)
   /** the omp before may go on there: only the user can say to open the conversation all the same */
   unsure = $state(false)
+  /** omp ended because nothing went on here (lib/sleep), until another serves the tab */
+  asleep = $state(false)
+  /** the tab shows again and its omp is starting; from here on it is as a tab at rest, whose calls wait */
+  waking = $state(false)
+  /** called once omp serves the tab again, or will not */
+  private awaited: (() => void)[] = []
+  /** what extensions put on screen since omp woke, by key */
+  private shown = new Set<string>()
   /** what was going on when the connection to the host was lost */
   private dropped: Dropped | null = null
   /** a reply was running when omp stopped: the restart note says it was lost */
@@ -371,7 +382,7 @@ export class TabState {
     })
     this.jobs = new JobsState({
       outputs: this.outputs,
-      closed: () => this.blocked || !!this.dormant,
+      closed: () => this.blocked || !!this.dormant || this.asleep,
       commands: () => this.commands,
       toast: (level, text) => this.toast(level, text),
       agents: () => this.subagents,
@@ -568,7 +579,93 @@ export class TabState {
 
   /** Nothing runs, a shell command of the user's included, or waits for an answer but, maybe, background jobs. */
   private get idle(): boolean {
-    return !this.dormant && !this.blocked && !this.working && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+    return !this.dormant && !this.asleep && !this.blocked && !this.working && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+  }
+
+  /**
+   * omp can end until the tab shows again, as far as this side knows: nothing
+   * runs or waits, and the conversation is in a file here to go on from.
+   */
+  get sleepy(): boolean {
+    const goal = this.goal?.goal.status === 'active' || this.goal?.goal.status === 'budget-limited'
+    const queued = this.queue.steering.length + this.queue.followUp.length > 0
+    return !this.host && this.free && !this.jobs.waiting && !queued && !this.loop && !goal && !this.reloadWanted && !!this.state?.sessionFile && this.transcript.messages.length > 0
+  }
+
+  /** The tab sleeps, and what omp reads as it starts is read when it wakes. */
+  get sleeping(): boolean {
+    return this.asleep && !this.waking
+  }
+
+  /** omp ended, for nothing went on here: everything on screen stays as it is. */
+  onSlept() {
+    this.asleep = true
+    this.waking = false
+    this.jobs.stop()
+    this.reloadWanted = null
+  }
+
+  /** Starts the omp of a tab that sleeps, as it shows again. */
+  async wake() {
+    if (!this.asleep || this.waking) return
+    this.waking = true
+    try {
+      await svc.WakeTab(this.id)
+    } catch (e) {
+      this.toast('error', errorText(e))
+    }
+  }
+
+  /**
+   * A new omp serves the tab after it slept. What shows stays, and nothing is
+   * said of it. changed: the conversation went on somewhere else meanwhile, and
+   * is read again; newSession: its file is gone.
+   */
+  async onWoke(state: unknown, changed: boolean, newSession: boolean, planLost = '') {
+    this.restarting = null
+    this.state = state ?? {}
+    this.loop = loopFrom(this.state.loop)
+    this.mcp.started()
+    this.plugins.started()
+    void this.approval.load()
+    void this.loadCommands()
+    this.keepShown()
+    if (changed || newSession) {
+      this.subagents.clear()
+      await this.loadHistory()
+      if (newSession) addNote(this.transcript, 'error', t('tab.restartedNewSession'))
+      this.noteReopened()
+    } else {
+      this.subagents.past()
+      void this.loadEntries()
+      void this.refresh(true)
+    }
+    const change = this.approval.takeChange()
+    if (change !== null) addNote(this.transcript, 'info', change ? t('approval.changedTab', { mode: t(`approval.mode.${change}`) }) : t('approval.backToProfile'))
+    this.notePlanLost(planLost)
+    this.awake()
+  }
+
+  private awake() {
+    this.asleep = this.waking = false
+    for (const go of this.awaited.splice(0)) go()
+  }
+
+  /** Waits for a tab that sleeps to have its omp, and what it reads of the conversation; false when it has none. */
+  private async ready(): Promise<boolean> {
+    void this.wake()
+    await new Promise<void>((go) => this.awaited.push(go))
+    return !this.closed
+  }
+
+  /** Extensions show again what they do as omp starts; what one of before no longer does goes. */
+  private keepShown() {
+    this.shown.clear()
+    setTimeout(() => {
+      this.widgets = this.widgets.filter((w) => this.shown.has('widget ' + w.key))
+      for (const key of Object.keys(this.statuses)) if (!this.shown.has('status ' + key)) delete this.statuses[key]
+      if (!this.shown.has('title')) this.extensionTitle = ''
+    }, SHOWN_WAIT_MS)
   }
 
   /** omp has to start again and can now: with jobs running, only when the user was told that they end. */
@@ -1394,14 +1491,17 @@ export class TabState {
         this.toast(req.notifyType ?? 'info', req.message ?? '')
         return
       case 'setStatus':
+        this.shown.add('status ' + req.statusKey)
         if (req.statusText) this.statuses[req.statusKey] = req.statusText
         else delete this.statuses[req.statusKey]
         return
       case 'setWidget':
+        this.shown.add('widget ' + req.widgetKey)
         this.setWidget(req.widgetKey, req.widgetLines, req.widgetPlacement)
         return
       case 'setTitle':
         // A blank title gives the conversation's back.
+        this.shown.add('title')
         this.extensionTitle = String(req.title ?? '').trim()
         return
       case 'set_editor_text':
@@ -1434,6 +1534,7 @@ export class TabState {
 
   /** Sends a message; false when omp refused it (the error is noted in the conversation). */
   async send(text: string, mode: 'prompt' | 'steer' | 'followUp' = 'prompt', images: Attachment[] = []): Promise<boolean> {
+    if (this.asleep && !(await this.ready())) return false
     if (this.moving) {
       this.toast('warning', t('branch.moving'))
       return false
@@ -1487,6 +1588,7 @@ export class TabState {
    * and the draft goes back.
    */
   async runShell(command: string, excluded: boolean): Promise<boolean> {
+    if (this.asleep && !(await this.ready())) return false
     if (this.shellKey) {
       this.toast('warning', t('shell.running'))
       return false
@@ -1795,6 +1897,7 @@ export class TabState {
     const ev = this.tracker.stopped(reason)
     if (ev) this.onAttention(ev)
     addNote(this.transcript, 'error', this.host || folder ? reason : reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+    this.awake()
   }
 
   /** The gateway of this machine, which the tab's models come through, ended by itself: it is back, or will not be. */
@@ -1838,6 +1941,7 @@ export class TabState {
 
   /** Starts a new conversation in the tab, unless an extension of omp cancels it. */
   async newSession() {
+    if (this.asleep && !(await this.ready())) return
     if (this.startingOver) return
     this.startingOver = true
     try {

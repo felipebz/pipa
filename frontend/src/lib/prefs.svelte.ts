@@ -20,12 +20,17 @@ export interface Preferences {
   codeScale: number
   /** pipa looks for new versions of itself */
   checkUpdates: boolean
+  /** minutes nothing goes on in a tab that does not show before its omp ends; 0 for never */
+  sleepAfter: number
 }
 
 /** The sizes Settings offers, and the steps Ctrl+= and Ctrl+- go through. */
 export const SCALES = [90, 100, 110, 125]
 
-export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100, checkUpdates: true })
+/** The times Settings offers for sleepAfter. */
+export const SLEEP_TIMES = [0, 15, 30, 60, 120]
+
+export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100, checkUpdates: true, sleepAfter: 30 })
 
 export async function loadPrefs() {
   Object.assign(prefs, await svc.Preferences())

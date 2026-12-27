@@ -15,7 +15,7 @@ const go = vi.hoisted(() => {
   /** the commands sent to omp, and the replies to some */
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {}, launched: () => {} }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {}, launched: () => {}, slept: (_tab: string) => {}, woke: (_tab: string, _state: unknown, _changed: boolean, _fresh: boolean, _planLost: string) => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
   /** the messages sent, each with its tab, and who answers them */
@@ -50,6 +50,8 @@ vi.mock('./lib/bridge', () => {
       go.emit.loginExit = fn
       return () => {}
     },
+    onSlept: (fn: typeof go.emit.slept) => ((go.emit.slept = fn), () => {}),
+    onWoke: (fn: typeof go.emit.woke) => ((go.emit.woke = fn), () => {}),
     onRestarting: off,
     onRestarted: off,
     onCloseRequested: (fn: () => void) => {
@@ -177,6 +179,64 @@ test('the saved tabs come back in order; only the one on show starts its omp', a
   ;(document.querySelectorAll('.side .item')[2] as HTMLElement).click()
   await settle()
   expect(started).toHaveLength(2)
+})
+
+describe('a tab that sleeps', () => {
+  const items = () => [...document.querySelectorAll<HTMLElement>('.side .tabs .item')]
+  const mark = (i: number) => items()[i].querySelector('.asleep')?.getAttribute('aria-label')
+  let woken: string[] = []
+  beforeEach(async () => {
+    woken = []
+    go.overrides.RestoreTabs = async () => SAVED
+    go.overrides.StartupFolders = async () => []
+    go.overrides.WakeTab = async (id: string) => void woken.push(id)
+    app = mount(App, { target: document.body })
+    await settle()
+    // Alpha starts too, and shows: Gamma, tab-1, is the one at rest.
+    items()[0].click()
+    await settle()
+    go.emit.slept('tab-1')
+    await settle()
+  })
+
+  test('has a mark with a name, and wakes as it shows; the others do not', async () => {
+    expect([mark(0), mark(1), mark(2)]).toEqual([undefined, undefined, 'sidebar.asleep'])
+    expect(items()[2].textContent).not.toContain('sidebar.asleep')
+    expect(woken).toEqual([])
+    items()[2].click()
+    await settle()
+    expect(woken).toEqual(['tab-1'])
+    expect(mark(2)).toBeUndefined()
+    // The conversation shows and can be written in.
+    expect(document.querySelector('.user')?.textContent).toContain('hello')
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.disabled).toBe(false)
+    go.emit.woke('tab-1', go.states['tab-1'], false, false, '')
+    await settle()
+    expect(document.body.textContent).not.toContain('tab.restarted')
+    expect(woken).toHaveLength(1)
+  })
+
+  test('is renamed, saved and closed without its omp', async () => {
+    const renamed: unknown[] = []
+    go.overrides.RenameSession = async (file: string, title: string) => (renamed.push([file, title]), title)
+    const closed: string[] = []
+    go.overrides.CloseTab = async (id: string) => void closed.push(id)
+    go.sent.length = 0
+    items()[2].querySelector<HTMLElement>('.x')!.click()
+    await settle()
+    const field = items()[2].querySelector<HTMLInputElement>('input.rename')!
+    field.value = 'Renamed'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await settle()
+    expect(renamed).toEqual([['/s/c.jsonl', 'Renamed']])
+    expect(sidebarTabs()[2]).toBe('Renamed')
+    items()[2].querySelectorAll<HTMLElement>('.x')[1].click()
+    await settle()
+    expect(closed).toEqual(['tab-1'])
+    expect(woken).toEqual([])
+    expect(go.sent).toEqual([])
+  })
 })
 
 describe('starting over in the tab', () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { i18n, LOCALES, setLocale, t, type Locale } from '../../lib/i18n.svelte'
-  import { SCALES, prefs, setPrefs } from '../../lib/prefs.svelte'
+  import { SCALES, SLEEP_TIMES, prefs, setPrefs } from '../../lib/prefs.svelte'
   import { svc } from '../../lib/bridge'
   import { readHideThinking, setHideThinking } from '../../lib/thinking.svelte'
   import type { SectionProps } from './sections'
@@ -17,6 +17,11 @@
 </Row>
 <Row id="set-reopen" label={t('settings.reopenTabs')}>
   <input id="set-reopen" type="checkbox" checked={prefs.reopenTabs} onchange={(e) => setPrefs({ reopenTabs: e.currentTarget.checked })} />
+</Row>
+<Row id="set-sleep" label={t('settings.sleepAfter')} description={t('settings.sleepAfterHint')}>
+  <select id="set-sleep" class="select" value={prefs.sleepAfter} onchange={(e) => setPrefs({ sleepAfter: Number(e.currentTarget.value) })}>
+    {#each SLEEP_TIMES as m (m)}<option value={m}>{!m ? t('settings.sleepNever') : m < 60 ? t('settings.sleepMinutes', { n: m }) : t('settings.sleepHours', { n: m / 60 })}</option>{/each}
+  </select>
 </Row>
 <Row id="set-ui-size" label={t('settings.uiSize')} description={t('settings.uiSizeHint')}>
   <select id="set-ui-size" class="select" value={prefs.uiScale} onchange={(e) => setPrefs({ uiScale: Number(e.currentTarget.value) })}>

@@ -112,18 +112,19 @@ class OmpUpdates {
 
 export const ompUpdates = new OmpUpdates()
 
-/** What an update asks of a tab: omp runs in it (not reopened and waiting to start, nor stopped). */
+/** What an update asks of a tab: omp runs in it (not reopened and waiting to start, asleep, nor stopped). */
 interface UpdatedTab {
   dormant: unknown
+  sleeping: boolean
   closed: unknown
   reloadWanted: ReloadReason | null
 }
 
 /**
  * omp was updated to version: the tabs it runs in start it again on their
- * session once free. A reopened tab not started yet, or one whose omp
+ * session once free. A reopened tab not started yet, one that sleeps, or one whose omp
  * stopped, starts the new one anyway.
  */
 export function reloadAfterUpdate(tabs: UpdatedTab[], version: string) {
-  for (const t of tabs) if (!t.dormant && !t.closed) t.reloadWanted = { kind: 'update', version }
+  for (const t of tabs) if (!t.dormant && !t.sleeping && !t.closed) t.reloadWanted = { kind: 'update', version }
 }

@@ -14,10 +14,11 @@ import (
 // returns once the tab is there, with what omp warned of. On an error the
 // conversation is where it was, or not known to have moved.
 func (t *Tab) MoveTo(ctx context.Context, dir string) (warnings []string, err error) {
-	p, err := t.current()
+	p, done, err := t.use(ctx, true)
 	if err != nil {
 		return nil, err
 	}
+	defer done()
 	before, err := t.session(ctx, p)
 	if err != nil {
 		return nil, err
@@ -64,36 +65,53 @@ var jobsRunning = regexp.MustCompile(`(?m)^Running: [1-9]`)
 // AtWork reports whether anything goes on in the tab: a reply, a compaction,
 // queued messages, subagents, a shell command of the user's or background jobs.
 func (t *Tab) AtWork(ctx context.Context) (bool, error) {
-	p, err := t.current()
+	p, done, err := t.use(ctx, true)
 	if err != nil {
 		return false, err
 	}
+	defer done()
+	_, busy, err := t.atWork(ctx, p)
+	return busy, err
+}
+
+// atRest is what a get_state says of whether anything goes on.
+type atRest struct {
+	Streaming  bool  `json:"isStreaming"`
+	Compacting bool  `json:"isCompacting"`
+	Settled    *bool `json:"isSettled"`
+}
+
+func (s atRest) busy(p *process) bool {
+	return s.Streaming || s.Compacting || s.Settled != nil && !*s.Settled || p.shells.Load() > 0
+}
+
+type slashCommand struct {
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases"`
+	Source  string   `json:"source"`
+}
+
+// atWork is AtWork, and the / commands of omp when nothing does.
+func (t *Tab) atWork(ctx context.Context, p *process) (commands []slashCommand, busy bool, err error) {
 	data, err := t.callOn(ctx, p, "get_state", nil)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
-	var s struct {
-		Streaming  bool  `json:"isStreaming"`
-		Compacting bool  `json:"isCompacting"`
-		Settled    *bool `json:"isSettled"`
-	}
+	var s atRest
 	if err := json.Unmarshal(data, &s); err != nil {
-		return false, err
+		return nil, false, err
 	}
-	if s.Streaming || s.Compacting || s.Settled != nil && !*s.Settled || p.shells.Load() > 0 {
-		return true, nil
+	if s.busy(p) {
+		return nil, true, nil
 	}
 	// The state leaves out the jobs that do not hold the agent, a command's &. An
 	// omp without /jobs would take it as a prompt.
 	data, err = t.callOn(ctx, p, "get_available_commands", nil)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	var c struct {
-		Commands []struct {
-			Name   string `json:"name"`
-			Source string `json:"source"`
-		} `json:"commands"`
+		Commands []slashCommand `json:"commands"`
 	}
 	_ = json.Unmarshal(data, &c)
 	for _, cmd := range c.Commands {
@@ -101,7 +119,7 @@ func (t *Tab) AtWork(ctx context.Context) (bool, error) {
 			continue
 		}
 		said, err := t.tell(ctx, p, "/jobs", func(string) bool { return true })
-		return err == nil && len(said) > 0 && jobsRunning.MatchString(said[0]), err
+		return c.Commands, err == nil && len(said) > 0 && jobsRunning.MatchString(said[0]), err
 	}
-	return false, nil
+	return c.Commands, false, nil
 }

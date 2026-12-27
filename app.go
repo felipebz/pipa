@@ -54,6 +54,16 @@ type TabRestarted struct {
 	MoveLost string `json:"moveLost"`
 }
 
+// TabWoke reports a new omp on the session of a tab that slept, as TabRestarted
+// does; Changed: the conversation is not what it was as the tab fell asleep.
+type TabWoke struct {
+	Tab        string          `json:"tab"`
+	State      json.RawMessage `json:"state"`
+	Changed    bool            `json:"changed"`
+	NewSession bool            `json:"newSession"`
+	PlanLost   string          `json:"planLost"`
+}
+
 // TabInfo describes a freshly opened tab.
 type TabInfo struct {
 	ID string `json:"id"`
@@ -526,6 +536,26 @@ func (s *OmpService) Plugins(id string) (string, error) {
 	return tab.Plugins(context.Background())
 }
 
+// SleepTab ends the omp of a tab nothing goes on in, to give its memory back,
+// and says whether it did (agent.Tab.Sleep). WakeTab starts it again.
+func (s *OmpService) SleepTab(id string) (bool, error) {
+	tab, err := s.localTab(id)
+	if err != nil {
+		return false, err
+	}
+	why, err := tab.Sleep(context.Background())
+	return err == nil && why == "", err
+}
+
+// WakeTab starts the omp of a tab that sleeps again, for the user is back in it.
+func (s *OmpService) WakeTab(id string) error {
+	tab, err := s.localTab(id)
+	if err != nil {
+		return err
+	}
+	return tab.Wake(context.Background())
+}
+
 // SetTabApprovalMode starts omp again on the tab's session with mode as its
 // own approval mode, or with its profile's for "".
 func (s *OmpService) SetTabApprovalMode(id, mode string) error {
@@ -684,6 +714,14 @@ func (e eventSink) Restarting(tabID string, attempt, max int, reason string) {
 
 func (e eventSink) Restarted(tabID string, state json.RawMessage, newSession bool, planLost, moveLost string) {
 	e.emit("omp:restarted", TabRestarted{Tab: tabID, State: trimState(state), NewSession: newSession, PlanLost: planLost, MoveLost: moveLost})
+}
+
+func (e eventSink) Slept(tabID string) {
+	e.emit("omp:slept", tabID)
+}
+
+func (e eventSink) Woke(tabID string, state json.RawMessage, changed, newSession bool, planLost string) {
+	e.emit("omp:woke", TabWoke{Tab: tabID, State: trimState(state), Changed: changed, NewSession: newSession, PlanLost: planLost})
 }
 
 func (e eventSink) Closed(tabID string, reason string) {

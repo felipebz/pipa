@@ -45,6 +45,8 @@ vi.mock('./lib/bridge', () => {
     },
     respond: async () => {},
     onFrames: (fn: (tab: string, frames: unknown[]) => void) => ((go.emit.frames = fn), () => {}),
+    onSlept: () => () => {},
+    onWoke: () => () => {},
     onRestarting: (fn: typeof go.emit.restarting) => ((go.emit.restarting = fn), () => {}),
     onRestarted: (fn: typeof go.emit.restarted) => ((go.emit.restarted = fn), () => {}),
     onClosed: off,

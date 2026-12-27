@@ -134,6 +134,39 @@ func TestTabsAndConversationsOfAWorktree(t *testing.T) {
 	}
 }
 
+// A tab that sleeps is as much there as the others, and stays asleep for what
+// only asks about it.
+func TestATabThatSleepsKeepsItsWorktreeAndConversation(t *testing.T) {
+	s, _, dir := worktreeTab(t, "a.jsonl")
+	sessions := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "sessions", "x")
+	writeIn(t, sessions, "b.jsonl", "{}\n")
+	file := filepath.Join(sessions, "b.jsonl")
+	here := s.tabs["tab"]
+	other := startIn(t, s, dir, file)
+	s.tabs["other"], s.tabs["tab"] = other, here
+	if _, err := s.Call("other", "get_state", nil); err != nil {
+		t.Fatal(err)
+	}
+	if slept, err := s.SleepTab("other"); !slept || err != nil {
+		t.Fatalf("it did not sleep: %v", err)
+	}
+	if state, err := s.Worktree("tab", nil); err != nil || !slices.Equal(state.Tabs, []string{other.ID}) || !state.blocked() {
+		t.Errorf("%+v, %v", state, err)
+	}
+	if err := s.DeleteSessions([]string{file}, false); err == nil || !there(file) {
+		t.Errorf("its conversation was deleted: %v", err)
+	}
+	if !other.Asleep() {
+		t.Error("it woke")
+	}
+	if err := s.WakeTab("other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Call("other", "get_state", nil); err != nil {
+		t.Errorf("awake: %v", err)
+	}
+}
+
 // The folders of the conversations are compared as they are written: one that
 // leads to the worktree through a link would count if the disk were looked at.
 func TestTheFoldersOfConversationsAreNotLookedAt(t *testing.T) {

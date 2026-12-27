@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,9 @@ type Preferences struct {
 	CodeScale int `json:"codeScale"`
 	// CheckUpdates has pipa look for new versions of itself.
 	CheckUpdates bool `json:"checkUpdates"`
+	// SleepAfter is how many minutes nothing goes on in a tab that does not show
+	// before its omp ends, to give its memory back; 0 for never.
+	SleepAfter int `json:"sleepAfter"`
 }
 
 // PreferencesChange sets the preferences it names and leaves the others.
@@ -30,6 +34,7 @@ type PreferencesChange struct {
 	UIScale      *int            `json:"uiScale,omitempty"`
 	CodeScale    *int            `json:"codeScale,omitempty"`
 	CheckUpdates *bool           `json:"checkUpdates,omitempty"`
+	SleepAfter   *int            `json:"sleepAfter,omitempty"`
 }
 
 var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
@@ -62,6 +67,10 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 	if c.CheckUpdates != nil {
 		s.state.CheckUpdates = c.CheckUpdates
 	}
+	if c.SleepAfter != nil {
+		after := sleepAfter(c.SleepAfter)
+		s.state.SleepAfter = &after
+	}
 	s.state.save()
 	return s.state.preferences()
 }
@@ -77,6 +86,7 @@ func (p *persisted) preferences() Preferences {
 	}
 	out.UIScale = scale(p.UIScale)
 	out.CodeScale = scale(p.CodeScale)
+	out.SleepAfter = sleepAfter(p.SleepAfter)
 	return out
 }
 
@@ -89,6 +99,14 @@ func scale(v int) int {
 		return v
 	}
 	return 100
+}
+
+// sleepAfter is one of the times the settings offer, in minutes; anything else is the default.
+func sleepAfter(v *int) int {
+	if v != nil && slices.Contains([]int{0, 15, 30, 60, 120}, *v) {
+		return *v
+	}
+	return 30
 }
 
 //go:embed build/config.yml

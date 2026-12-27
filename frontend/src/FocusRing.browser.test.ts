@@ -20,6 +20,8 @@ vi.mock('./lib/bridge', () => {
     respond: async () => {},
     onFrames: off,
     onClosed: off,
+    onSlept: () => () => {},
+    onWoke: () => () => {},
     onRestarting: off,
     onRestarted: off,
     onCloseRequested: off,

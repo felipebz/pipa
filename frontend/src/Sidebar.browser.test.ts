@@ -26,6 +26,8 @@ vi.mock('./lib/bridge', () => {
       return () => {}
     },
     onClosed: off,
+    onSlept: () => () => {},
+    onWoke: () => () => {},
     onRestarting: off,
     onRestarted: off,
     onCloseRequested: off,

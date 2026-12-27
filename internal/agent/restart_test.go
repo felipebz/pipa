@@ -47,6 +47,9 @@ func TestMain(m *testing.M) {
 //   - backdies: exits with status 7 when told /plan on in a session it switched to
 //   - noswitch: fails to switch sessions
 //   - nomodel: exits with status 1 once it renamed a session
+//   - asleep: serves as ok, with a conversation to sleep on: get_state has a
+//     message, and what the file "state" holds of fields; it offers the / commands
+//     of "commands", and /jobs says what "jobs" holds
 //   - noconfig: exits with status 2 before ready when given --config, as
 //     an omp without overlays would; serves otherwise
 //
@@ -55,7 +58,7 @@ func TestMain(m *testing.M) {
 // file "held". --fork opens a copy of the session.
 //
 // In every serving mode the "crash" command exits with status 3, and "ping"
-// sends a notice frame before its response. get_state reports the session
+// sends a notice frame before its response, "emit" the frame of its message. get_state reports the session
 // --resume or switch_session opened, else PIPA_FAKE_SESSION. As omp does,
 // switching a running process to a session whose goal is active goes on
 // with it: the fake writes goal-turn-n. set_session_name writes the name to
@@ -307,11 +310,19 @@ func fakeOmp(plan, dir string) int {
 				planning = true
 				record("plan")
 			}
+			if b, _ := os.ReadFile(filepath.Join(dir, "jobs")); cmd.Message == "/jobs" {
+				said = string(b)
+			}
 			if said != "" {
 				send(`{"type":"notice","level":"info","message":"before it"}`)
 				send(fmt.Sprintf(`{"type":"command_output","text":%q}`, said))
 				data = `{"agentInvoked":false}`
 			}
+		case "emit":
+			send(cmd.Message)
+		case "get_available_commands":
+			b, _ := os.ReadFile(filepath.Join(dir, "commands"))
+			data = `{"commands":[` + string(b) + `]}`
 		case "ping":
 			send(`{"type":"notice","level":"info","message":"pong"}`)
 		case "get_state":
@@ -331,6 +342,10 @@ func fakeOmp(plan, dir string) int {
 		}
 		if count := os.Getenv("PIPA_FAKE_MESSAGES"); count != "" && cmd.Type == "get_state" {
 			data = fmt.Sprintf(`{"sessionFile":%q,"sessionId":%q,"messageCount":%s,"planModeEnabled":%t}`, session, filepath.Base(session), count, planning)
+		}
+		if cmd.Type == "get_state" && mode == "asleep" {
+			b, _ := os.ReadFile(filepath.Join(dir, "state"))
+			data = fmt.Sprintf(`{"sessionFile":%q,"sessionId":%q,"messageCount":1,"planModeEnabled":%t%s}`, session, filepath.Base(session), planning, b)
 		}
 		send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":true,"data":%s}`, cmd.ID, cmd.Type, data))
 		if mode == "crashsoon" && cmd.Type == "get_state" {
@@ -578,11 +593,12 @@ func goalActive(file string) bool {
 }
 
 type event struct {
-	kind       string // restarting, restarted, closed, moved, session-moved
+	kind       string // restarting, restarted, closed, moved, session-moved, slept, woke
 	attempt    int
 	max        int
 	reason     string
 	state      string
+	changed    bool
 	newSession bool
 	planLost   string
 	moveLost   string
@@ -610,6 +626,12 @@ func (s *testSink) Restarting(_ string, attempt, max int, reason string) {
 
 func (s *testSink) Restarted(_ string, state json.RawMessage, newSession bool, planLost, moveLost string) {
 	s.events <- event{kind: "restarted", state: string(state), newSession: newSession, planLost: planLost, moveLost: moveLost}
+}
+
+func (s *testSink) Slept(string) { s.events <- event{kind: "slept"} }
+
+func (s *testSink) Woke(_ string, state json.RawMessage, changed, newSession bool, planLost string) {
+	s.events <- event{kind: "woke", state: string(state), changed: changed, newSession: newSession, planLost: planLost}
 }
 
 func (s *testSink) Closed(_ string, reason string) {

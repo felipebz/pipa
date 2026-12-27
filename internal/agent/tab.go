@@ -61,6 +61,12 @@ type Sink interface {
 	// get_state. planLost says why plan mode, on before, is now off: "" when
 	// it was not on, or is again. moveLost is as Tab.MoveLost, after ContinueIn.
 	Restarted(tabID string, state json.RawMessage, newSession bool, planLost, moveLost string)
+	// Slept reports that the tab's omp ended because nothing went on in it (Sleep).
+	Slept(tabID string)
+	// Woke reports a new omp on the session of a tab that slept, as Restarted
+	// does. changed: the conversation is not what it was then, as another omp
+	// wrote to it, or has it open and this one went on in a copy.
+	Woke(tabID string, state json.RawMessage, changed, newSession bool, planLost string)
 	// Closed reports that omp stopped and could not be restarted.
 	Closed(tabID string, reason string)
 	// Moved reports that omp took the conversation to another folder, before
@@ -158,6 +164,13 @@ type Tab struct {
 	// relaunching: the process ends because SetApprovalMode asked for a new
 	// one, not because it crashed.
 	relaunching bool
+	// rest says if the tab sleeps; turn, while that changes, closes once it did.
+	rest rest
+	turn chan struct{}
+	// sleeping: the process ends for Sleep.
+	sleeping bool
+	// slept is the session's file as the omp before Sleep left it.
+	slept fileStamp
 	// sessionFile is the last session omp reported, for restarts, and saved
 	// whether it had messages. sessionID tells a file that moved from another session's.
 	sessionFile string
@@ -190,6 +203,9 @@ type process struct {
 	output atomic.Pointer[chan string]
 	// shells counts the user's shell commands that run, of which omp's state says nothing.
 	shells atomic.Int32
+	// calls counts the calls under way, under the tab's lock.
+	calls  int
+	traces traces
 
 	stopOnce sync.Once
 	ended    string
@@ -562,12 +578,14 @@ func startProcess(ctx context.Context, exe string, args []string, dir string, en
 }
 
 // Call sends one command and returns its response data. It fails at once
-// with ErrRestarting while omp is being restarted, ErrMoving during a Fork.
+// with ErrRestarting while omp is being restarted, ErrMoving during a Fork. A
+// tab that sleeps wakes for it, unless it only reads (ErrAsleep).
 func (t *Tab) Call(ctx context.Context, command string, params any) (json.RawMessage, error) {
-	p, err := t.current()
+	p, done, err := t.use(ctx, !strings.HasPrefix(command, "get_"))
 	if err != nil {
 		return nil, err
 	}
+	defer done()
 	return t.callOn(ctx, p, command, params)
 }
 
@@ -581,6 +599,7 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 		p.shells.Add(1)
 		defer p.shells.Add(-1)
 	}
+	p.traces.sent(command, params)
 	t.rec.sent(command, params)
 	data, err := p.client.Call(ctx, command, params, timeout)
 	if t.rec != nil {
@@ -804,29 +823,21 @@ func (t *Tab) SessionFile() string {
 	return t.sessionFile
 }
 
-// current returns the live process, or why it takes no calls.
-func (t *Tab) current() (*process, error) {
-	p, err := t.live()
-	if err != nil {
-		return nil, err
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.moving == p {
-		return nil, ErrMoving
-	}
-	return p, nil
-}
-
 // live returns the live process, or why there is none.
 func (t *Tab) live() (*process, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.liveLocked()
+}
+
+func (t *Tab) liveLocked() (*process, error) {
 	switch {
 	case t.closed:
 		return nil, ErrTabClosed
 	case t.stopped:
 		return nil, ErrStopped
+	case t.rest == asleep:
+		return nil, ErrAsleep
 	case t.proc == nil:
 		return nil, ErrRestarting
 	}
@@ -835,10 +846,11 @@ func (t *Tab) live() (*process, error) {
 
 // Messages returns the whole transcript of the active session.
 func (t *Tab) Messages(ctx context.Context) ([]omprpc.AgentMessage, error) {
-	p, err := t.current()
+	p, done, err := t.use(ctx, false)
 	if err != nil {
 		return nil, err
 	}
+	defer done()
 	t.rec.sent("get_messages", nil)
 	msgs, err := p.client.GetMessages(ctx)
 	slimMessages(msgs)
@@ -859,7 +871,12 @@ func (t *Tab) Respond(raw map[string]any) error {
 		return err
 	}
 	t.rec.sent("extension_ui_response", raw)
-	return p.client.Send(variant)
+	if err := p.client.Send(variant); err != nil {
+		return err
+	}
+	id, _ := raw["id"].(string)
+	p.traces.answered(id)
+	return nil
 }
 
 // uiResponse turns the JSON object an extension_ui_response carries, minus
@@ -920,9 +937,12 @@ func (t *Tab) Reload() error {
 	return t.reload(nil)
 }
 
-// reload applies change, under the lock, and replaces the process.
+// reload applies change, under the lock, and replaces the process. In a tab
+// that sleeps there is none: the next one takes the change.
 func (t *Tab) reload(change func()) error {
-	t.mu.Lock()
+	if err := t.lockSettled(t.ctx); err != nil {
+		return ErrTabClosed
+	}
 	if t.closed {
 		t.mu.Unlock()
 		return ErrTabClosed
@@ -1112,9 +1132,23 @@ func (t *Tab) Close() {
 // closes or omp cannot be restarted. On a host omp starts again only when
 // asked for and known to have ended there: after a connection lost, two would
 // go on with one conversation. Nor does it start in a folder that is gone.
+// It ends too when the tab falls asleep, and starts with a restart as it wakes,
+// told to the sink only once a try failed.
 func (t *Tab) supervise(p *process, done chan struct{}) {
 	defer close(done)
 	manual := p == nil
+	t.mu.Lock()
+	fromSleep := t.rest == waking
+	file, changed := t.sessionFile, fromSleep && stampOf(t.sessionFile) != t.slept
+	t.mu.Unlock()
+	// Whatever ends this, those who wait for the tab go on.
+	defer func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if t.turn != nil && (fromSleep || t.closed) {
+			t.turnLocked(awake)
+		}
+	}()
 	failures := 0
 	reason := ""
 	for {
@@ -1125,9 +1159,22 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			t.proc = nil
 			closed, relaunch := t.closed, t.relaunching
 			t.relaunching = false
+			sleeping := t.sleeping && !closed
+			t.sleeping = false
+			if sleeping {
+				t.slept = stampOf(t.sessionFile)
+			}
 			t.mu.Unlock()
 			t.settleRun(p, closed || relaunch)
 			if closed {
+				return
+			}
+			if sleeping {
+				t.rec.mark("asleep", nil)
+				t.sink.Slept(t.ID)
+				t.mu.Lock()
+				t.turnLocked(asleep)
+				t.mu.Unlock()
 				return
 			}
 			if t.Host != "" && !(relaunch && p.endedThere()) {
@@ -1163,7 +1210,9 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			return
 		}
 		t.rec.mark("restarting", map[string]any{"attempt": failures})
-		t.sink.Restarting(t.ID, failures, len(restartDelays), reason)
+		if !fromSleep || failures > 1 {
+			t.sink.Restarting(t.ID, failures, len(restartDelays), reason)
+		}
 		delay := restartDelays[failures-1]
 		if manual && failures == 1 {
 			delay = 0
@@ -1191,9 +1240,18 @@ func (t *Tab) supervise(p *process, done chan struct{}) {
 			return
 		}
 		t.proc = np
+		changed = changed || t.sessionFile != file
 		t.mu.Unlock()
 		t.rec.mark("restarted", map[string]any{"newSession": fresh, "planLost": planLost, "moveLost": moveLost})
-		t.sink.Restarted(t.ID, state, fresh, planLost, moveLost)
+		if fromSleep {
+			t.sink.Woke(t.ID, state, changed, fresh, planLost)
+			t.mu.Lock()
+			t.turnLocked(awake)
+			t.mu.Unlock()
+			fromSleep, failures = false, 0
+		} else {
+			t.sink.Restarted(t.ID, state, fresh, planLost, moveLost)
+		}
 		p = np
 	}
 }
@@ -1290,6 +1348,7 @@ func (t *Tab) pump(p *process) {
 	defer timer.Stop()
 	timer.Stop()
 	add := func(frame omprpc.RpcServerFrame) {
+		p.traces.frame(frame.Value)
 		if cwd := movedTo(frame.Value); cwd != "" {
 			t.follow(p, cwd)
 		}

@@ -30,10 +30,11 @@ type Fork struct {
 // takes no calls (ErrMoving), and for a restart it is still on its own session
 // and in its own mode. An error means that there is no copy.
 func (t *Tab) Fork(ctx context.Context, entry, leaf string) (Fork, error) {
-	p, err := t.current()
+	p, done, err := t.use(ctx, true)
 	if err != nil {
 		return Fork{}, err
 	}
+	defer done()
 	t.mu.Lock()
 	if t.moving != nil {
 		t.mu.Unlock()

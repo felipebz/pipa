@@ -302,7 +302,7 @@ func TestHostTabStaysStopped(t *testing.T) {
 	}{
 		{HostEnded, crash},
 		{HostLost, func(t *testing.T, tab *Tab) {
-			p, err := tab.current()
+			p, err := tab.live()
 			if err != nil {
 				t.Fatal(err)
 			}

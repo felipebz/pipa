@@ -92,6 +92,11 @@ export class Subagents {
     this.steers = {}
   }
 
+  /** The omp that ran them is gone, and the next one has them in the conversation only. */
+  past() {
+    for (const s of Object.values(this.byId)) s.fromHistory = true
+  }
+
   private steer(id: string): Steer {
     this.steers[id] ??= { text: '', busy: false, error: '' }
     return this.steers[id]

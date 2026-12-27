@@ -39,7 +39,7 @@ func (s *OmpService) SessionTitle(id, file string) (string, error) {
 // otherwise a short-lived omp process does.
 func (s *OmpService) RenameSession(file, title string) (string, error) {
 	ctx := context.Background()
-	if tab := s.tabWithSession(file); tab != nil {
+	if tab := s.tabWithSession(file); tab != nil && !tab.Asleep() {
 		if _, err := tab.Call(ctx, "set_session_name", map[string]any{"name": title}); err != nil {
 			return "", err
 		}

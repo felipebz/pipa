@@ -54,7 +54,7 @@ func TestMain(m *testing.M) {
 					}
 					fmt.Printf(`{"type":"command_output","text":%q}`+"\n", "Moved to "+to+".")
 				}
-				fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"sessionId":"s1","entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
+				fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"sessionId":"s1","messageCount":1,"entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
 			}
 		}
 		os.Exit(0)
@@ -285,7 +285,7 @@ var (
 		"SubagentTranscript", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
 		"Changes", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
-		"ContinueTab", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
+		"ContinueTab", "SleepTab", "WakeTab", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
