@@ -2,7 +2,7 @@
 // as the search is there; one at the top is never under the bar; what is counted is what shows.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -19,6 +19,7 @@ import Chat from './components/Chat.svelte'
 import { TabState } from './lib/tab.svelte'
 import { setLocale } from './lib/i18n.svelte'
 import { findMatches, fold, rangesIn } from './lib/search'
+import { settle, until } from './test-settle'
 
 let app: Record<string, unknown> | null = null
 let tab: TabState
@@ -30,14 +31,6 @@ afterEach(() => {
   setLocale('en')
 })
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-async function settle(frames = 6) {
-  for (let i = 0; i < frames; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 const q = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const all = (s: string) => [...document.querySelectorAll<HTMLElement>(s)]
 const user = (text: string, timestamp: number) => ({ role: 'user', content: text, timestamp })
@@ -55,16 +48,16 @@ async function open(history: unknown[]) {
   app = mount(Chat, { target: host, props: { tab, onOpenSubagent: () => {}, onFork: () => {} } })
   await settle()
 }
-/** Opens the bar and types; the search runs once typing pauses, and the match settles. */
-async function find(query: string) {
+/** Opens the bar and types, until what is found shows: by default, the match marked. */
+async function find(query: string, shows: () => unknown = () => onWord(query)) {
   if (!document.querySelector('.search')) await userEvent.keyboard('{Control>}f{/Control}')
-  await settle(2)
+  await settle()
   await userEvent.fill(q('.search input'), query)
-  await wait(650)
+  await until(shows)
 }
 async function press(keys: string) {
   await userEvent.keyboard(keys)
-  await wait(380)
+  await settle(5)
 }
 const marks = () => all('.search-box.current')
 /** The current mark is on a word of the page that is there to be seen, and not under the bar. */
@@ -124,7 +117,7 @@ After it all, the needle again.`
     expect(q('.count').textContent!.trim()).toBe('1 of 5')
     const seen: unknown[] = []
     for (const inside of ['.tabpanel', '.tabpanel', 'details.fold', 'details.fold .tabpanel', '.md']) {
-      onWord('needle', inside)
+      await until(() => onWord('needle', inside))
       seen.push(state())
       await press('{Enter}')
     }
@@ -137,8 +130,8 @@ After it all, the needle again.`
     ])
     await press('{Shift>}{Enter}{/Shift}')
     await press('{Shift>}{Enter}{/Shift}')
+    await until(() => onWord('needle', 'details.fold .tabpanel'))
     expect(state()).toEqual([0, true, 1])
-    onWord('needle', 'details.fold .tabpanel')
     await press('{Escape}')
     expect(state()).toEqual([0, false, 0])
     expect(all('.search-box')).toEqual([])
@@ -154,7 +147,8 @@ After it all, the needle again.`
     await press('{Escape}')
     expect(picked(0)).toBe(1)
 
-    await find('on linux')
+    // The same search again marks the reply, and leaves the tab as it is.
+    await find('on linux', () => expect(marks()).not.toEqual([]))
     await userEvent.click(tabsOf(0)[0])
     await press('{Escape}')
     q('.search input')?.focus()
@@ -169,6 +163,15 @@ After it all, the needle again.`
     await userEvent.click(q('.search input'))
     await press('{Escape}')
     expect(state()).toEqual([0, true, 0])
+  })
+
+  test('closed as it goes to a match, it leaves no mark and nothing open', async () => {
+    await open([user('Go', 1), reply(NESTED, 2)])
+    await find('needle')
+    await userEvent.keyboard('{Enter}{Enter}{Enter}{Escape}')
+    await settle(20)
+    expect(all('.search-box')).toEqual([])
+    expect(state()).toEqual([0, false, 0])
   })
 
   test('closing the search leaves what is read where it is, though a block above closes', async () => {
@@ -199,7 +202,7 @@ describe('the bar over the first messages', () => {
     await find('cluster')
     onWord('cluster')
     // With all of it in the window, there is no end to go to.
-    if (history !== LONG) expect(document.querySelector('.jump')).toBeNull()
+    if (history !== LONG) await until(() => expect(document.querySelector('.jump')).toBeNull())
   })
 
   test.each([
@@ -235,16 +238,14 @@ describe('the bar over the first messages', () => {
     const far = [...filler(30, 1000), user('Where is the cluster', 5000), reply(':::details Notes\nThe cluster is in the fold.\n:::', 5001), ...filler(40, 6000)]
     await open([...LONG.slice(0, 2), ...far])
     tab.find = { query: 'cluster', role: 'user', timestamp: 1, seq: 1 }
-    await wait(1200)
-    onWord('cluster')
+    await until(() => onWord('cluster'))
     expect(q('.count').textContent!.trim()).toBe('1 of 3')
     tab.find = { query: 'cluster', role: 'assistant', timestamp: 5001, seq: 2 }
-    await wait(1500)
+    await until(() => onWord('cluster', 'details'))
     expect(q('.count').textContent!.trim()).toBe('3 of 3')
-    onWord('cluster', 'details')
     await userEvent.click(q('.search input'))
     await press('{Enter}')
-    onWord('cluster')
+    await until(() => onWord('cluster'))
     expect(q('.count').textContent!.trim()).toBe('1 of 3')
   })
 })
@@ -296,7 +297,7 @@ test('search counts in each message what the page shows of it', async () => {
   // The one after the card is marked on its own word, not on the next.
   await find('answered')
   for (const el of ['.md', '.tool', '.md']) {
-    onWord('answered', el)
+    await until(() => onWord('answered', el))
     await press('{Enter}')
   }
 })
@@ -309,7 +310,7 @@ test.each(['en', 'pt-BR'] as const)('in %s, nothing found says where it looked, 
     await find('Fine')
     const input = q('.search input').getBoundingClientRect()
     expect(document.querySelector('.none')).toBeNull()
-    await find('secret')
+    await find('secret', () => expect(document.querySelector('.search .none')).not.toBeNull())
     const none = q('.none')
     expect(none.textContent).toBe(locale === 'en' ? 'Nothing found in the messages' : 'Nada encontrado nas mensagens')
     expect(none.title).toMatch(locale === 'en' ? /Tool output/ : /ferramentas/)

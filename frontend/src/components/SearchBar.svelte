@@ -275,7 +275,9 @@
     const q = fold(query.trim())
     /** what was opened for this match: once each */
     const tried = new Set<Element>()
-    for (let tries = 0; tries < 8 && current === i; tries++) {
+    // Closed meanwhile, the search leaves the page alone.
+    const going = () => open && current === i
+    for (let tries = 0; tries < 8 && going(); tries++) {
       const ranges = rangesIn(el, q)
       const range = ranges[m.index]
       // A match in something closed (a command, details, a tab behind): it opens to show it. Without a
@@ -293,7 +295,10 @@
         continue
       }
       // A block around it that scrolls (a long command) shows the match first.
-      if (range && scrollWithin(range)) await frame()
+      if (range && scrollWithin(range)) {
+        await frame()
+        if (!going()) break
+      }
       const box = range?.getBoundingClientRect()
       const view = root.getBoundingClientRect()
       if (!box || box.height === 0 || !shown(range)) el.scrollIntoView({ block: 'center' })
@@ -308,7 +313,7 @@
       await frame()
       await frame()
     }
-    if (current === i) paint()
+    if (going()) paint()
   }
 
   /**
