@@ -467,9 +467,10 @@
             {#if current.tool && !current.touched}<span class="confirm-note">{t('changes.revertNoteTool', { tool: current.tool })}</span>
             {:else if current.during}<span class="confirm-note">{t('changes.revertNoteDuring')}</span>{/if}
           </span>
-          <span class="spacer"></span>
-          <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
-          <button class="btn danger" disabled={reverting || !canRevert || !diff?.print} onclick={() => revert(current.path, diff?.print ?? '')}>{t('changes.revert')}</button>
+          <span class="confirm-acts">
+            <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
+            <button class="btn danger" disabled={reverting || !canRevert || !diff?.print} onclick={() => revert(current.path, diff?.print ?? '')}>{t('changes.revert')}</button>
+          </span>
         </div>
       {/if}
       {#if failed?.path === current.path}<p class="note err small" role="alert">{failed.text}</p>{/if}
@@ -621,6 +622,12 @@
     flex: 1 1 16em;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .confirm-acts {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    margin-left: auto;
   }
   .confirm-note {
     display: block;
@@ -861,7 +868,7 @@
     text-decoration: underline;
     color: var(--hover-fg);
   }
-  /* narrow, the buttons go under the question */
+  /* narrow, the buttons go together under the question */
   .confirm {
     display: flex;
     flex-wrap: wrap;

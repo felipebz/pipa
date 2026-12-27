@@ -202,6 +202,24 @@ test('the pick for the advisor stays open when omp refuses, and "back" returns t
   expect(advisorRow()).not.toBeNull()
 })
 
+test('before a pick for the advisor, a line says how far it goes: the whole profile, or not here when the project sets the role', async () => {
+  const scope = async (project: Record<string, unknown>) => {
+    go.svc.ModelRoles.mockResolvedValueOnce({ profile: { advisor: 'a/b' }, project })
+    await withAdvisor({ advisorEnabled: true, advisors: [{ name: 'default', status: 'no_model' }] })
+    expect(document.querySelector('.pick-scope')).toBeNull()
+    advisorRow()!.querySelector<HTMLButtonElement>('.nomodel button')!.click()
+    flushSync()
+    const said = document.querySelector('.pick-scope')?.textContent
+    unmount(app!)
+    app = null
+    return said
+  }
+  expect(await scope({})).toBe('advisor.pickScope')
+  // A null there leaves the role to the profile.
+  expect(await scope({ advisor: null, default: 'c/d' })).toBe('advisor.pickScope')
+  expect(await scope({ advisor: 'c/d:high' })).toBe('advisor.pickProject')
+})
+
 const slowRow = () => document.querySelector<HTMLLabelElement>('.picker .band.slow')
 const slowSwitch = () => slowRow()?.querySelector<HTMLInputElement>('input[role="switch"]')
 
@@ -316,7 +334,7 @@ describe('the default of new conversations', () => {
     vi.mocked(call).mockImplementationOnce((async () => ({ rows: [{ ...six, thinking: ['auto', 'off', 'high'] }] })) as typeof call)
     line()!.querySelector('button')!.click()
     await settled()
-    expect(call).toHaveBeenLastCalledWith('tab-1', 'get_model_picker', { query: 'a/opus-6', limit: 80 })
+    expect(call).toHaveBeenCalledWith('tab-1', 'get_model_picker', { query: 'a/opus-6', limit: 80 })
     expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('tab-1', 'work', { default: 'a/opus-6:off' })
   })
 

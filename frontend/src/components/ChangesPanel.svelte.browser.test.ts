@@ -175,3 +175,23 @@ test('the confirmation of a revert has the focus on Cancel, so Enter undoes noth
   }
   expect(tab.changes.revert).not.toHaveBeenCalled()
 })
+
+test.each(['en', 'pt-BR'] as Locale[])('in %s, a confirmation too narrow for its buttons moves both under the question, side by side', async (locale) => {
+  setLocale(locale)
+  await page.viewport(1280, 700)
+  for (let diffWidth = 280; diffWidth <= 640; diffWidth += 20) {
+    const tab = $state(openTab({}))
+    app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, listWidth: 220, diffWidth, onClose: () => {} } })
+    await settle()
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.view header button')].find((b) => /^(Revert|Reverter)$/.test(b.getAttribute('aria-label') ?? ''))!
+    button.click()
+    await settle()
+    const [cancel, revert] = [...document.querySelectorAll('.confirm .btn')].map((b) => b.getBoundingClientRect())
+    const box = document.querySelector('.confirm')!.getBoundingClientRect()
+    expect(revert.top, `same line at ${diffWidth}`).toBeCloseTo(cancel.top, 0)
+    expect(revert.left - cancel.right, `side by side at ${diffWidth}`).toBeLessThan(10)
+    expect(cancel.left >= box.left && revert.right <= box.right + 0.5, `inside at ${diffWidth}`).toBe(true)
+    unmount(app!)
+    app = null
+  }
+})

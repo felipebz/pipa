@@ -2,10 +2,13 @@
   // The MCP servers of a tab: omp's /mcp commands with a screen over them.
   // The list is what /mcp list prints, each action a command, each answer shown
   // as omp said it. The project scope is the tab's folder, so it is named here.
+  import { tick } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
-  import { addProblem, parseMcpTools, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
+  import { focusOnMount } from '../lib/focus'
+  import { layer } from '../lib/layers'
+  import { addProblem, parseMcpTools, emptyOAuth, nameable, needsLogin, oauthEmpty, oauthOf, oauthProblem, pairField, pairsOf, pairsProblem, reauthable, rowsOf, type McpAdd, type McpServer, type OAuthForm, type PairRow } from '../lib/mcp'
   import OmpScreen from './OmpScreen.svelte'
   import McpPairs from './McpPairs.svelte'
   import McpOAuth from './McpOAuth.svelte'
@@ -27,6 +30,11 @@
   /** the oauth client of an http or sse server being edited, and what it was */
   let editOAuth = $state<OAuthForm | null>(null)
   let editOAuthWas = ''
+  /** the pairs the file had */
+  let editPairsWas = ''
+  /** leaving the edit waits for a yes, as its changes would go: what is done then */
+  let leaving = $state.raw<(() => void) | null>(null)
+  let addButton = $state<HTMLButtonElement>()
   /** the server whose oauth client was just changed: it may need to sign in again */
   let oauthChanged = $state<string | null>(null)
   let editLoading = $state(false)
@@ -42,7 +50,46 @@
 
   const running = (s: McpServer, action: string) => mcp.running?.name === s.name && mcp.running.action === action
 
+  function openForm() {
+    adding = true
+    touched = false
+    mcp.added = null
+  }
+
+  /** Back to the list; what was typed stays in the form. */
+  function closeForm() {
+    adding = false
+    void tick().then(() => addButton?.focus())
+  }
+
+  /** The edit has changes the file does not. */
+  function unsaved(): boolean {
+    if (editLoading || editUnread || !mcp.list?.servers.some((s) => s.name === editing)) return false
+    return JSON.stringify(pairsOf(editRows)) !== editPairsWas || (!!editOAuth && JSON.stringify(oauthOf(editOAuth)) !== editOAuthWas)
+  }
+
+  /** Does what ends the edit, once the user agrees to lose its changes, if any. */
+  function leaveEdit(then: () => void) {
+    if (!unsaved()) return then()
+    // Under the add form the edit is not on screen, and the question goes with it.
+    adding = false
+    leaving = then
+  }
+
+  function closeEdit() {
+    leaving = null
+    editing = null
+  }
+
+  /** The question is a layer: Esc goes on editing. It starts on that button, so Enter discards nothing. */
+  function question(el: HTMLElement) {
+    const off = layer(() => (leaving = null))(el)
+    el.querySelector('button')!.focus()
+    return off
+  }
+
   async function edit(s: McpServer) {
+    leaving = null
     confirming = null
     editing = s.name
     editRows = []
@@ -51,10 +98,12 @@
     editUnread = false
     editLoading = true
     const r = await mcp.readEdit(s)
+    if (editing !== s.name) return
     editLoading = false
     if ('error' in r) (editError = r.error), (editUnread = true)
     else {
       editRows = rowsOf(r.pairs)
+      editPairsWas = JSON.stringify(pairsOf(editRows))
       editOAuth = r.oauth
       editOAuthWas = r.oauth ? JSON.stringify(oauthOf(r.oauth)) : ''
     }
@@ -68,7 +117,7 @@
     }
     // A server that was already signed in has a credential made for the old client.
     if (editOAuth && JSON.stringify(oauthOf(editOAuth)) !== editOAuthWas && !oauthEmpty(editOAuth)) oauthChanged = s.name
-    editing = null
+    closeEdit()
   }
 
   async function remove(s: McpServer) {
@@ -80,7 +129,7 @@
     touched = true
     if (problem || mcp.busy) return
     if (await mcp.add(form)) {
-      adding = false
+      closeForm()
       touched = false
       form = { ...form, name: '', command: '', url: '', token: '', env: [], headers: [], oauth: emptyOAuth() }
     }
@@ -94,17 +143,17 @@
   }
 </script>
 
-<OmpScreen {tab} {home} screen={mcp} title={t('mcp.title')} note={t('mcp.applyNote')} form={adding} refresh={() => void mcp.load()}>
+<OmpScreen {tab} {home} screen={mcp} title={t('mcp.title')} note={t('mcp.applyNote')} form={adding} refresh={() => void mcp.load()} leave={leaveEdit}>
   {#snippet buttons()}
-    {#if !empty}<button class="btn" disabled={mcp.busy} onclick={() => ((adding = true), (touched = false), (mcp.added = null))}>{t('mcp.add')}</button>{/if}
+    {#if !empty}<button class="btn" bind:this={addButton} disabled={mcp.busy} onclick={openForm}>{t('mcp.add')}</button>{/if}
   {/snippet}
 
   {#if adding}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="form" onkeydown={keys}>
+    <div class="form" onkeydown={keys} {@attach layer(closeForm)}>
       <label class="field">
         <span>{t('mcp.form.name')}</span>
-        <input class="in mono" bind:value={form.name} oninput={() => (touched = true)} autocomplete="off" spellcheck="false" />
+        <input class="in mono" {@attach focusOnMount} bind:value={form.name} oninput={() => (touched = true)} autocomplete="off" spellcheck="false" />
       </label>
       <fieldset class="field">
         <legend>{t('mcp.form.transport')}</legend>
@@ -149,7 +198,7 @@
       {#if touched && problem}<div class="msg err" role="alert">{t(`mcp.error.${problem}`)}</div>{/if}
       {#if mcp.added && !mcp.added.ok}<pre class="out err" role="alert">{mcp.added.text}</pre>{/if}
       <div class="actions">
-        <button class="btn" onclick={() => (adding = false)}>{t('mcp.back')}</button>
+        <button class="btn" onclick={closeForm}>{t('mcp.back')}</button>
         <button class="btn primary" disabled={!!problem || mcp.busy} onclick={() => void submit()}>{t('mcp.form.submit')}</button>
       </div>
     </div>
@@ -162,7 +211,7 @@
           <div class="emptybox">
             <div>{t('mcp.empty')}</div>
             <div class="faint small">{t('mcp.emptyHint')}</div>
-            <button class="btn primary" onclick={() => ((adding = true), (touched = false))}>{t('mcp.add')}</button>
+            <button class="btn primary" bind:this={addButton} onclick={openForm}>{t('mcp.add')}</button>
           </div>
         {/if}
         {#each mcp.list.servers as s (s.name)}
@@ -198,7 +247,7 @@
                 {#if reauthable(s)}
                   <button class="btn" disabled={mcp.busy} title={t('mcp.reauthHint')} onclick={() => void mcp.act('reauth', s)}>{running(s, 'reauth') ? t('mcp.reauthorizing') : t('mcp.reauth')}</button>
                 {/if}
-                <button class="btn" disabled={mcp.busy} onclick={() => void edit(s)}>{t('mcp.edit')}</button>
+                <button class="btn" disabled={mcp.busy} onclick={() => leaveEdit(() => void edit(s))}>{t('mcp.edit')}</button>
                 <button class="btn ghost danger" disabled={mcp.busy || !named} onclick={() => (confirming = s.name)}>{t('mcp.remove')}</button>
               {/if}
             </div>
@@ -210,7 +259,7 @@
               </div>
             {/if}
             {#if editing === s.name}
-              <div class="edit">
+              <div class="edit" {@attach layer(() => leaveEdit(closeEdit))}>
                 {#if editLoading}
                   <div class="faint small" role="status">{t('mcp.pairsLoading')}</div>
                 {:else if editUnread}
@@ -227,10 +276,25 @@
                   {#if editProblem}<div class="msg err" role="alert">{t(`mcp.error.${editProblem}`)}</div>{/if}
                   {#if editError}<div class="msg err" role="alert">{editError}</div>{/if}
                 {/if}
-                <div class="actions">
-                  <button class="btn" onclick={() => (editing = null)}>{t('mcp.cancel')}</button>
-                  <button class="btn primary" disabled={!!editProblem || mcp.busy || editLoading} onclick={() => void saveEdit(s)}>{t('mcp.save')}</button>
-                </div>
+                {#if leaving}
+                  <div class="actions" role="alertdialog" aria-labelledby="mcp-unsaved" {@attach question}>
+                    <span class="ask" id="mcp-unsaved">{t('mcp.unsaved', { name: s.name })}</span>
+                    <button class="btn" onclick={() => (leaving = null)}>{t('mcp.keepEditing')}</button>
+                    <button
+                      class="btn danger"
+                      onclick={() => {
+                        const then = leaving
+                        closeEdit()
+                        then?.()
+                      }}>{t('mcp.discard')}</button
+                    >
+                  </div>
+                {:else}
+                  <div class="actions">
+                    <button class="btn" onclick={closeEdit}>{t('mcp.cancel')}</button>
+                    <button class="btn primary" disabled={!!editProblem || mcp.busy || editLoading} onclick={() => void saveEdit(s)}>{t('mcp.save')}</button>
+                  </div>
+                {/if}
               </div>
             {/if}
           </div>

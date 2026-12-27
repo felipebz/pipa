@@ -32,9 +32,23 @@
 
   let sel = $state(0)
   let list: HTMLDivElement
-  $effect(() => {
-    void rows
-    sel = 0
+  const keyOf = (row: ModelRow) => `${row.provider}/${row.id}${row.role ?? ''}`
+  let shown = ''
+  // Other models, or another search, start from the top. The same ones again (their roles
+  // changed) keep the choice, and what is on screen where it is: a role takes a line.
+  $effect.pre(() => {
+    const now = [query, ...rows.map(keyOf)].join('\n')
+    if (now !== shown) {
+      shown = now
+      sel = 0
+      return
+    }
+    if (!list?.scrollTop) return
+    const top = list.getBoundingClientRect().top
+    const first = [...list.querySelectorAll('.row')].find((r) => r.getBoundingClientRect().bottom > top)
+    if (!first) return
+    const was = first.getBoundingClientRect().top
+    void tick().then(() => (list.scrollTop += first.getBoundingClientRect().top - was))
   })
 
   /** The roles a row holds: the one it is listed for and the default first, the rest after. */
@@ -71,7 +85,7 @@
   {:else if !loading && rows.length === 0}
     <div class="msg faint">{t('models.none')}</div>
   {/if}
-  {#each rows as row, i (row.provider + '/' + row.id + (row.role ?? ''))}
+  {#each rows as row, i (keyOf(row))}
     {const roles = $derived(rolesOf(row))}
     {#if recent > 0 && i === recent}<div class="sep"></div>{/if}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -109,6 +123,7 @@
   .list {
     max-height: var(--model-list-height, 340px);
     overflow-y: auto;
+    overflow-anchor: none;
     padding: 4px;
   }
   .row {

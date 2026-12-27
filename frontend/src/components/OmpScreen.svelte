@@ -20,6 +20,7 @@
     form = false,
     buttons,
     refresh,
+    leave = (then) => then(),
     children,
   }: {
     tab: TabState
@@ -33,14 +34,17 @@
     /** more buttons of the list, before reading it again */
     buttons?: Snippet
     refresh: () => void
+    /** asked before the screen closes: it calls then, at once or once nothing would be lost */
+    leave?: (then: () => void) => void
     children: Snippet
   } = $props()
 
   /** starting omp again waits for a yes: it ends the background jobs */
   let endingJobs = $state(false)
+  const close = () => leave(() => screen.hide())
 </script>
 
-<Modal onClose={() => screen.hide()} place="top" labelledby="omp-screen-title">
+<Modal onClose={close} place="top" labelledby="omp-screen-title">
   <div class="box">
     <div class="head">
       <div class="titles">
@@ -51,13 +55,13 @@
         {@render buttons?.()}
         <button class="btn ghost" disabled={screen.loading} onclick={refresh} title={t('screen.refresh')} aria-label={t('screen.refresh')}>↻</button>
       {/if}
-      <button class="btn ghost" onclick={() => screen.hide()} title={t('screen.close')} aria-label={t('screen.close')} data-autofocus>✕</button>
+      <button class="btn ghost" onclick={close} title={t('screen.close')} aria-label={t('screen.close')} data-autofocus>✕</button>
     </div>
 
     {#if screen.changed && !form}
       <div class="apply" role="status">
         <span>{note}</span>
-        <button class="btn" onclick={() => (tab.jobs.running ? (endingJobs = true) : screen.applyNow())}>{t('screen.applyNow')}</button>
+        <button class="btn" onclick={() => leave(() => (tab.jobs.running ? (endingJobs = true) : screen.applyNow()))}>{t('screen.applyNow')}</button>
       </div>
     {/if}
 

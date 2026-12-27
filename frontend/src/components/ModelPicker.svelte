@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { call, errorText, svc } from '../lib/bridge'
@@ -9,9 +9,13 @@
   import { lacksModel } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
   import { money } from '../lib/format'
-  import { rowModels, selectorOf, startModel, switchRoles, type ModelRow } from '../lib/modelRoles'
+  import { roleText, rowModels, selectorOf, startModel, switchRoles, type ModelRow } from '../lib/modelRoles'
   import type { ModelRoles } from '../../bindings/github.com/felipebz/pipa/internal/agent'
   import ModelList from './ModelList.svelte'
+
+  /** omp reads its config by watching the file: the list is asked for this often, this many times, until it has the change. */
+  const LABEL_POLL_MS = 300
+  const LABEL_POLL_TRIES = 20
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -29,12 +33,16 @@
   let error = $state('')
   let loading = $state(true)
   let seq = 0
+  let gone = false
+  onDestroy(() => (gone = true))
+
+  const page = (q: string) => call(tab.id, 'get_model_picker', { query: q, limit: 80 }) as Promise<{ rows?: ModelRow[]; recent?: number } | null>
 
   async function load(q: string) {
     const mine = ++seq
     loading = true
     try {
-      const r = (await call(tab.id, 'get_model_picker', { query: q, limit: 80 })) as { rows?: ModelRow[]; recent?: number } | null
+      const r = await page(q)
       if (mine !== seq) return
       rows = r?.rows ?? []
       if (!q) home = rows
@@ -50,6 +58,15 @@
   $effect(() => {
     void load(query)
   })
+
+  /** Whose model a pick sets changes: the list starts over, its search empty and focused, with no row of the last search left to pick. */
+  function aim(to: typeof target) {
+    target = to
+    if (!query) return
+    query = ''
+    rows = home
+    recent = 0
+  }
 
   /** A model is chosen: the picker closes and the composer is next. */
   function chosen() {
@@ -98,13 +115,14 @@
       // The list has its first rows only: a model past them is searched for.
       let models = rowModels(home)
       if (!models.some((m) => m.selector === selector)) {
-        const found = (await call(tab.id, 'get_model_picker', { query: selector, limit: 80 })) as { rows?: ModelRow[] } | null
+        const found = await page(selector)
         models = [...models, ...rowModels(found?.rows ?? [])]
       }
       const model = models.find((m) => m.selector === selector) ?? { selector, name: here.name || here.id, thinking: null }
       const { values, lost } = switchRoles(roles.profile ?? {}, ['default'], model, models)
       await svc.SetModelRoles(tab.id, tab.profile, values)
       roles = { ...roles, profile: { ...roles.profile, ...values } }
+      void relabel(selector)
       tab.toast('info', t(lost.length ? 'models.defaultSetLost' : 'models.defaultSet', { model: model.name, level: lost[0]?.level ?? '' }))
     } catch (e) {
       tab.toast('error', errorText(e))
@@ -112,6 +130,30 @@
       saving = false
     }
   }
+
+  /**
+   * The roles the rows hold, as omp shows them once it has read the new default.
+   * Only the labels change: the rows stay as they are listed. Without a search the
+   * models that hold a role come first, so one that is not there holds none.
+   */
+  async function relabel(selector: string) {
+    for (let i = 0; i < LABEL_POLL_TRIES && !gone; i++) {
+      const fresh = (await page('').catch(() => null))?.rows ?? []
+      if (gone) return
+      const held = new Map(fresh.map((r) => [selectorOf(r), r.roles]))
+      if (held.get(selector)?.some((r) => r.role === 'default')) {
+        home = fresh
+        rows = rows.map((r) => (r.role ? r : { ...r, roles: held.get(selectorOf(r)) }))
+        // Asked for before omp had it, or a list of the roles themselves: read again.
+        if (loading || query.startsWith('@')) void load(query)
+        return
+      }
+      await new Promise((r) => setTimeout(r, LABEL_POLL_MS))
+    }
+  }
+
+  /** The advisor's model as the folder's project sets it, over the profile's. */
+  const advisorHere = $derived(roleText(roles?.project?.advisor))
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -119,23 +161,26 @@
 <div class="picker" role="dialog" aria-label={t('composer.modelHint')} tabindex="-1" {@attach layer(() => onClose())}>
   {#if target === 'advisor'}
     <div class="pick-head">
-      <button class="link" onclick={() => (target = 'chat')}>‹ {t('advisor.pickBack')}</button>
+      <button class="link" onclick={() => aim('chat')}>‹ {t('advisor.pickBack')}</button>
       <span class="nm">{t('advisor.pickTitle')}</span>
     </div>
+    <div class="pick-scope faint">{advisorHere ? t('advisor.pickProject', { model: advisorHere }) : t('advisor.pickScope')}</div>
   {/if}
-  <ModelList {rows} bind:query {recent} {loading} {error} placeholder={target === 'advisor' ? t('advisor.pickSearch') : t('models.search')} mark={target === 'chat'} onPick={(row) => void pick(row)}>
-    {#snippet noModels()}
-      <!-- No model at all: no provider is logged in. -->
-      <div class="faint">{t('models.noProvider')}</div>
-      <button
-        class="btn primary login"
-        onclick={() => {
-          onClose()
-          openSettings('accounts')
-        }}>{t('models.logIn')}</button
-      >
-    {/snippet}
-  </ModelList>
+  {#key target}
+    <ModelList {rows} bind:query {recent} {loading} {error} placeholder={target === 'advisor' ? t('advisor.pickSearch') : t('models.search')} mark={target === 'chat'} onPick={(row) => void pick(row)}>
+      {#snippet noModels()}
+        <!-- No model at all: no provider is logged in. -->
+        <div class="faint">{t('models.noProvider')}</div>
+        <button
+          class="btn primary login"
+          onclick={() => {
+            onClose()
+            openSettings('accounts')
+          }}>{t('models.logIn')}</button
+        >
+      {/snippet}
+    </ModelList>
+  {/key}
   {#if target === 'chat' && (tab.fast.supported || tab.fast.enabled)}
     <!-- Fast is omp's: shown where the model allows it, or while on, so it can be turned off. -->
     <label class="band fast">
@@ -168,7 +213,9 @@
           type="checkbox"
           role="switch"
           checked={advisor.enabled}
-          disabled={!tab.advisor.available || tab.advisor.busy}
+          disabled={!tab.advisor.available}
+          aria-disabled={tab.advisor.busy}
+          onclick={(e) => tab.advisor.busy && e.preventDefault()}
           onchange={async (e) => {
             const box = e.currentTarget as HTMLInputElement
             await tab.advisor.setEnabled(box.checked)
@@ -189,7 +236,7 @@
           {#if lacksModel(advisor)}
             <div class="adv-line nomodel">
               <span class="warn">{t('advisor.noModel')}</span>
-              <button class="btn" disabled={tab.advisor.busy} onclick={() => ((target = 'advisor'), (query = ''))}>{t('advisor.chooseModel')}</button>
+              <button class="btn" disabled={tab.advisor.busy} onclick={() => aim('advisor')}>{t('advisor.chooseModel')}</button>
             </div>
           {/if}
           {#if tab.advisor.cost != null}<div class="faint small">{t('advisor.cost', { cost: money(tab.advisor.cost) })}</div>{/if}
@@ -283,7 +330,8 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
-  .band input:disabled {
+  .band input:disabled,
+  .band input[aria-disabled='true'] {
     opacity: 0.5;
     cursor: default;
   }
@@ -337,6 +385,11 @@
   }
   .pick-head .link {
     color: var(--text-dim);
+  }
+  .pick-scope {
+    padding: 4px 12px 0;
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
   }
   .warn {
     font-size: var(--fs-xs);
