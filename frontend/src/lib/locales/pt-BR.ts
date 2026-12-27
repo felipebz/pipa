@@ -1203,7 +1203,7 @@ const ptBR: Record<Key, string> = {
   'btw.title': 'Perguntas paralelas',
   'btw.topics': 'Todos os tópicos',
   'btw.close': 'Fechar perguntas paralelas',
-  'btw.empty': 'Pergunte sobre a conversa sem interrompê-la: a resposta nunca entra na conversa, e o modelo não usa ferramentas. Também com /btw no composer.',
+  'btw.empty': 'Pergunte sobre a conversa sem interrompê-la: a resposta nunca entra na conversa, e o modelo só pode ler e pesquisar, sem alterar nada. Também com /btw no composer.',
   'btw.placeholder': 'Pergunte sobre a conversa…',
   'btw.followUpPlaceholder': 'Continuação neste tópico…',
   'btw.ask': 'Perguntar',

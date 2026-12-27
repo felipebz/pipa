@@ -69,27 +69,53 @@ export function btwFrame(topics: readonly BtwTopic[], frame: { type?: string; re
 
 const OPEN = '<inject>'
 const CLOSE = '</inject>'
+const EMPTY = /<inject\s*\/>/g
+const TAGS = /<inject\s*\/>|<\/?inject>/g
+/** A tag cut at the end of an answer still being written. */
+const CUT_TAG = /<(?:\/?(?:i(?:n(?:j(?:e(?:ct?)?)?)?)?)?|inject\s*\/?)$/
 
-/**
- * An answer around its <inject> block, the prompt it drafted for the main
- * conversation, as omp reads it: the last closed block, else one still being
- * written. null without one.
- */
-export function injectParts(answer: string): { before: string; inject: string; after: string; closed: boolean } | null {
-  const end = answer.lastIndexOf(CLOSE)
-  const start = end === -1 ? -1 : answer.lastIndexOf(OPEN, end - OPEN.length)
-  if (start !== -1) {
-    const close = answer.indexOf(CLOSE, start + OPEN.length)
-    return { before: answer.slice(0, start), inject: answer.slice(start + OPEN.length, close), after: answer.slice(close + CLOSE.length), closed: true }
-  }
-  const open = answer.lastIndexOf(OPEN)
-  if (open === -1) return null
-  return { before: answer.slice(0, open), inject: answer.slice(open + OPEN.length), after: '', closed: false }
+/** An answer around the instruction it drafted for the main conversation. */
+export interface InjectParts {
+  before: string
+  /** the instruction, or '' without one */
+  text: string
+  after: string
+  /** its block is closed: until then the model is still writing it */
+  closed: boolean
 }
 
-/** The prompt a finished turn drafted for the main conversation, as omp sends it. */
+/**
+ * Splits a turn's answer at its last closed inject block, as omp does, else at
+ * one still being written. An empty block (<inject/> or <inject></inject>)
+ * stands for the turn's own question. No tag is left in the text around it.
+ */
+export function injectParts(turn: BtwTurn): InjectParts {
+  const answer = turn.status === 'complete' ? turn.answer : turn.answer.replace(CUT_TAG, '')
+  const parts = (start: number, from: number, to: number, end: number, closed: boolean): InjectParts => ({
+    before: answer.slice(0, start).replace(TAGS, ''),
+    text: answer.slice(from, to).trim() || (closed ? turn.question.trim() : ''),
+    after: answer.slice(end).replace(TAGS, ''),
+    closed,
+  })
+  const lastClose = answer.lastIndexOf(CLOSE)
+  const open = lastClose < OPEN.length ? -1 : answer.lastIndexOf(OPEN, lastClose - OPEN.length)
+  const empty = [...answer.matchAll(EMPTY)].at(-1)
+  if (empty && empty.index > open) {
+    const end = empty.index + empty[0].length
+    return parts(empty.index, end, end, end, true)
+  }
+  if (open !== -1) {
+    const close = answer.indexOf(CLOSE, open)
+    return parts(open, open + OPEN.length, close, close + CLOSE.length, true)
+  }
+  const writing = answer.lastIndexOf(OPEN)
+  if (writing !== -1) return parts(writing, writing + OPEN.length, answer.length, answer.length, false)
+  return { before: answer.replace(TAGS, ''), text: '', after: '', closed: false }
+}
+
+/** The instruction a finished turn drafted for the main conversation, as omp sends it. */
 export function injectOf(turn: BtwTurn): string | undefined {
   if (turn.status !== 'complete') return undefined
-  const p = injectParts(turn.answer)
-  return (p?.closed && p.inject.trim()) || undefined
+  const { text, closed } = injectParts(turn)
+  return (closed && text) || undefined
 }

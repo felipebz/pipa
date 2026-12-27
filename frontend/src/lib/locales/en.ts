@@ -1222,7 +1222,7 @@ const en = {
   'btw.title': 'Side questions',
   'btw.topics': 'All topics',
   'btw.close': 'Close side questions',
-  'btw.empty': 'Ask about the conversation without interrupting it: the answer never enters the conversation, and the model uses no tools. Also with /btw in the composer.',
+  'btw.empty': 'Ask about the conversation without interrupting it: the answer never enters the conversation, and the model can only read and search, without changing anything. Also with /btw in the composer.',
   'btw.placeholder': 'Ask about the conversation…',
   'btw.followUpPlaceholder': 'Follow-up in this topic…',
   'btw.ask': 'Ask',

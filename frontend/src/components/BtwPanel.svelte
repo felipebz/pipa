@@ -6,7 +6,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { relTime } from '../lib/format'
-  import { injectParts, latestTurn, turnsOf, type BtwTurn } from '../lib/btw'
+  import { injectOf, injectParts, latestTurn, turnsOf, type BtwTurn } from '../lib/btw'
   import { keepPlace } from '../lib/place'
   import Markdown from './Markdown.svelte'
   import Tail from './Tail.svelte'
@@ -82,27 +82,26 @@
   {#if topic}
     <div class="turns" bind:this={scroller} {@attach keepPlace}>
       {#each turnsOf(topic) as turn, i (i)}
-        {const parts = $derived(injectParts(turn.answer))}
+        {const parts = $derived(injectParts(turn))}
+        {const instruction = $derived(injectOf(turn))}
         <div class="turn">
           <div class="q selectable">{turn.question}</div>
           {#if turn.answer}
             <div class="a selectable">
-              {#if parts}
-                {#if parts.before.trim()}<Markdown text={parts.before} />{/if}
+              {#if parts.before.trim()}<Markdown text={parts.before} />{/if}
+              {#if parts.text}
                 <div class="inject">
                   <div class="ilabel">{t('btw.injectLabel')}</div>
-                  <div class="itext selectable">{parts.inject.trim()}</div>
-                  {#if parts.closed && turn.status === 'complete' && parts.inject.trim()}
+                  <div class="itext selectable">{parts.text}</div>
+                  {#if instruction}
                     <div class="iacts">
-                      <button class="btn primary" disabled={tab.blocked} onclick={() => tab.send(parts.inject.trim(), tab.working ? 'steer' : 'prompt')} title={tab.working ? t('btw.sendSteerHint') : t('btw.sendHint')}>{t('btw.send')}</button>
-                      <button class="btn" onclick={() => (tab.draft.restored = parts.inject.trim())} title={t('btw.editHint')}>{t('btw.edit')}</button>
+                      <button class="btn primary" disabled={tab.blocked} onclick={() => tab.send(instruction, tab.working ? 'steer' : 'prompt')} title={tab.working ? t('btw.sendSteerHint') : t('btw.sendHint')}>{t('btw.send')}</button>
+                      <button class="btn" onclick={() => (tab.draft.restored = instruction)} title={t('btw.editHint')}>{t('btw.edit')}</button>
                     </div>
                   {/if}
                 </div>
-                {#if parts.after.trim()}<Markdown text={parts.after} />{/if}
-              {:else}
-                <Markdown text={turn.answer} />
               {/if}
+              {#if parts.after.trim()}<Markdown text={parts.after} />{/if}
             </div>
           {:else if turn.status === 'running'}
             <div class="typing"><Tail /></div>
