@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0](https://github.com/felipebz/pipa/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### Features
+
+* a conversation whose folder is gone can go on in another one ([11df4e0](https://github.com/felipebz/pipa/commit/11df4e063a371aaa91aa7738f00c279d86361ec4))
+* a copy of the conversation can go to a worktree, and the original stays ([20fd15c](https://github.com/felipebz/pipa/commit/20fd15ce93d8e4bb366e2d9c83857c8b617e44c3))
+* a tab follows its conversation when omp moves it to another folder ([d0ef071](https://github.com/felipebz/pipa/commit/d0ef07101c998b48d892cb1b8db1c61e2353a037))
+* editing an earlier message keeps the draft ([69e18ff](https://github.com/felipebz/pipa/commit/69e18ffc8f9cf6e336fffb56f041a5632fa316ef))
+* experimental support for macOS ([201e873](https://github.com/felipebz/pipa/commit/201e8730c286db725f2e99828585cc55b159999f))
+* idle tabs sleep and give back the memory of their omp ([d94dfc6](https://github.com/felipebz/pipa/commit/d94dfc695646ea72a63c301f5bf49ac339021326))
+* remove a conversation's worktree when its work is done ([42b9ba8](https://github.com/felipebz/pipa/commit/42b9ba86563e4f1359459538441c49b78d5a6672))
+* start a conversation in a worktree, or move one there, from the menus ([8012de8](https://github.com/felipebz/pipa/commit/8012de8b51ffd6d679c9e950c65d84e1d50cae61))
+* the conversation list shows only what helps to find one ([eb45fc3](https://github.com/felipebz/pipa/commit/eb45fc36b3d693cbe366ff62be7a675c0d82cee5))
+* the sidebar's folder filter takes a project and its worktrees as one ([d411a0f](https://github.com/felipebz/pipa/commit/d411a0f39d59895723790348377c7f3cb1ceb16a))
+
+
+### Bug Fixes
+
+* a search closed as it goes to a match leaves no marks behind ([f946d25](https://github.com/felipebz/pipa/commit/f946d250bd32fbe0c80c4f7acdc67220b3f3bbe3))
+* list the module that macOS support brought in ([d3ccfe4](https://github.com/felipebz/pipa/commit/d3ccfe4ccd78e37e56a250232d2f219024cac15d))
+* moving to a worktree with a message queued is not shown as a failure ([8eb0a10](https://github.com/felipebz/pipa/commit/8eb0a10bfdd1b7af14320a73fe6694041600884e))
+* offer the question itself when a side answer suggests sending it as is ([df6ee91](https://github.com/felipebz/pipa/commit/df6ee916c8fa2193c2dda6c9c8b8b73dd6a9e656))
+* on Windows, omp has time to save where the conversation was before it ends ([f9805b5](https://github.com/felipebz/pipa/commit/f9805b5527238e3b6ed180568d67ef68b4deccc0))
+* scrolling up lets go of a reply, and other small interface fixes ([0bb7ef0](https://github.com/felipebz/pipa/commit/0bb7ef0c3a2f0b3e45d0cbce807bf461b352b217))
+* search in a conversation shows every match it counts ([5f34048](https://github.com/felipebz/pipa/commit/5f34048783b912e5ff392d4d9e093cbeb284fb22))
+* the model picker and the MCP screen keep the focus, and say what a choice changes ([80582b3](https://github.com/felipebz/pipa/commit/80582b346c5008a471cd6419ce7888120d6f7001))
+
 ## [0.6.0](https://github.com/felipebz/pipa/compare/v0.5.0...v0.6.0) (2026-12-27)
 
 
