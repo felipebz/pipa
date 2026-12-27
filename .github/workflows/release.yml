@@ -83,6 +83,13 @@ jobs:
           mv bin/pipa.pkg.tar.zst "dist/pipa-$version-1-x86_64.pkg.tar.zst"
           ls -l dist
 
+      # pipa.app, for Intel and Apple Silicon: built here, no Mac is needed (build/darwin/Taskfile.yml).
+      - name: Package for macOS
+        run: |
+          wails3 task darwin:package:universal
+          version=$(sed -n 's/^  version: "\([^"]*\)" # x-release-please-version.*/\1/p' build/config.yml)
+          7z a -tzip -mx=9 "dist/pipa-$version-macos-universal.zip" ./bin/pipa.app
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux

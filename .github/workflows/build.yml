@@ -56,6 +56,12 @@ jobs:
       - name: Build
         run: wails3 build
 
+      # The macOS app is built here too, as in a release: no Mac is needed.
+      - name: Check and build for macOS
+        run: |
+          GOOS=darwin CGO_ENABLED=0 go vet -tags purego ./...
+          wails3 task darwin:package:universal
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 20

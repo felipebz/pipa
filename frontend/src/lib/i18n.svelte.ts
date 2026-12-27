@@ -1,5 +1,6 @@
 import en, { type Key } from './locales/en'
 import ptBR from './locales/pt-BR'
+import { keyNames } from './mac'
 
 export type { Key }
 
@@ -67,7 +68,7 @@ function fill(s: string, params?: Record<string, string | number>): string {
 
 /** The string for key in the active language. Reactive inside components. */
 export function t(key: Key, params?: Record<string, string | number>): string {
-  return fill(dicts[i18n.locale][key] ?? en[key] ?? key, params)
+  return fill(keyNames(dicts[i18n.locale][key] ?? en[key] ?? key), params)
 }
 
 /** Whether key exists, for lookups built at runtime (tool names). */

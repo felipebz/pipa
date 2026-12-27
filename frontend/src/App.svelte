@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isMac, mod } from './lib/mac'
   import { onMount, setContext, untrack } from 'svelte'
   import { t, tn, useSystemLocale } from './lib/i18n.svelte'
   import {
@@ -463,15 +464,14 @@
   })
 
   function keydown(e: KeyboardEvent) {
-    // Alt+M: the active tab's model picker (the chip's hint); pressed again, it closes it.
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'm') {
+    // Alt+M: the active tab's model picker (the chip's hint); pressed again, it closes it. On a Mac, Option types another character.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (isMac ? e.code === 'KeyM' : e.key.toLowerCase() === 'm')) {
       if (!active || active.dormant || choosing || (!active.modelPickerOpen && layerOpen())) return
       active.modelPickerOpen = !active.modelPickerOpen
       e.preventDefault()
       return
     }
-    const mod = e.ctrlKey || e.metaKey
-    if (!mod) return
+    if (!mod(e)) return
     const k = e.key.toLowerCase()
     // The interface's size, anywhere (Settings shows it change).
     if (k === '=' || k === '+' || k === '-' || k === '0') {

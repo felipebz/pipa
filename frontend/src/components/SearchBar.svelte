@@ -4,6 +4,7 @@
   import type { Msg, ToolRun } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
   import { closedAround, findMatches, fold, foldedText, rangesIn, scrollWithin, shown, type Match } from '../lib/search'
+  import { mod } from '../lib/mac'
   import { steady } from '../lib/place'
   import { t } from '../lib/i18n.svelte'
   import { openModal } from '../lib/layers'
@@ -74,7 +75,7 @@
   })
 
   function keydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && !openModal() && claims(document.activeElement)) {
+    if (mod(e) && !e.altKey && e.key.toLowerCase() === 'f' && !openModal() && claims(document.activeElement)) {
       e.preventDefault()
       open = true
       void tick().then(() => input?.select())

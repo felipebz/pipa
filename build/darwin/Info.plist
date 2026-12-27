@@ -10,15 +10,11 @@
         <key>CFBundleIdentifier</key>
             <string>io.github.felipebz.pipa</string>
         <key>CFBundleVersion</key>
-            <string>0.1.0</string>
-        <key>CFBundleGetInfoString</key>
-            <string>This is a comment</string>
+            <string>0.6.0</string> <!-- x-release-please-version -->
         <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
+            <string>0.6.0</string> <!-- x-release-please-version -->
         <key>CFBundleIconFile</key>
             <string>icons</string>
-        <key>CFBundleIconName</key>
-            <string>appicon</string>
         <key>LSMinimumSystemVersion</key>
             <string>12.0.0</string>
         <key>NSHighResolutionCapable</key>

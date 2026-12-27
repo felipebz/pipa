@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mod } from '../lib/mac'
   import type { TabState } from '../lib/tab.svelte'
   import { REFUSED } from '../lib/lent'
   import { t, tn } from '../lib/i18n.svelte'
@@ -411,7 +412,7 @@
       if (c) ta.setSelectionRange(c.start, c.end)
       return false
     }
-    if (e.shiftKey || e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false
+    if (e.shiftKey || e.ctrlKey || e.metaKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return false
     const c = chips.find((c) => (e.key === 'ArrowLeft' ? c.end : c.start) === at)
     if (!c) return false
     const to = e.key === 'ArrowLeft' ? c.start : c.end
@@ -635,7 +636,7 @@
         complete(sel)
         return
       }
-      submit(e.altKey ? 'followUp' : e.ctrlKey ? 'steer' : 'prompt')
+      submit(e.altKey ? 'followUp' : mod(e) ? 'steer' : 'prompt')
       return
     }
     // Walking the history, Esc first brings the parked draft back, never drops it.

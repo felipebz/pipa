@@ -2,6 +2,7 @@
   // The conversation's header: its name, state and folder, and its actions. What
   // has no room goes to "⋯", first to last in headOrder; each action shows the
   // same as a chip and as a menu item.
+  import { keyNames } from '../lib/mac'
   import type { Snippet } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import type { Room } from '../lib/room.svelte'
@@ -133,7 +134,7 @@
         : tab.subagents.list.length
           ? { n: tab.subagents.list.length, kind: 'faint', pulse: true, key: tab.subagents.list.length }
           : null,
-      kbd: 'Ctrl+J',
+      kbd: keyNames('Ctrl+J'),
     },
   })
 

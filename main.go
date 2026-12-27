@@ -4,7 +4,9 @@ import (
 	"embed"
 	"log"
 	"os"
-	"time"
+	"os/signal"
+	"runtime"
+	"syscall"
 
 	"github.com/felipebz/pipa/internal/askpass"
 	"github.com/felipebz/pipa/internal/sysenv"
@@ -40,7 +42,7 @@ func main() {
 		os.Exit(askpass.Main(os.Args[1:]))
 	}
 	svc := NewOmpService()
-	app := application.New(application.Options{
+	opts := application.Options{
 		Name:        "pipa",
 		Description: "Desktop client for oh-my-pi",
 		Services: []application.Service{
@@ -59,7 +61,22 @@ func main() {
 		},
 		// A later launch ends in New.
 		SingleInstance: svc.singleInstance(),
-	})
+	}
+	if runtime.GOOS == "darwin" {
+		// Cmd+Q and the Dock end the app without closing its window.
+		opts.ShouldQuit = svc.mayClose
+	}
+	app := application.New(opts)
+	if runtime.GOOS == "darwin" {
+		// Wails ends the app on these too, and ShouldQuit would ask: a kill gets no answer.
+		kill := make(chan os.Signal, 1)
+		signal.Notify(kill, os.Interrupt, syscall.SIGTERM)
+		go func() {
+			<-kill
+			svc.Quit()
+		}()
+	}
+	setMenu(app)
 	sysenv.Start()
 
 	// Hidden until the app starts and the screens are known: showWindow sizes
@@ -82,9 +99,8 @@ func main() {
 	// Closing the window ends every conversation: the UI confirms it when one
 	// is still working, then calls Quit.
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if !svc.closing.allow(time.Now()) {
+		if !svc.mayClose() {
 			e.Cancel()
-			app.Event.Emit("pipa:close-requested", CloseRequested{})
 			return
 		}
 		svc.rememberWindow()

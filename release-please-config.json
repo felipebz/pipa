@@ -12,6 +12,7 @@
       "extra-files": [
         { "type": "generic", "path": "build/config.yml" },
         { "type": "generic", "path": "build/linux/nfpm/nfpm.yaml" },
+        { "type": "generic", "path": "build/darwin/Info.plist" },
         { "type": "generic", "path": "build/windows/nsis/wails_tools.nsh" },
         { "type": "json", "path": "build/windows/info.json", "jsonpath": "$.fixed.file_version" },
         { "type": "json", "path": "build/windows/info.json", "jsonpath": "$.fixed.product_version" },

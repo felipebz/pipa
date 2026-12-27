@@ -1,5 +1,6 @@
 <script lang="ts">
   // A folder just opened, like omp --resume: its conversations first, a new one a key away.
+  import { keyNames } from '../lib/mac'
   import { t } from '../lib/i18n.svelte'
   import { basename, shortPath } from '../lib/paths'
   import { relTime } from '../lib/format'
@@ -126,7 +127,7 @@
     <h1><Kite size={22} /><span class="ellipsis">{basename(dir)}</span></h1>
     <div class="path faint mono ellipsis" title={host ? `${host}:${dir}` : dir}>{host ? `${host}:${dir}` : shortPath(dir, home)}</div>
     <div class="actions">
-      <button class="btn primary" onclick={onNew} onkeydown={(e) => e.key === 'Escape' && key(e)} {@attach (el) => (problem ? focusOnMount(el) : undefined)}>{t('folder.new')} <kbd>Ctrl T</kbd></button>
+      <button class="btn primary" onclick={onNew} onkeydown={(e) => e.key === 'Escape' && key(e)} {@attach (el) => (problem ? focusOnMount(el) : undefined)}>{t('folder.new')} <kbd>{keyNames('Ctrl T')}</kbd></button>
       {#if canGoBack}<button class="btn" onclick={onBack}>{t('folder.back')} <kbd>Esc</kbd></button>{/if}
       {#if !host}<button class="link" onclick={onOpenHost}>{t('host.other')}</button>{/if}
     </div>

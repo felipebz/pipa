@@ -1,18 +1,40 @@
-//go:build !linux && !windows
-
 // Package trash moves files to the desktop's trash, where they can be
 // recovered, instead of deleting them.
 package trash
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
-// Move moves path into ~/.Trash, under a new name when one is taken.
+// tool comes with macOS 15: it reaches the trash of every disk, and leaves
+// the Finder able to put the file back.
+const tool = "/usr/bin/trash"
+
+// Move moves path to the trash; before macOS 15, into ~/.Trash.
 func Move(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(tool); errors.Is(err, os.ErrNotExist) {
+		return moveHome(path)
+	}
+	out, err := exec.Command(tool, "-s", path).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("trash: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// moveHome moves path into ~/.Trash, under a new name when one is taken.
+func moveHome(path string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err

@@ -36,7 +36,7 @@
 <OmpSwitch
   id="set-hide-thinking"
   label={t('settings.hideThinking')}
-  description={t('settings.hideThinkingHint')}
+  description={t('settings.hideThinkingHint', { key: 'Ctrl+T' })}
   read={() => readHideThinking(profile)}
   write={(on) => setHideThinking(profile, on)}
 />

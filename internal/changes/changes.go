@@ -728,6 +728,9 @@ func run(ctx context.Context, dir string, stdin io.Reader, guard []setting, args
 
 // runIn is run for as long as ctx lasts.
 func runIn(ctx context.Context, dir string, stdin io.Reader, guard []setting, args ...string) ([]byte, error) {
+	if err := gitMissing(); err != nil {
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
 	full := append([]string{"-c", "core.quotepath=off", "-c", "color.ui=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir

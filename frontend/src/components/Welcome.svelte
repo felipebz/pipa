@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keyNames } from '../lib/mac'
   import { basename, shortPath } from '../lib/paths'
   import { t } from '../lib/i18n.svelte'
   import Kite from './Kite.svelte'
@@ -68,7 +69,7 @@
     {/if}
     {#if error}<p class="err selectable">{error}</p>{/if}
     {#if onLogin}<button class="btn primary" onclick={onLogin}>{t('noModel.login')}</button>{/if}
-    <button class={['btn big', { primary: !omp }]} onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>Ctrl O</kbd></button>
+    <button class={['btn big', { primary: !omp }]} onclick={onOpenFolder}>{t('welcome.openFolder')} <kbd>{keyNames('Ctrl O')}</kbd></button>
     <button class="link other" onclick={onOpenHost}>{t('host.other')}</button>
     {#if recent.length}
       <div class="section">{t('welcome.recent')}</div>

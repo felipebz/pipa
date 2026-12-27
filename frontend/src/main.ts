@@ -11,10 +11,12 @@ import { System } from '@wailsio/runtime'
 import App from './App.svelte'
 import { svc } from './lib/bridge'
 import { guardFocus } from './lib/focus'
+import { typedAsIs } from './lib/mac'
 import { guardNavigation } from './lib/navigation'
 import { pageUndo } from './lib/undo'
 
 guardNavigation(window, (url) => void svc.OpenURL(url))
 pageUndo(window, System.IsLinux)
 guardFocus(window)
+typedAsIs(window)
 mount(App, { target: document.getElementById('app')! })

@@ -1,6 +1,7 @@
 <script lang="ts">
   // What the sidebar's folder icon opens: a folder of this machine, one on
   // another, or one of the last, as the start screen has them.
+  import { keyNames } from '../lib/mac'
   import { tick } from 'svelte'
   import { t } from '../lib/i18n.svelte'
   import { layer } from '../lib/layers'
@@ -49,7 +50,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onClose}></div>
 <div class="menu" role="menu" tabindex="-1" aria-label={t('sidebar.openFolder')} style:--x="{at.x}px" style:--y="{at.y}px" {@attach layer(() => onClose())} {@attach menuKeys}>
-  <button class="item" role="menuitem" onclick={() => choose(onOpenFolder)}><span class="label">{t('welcome.openFolder')}</span><kbd>Ctrl O</kbd></button>
+  <button class="item" role="menuitem" onclick={() => choose(onOpenFolder)}><span class="label">{t('welcome.openFolder')}</span><kbd>{keyNames('Ctrl O')}</kbd></button>
   {#if onNewWorktree}<button class="item" role="menuitem" onclick={() => choose(onNewWorktree)}>{t('worktree.new')}</button>{/if}
   <button class="item" role="menuitem" onclick={() => choose(onOpenHost)}>{t('host.other')}</button>
   {#if recent.length}

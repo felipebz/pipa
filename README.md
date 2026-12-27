@@ -1,6 +1,6 @@
 <h1><img src="docs/logo-light.svg" alt="pipa" height="64"></h1>
 
-A desktop app for [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`), the coding agent, on Linux and Windows. It runs omp itself, one per tab, so your models, tools, extensions, profiles and settings work as they do in the terminal.
+A desktop app for [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`), the coding agent, on Linux and Windows, and experimentally on macOS. It runs omp itself, one per tab, so your models, tools, extensions, profiles and settings work as they do in the terminal.
 
 ![A conversation in pipa: the agent read a file, edited it and ran its tests](docs/screenshot.png)
 
@@ -13,7 +13,7 @@ A desktop app for [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`), the c
 
 pipa needs [omp](https://github.com/can1357/oh-my-pi) installed, and follows its latest version: keep omp up to date (pipa tells you when an update is out). It finds `omp` on your `PATH` or where omp's installers put it:
 
-- Linux: `~/.bun/bin`, `~/.local/bin`, `~/.npm-global/bin` and `~/.omp/bin`.
+- Linux and macOS: `~/.bun/bin`, `~/.local/bin`, `~/.npm-global/bin` and `~/.omp/bin`.
 - Windows: the `install.ps1` location (`%PI_INSTALL_DIR%` or `%LOCALAPPDATA%\omp`), `~\.bun\bin` and `%APPDATA%\npm`.
 
 Anywhere else, point pipa at it with **Locate omp…**.
@@ -28,6 +28,7 @@ Then download pipa from the [releases page](https://github.com/felipebz/pipa/rel
 | Arch Linux | `pipa-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./pipa-<version>-1-x86_64.pkg.tar.zst` |
 | Windows 10 / 11 | `pipa-<version>-windows-amd64-setup.exe` | Installs for your user, no admin rights needed |
 | Windows, portable | `pipa-<version>-windows-amd64-portable.zip` | `pipa.exe`, to run from any folder |
+| macOS 12+, Intel and Apple Silicon (experimental) | `pipa-<version>-macos-universal.zip` | Unzip it and move `pipa.app` to Applications |
 
 The deb, rpm and Arch package use the system's GTK 4 and WebKitGTK 6.
 
@@ -43,6 +44,8 @@ Without `gh`, `SHA256SUMS` on the release lists each file's checksum.
 
 > [!WARNING]
 > The Windows files are not signed, so SmartScreen warns that it "protected your PC" the first time. Click **More info**, then **Run anyway**.
+>
+> The macOS app is not signed by an Apple developer either, so macOS refuses to open it the first time. Click **Done**, not **Move to Trash**, then **Open Anyway** under **System Settings > Privacy & Security**.
 
 ## On another machine
 
@@ -84,7 +87,7 @@ sudo dnf install gcc pkgconf-pkg-config gtk4-devel webkitgtk6.0-devel
 sudo pacman -S --needed base-devel gtk4 webkitgtk-6.0
 ```
 
-On Windows, nothing else: pipa uses the WebView2 runtime that ships with Windows 10 and 11.
+On Windows, nothing else: pipa uses the WebView2 runtime that ships with Windows 10 and 11. Nor on macOS.
 
 ```sh
 wails3 build             # produces bin/pipa (bin\pipa.exe on Windows)
@@ -94,6 +97,7 @@ wails3 build             # produces bin/pipa (bin\pipa.exe on Windows)
 
 wails3 task linux:install:local      # ~/.local/bin/pipa, with an icon and a menu entry
 wails3 task windows:install:local    # %LOCALAPPDATA%\Programs\pipa, with a Start menu shortcut
+wails3 task darwin:package           # bin/pipa.app, on any system
 ```
 
 The install tasks need no admin rights; run them again to update, and `linux:uninstall:local` or `windows:uninstall:local` to remove pipa (its settings stay).

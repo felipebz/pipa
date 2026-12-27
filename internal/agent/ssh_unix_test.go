@@ -281,7 +281,13 @@ func TestHostStartGivenUp(t *testing.T) {
 	pid := filepath.Join(t.TempDir(), "pid")
 	ssh := script(t, filepath.Join(t.TempDir(), "ssh"), `echo $$ > '`+pid+`'; exec sleep 60`)
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(300*time.Millisecond, cancel)
+	// Given up once ssh runs: a new script's first run may be slow (macOS looks at it first).
+	go func() {
+		for b, _ := os.ReadFile(pid); len(b) == 0; b, _ = os.ReadFile(pid) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		cancel()
+	}()
 	start := time.Now()
 	_, err := Start(ctx, Options{Host: "box", Cwd: "/srv", Executable: ssh}, newTestSink())
 	if hostKind(err) != HostCancelled || time.Since(start) > hostGrace {

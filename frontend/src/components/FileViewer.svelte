@@ -2,6 +2,7 @@
   // A file of the conversation, to read: an image, Markdown rendered or as
   // written, or a text with its line numbers. A link in it to another such file
   // shows that one here instead (lib/viewer.svelte.ts).
+  import { mod } from '../lib/mac'
   import { setContext, tick } from 'svelte'
   import { errorText, svc } from '../lib/bridge'
   import { focusOnMount } from '../lib/focus'
@@ -53,7 +54,7 @@
       jump(e.key === 'End')
     }
     // The file, not the window around it.
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !file.src) {
+    if (mod(e) && e.key.toLowerCase() === 'a' && !file.src) {
       e.preventDefault()
       getSelection()?.selectAllChildren(body)
     }

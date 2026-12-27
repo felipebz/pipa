@@ -23,6 +23,10 @@ func TestPackagesShareTheVersion(t *testing.T) {
 			t.Errorf("%s: %v, want %q", path, m, version)
 		}
 	}
+	plist := regexp.MustCompile(`<string>(\d+\.\d+\.\d+)</string> <!-- x-release-please-version -->`).FindAllStringSubmatch(read("build/darwin/Info.plist"), -1)
+	if len(plist) != 2 || plist[0][1] != version || plist[1][1] != version {
+		t.Errorf("build/darwin/Info.plist: %v, want %q twice", plist, version)
+	}
 	var info struct {
 		Fixed struct {
 			FileVersion    string `json:"file_version"`

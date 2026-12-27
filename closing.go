@@ -37,6 +37,16 @@ func (g *closeGate) allow(now time.Time) bool {
 	return false
 }
 
+// mayClose reports whether pipa may close now, and asks the UI when it may not.
+func (s *OmpService) mayClose() bool {
+	if s.closing.allow(time.Now()) {
+		return true
+	}
+	// Quitting is asked on the main thread, which the event may need.
+	go application.Get().Event.Emit("pipa:close-requested", CloseRequested{})
+	return false
+}
+
 // CloseSeen tells that the UI received a close request: it now asks the
 // user or quits itself.
 func (s *OmpService) CloseSeen() {

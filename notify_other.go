@@ -11,9 +11,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
-// wailsNotifier uses Wails' notification service (toasts on Windows), flashes
-// the taskbar button for attention and shows the count over its icon.
+// wailsNotifier uses Wails' notification service (toasts on Windows, the
+// Notification Center on macOS), flashes the taskbar button (bounces the Dock
+// icon) for attention and shows the count over its icon.
 type wailsNotifier struct {
+	// svc is nil where nothing can notify.
 	svc *notifications.NotificationService
 	win *application.WebviewWindow
 	// run tells this run's toasts from older ones still in the Action Center:
@@ -22,7 +24,11 @@ type wailsNotifier struct {
 }
 
 func newNotifier(app *application.App, win *application.WebviewWindow, activate func(string)) notifier {
-	n := &wailsNotifier{svc: notifications.New(), win: win, run: strconv.FormatInt(time.Now().UnixNano(), 36)}
+	n := &wailsNotifier{win: win, run: strconv.FormatInt(time.Now().UnixNano(), 36)}
+	if !notificationsAvailable() {
+		return n
+	}
+	n.svc = notifications.New()
 	app.RegisterService(application.NewService(n.svc))
 	n.svc.OnNotificationResponse(func(r notifications.NotificationResult) {
 		if r.Error != nil {
@@ -40,6 +46,12 @@ func newNotifier(app *application.App, win *application.WebviewWindow, activate 
 }
 
 func (n *wailsNotifier) notify(tab, title, body string) error {
+	if n.svc == nil {
+		return nil
+	}
+	if ok, err := mayNotify(n.svc); !ok {
+		return err
+	}
 	return n.svc.SendNotification(notifications.NotificationOptions{
 		ID:    n.id(tab),
 		Title: title,
@@ -49,7 +61,9 @@ func (n *wailsNotifier) notify(tab, title, body string) error {
 }
 
 func (n *wailsNotifier) withdraw(tab string) {
-	_ = n.svc.RemoveDeliveredNotification(n.id(tab))
+	if n.svc != nil {
+		_ = n.svc.RemoveDeliveredNotification(n.id(tab))
+	}
 }
 
 func (n *wailsNotifier) id(tab string) string {
