@@ -1933,6 +1933,19 @@ describe('a conversation omp takes to another folder', () => {
       expect(shown(tab)).toEqual(['command: other'])
     })
 
+    test('with a message queued, whose reply omp gives before it says that it moved, it is no failure', async () => {
+      const tab = new TabState('t', '/w', { sessionId: 's', sessionFile: '/s/w/a.jsonl' })
+      vi.mocked(call).mockImplementation((async (_id: string, command: string) => {
+        if (command === 'get_state') return { sessionId: 's', sessionFile: '/s/one/a.jsonl' }
+        if (command === 'prompt') say(tab, SUMMARY)
+        return { agentInvoked: false }
+      }) as never)
+      expect(await tab.toWorktree('one')).toBeNull()
+      expect([tab.cwd, shown(tab)]).toEqual(['/w', [`command: ${SUMMARY}`]])
+      move(tab)
+      expect(tab.cwd).toBe(WT)
+    })
+
     test('an omp that ends meanwhile says so', async () => {
       const tab = new TabState('t', '/w', {})
       vi.mocked(call).mockRejectedValueOnce(new Error('omp exited'))

@@ -1299,6 +1299,7 @@ export class TabState {
   toWorktree(branch: string): Promise<string | null> {
     if (this.moving) return Promise.resolve(t('branch.moving'))
     // One line: what is typed stays the command's argument.
+    const { sessionId, sessionFile } = this.state ?? {}
     const line = `/wt ${branch.replace(/[\r\n]+/g, ' ').trim()}`.trim()
     return new Promise((resolve) => {
       let moved = false
@@ -1325,7 +1326,13 @@ export class TabState {
         resolve(error)
       }
       this.outputs.during(line, take, () => moved || said.length > 0).then(
-        () => over(said.join('\n') || t('worktree.failed')),
+        async () => {
+          // With messages queued omp goes on with them first, and says that it moved only after that reply:
+          // the session is in another file by then. What it said of the move shows until the divider comes.
+          const now = moved || !sessionFile ? null : await call(this.id, 'get_state').catch(() => null)
+          if (!moved && now?.sessionId === sessionId && now?.sessionFile && now.sessionFile !== sessionFile) onMoved()
+          over(said.join('\n') || t('worktree.failed'))
+        },
         (e) => over(errorText(e)),
       )
     })
