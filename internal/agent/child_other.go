@@ -14,9 +14,16 @@ func ownGroup(*exec.Cmd) {}
 // ownSession leaves it too: HideConsole gives the command a console nobody sees.
 func ownSession(*exec.Cmd) {}
 
-// terminate kills the child; processTree ends its descendants.
+// terminate ends the child, whose stdin is closed: omp exits by itself then,
+// once it has written to the session where it was, and is killed when it has
+// not after stopGrace. An ssh had its time already, in Close. processTree,
+// closed after this, ends the descendants.
 func (c *child) terminate() error {
-	if c.exitedWithin(0) {
+	grace := stopGrace
+	if c.remote {
+		grace = 0
+	}
+	if c.exitedWithin(grace) {
 		return nil
 	}
 	_ = c.cmd.Process.Kill()

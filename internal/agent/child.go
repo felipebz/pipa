@@ -12,8 +12,8 @@ import (
 	omprpc "github.com/can1357/oh-my-pi/sdk/go/omp-rpc"
 )
 
-// stopGrace bounds each step of a child's teardown: its exit after SIGTERM,
-// after SIGKILL, its group's end after that, and the end of its stdout.
+// stopGrace bounds each step of a child's teardown: its exit after SIGTERM
+// (on Windows, after its stdin closes), after SIGKILL, its group's end after that, and the end of its stdout.
 const stopGrace = time.Second
 
 // child is an omp process and its connection. It is run and ended as

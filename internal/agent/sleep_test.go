@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -103,6 +104,26 @@ func TestSleepAndWake(t *testing.T) {
 	crash(t, tab)
 	sink.next(t, "restarting")
 	sink.next(t, "restarted")
+}
+
+// omp says in the session where it was as it exits, which the next one goes on
+// from: it has the time to. One that does not exit is ended all the same.
+func TestTheOmpThatEndsHasTimeToWriteItsLastEntry(t *testing.T) {
+	tab, sink, _, session := drowsy(t, "asleep", "PIPA_FAKE_LAST_ENTRY=1")
+	fallAsleep(t, tab, sink)
+	if b, _ := os.ReadFile(session); !strings.Contains(string(b), "session_exit") {
+		t.Errorf("it was ended before its last entry: %s", b)
+	}
+	tab, sink, dir, _ := drowsy(t, "asleep", "PIPA_FAKE_LINGERS=1")
+	start := time.Now()
+	fallAsleep(t, tab, sink)
+	if d := time.Since(start); d > 3*stopGrace {
+		t.Errorf("took %v to end", d)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "launch-1"))
+	if pid, err := strconv.Atoi(string(b)); err != nil || processAlive(pid) {
+		t.Errorf("process %s still runs (%v)", b, err)
+	}
 }
 
 func TestWhatKeepsATabAwake(t *testing.T) {

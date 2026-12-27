@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,6 +58,10 @@ func TestMain(m *testing.M) {
 // With PIPA_LIST it lists what the file PIPA_FAKE_LIST holds as list.ts does
 // (ends with status 9 without one, and with 1 after it with PIPA_FAKE_NO_MODEL), and "session lease" tells of the ids in the
 // file "held". --fork opens a copy of the session.
+//
+// Once its input closes it exits at once; with PIPA_FAKE_LAST_ENTRY it takes a
+// moment and writes a last entry to the session first, as omp does, and with
+// PIPA_FAKE_LINGERS it does not exit.
 //
 // In every serving mode the "crash" command exits with status 3, and "ping"
 // sends a notice frame before its response, "emit" the frame of its message. get_state reports the session
@@ -168,6 +174,9 @@ func fakeOmp(plan, dir string) int {
 			fmt.Fprintln(os.Stderr, "fake omp: unknown option --config")
 			return 2
 		}
+	}
+	if os.Getenv("PIPA_FAKE_LAST_ENTRY") != "" {
+		signal.Ignore(syscall.SIGTERM)
 	}
 	send := func(line string) { _, _ = os.Stdout.WriteString(line + "\n") }
 	send(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
@@ -352,6 +361,13 @@ func fakeOmp(plan, dir string) int {
 			fmt.Fprintln(os.Stderr, "fake omp: crashed again")
 			return 4
 		}
+	}
+	switch {
+	case os.Getenv("PIPA_FAKE_LINGERS") != "":
+		time.Sleep(time.Minute)
+	case os.Getenv("PIPA_FAKE_LAST_ENTRY") != "":
+		time.Sleep(stopGrace / 5)
+		write(`"custom","customType":"session_exit"`)
 	}
 	return 0
 }
