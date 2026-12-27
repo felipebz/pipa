@@ -232,10 +232,31 @@ kbd {
 .btn.primary:hover {
   filter: brightness(1.08);
 }
-/* The cut corners clip what is drawn outside, and the usual ring is the button's own colour: it goes inside, in the text's. */
+/* The cut corners clip what is drawn outside, and the usual ring is the button's own colour: it goes
+   inside, in the text's. An outline is square: two shapes with the button's corners draw it, one over the
+   other, under the text (clip-path makes the button a stacking context). */
 .btn.primary:focus-visible {
-  outline: 2px solid var(--primary-fg);
-  outline-offset: -4px;
+  outline: none;
+  position: relative;
+}
+.btn.primary:focus-visible::before,
+.btn.primary:focus-visible::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: var(--in);
+  background: var(--primary-fg);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+}
+/* From 2 to 4px of the edge, the border's 1px included. The cuts keep that width along the corners. */
+.btn.primary:focus-visible::before {
+  --in: 1px;
+  --cut: 5.8px;
+}
+.btn.primary:focus-visible::after {
+  --in: 3px;
+  --cut: 4.7px;
+  background: var(--primary-bg);
 }
 .btn.danger {
   color: var(--err);

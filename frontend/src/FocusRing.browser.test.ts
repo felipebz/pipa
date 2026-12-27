@@ -104,15 +104,19 @@ function luminance(rgb: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
-/** A solid ring, wholly inside the button (its cut corners clip what is outside), that stands out on it. */
+/** A ring wholly inside the button, with its cut corners (they clip what is outside), that stands out on it. */
 function expectInnerRing(button: HTMLElement) {
-  const s = getComputedStyle(button)
-  expect(s.outlineStyle).toBe('solid')
-  const width = parseFloat(s.outlineWidth)
-  expect(width).toBeGreaterThan(0)
-  expect(parseFloat(s.outlineOffset), 'the ring ends inside the edge').toBeLessThanOrEqual(-width)
-  const [hi, lo] = [luminance(s.outlineColor), luminance(s.backgroundColor)].sort((a, b) => b - a)
-  expect((hi + 0.05) / (lo + 0.05), `${s.outlineColor} on ${s.backgroundColor}`).toBeGreaterThanOrEqual(3)
+  expect(getComputedStyle(button).outlineStyle, 'no square ring').toBe('none')
+  const [ring, inside] = ['::before', '::after'].map((p) => getComputedStyle(button, p))
+  for (const s of [ring, inside]) {
+    expect(s.content).toBe('""')
+    expect(s.clipPath).toMatch(/^polygon\(/)
+  }
+  expect(parseFloat(ring.top)).toBeGreaterThan(0)
+  expect(parseFloat(inside.top) - parseFloat(ring.top), 'its width').toBeGreaterThanOrEqual(2)
+  expect(inside.backgroundColor).toBe(getComputedStyle(button).backgroundColor)
+  const [hi, lo] = [luminance(ring.backgroundColor), luminance(inside.backgroundColor)].sort((a, b) => b - a)
+  expect((hi + 0.05) / (lo + 0.05), `${ring.backgroundColor} on ${inside.backgroundColor}`).toBeGreaterThanOrEqual(3)
 }
 
 const folderProps = { dir: '/work/proj', home: '/work', sessions: [], openFiles: new Set<string>(), multiProfile: false, canGoBack: true, onNew: () => {}, onOpenHost: () => {}, onOpen: () => {}, onOpenResult: () => {}, onBack: () => {} }
