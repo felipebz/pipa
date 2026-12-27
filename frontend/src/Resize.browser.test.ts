@@ -3,7 +3,7 @@
 // click do, what the strips over them leave free, and the conversation keeping its place.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { cdp, page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -44,6 +44,7 @@ vi.mock('./lib/bridge', () => {
 import App from './App.svelte'
 import { setLocale, type Locale } from './lib/i18n.svelte'
 import { SIZES } from './lib/widths'
+import { settle } from './test-settle'
 
 const PROSE = 'The rollout replaces one node at a time and waits for the workloads it held to be ready elsewhere before it takes the next. '
 const MESSAGES = Array.from({ length: 60 }, (_, i) =>
@@ -74,14 +75,6 @@ function close() {
   document.body.innerHTML = ''
   document.documentElement.removeAttribute('style')
   setLocale('en')
-}
-
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
 }
 
 async function show(w: number, h = 700, scale = 100) {
@@ -117,7 +110,7 @@ async function pull(el: HTMLElement, dx: number) {
   await mouse('mousePressed', x, y)
   for (let i = 1; i <= 4; i++) await mouse('mouseMoved', x + (dx * i) / 4, y)
   await settle()
-  return () => mouse('mouseReleased', x + dx, y).then(settle)
+  return () => mouse('mouseReleased', x + dx, y).then(() => settle())
 }
 
 describe('with the mouse', () => {

@@ -2,7 +2,7 @@
 // start a turn takes the view to the end; a message that only joins the queue leaves it.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -51,6 +51,7 @@ vi.mock('./lib/bridge', () => {
 })
 
 import App from './App.svelte'
+import { settle } from './test-settle'
 
 const HISTORY = Array.from({ length: 30 }, (_, i) => [
   { role: 'user', content: `Step ${i + 1}: look at the cluster`, timestamp: i * 2 + 1 },
@@ -80,14 +81,6 @@ afterEach(() => {
   app = null
   document.body.innerHTML = ''
 })
-
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 
 const scroller = () => document.querySelector<HTMLElement>('.scroller')!
 const composer = () => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!

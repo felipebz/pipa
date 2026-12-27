@@ -5,7 +5,7 @@
 // it does in WebKitGTK. The browser here is Chromium, the engine of the first.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '../style.css'
 
 const hits = vi.hoisted(() => ({ list: [] as { path: string; dir: boolean; root?: string }[] }))
@@ -18,6 +18,7 @@ vi.mock('../lib/bridge', () => ({
 import Composer from './Composer.svelte'
 import { TabState } from '../lib/tab.svelte'
 import { pageUndo } from '../lib/undo'
+import { settle } from '../test-settle'
 
 /** whether the page undoes, as where the webview leaves it to the page */
 let own = false
@@ -39,13 +40,6 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle() {
-  for (let i = 0; i < 4; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 async function show() {
   app = mount(Composer, { target: document.body, props: { tab } })
   await settle()

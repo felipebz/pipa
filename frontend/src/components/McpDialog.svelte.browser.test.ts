@@ -2,7 +2,7 @@
 // add form and back to its button, and Esc leaves what is open before it leaves the screen.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '../style.css'
 
 vi.mock('../lib/bridge', () => ({
@@ -17,6 +17,7 @@ vi.mock('../lib/bridge', () => ({
 import McpDialog from './McpDialog.svelte'
 import { TabState } from '../lib/tab.svelte'
 import { guardFocus } from '../lib/focus'
+import { settle } from '../test-settle'
 
 guardFocus(window)
 
@@ -28,13 +29,6 @@ afterEach(() => {
   app = null
   document.body.innerHTML = ''
 })
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 async function press(keys: string) {
   await userEvent.keyboard(keys)
   await settle()

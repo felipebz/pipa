@@ -4,7 +4,7 @@
 // the note on where a change came from never breaks word by word.
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -25,6 +25,7 @@ import type { TabState } from '../lib/tab.svelte'
 import { SIZES } from '../lib/widths'
 import type { ChangedFile } from '../lib/changes'
 import { changesTab, type ChangesPanelTab } from '../lib/__fixtures__/changesTab'
+import { settle } from '../test-settle'
 
 const OPEN = 'frontend/src/components/conversation/ApprovalPreviewDetails.svelte'
 const file = (path: string): ChangedFile => ({ path, status: 'modified', staged: true, unstaged: true, binary: false, stamp: '1', added: 12, deleted: 3 })
@@ -44,14 +45,6 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--ui-scale')
   setLocale('en')
 })
-
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 
 type Box = { name: string; r: DOMRect }
 /** What a header shows: its title, count, path, notes and buttons; the open file's row and the note under it. */
@@ -179,19 +172,20 @@ test('the confirmation of a revert has the focus on Cancel, so Enter undoes noth
 test.each(['en', 'pt-BR'] as Locale[])('in %s, a confirmation too narrow for its buttons moves both under the question, side by side', async (locale) => {
   setLocale(locale)
   await page.viewport(1280, 700)
-  for (let diffWidth = 280; diffWidth <= 640; diffWidth += 20) {
-    const tab = $state(openTab({}))
-    app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, listWidth: 220, diffWidth, onClose: () => {} } })
+  const tab = $state(openTab({}))
+  const props = $state({ tab: tab as unknown as TabState, listWidth: 220, diffWidth: 280, onClose: () => {} })
+  app = mount(ChangesPanel, { target: document.body, props })
+  await settle()
+  const button = [...document.querySelectorAll<HTMLButtonElement>('.view header button')].find((b) => /^(Revert|Reverter)$/.test(b.getAttribute('aria-label') ?? ''))!
+  button.click()
+  for (; props.diffWidth <= 640; props.diffWidth += 20) {
     await settle()
-    const button = [...document.querySelectorAll<HTMLButtonElement>('.view header button')].find((b) => /^(Revert|Reverter)$/.test(b.getAttribute('aria-label') ?? ''))!
-    button.click()
-    await settle()
+    const at = props.diffWidth
+    expect(document.querySelector('.view')!.getBoundingClientRect().width, 'the width asked for').toBeCloseTo(at, 0)
     const [cancel, revert] = [...document.querySelectorAll('.confirm .btn')].map((b) => b.getBoundingClientRect())
     const box = document.querySelector('.confirm')!.getBoundingClientRect()
-    expect(revert.top, `same line at ${diffWidth}`).toBeCloseTo(cancel.top, 0)
-    expect(revert.left - cancel.right, `side by side at ${diffWidth}`).toBeLessThan(10)
-    expect(cancel.left >= box.left && revert.right <= box.right + 0.5, `inside at ${diffWidth}`).toBe(true)
-    unmount(app!)
-    app = null
+    expect(revert.top, `same line at ${at}`).toBeCloseTo(cancel.top, 0)
+    expect(revert.left - cancel.right, `side by side at ${at}`).toBeLessThan(10)
+    expect(cancel.left >= box.left && revert.right <= box.right + 0.5, `inside at ${at}`).toBe(true)
   }
 })

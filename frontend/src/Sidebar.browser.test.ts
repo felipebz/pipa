@@ -2,7 +2,7 @@
 // keeps the active one in sight, while the filter and the footer stay in the window.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -46,6 +46,7 @@ vi.mock('./lib/bridge', () => {
 })
 
 import App from './App.svelte'
+import { settle, until } from './test-settle'
 
 const SAVED = Array.from({ length: 20 }, (_, i) => ({ file: `/s/old-${i}.jsonl`, cwd: '/work/proj', title: `Old conversation ${i + 1}`, preview: '', modified: '2026-01-01T00:00:00Z', model: '', size: 1, branches: 1 }))
 
@@ -68,14 +69,6 @@ afterEach(() => {
   app = null
   document.body.innerHTML = ''
 })
-
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 
 /** On screen and not under anything else: the point at its middle hits it. */
 function onScreen(el: Element | null): boolean {
@@ -233,12 +226,11 @@ describe('the folder’s other checkouts', () => {
   async function start() {
     await page.viewport(965, 625)
     app = mount(App, { target: document.body })
-    await settle()
-    await settle()
+    // The saved conversations come a moment after the tabs.
+    await until(() => expect(document.querySelector('.side .scroll > .item')).not.toBeNull())
   }
   const to = async (n: number) => {
     await userEvent.keyboard(`{Control>}${n}{/Control}`)
-    await settle()
     await settle()
   }
 
@@ -255,7 +247,7 @@ describe('the folder’s other checkouts', () => {
       ['In a worktree', 'one'],
     ])
     await userEvent.type(filter(), 'project')
-    await new Promise((r) => setTimeout(r, 350))
+    await until(() => expect(searches.at(-1)).toMatchObject({ folder: '/w/proj' }))
     expect(searches.at(-1)).toMatchObject({ folder: '/w/proj', bucket: `${S}/proj`, family: [`${S}/one`] })
     await userEvent.clear(filter())
     await to(2)
@@ -273,7 +265,7 @@ describe('the folder’s other checkouts', () => {
     await to(2)
     say([`${S}/proj`, `${S}/other`])
     await settle()
-    expect(names()).toEqual(['In a worktree'])
+    await until(() => expect(names()).toEqual(['In a worktree']))
     await userEvent.keyboard('{Control>}1{/Control}')
     await settle()
     expect(names()).toEqual(['In the project', 'Elsewhere'])
@@ -327,8 +319,8 @@ describe('a saved conversation’s row', () => {
     go.overrides.Profiles = async () => [{ name: '' }, { name: 'work' }]
     await page.viewport(965, 625)
     app = mount(App, { target: document.body })
-    await settle()
-    await settle()
+    // The saved conversations come a moment after the tabs.
+    await until(() => expect(document.querySelector('.side .scroll > .item')).not.toBeNull())
   }
 
   test('one line in its own folder; with the folder’s name under it elsewhere, the rest in the tooltip', async () => {

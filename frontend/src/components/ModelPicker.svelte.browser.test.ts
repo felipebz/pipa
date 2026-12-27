@@ -3,7 +3,7 @@
 // when only the labels of the rows change.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '../style.css'
 
 const go = vi.hoisted(() => ({
@@ -31,6 +31,7 @@ vi.mock('../lib/bridge', () => ({
 import ModelPicker from './ModelPicker.svelte'
 import { TabState } from '../lib/tab.svelte'
 import { guardFocus } from '../lib/focus'
+import { settle } from '../test-settle'
 
 guardFocus(window)
 
@@ -45,13 +46,6 @@ afterEach(() => {
   go.models = []
   go.held = 'p/m2'
 })
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 async function press(keys: string) {
   await userEvent.keyboard(keys)
   await settle()

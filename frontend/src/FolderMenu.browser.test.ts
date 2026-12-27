@@ -2,7 +2,7 @@
 // what each item opens, the keys, and that it fits whatever the window.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -47,6 +47,7 @@ vi.mock('./lib/bridge', () => {
 
 import App from './App.svelte'
 import { setLocale } from './lib/i18n.svelte'
+import { settle } from './test-settle'
 
 const LONG = '/home/me/work/customers/a-very-long-customer-name/projects/2026/migration/services/queue-worker'
 const RECENT = [
@@ -95,13 +96,6 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle() {
-  for (let i = 0; i < 8; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 async function start() {
   app = mount(App, { target: document.body })
   await settle()

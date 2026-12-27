@@ -2,7 +2,7 @@
 // keeps the worktree, and what each end of the removal leaves.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -42,6 +42,7 @@ vi.mock('./lib/bridge', () => {
 
 import App from './App.svelte'
 import { setLocale } from './lib/i18n.svelte'
+import { settle, until } from './test-settle'
 
 type Tree = Record<string, unknown>
 const none = { first: [], count: 0 }
@@ -96,18 +97,10 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle(ms = 0) {
-  await new Promise((r) => setTimeout(r, ms))
-  for (let i = 0; i < 8; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 const offer = (...names: string[]) => go.frames('tab-1', [{ type: 'available_commands_update', commands: names.map((name) => ({ name, source: 'builtin' })) }])
 async function start(...commands: string[]) {
   app = mount(App, { target: document.body })
-  await settle(30)
+  await until(() => expect(document.body.textContent).toContain('what the tab shows'))
   offer(...(commands.length ? commands : ['move']))
   await settle()
 }
@@ -234,7 +227,7 @@ describe('confirmed', () => {
     expect(text()).toContain('Moving the conversation')
     repo = { repo: true, root: '/work/proj', prefix: '', files: [] }
     done(gone)
-    await settle(600)
+    await until(() => expect(dialog()).toBeNull())
     expect(dialog()).toBeNull()
     expect(document.querySelector('.head')!.textContent).toContain('/work/proj')
     expect(document.querySelector('.toast')!.textContent).toContain('The worktree /wt/one was removed. The branch feat/one stays.')
@@ -254,7 +247,7 @@ describe('confirmed', () => {
     // Seen, it may go.
     removed = async () => gone
     await confirm()
-    await settle(600)
+    await until(() => expect(dialog()).toBeNull())
     expect([removals.map((r) => r[1]), dialog()]).toEqual([['p1', 'p2'], null])
   })
 
@@ -275,7 +268,7 @@ describe('confirmed', () => {
     await start()
     await open()
     await confirm()
-    await settle(600)
+    await until(() => expect(dialog()).toBeNull())
     expect(dialog()).toBeNull()
     expect(document.querySelector('.head')!.textContent).toContain('/work/proj')
     expect(said()).toContain(says)
@@ -291,7 +284,7 @@ describe('confirmed', () => {
     await start()
     await open()
     await confirm()
-    await settle(200)
+    await until(() => expect(said()).toContain('git says no'))
     expect(said().indexOf('git says no')).toBeGreaterThan(said().indexOf('Conversation moved to'))
     expect(said().indexOf('Conversation moved to')).toBeGreaterThan(0)
   })

@@ -2,7 +2,7 @@
 // where it goes on, and an open tab keeps what it has.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -47,6 +47,7 @@ vi.mock('./lib/bridge', () => {
 
 import App from './App.svelte'
 import { setLocale } from './lib/i18n.svelte'
+import { settle } from './test-settle'
 
 const S = '/agent/sessions'
 const LOST = { file: `${S}/wt/lost.jsonl`, cwd: '/wt/one', title: 'The lost one', preview: '', modified: '2026-01-01T00:00:00Z', model: '', size: 1, branches: 1, profile: '' }
@@ -95,17 +96,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle(ms = 0) {
-  await new Promise((r) => setTimeout(r, ms))
-  for (let i = 0; i < 8; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 async function start() {
   app = mount(App, { target: document.body })
-  await settle(30)
+  await settle()
   await settle()
 }
 const dialog = () => document.querySelector<HTMLElement>('dialog[open]')

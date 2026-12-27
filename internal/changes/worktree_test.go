@@ -61,6 +61,7 @@ func readTree(t *testing.T, dir string) (*Repo, Worktree) {
 
 // The branch and its commits stay; the folder goes, whatever its name, seen from a folder inside.
 func TestRemoveAWorktree(t *testing.T) {
+	t.Parallel()
 	name := `w t's "q" ação`
 	if runtime.GOOS == "windows" {
 		name = `w t's ação`
@@ -89,6 +90,7 @@ func TestRemoveAWorktree(t *testing.T) {
 }
 
 func TestWhatKeepsAWorktree(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		do   func(t *testing.T, main, dir string)
@@ -123,6 +125,7 @@ func TestWhatKeepsAWorktree(t *testing.T) {
 		}, func(w Worktree) bool { return w.Submodules && w.Changed.Count == 0 }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			main, dir := linked(t, "wt")
 			_, before := readTree(t, dir)
 			c.do(t, main, dir)
@@ -146,6 +149,7 @@ func TestWhatKeepsAWorktree(t *testing.T) {
 // Marked for git not to look at, and as committed: nothing to lose. As in a
 // sparse checkout, where they are not on disk.
 func TestMarkedFilesAsCommittedKeepNothing(t *testing.T) {
+	t.Parallel()
 	_, dir := linked(t, "wt")
 	gitT(t, dir, "update-index", "--skip-worktree", "a.txt")
 	gitT(t, dir, "update-index", "--skip-worktree", "b.txt")
@@ -158,6 +162,7 @@ func TestMarkedFilesAsCommittedKeepNothing(t *testing.T) {
 }
 
 func TestIgnoredFilesAreToldByFolder(t *testing.T) {
+	t.Parallel()
 	_, dir := linked(t, "wt")
 	write(t, dir, ".env", "K=1\n")
 	write(t, dir, "node_modules/x/index.js", "1\n")
@@ -181,6 +186,7 @@ func TestIgnoredFilesAreToldByFolder(t *testing.T) {
 }
 
 func TestOnlyALinkedWorktreeHasAMain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, dir := linked(t, "wt")
 	ws := filepath.Dir(main)
@@ -222,6 +228,7 @@ func TestOnlyALinkedWorktreeHasAMain(t *testing.T) {
 // Neither looking nor removing runs what the repository's config names, nor
 // what the worktree's own does.
 func TestAWorktreesConfigRunsNothing(t *testing.T) {
+	t.Parallel()
 	main, dir := linked(t, "wt")
 	marks := t.TempDir()
 	mark := func(name string) string {

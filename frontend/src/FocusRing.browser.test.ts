@@ -2,7 +2,7 @@
 // ring inside its cut corners, and every field looks different while it has the focus.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount, type Component } from 'svelte'
+import { mount, unmount, type Component } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import './style.css'
@@ -51,6 +51,7 @@ import SubagentPanel from './components/SubagentPanel.svelte'
 import { LazyList } from './lib/lazy.svelte'
 import { Subagents } from './lib/subagents.svelte'
 import { newTranscript } from './lib/transcript'
+import { settle as still } from './test-settle'
 
 let app: Record<string, unknown> | null = null
 beforeEach(() => {
@@ -73,11 +74,7 @@ afterEach(() => {
 })
 
 async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
+  await still()
   await Promise.all(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished))
 }
 

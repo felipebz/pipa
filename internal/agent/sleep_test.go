@@ -178,6 +178,7 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 		"a widget taken away":    {frames: []string{started, `{"type":"extension_ui_request","id":"u","method":"setWidget","widgetKey":"w","widgetLines":["a"]}`, `{"type":"extension_ui_request","id":"u","method":"setWidget","widgetKey":"w"}`}, sleeps: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			tab, sink, dir, session := drowsy(t, "asleep")
 			for _, f := range c.frames {
 				emit(t, tab, sink, f)

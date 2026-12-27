@@ -2,7 +2,7 @@
 // row until the mouse or the keyboard is on it, and reached with Tab.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { flushSync, mount, unmount } from 'svelte'
 import '../style.css'
 
 /** the lists sent to omp */
@@ -21,6 +21,7 @@ import TodoPanel from './TodoPanel.svelte'
 import { TabState } from '../lib/tab.svelte'
 import { t } from '../lib/i18n.svelte'
 import { guardFocus } from '../lib/focus'
+import { settle } from '../test-settle'
 
 // As in the app: when what has the focus goes away and nothing takes it, the composer does.
 guardFocus(window)
@@ -52,14 +53,6 @@ afterEach(() => {
   app = null
   document.body.innerHTML = ''
 })
-
-async function settle() {
-  for (let i = 0; i < 3; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 
 async function press(keys: string) {
   await userEvent.keyboard(keys)

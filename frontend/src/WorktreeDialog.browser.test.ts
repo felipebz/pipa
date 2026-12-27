@@ -2,7 +2,7 @@
 // show, the dialog, and what each end of it leaves behind.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -46,6 +46,7 @@ vi.mock('./lib/bridge', () => {
 
 import App from './App.svelte'
 import { setLocale } from './lib/i18n.svelte'
+import { settle, until } from './test-settle'
 
 let app: Record<string, unknown> | null = null
 let opened: unknown[][]
@@ -91,18 +92,13 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle(ms = 0) {
-  await new Promise((r) => setTimeout(r, ms))
-  for (let i = 0; i < 8; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 const offer = (tab: string) => go.emit.frames(tab, [{ type: 'available_commands_update', commands: [{ name: 'wt', source: 'builtin' }] }])
-async function start() {
+async function show() {
   app = mount(App, { target: document.body })
-  await settle(30)
+  await until(() => expect(document.body.textContent).toContain('what the tab shows'))
+}
+async function start() {
+  await show()
   offer('tab-1')
   await settle()
 }
@@ -116,6 +112,12 @@ const NEW = 'New conversation in a worktree…'
 const MOVE = 'Move conversation to a worktree…'
 const EXISTS = "Worktree creation failed: Branch 'one' already exists; pick another name."
 
+/** omp refuses the try, which shows a moment later. */
+async function refuse(i: number, why = EXISTS) {
+  asked[i].refuses(why)
+  await until(() => expect(document.body.textContent).toContain(why.trim()))
+}
+
 async function ask(kind: 'new' | 'move') {
   await userEvent.click(kind === 'new' ? icon() : more()!)
   await settle()
@@ -125,8 +127,7 @@ async function ask(kind: 'new' | 'move') {
 }
 
 test('both show only with /wt and the folder in a git repository, the second in a "⋯" of its own', async () => {
-  app = mount(App, { target: document.body })
-  await settle(30)
+  await show()
   expect(more()).toBeNull()
   offer('tab-1')
   await settle()
@@ -179,16 +180,14 @@ test('a refusal shows in the dialog with the name to change; Esc gives the focus
   await ask('move')
   await userEvent.keyboard('one{Enter}')
   await settle()
-  asked[0].refuses(EXISTS)
-  await settle(300)
+  await refuse(0)
   expect(dialog()!.textContent).toContain(EXISTS)
   expect([field().value, document.activeElement, field().selectionEnd]).toEqual(['one', field(), 3])
   await userEvent.keyboard('two{Enter}')
   await settle()
   expect(asked[1].line).toBe('/wt two')
   expect(dialog()!.textContent).not.toContain(EXISTS)
-  asked[1].refuses(EXISTS)
-  await settle(300)
+  await refuse(1)
   await userEvent.keyboard('{Escape}')
   await settle()
   expect(dialog()).toBeNull()
@@ -202,10 +201,9 @@ test('a new one opens in the folder and profile of the tab with the first try, a
   await ask('new')
   expect(opened).toHaveLength(1)
   await userEvent.keyboard('one{Enter}')
-  await settle(30)
+  await settle()
   expect(opened[1].slice(0, 5)).toEqual(['/work/proj', '', 'work', '', ''])
-  asked[0].refuses(EXISTS)
-  await settle(300)
+  await refuse(0)
   await userEvent.keyboard('{Backspace}{Enter}')
   await settle()
   expect(asked.map((a) => [a.tab, a.line])).toEqual([
@@ -229,9 +227,8 @@ test('given up after a refusal, the new one goes and the tab before is back as i
   await userEvent.type(composer(), 'half a thought')
   await ask('new')
   await userEvent.keyboard('one{Enter}')
-  await settle(30)
-  asked[0].refuses(EXISTS)
-  await settle(300)
+  await settle()
+  await refuse(0)
   await userEvent.keyboard('{Escape}')
   await settle()
   expect(closed).toEqual(['tab-2'])
@@ -259,14 +256,13 @@ test.each(['new', 'move'] as const)('closed while omp works, a refusal is still 
   await start()
   await ask(kind)
   await userEvent.keyboard('one{Enter}')
-  await settle(30)
+  await settle()
   expect(dialog()!.textContent).toContain('omp goes on all the same')
   await userEvent.keyboard('{Escape}')
   await settle()
   expect(dialog()).toBeNull()
   expect(closed).toEqual([])
-  asked[0].refuses(EXISTS)
-  await settle(300)
+  await refuse(0)
   expect(closed).toEqual(kind === 'new' ? ['tab-2'] : [])
   expect(document.body.textContent).toContain('what the tab shows')
   expect(document.body.textContent).toContain(EXISTS)
@@ -280,8 +276,7 @@ test.each(['en', 'pt-BR'] as const)('the dialog is whole in the smallest window,
   go.emit.frames('tab-1', [{ type: 'agent_start' }])
   await userEvent.keyboard('one{Enter}')
   await settle()
-  asked[0].refuses(`Worktree creation failed: ${'/a/very/long/path/that/goes/on '.repeat(30)}`)
-  await settle(300)
+  await refuse(0, `Worktree creation failed: ${'/a/very/long/path/that/goes/on '.repeat(30)}`)
   const box = dialog()!.querySelector('.box')!.getBoundingClientRect()
   expect(box.top >= 0 && box.bottom <= 480 && box.left >= 0 && box.right <= 720).toBe(true)
   for (const b of dialog()!.querySelectorAll('button')) {
@@ -344,7 +339,7 @@ describe('a copy', () => {
     expect(document.querySelector('#worktree-title')!.textContent).toBe('Take a copy of the conversation to a worktree')
     expect(go_().textContent).toBe('Copy')
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}one{Enter}')
-    await settle(30)
+    await settle()
     expect(forks).toEqual([['tab-1', 'u1', 'm1']])
     expect(opened[1].slice(0, 6)).toEqual(['/work/proj', '/s/tab-2.jsonl', 'work', 'write', '', ''])
     expect(asked.map((a) => [a.tab, a.line])).toEqual([['tab-2', '/wt one']])
@@ -362,15 +357,13 @@ describe('a copy', () => {
     await tick_()
     await userEvent.click(field())
     await userEvent.keyboard('one{Enter}')
-    await settle(30)
-    asked[0].refuses(EXISTS)
-    await settle(300)
+    await settle()
+    await refuse(0)
     expect(dialog()!.textContent).toContain(EXISTS)
     expect([box()!.checked, box()!.disabled]).toEqual([true, true])
     await userEvent.keyboard('two{Enter}')
-    await settle(30)
-    asked[1].refuses(EXISTS)
-    await settle(300)
+    await settle()
+    await refuse(1)
     expect([forks.length, opened.length, asked[1].tab]).toEqual([1, 2, 'tab-2'])
     expect(trashed).toEqual([])
     await userEvent.keyboard('{Escape}')
@@ -386,9 +379,8 @@ describe('a copy', () => {
     without()
     await tick_()
     await userEvent.click(go_())
-    await settle(30)
-    asked[0].refuses(EXISTS)
-    await settle(300)
+    await settle()
+    await refuse(0)
     await userEvent.keyboard('{Escape}')
     await settle()
     expect([closed, trashed]).toEqual([['tab-2'], []])
@@ -398,9 +390,8 @@ describe('a copy', () => {
   test('given up after someone used it, the copy is left as it is', async () => {
     await tick_()
     await userEvent.click(go_())
-    await settle(30)
-    asked[0].refuses(EXISTS)
-    await settle(300)
+    await settle()
+    await refuse(0)
     const message = { role: 'user', content: 'go on', timestamp: 9 }
     go.emit.frames('tab-2', [{ type: 'message_start', message }, { type: 'message_end', message }])
     await userEvent.keyboard('{Escape}')
@@ -412,7 +403,7 @@ describe('a copy', () => {
     go.overrides.ForkTab = async () => Promise.reject('no space left')
     await tick_()
     await userEvent.click(go_())
-    await settle(30)
+    await settle()
     expect(dialog()!.textContent).toContain('no space left')
     expect(document.querySelector('.toast')).toBeNull()
     expect([opened.length, asked, box()!.disabled]).toEqual([1, [], false])
@@ -427,7 +418,7 @@ describe('a copy', () => {
     expect(go_().disabled).toBe(true)
     await userEvent.click(field())
     await userEvent.keyboard('one{Enter}')
-    await settle(30)
+    await settle()
     expect([forks, asked]).toEqual([[], []])
     await userEvent.click(box()!)
     await settle()
@@ -438,10 +429,9 @@ describe('a copy', () => {
   test('closed while omp works, a refusal is said in the copy, which stays', async () => {
     await tick_()
     await userEvent.click(go_())
-    await settle(30)
+    await settle()
     await userEvent.keyboard('{Escape}')
-    asked[0].refuses(EXISTS)
-    await settle(300)
+    await refuse(0)
     expect([closed, trashed]).toEqual([[], []])
     expect(document.querySelector('.note.error')?.textContent).toContain(EXISTS)
   })
@@ -454,7 +444,7 @@ describe('a copy', () => {
     await settle()
     await userEvent.keyboard('{Escape}')
     forked({ file: '/s/tab-2.jsonl', planLost: '', copyPlanLost: '', problem: '' })
-    await settle(30)
+    await settle()
     expect([opened.length, asked, trashed]).toEqual([1, [], [[['/s/tab-2.jsonl'], false]]])
   })
 
@@ -464,9 +454,8 @@ describe('a copy', () => {
     setLocale(locale)
     await settle()
     await userEvent.click(go_())
-    await settle(30)
-    asked[0].refuses(`Worktree creation failed: ${'/a/very/long/path/that/goes/on '.repeat(30)}`)
-    await settle(300)
+    await settle()
+    await refuse(0, `Worktree creation failed: ${'/a/very/long/path/that/goes/on '.repeat(30)}`)
     const r = dialog()!.querySelector('.box')!.getBoundingClientRect()
     expect(r.top >= 0 && r.bottom <= 480 && r.left >= 0 && r.right <= 720).toBe(true)
   })

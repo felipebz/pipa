@@ -4,7 +4,7 @@
 // show; nothing crosses; what leaves the header is in "⋯".
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
@@ -48,6 +48,7 @@ vi.mock('./lib/bridge', () => {
 
 import App from './App.svelte'
 import { setLocale, t, type Locale } from './lib/i18n.svelte'
+import { settle } from './test-settle'
 
 const TITLE = 'Review the node pool rollout before the maintenance window'
 const CWD = '/tmp/pipa-audit-workspace/clusters/production/infra-monitoring'
@@ -76,14 +77,6 @@ afterEach(() => {
 })
 
 let app: Record<string, unknown> | null = null
-
-async function settle() {
-  for (let i = 0; i < 8; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 
 /** On screen, inside the header and not under anything else. */
 function shown(el: Element | null, head: DOMRect): boolean {

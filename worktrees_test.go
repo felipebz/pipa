@@ -15,10 +15,21 @@ import (
 // repository, on a conversation of that file name.
 func worktreeTab(t *testing.T, file string) (s *OmpService, main, dir string) {
 	t.Helper()
+	ownHome(t)
+	return tabInWorktree(t, file)
+}
+
+func ownHome(t *testing.T) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "agent"))
+}
+
+// tabInWorktree is worktreeTab for tests in parallel, under one that has a home of its own.
+func tabInWorktree(t *testing.T, file string) (s *OmpService, main, dir string) {
+	t.Helper()
 	ws := realPath(t.TempDir())
 	main, dir = filepath.Join(ws, "main"), filepath.Join(ws, "w t")
 	repoIn(t, main, "trunk")
@@ -40,9 +51,11 @@ func there(p string) bool {
 
 func TestRemoveWorktreeTakesTheConversationHomeFirst(t *testing.T) {
 	// omp tells of the move with a message, but for a conversation without any.
+	ownHome(t)
 	for _, file := range []string{"a.jsonl", "empty.jsonl"} {
 		t.Run(file, func(t *testing.T) {
-			s, main, dir := worktreeTab(t, file)
+			t.Parallel()
+			s, main, dir := tabInWorktree(t, file)
 			list, err := s.Changes("tab", nil)
 			if err != nil || !samePath(list.Main, main) {
 				t.Fatalf("main %q, %v", list.Main, err)
@@ -69,6 +82,7 @@ func TestRemoveWorktreeTakesTheConversationHomeFirst(t *testing.T) {
 // What changed since the user looked, and what keeps the worktree, stops it
 // before anything is done.
 func TestRemoveWorktreeOnlyAsShown(t *testing.T) {
+	ownHome(t)
 	for name, do := range map[string]func(t *testing.T, s *OmpService, dir string){
 		"an ignored file": func(t *testing.T, _ *OmpService, dir string) { writeIn(t, dir, "new.log", "x") },
 		"a change":        func(t *testing.T, _ *OmpService, dir string) { writeIn(t, dir, "src/a.txt", "x") },
@@ -82,7 +96,8 @@ func TestRemoveWorktreeOnlyAsShown(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, _, dir := worktreeTab(t, "a.jsonl")
+			t.Parallel()
+			s, _, dir := tabInWorktree(t, "a.jsonl")
 			state, err := s.Worktree("tab", nil)
 			if err != nil {
 				t.Fatal(err)

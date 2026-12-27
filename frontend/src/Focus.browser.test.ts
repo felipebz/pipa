@@ -2,7 +2,7 @@
 // Stop and once a panel or the search closes; the menu's button after Esc; never the page itself.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
-import { flushSync, mount, tick, unmount } from 'svelte'
+import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-600.css'
 import './style.css'
@@ -67,6 +67,7 @@ vi.mock('./lib/bridge', () => {
 
 import App from './App.svelte'
 import { guardFocus } from './lib/focus'
+import { settle } from './test-settle'
 
 // As main.ts does, once.
 guardFocus(window)
@@ -101,13 +102,6 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function settle() {
-  for (let i = 0; i < 6; i++) {
-    await tick()
-    await new Promise((r) => requestAnimationFrame(() => r(null)))
-  }
-  flushSync()
-}
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const composer = () => $<HTMLTextAreaElement>('textarea[data-composer]')
 const button = (scope: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`${scope} button`)].find((b) => b.textContent!.trim().startsWith(text))!
