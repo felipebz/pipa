@@ -41,6 +41,8 @@ export interface ChangeList {
   root: string
   /** the branch checked out, or a short commit hash */
   branch?: string
+  /** the main folder of the repository, when the tab's is in a git worktree linked to it */
+  main?: string
   /** the tab's folder inside the repository, "" at its top */
   prefix: string
   files: ChangedFile[]

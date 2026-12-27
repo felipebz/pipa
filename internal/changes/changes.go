@@ -141,7 +141,7 @@ func (r *Repo) Status(ctx context.Context) (string, []File, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	branch, files := parseStatus(out)
+	branch, files, _ := parseStatus(out)
 	counts, err := r.numstat(ctx)
 	if err != nil {
 		return "", nil, err
@@ -165,9 +165,11 @@ func (r *Repo) Status(ctx context.Context) (string, []File, error) {
 	return branch, files, nil
 }
 
-// parseStatus reads `git status --porcelain=v2 -z --branch`: the branch and the files.
-func parseStatus(out []byte) (string, []File) {
+// parseStatus reads `git status --porcelain=v2 -z --branch`: the branch, the
+// files and, when asked for, the ignored paths, a folder's ending in "/".
+func parseStatus(out []byte) (string, []File, []string) {
 	var files []File
+	var ignored []string
 	var head, oid string
 	fields := bytes.Split(out, []byte{0})
 	for i := 0; i < len(fields); i++ {
@@ -182,6 +184,8 @@ func parseStatus(out []byte) (string, []File) {
 			} else if v, ok := strings.CutPrefix(rec, "# branch.oid "); ok {
 				oid = v
 			}
+		case '!':
+			ignored = append(ignored, rec[2:])
 		case '?':
 			if p, ok := strings.CutSuffix(rec[2:], "/"); ok {
 				// With every untracked file listed, a folder is listed only when it is a repository.
@@ -218,7 +222,7 @@ func parseStatus(out []byte) (string, []File) {
 			head = oid[:7]
 		}
 	}
-	return head, files
+	return head, files, ignored
 }
 
 // statusOf sums up a file's index and working-tree states (XY) against HEAD.
@@ -719,6 +723,11 @@ func gitBool(v string) bool {
 func run(ctx context.Context, dir string, stdin io.Reader, guard []setting, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	return runIn(ctx, dir, stdin, guard, args...)
+}
+
+// runIn is run for as long as ctx lasts.
+func runIn(ctx context.Context, dir string, stdin io.Reader, guard []setting, args ...string) ([]byte, error) {
 	full := append([]string{"-c", "core.quotepath=off", "-c", "color.ui=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir

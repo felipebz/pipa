@@ -41,7 +41,7 @@ function show(extra: string[] | null, commands = ['dirs', 'add-dir', 'remove-dir
   const room = { sidebarShown: true, panelShown: false, togglePanel: () => {}, openPanel: () => {} } as unknown as Room
   app = mount(ConversationHeader, {
     target: document.body,
-    props: { tab, room, home: '/home/me', multiProfile: false, sidebarButton: createRawSnippet(() => ({ render: () => '<i></i>' })), onOpenTree: () => {}, onWorktree: () => {}, onProfileChanged: () => {} },
+    props: { tab, room, home: '/home/me', multiProfile: false, sidebarButton: createRawSnippet(() => ({ render: () => '<i></i>' })), onOpenTree: () => {}, onWorktree: () => {}, onRemoveWorktree: () => {}, onProfileChanged: () => {} },
   })
   flushSync()
   return { add, remove }

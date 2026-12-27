@@ -143,17 +143,11 @@ func (t *Tab) at(ctx context.Context, p *process, leaf string) bool {
 // planOn turns plan mode on in the session p is on, with what omp says of it
 // kept out of the conversation, and returns why it is not on.
 func (t *Tab) planOn(ctx context.Context, p *process) string {
-	output := make(chan string, 1)
-	p.output.Store(&output)
-	defer p.output.Store(nil)
 	said := ""
-	if _, err := t.callOn(ctx, p, "prompt", map[string]any{"message": "/plan on"}); err != nil {
+	if words, err := t.tell(ctx, p, "/plan on", func(string) bool { return true }); err != nil {
 		said = err.Error()
-	} else {
-		select {
-		case said = <-output:
-		case <-time.After(planOutputWait):
-		}
+	} else if len(words) > 0 {
+		said = words[0]
 	}
 	switch s, err := t.session(ctx, p); {
 	case err != nil:
@@ -178,7 +172,36 @@ func (t *Tab) replace(p *process) {
 	}
 }
 
-// divert hands the output of a command pipa gave omp on its own to planOn,
+// tell gives p, whose frames pump relays, a command of pipa's own, and returns
+// what omp said of it, which is kept out of the conversation. done tells the
+// output after which nothing more comes; without one, what comes in a while is all.
+func (t *Tab) tell(ctx context.Context, p *process, command string, done func(string) bool) ([]string, error) {
+	output := make(chan string, 16)
+	p.output.Store(&output)
+	defer p.output.Store(nil)
+	if _, err := t.callOn(ctx, p, "prompt", map[string]any{"message": command}); err != nil {
+		return nil, err
+	}
+	var said []string
+	wait := time.NewTimer(planOutputWait)
+	defer wait.Stop()
+	for {
+		select {
+		case text := <-output:
+			said = append(said, text)
+			if done(text) {
+				return said, nil
+			}
+			wait.Reset(moreOutputWait)
+		case <-wait.C:
+			return said, nil
+		case <-ctx.Done():
+			return said, ctx.Err()
+		}
+	}
+}
+
+// divert hands the output of a command pipa gave omp on its own to tell,
 // which waits for it; false for any other frame.
 func (p *process) divert(frame omprpc.RpcServerFrame) bool {
 	output := p.output.Load()

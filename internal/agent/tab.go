@@ -188,6 +188,8 @@ type process struct {
 	early []omprpc.RpcServerFrame
 	// output, when not nil, takes the output of a command of pipa's own.
 	output atomic.Pointer[chan string]
+	// shells counts the user's shell commands that run, of which omp's state says nothing.
+	shells atomic.Int32
 
 	stopOnce sync.Once
 	ended    string
@@ -574,6 +576,10 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 	switch command {
 	case "compact", "handoff", "bash", "navigate_tree", "get_available_models", "login":
 		timeout = 10 * time.Minute
+	}
+	if command == "bash" {
+		p.shells.Add(1)
+		defer p.shells.Add(-1)
 	}
 	t.rec.sent(command, params)
 	data, err := p.client.Call(ctx, command, params, timeout)

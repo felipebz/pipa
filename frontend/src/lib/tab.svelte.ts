@@ -1323,6 +1323,24 @@ export class TabState {
     return !this.host && !this.dormant && !this.blocked && this.changes.inRepo && this.commands.some((c) => c.name === 'wt' && c.source === 'builtin')
   }
 
+  /** The tab's folder is in a linked git worktree, as git says, and omp can take the conversation back to the main folder. */
+  get worktreeRemovable(): boolean {
+    return !this.host && !this.dormant && !this.blocked && !!this.changes.status?.main && this.commands.some((c) => c.name === 'move' && c.source === 'builtin')
+  }
+
+  /**
+   * The Go side had omp take the conversation to a folder. omp's message, the
+   * divider, comes in a batch a moment after that answer, and is waited for so
+   * that what is said next goes under it; one without messages gets none.
+   */
+  async broughtTo(cwd: string) {
+    for (let i = 0; i < 10 && cwd !== this.cwd && this.transcript.messages.length; i++) await new Promise((r) => setTimeout(r, 50))
+    if (cwd === this.cwd) return
+    this.inFolder(cwd)
+    void this.approval.load()
+    void this.refresh()
+  }
+
   /**
    * Has omp take the conversation to a new worktree (/wt), on a branch of this
    * name or of one omp picks for "". Null as soon as it moved, or why it did

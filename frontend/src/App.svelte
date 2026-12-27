@@ -26,6 +26,7 @@
   import { TabState, type CloseRisk } from './lib/tab.svelte'
   import { Workspace } from './lib/workspace.svelte'
   import { WorktreeFlow } from './lib/worktreeFlow.svelte'
+  import { WorktreeRemoval } from './lib/worktreeRemoval.svelte'
   import { ompUpdates, reloadAfterUpdate } from './lib/ompUpdate.svelte'
   import { pipaUpdates } from './lib/pipaUpdate.svelte'
   import { dirname, homeFolder, samePath, shortPath, type HomeFolder } from './lib/paths'
@@ -53,6 +54,7 @@
   import HostDialog from './components/HostDialog.svelte'
   import WorktreeDialog from './components/WorktreeDialog.svelte'
   import ElsewhereDialog from './components/ElsewhereDialog.svelte'
+  import WorktreeRemovalDialog from './components/WorktreeRemovalDialog.svelte'
   import SSHDialog from './components/SSHDialog.svelte'
   import ConfirmClose from './components/ConfirmClose.svelte'
   import McpDialog from './components/McpDialog.svelte'
@@ -97,6 +99,10 @@
   const families = new SessionFamilies()
   const elsewhere: Elsewhere = new Elsewhere(families, () => active)
   const worktree = new WorktreeFlow(workspace, untouched, lists)
+  const removal = new WorktreeRemoval(
+    () => workspace.tabs,
+    () => void lists.refresh(),
+  )
   /** the login dialog for a profile with no model; once it ends well, what failed for want of one starts again */
   const logIn = (profile: string) => loginTerm.start(profile, () => workspace.retryNoModel(profile))
   /** a folder waiting for its profile to be picked */
@@ -681,6 +687,7 @@
         {sidebarButton}
         onOpenTree={() => (treeOpen = true)}
         onWorktree={() => worktree.start('move', active)}
+        onRemoveWorktree={() => removal.start(active)}
         onProfileChanged={() => workspace.readApproval(active.profile, active)}
       />
       <div class="body">
@@ -788,6 +795,7 @@
     {/if}
     {#if askingHost}<HostDialog initial={lastPlace} profiles={lists.multiProfile ? lists.profiles : []} onOpen={openOnHost} onCancel={() => (askingHost = false)} />{/if}
     {#if worktree.ask}<WorktreeDialog flow={worktree} bind:ask={worktree.ask} />{/if}
+    {#if removal.ask}<WorktreeRemovalDialog flow={removal} ask={removal.ask} home={info.home ?? ''} />{/if}
     {#if elsewhere.ask}<ElsewhereDialog flow={elsewhere} ask={elsewhere.ask} home={info.home ?? ''} />{/if}
     {#if treeOpen && active && !active.dormant && !choosing}
       <BranchTree tab={active} onClose={() => (treeOpen = false)} />

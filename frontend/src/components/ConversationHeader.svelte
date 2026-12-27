@@ -29,6 +29,7 @@
     sidebarButton,
     onOpenTree,
     onWorktree,
+    onRemoveWorktree,
     onProfileChanged,
   }: {
     tab: TabState
@@ -41,6 +42,8 @@
     onOpenTree: () => void
     /** asks for the worktree the conversation moves to */
     onWorktree: () => void
+    /** asks before the worktree the conversation is in goes */
+    onRemoveWorktree: () => void
     /** the tab's profile's approval mode changed: its other tabs read it again */
     onProfileChanged: () => void
   } = $props()
@@ -222,7 +225,7 @@
       <Icon name={prefs.notify.enabled ? 'bell' : 'bellOff'} />
     </button>
   {/if}
-  {#if headOut.size || tab.mcp.available() || tab.plugins.available() || addInMenu || tab.worktreeOffered}
+  {#if headOut.size || tab.mcp.available() || tab.plugins.available() || addInMenu || tab.worktreeOffered || tab.worktreeRemovable}
     <div class="pop">
       <button class={['chip', { on: headMore }]} onclick={() => (headMore = !headMore)} title={t('app.more')} aria-label={t('app.more')} aria-haspopup="menu" aria-expanded={headMore}>⋯</button>
       {#if headMore}
@@ -252,6 +255,9 @@
           {/if}
           {#if tab.worktreeOffered}
             <button class="item" role="menuitem" title={t('worktree.moveHint')} onclick={() => ((headMore = false), onWorktree())}>{t('worktree.move')}</button>
+          {/if}
+          {#if tab.worktreeRemovable}
+            <button class="item" role="menuitem" title={t('removal.hint')} onclick={() => ((headMore = false), onRemoveWorktree())}>{t('removal.open')}</button>
           {/if}
           {#if tab.mcp.available()}
             <button class="item" role="menuitem" title={t('mcp.hint')} onclick={() => ((headMore = false), tab.mcp.show())}>{t('mcp.title')}</button>

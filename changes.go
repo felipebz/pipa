@@ -33,6 +33,9 @@ type ChangeList struct {
 	Untrusted []string `json:"untrusted,omitempty"`
 	// Branch is the one checked out, or a short commit hash.
 	Branch string `json:"branch,omitempty"`
+	// Main is the top folder of the repository's main working tree when this is
+	// one linked to it (git worktree), else "".
+	Main string `json:"main,omitempty"`
 	// Repos are the repositories under a folder that is not in one, then
 	// those of the folders added to the conversation, clean ones included:
 	// what is inside them is theirs, not the agent's edits.
@@ -151,6 +154,8 @@ func (s *OmpService) Changes(id string, dirs []string) (ChangeList, error) {
 			list.Prefix = filepath.ToSlash(rel)
 		}
 		others.seen[realPath(r.Root)] = true
+		// Only an entry of a menu depends on it: git failing there costs no list.
+		list.Main, _ = r.Main(ctx)
 	}
 	link := func(dir, real string) {
 		if dir == real {

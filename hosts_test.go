@@ -21,7 +21,8 @@ import (
 
 // TestMain turns the test binary into an omp that answers every command when
 // PIPA_FAKE_OMP is set, to its session: the omp of a tab. /move <dir> moves the
-// session there and says so.
+// session there and says so; one named empty.jsonl has no messages, and gets no
+// session-move; with PIPA_FAKE_NO_MOVE it refuses.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Getenv("PIPA_FAKE_HERE") != "" {
 		fakeHere(os.Args[1])
@@ -40,11 +41,18 @@ func TestMain(m *testing.M) {
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 			var cmd struct{ ID, Type, Message string }
 			if json.Unmarshal(in.Bytes(), &cmd) == nil {
-				if to, ok := strings.CutPrefix(cmd.Message, "/move "); ok {
+				if why := os.Getenv("PIPA_FAKE_NO_MOVE"); why != "" && strings.HasPrefix(cmd.Message, "/move ") {
+					fmt.Printf(`{"type":"command_output","text":%q}`+"\n", why)
+				} else if to, ok := strings.CutPrefix(cmd.Message, "/move "); ok {
 					file := filepath.Join(to, filepath.Base(session))
 					_ = os.Rename(session, file)
 					session = file
-					fmt.Printf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":"/","cwd":%q}}}`+"\n", to)
+					// As omp does: on Windows a folder a process works in cannot be deleted.
+					_ = os.Chdir(to)
+					if filepath.Base(file) != "empty.jsonl" {
+						fmt.Printf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":"/","cwd":%q}}}`+"\n", to)
+					}
+					fmt.Printf(`{"type":"command_output","text":%q}`+"\n", "Moved to "+to+".")
 				}
 				fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"sessionId":"s1","entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
 			}
@@ -275,7 +283,7 @@ var (
 	localOnly = []string{
 		"OpenPath", "OpenLink", "OpenInEditor", "ExistingFiles", "ReadText", "ReadImage", "ShowInFolder",
 		"SubagentTranscript", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
-		"Changes", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
+		"Changes", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
 		"ContinueTab", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
 	}
