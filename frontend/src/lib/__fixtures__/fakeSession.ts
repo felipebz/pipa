@@ -2,7 +2,7 @@ import type { Entry } from '../branches'
 
 interface Message {
   role: string
-  content: unknown
+  content?: unknown
   timestamp: number
   stopReason?: string
 }
@@ -10,7 +10,8 @@ interface Message {
 /**
  * A session as omp keeps it, for the commands that move its leaf: whatever is
  * recorded, a label too, hangs from the leaf and becomes it; navigate_tree to a
- * prompt lands before it. Its messages are the active path's, since the last compaction.
+ * prompt lands before it. Its messages are the active path's, since the last compaction,
+ * which is the first of them.
  */
 export class FakeSession {
   entries: (Entry & { message?: Message; full?: string })[] = []
@@ -31,7 +32,12 @@ export class FakeSession {
   }
 
   compact(): string {
-    return this.add({ type: 'compaction', text: 'All of it.', full: 'All of it.' })
+    return this.add({ type: 'compaction', text: 'All of it.', full: 'All of it.', message: { role: 'compactionSummary', timestamp: this.clock + 1000 } })
+  }
+
+  /** What omp records of the path left, when asked to: the conversation shows nothing of it. */
+  summarize(text: string): string {
+    return this.add({ type: 'branch_summary', text, full: text, message: { role: 'branchSummary', timestamp: this.clock + 1000 } })
   }
 
   private path(): string[] {
@@ -46,7 +52,7 @@ export class FakeSession {
 
   messages(): Message[] {
     const path = this.path().map((id) => this.get(id)!)
-    return path.slice(path.findLastIndex((e) => e.type === 'compaction') + 1).flatMap((e) => e.message ?? [])
+    return path.slice(Math.max(0, path.findLastIndex((e) => e.type === 'compaction'))).flatMap((e) => e.message ?? [])
   }
 
   since(after: string) {

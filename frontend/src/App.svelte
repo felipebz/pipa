@@ -126,6 +126,11 @@
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)
+  /** Takes the conversation's view to a message. Over the conversation, a side panel would hide it. */
+  function goToMessage(tab: TabState, key: string) {
+    if (!room.panelInline) tab.side = null
+    tab.jumpTo = key
+  }
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
   /** the tab asked about before it closes: it holds something closing would lose */
@@ -769,11 +774,7 @@
                 <PinsPanel
                   tab={active}
                   onClose={() => (active.side = null)}
-                  onGoTo={(key) => {
-                    // Over the conversation, the panel would hide what it goes to.
-                    if (!room.panelInline) active.side = null
-                    active.jumpTo = key
-                  }}
+                  onGoTo={(key) => goToMessage(active, key)}
                 />
               {/key}
             {:else if active.side === 'usage'}
@@ -823,7 +824,14 @@
     {#if removal.ask}<WorktreeRemovalDialog flow={removal} ask={removal.ask} home={info.home ?? ''} />{/if}
     {#if elsewhere.ask}<ElsewhereDialog flow={elsewhere} ask={elsewhere.ask} home={info.home ?? ''} />{/if}
     {#if treeOpen && active && !active.dormant && !choosing}
-      <BranchTree tab={active} onClose={() => (treeOpen = false)} />
+      <BranchTree
+        tab={active}
+        onClose={() => (treeOpen = false)}
+        onGoTo={(key) => {
+          treeOpen = false
+          goToMessage(active, key)
+        }}
+      />
     {/if}
     {#if closing}
       <ConfirmClose

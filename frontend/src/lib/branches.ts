@@ -175,6 +175,21 @@ export class SessionTree {
   }
 
   /**
+   * The compaction of the active path a divider is of: the one recorded at that
+   * time, or, for a divider made here as it ended, the last one before it.
+   */
+  compactionAt(time: number, recorded: boolean): string | undefined {
+    // The path goes from the leaf up.
+    for (const id of this.path) {
+      const e = this.byId.get(id)
+      if (e?.type !== 'compaction') continue
+      const at = Date.parse(e.time)
+      if (recorded ? at === time : at <= time) return id
+    }
+    return undefined
+  }
+
+  /**
    * The dividers the active path records, by the message entry they follow
    * ("" for before the first): shakes after their anchor, goal changes after
    * the nearest message above them. Oldest first.

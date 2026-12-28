@@ -4,12 +4,13 @@ const ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradi
 
 /**
  * Where an arrow, Home or End takes the focus among all, or null for another
- * key. Past the ends it goes round, or stays when round is false.
+ * key: from the one that has it, or that from is. Past the ends it goes round,
+ * or stays when round is false.
  */
-export function arrowTarget(e: KeyboardEvent, all: HTMLElement[], round = true): HTMLElement | null {
+export function arrowTarget(e: KeyboardEvent, all: HTMLElement[], round = true, from = document.activeElement): HTMLElement | null {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !all.length) return null
   const last = all.length - 1
-  const at = all.indexOf(document.activeElement as HTMLElement)
+  const at = all.indexOf(from as HTMLElement)
   if (e.key === 'ArrowDown') return all[at < last ? at + 1 : round ? 0 : last]
   if (e.key === 'ArrowUp') return all[at > 0 ? at - 1 : round || at < 0 ? last : 0]
   if (e.key === 'Home') return all[0]

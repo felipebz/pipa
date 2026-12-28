@@ -11,7 +11,7 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { conversationFiles } from '../lib/open'
   import { keepPlace } from '../lib/place'
-  import { newTranscript, type Msg } from '../lib/transcript'
+  import { entryMsg, newTranscript, type Msg } from '../lib/transcript'
   import Message from './Message.svelte'
 
   let { tab, onClose, onGoTo }: { tab: TabState; onClose: () => void; onGoTo: (key: string) => void } = $props()
@@ -38,10 +38,7 @@
     return () => (stale = true)
   })
   const blocks = $derived(text?.id === id ? text?.blocks : undefined)
-  /** The entry as a message of the conversation, to show as it does there; a summary shows as a reply. */
-  const msg = $derived<Msg | null>(
-    pin && blocks ? { key: pin.id, role: pin.role || 'assistant', customType: pin.customType, content: blocks.map((b) => ({ type: 'text', text: b })), streaming: false } : null,
-  )
+  const msg = $derived<Msg | null>(pin && blocks ? entryMsg(pin, blocks) : null)
 
   /** Attachment: a text goes back to where it was read, and keeps where it is read. */
   const reading = (of: string) => (el: HTMLElement) => {

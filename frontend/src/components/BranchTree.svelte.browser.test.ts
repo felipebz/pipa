@@ -18,8 +18,10 @@ import { settle } from '../test-settle'
 
 const POINTS = 80
 
+const onGoTo = vi.fn<(key: string) => void>()
 let app: Record<string, unknown> | null = null
 afterEach(() => {
+  onGoTo.mockClear()
   if (app) unmount(app)
   app = null
   document.body.innerHTML = ''
@@ -29,8 +31,8 @@ afterEach(() => {
 async function open(leaf: number) {
   await page.viewport(1000, 700)
   const rows = Array.from({ length: POINTS }, (_, i) => ({ id: `e${i}`, depth: 0, kind: 'user', text: `Point ${i}`, label: '', active: true, leaf: i === leaf, start: false }))
-  const tab = { tree: { rows: () => rows }, branchBlock: null, moving: null, entriesError: '' } as unknown as TabState
-  app = mount(BranchTree, { target: document.body, props: { tab, onClose: () => {} } })
+  const tab = { tree: { rows: () => rows }, messageKeys: () => new Map(), branchBlock: null, moving: null, entriesError: '' } as unknown as TabState
+  app = mount(BranchTree, { target: document.body, props: { tab, onClose: () => {}, onGoTo } })
   await tick()
   await new Promise((r) => requestAnimationFrame(r))
 }
@@ -77,17 +79,20 @@ function show(entries: Entry[], leaf: string, block: string | null = null) {
     get branchBlock() {
       return s.block
     },
+    /** Every point is in the chat, under its own id. */
+    messageKeys: () => new Map(s.at.entries.map((e) => [e.id, `k-${e.id}`])),
     moving: null,
     entriesError: '',
     moveTo,
   } as unknown as TabState
-  app = mount(BranchTree, { target: document.body, props: { tab, onClose: () => {} } })
+  app = mount(BranchTree, { target: document.body, props: { tab, onClose: () => {}, onGoTo } })
   return { s, moveTo }
 }
 
 const list = () => document.querySelector('.rows')!
 const panel = () => document.querySelector('.panel')
-const all = () => [...document.querySelectorAll<HTMLButtonElement>('.row')]
+const all = () => [...document.querySelectorAll<HTMLElement>('.row')]
+const row = () => document.activeElement!.closest('.row')!
 /** The text of the row that has the focus; else null. */
 const on = () => document.activeElement?.closest('.row')?.querySelector('.text')?.textContent ?? null
 const press = async (keys: string) => {
@@ -98,7 +103,7 @@ const press = async (keys: string) => {
 test('a long conversation opens at its end, with the focus there and nothing moved', async () => {
   const { moveTo } = await openOn(line(80), 'e179')
   expect(on()).toBe('Point e179')
-  expect(inside(document.activeElement!, list())).toBe(true)
+  expect(inside(row(), list())).toBe(true)
   expect(moveTo).not.toHaveBeenCalled()
 })
 
@@ -108,14 +113,14 @@ test('with branches the focus is on the current point, not on the last row', asy
   await openOn([...line(60), ...side], 'e130')
   expect(on()).toBe('Point e130')
   expect(on()).not.toBe(all().at(-1)!.querySelector('.text')!.textContent)
-  expect(inside(document.activeElement!, list())).toBe(true)
+  expect(inside(row(), list())).toBe(true)
 })
 
 test('without a current point it opens on the last row', async () => {
   await openOn(line(80), '')
   expect(document.querySelector('.row.leaf')).toBe(null)
   expect(on()).toBe('Point e179')
-  expect(inside(document.activeElement!, list())).toBe(true)
+  expect(inside(row(), list())).toBe(true)
 })
 
 test('the arrows go between the rows and stop at the ends, the focused one always in sight', async () => {
@@ -123,7 +128,7 @@ test('the arrows go between the rows and stop at the ends, the focused one alway
   const seen = async (keys: string, text: string) => {
     await press(keys)
     expect(on()).toBe(text)
-    expect(inside(document.activeElement!, list())).toBe(true)
+    expect(inside(row(), list())).toBe(true)
   }
   await seen('{ArrowDown}', 'Point e141')
   await seen('{ArrowUp}{ArrowUp}', 'Point e139')
@@ -134,16 +139,28 @@ test('the arrows go between the rows and stop at the ends, the focused one alway
   await seen('{End}', 'Point e179')
   await seen('{ArrowDown}', 'Point e179')
   expect(moveTo).not.toHaveBeenCalled()
-  await press('{ArrowUp}{Enter}')
-  expect(moveTo.mock.calls).toEqual([['e178', false]])
+  await press('{Home}{ArrowDown}{Enter}')
+  expect(onGoTo.mock.calls).toEqual([['k-e101']])
+  expect(moveTo).not.toHaveBeenCalled()
 })
 
-test('Tab leaves the list and comes back to the row it left', async () => {
-  await openOn(line(80), 'e140')
+test("Tab goes from the row to its button, then out of the list, and comes back the same way; the arrows go on from the button's row", async () => {
+  const { moveTo } = await openOn(line(80), 'e140')
+  const button = () => (document.activeElement!.matches('.act') ? on() : null)
   await press('{ArrowDown}{Tab}')
+  expect(button()).toBe('Point e141')
+  expect(getComputedStyle(document.activeElement!).opacity).toBe('1')
+  await press('{ArrowDown}')
+  expect([button(), on()]).toEqual([null, 'Point e142'])
+  await press('{Tab}{ArrowUp}{Tab}{Enter}')
+  expect(moveTo.mock.calls).toEqual([['e141', false]])
+  expect(onGoTo).not.toHaveBeenCalled()
+  await press('{Tab}')
   expect(document.activeElement).toBe(document.querySelector('.sum input'))
   await press('{Shift>}{Tab}{/Shift}')
-  expect(on()).toBe('Point e141')
+  expect(button()).toBe('Point e141')
+  await press('{Shift>}{Tab}{/Shift}')
+  expect([button(), on()]).toEqual([null, 'Point e141'])
   await press('{Shift>}{Tab}{/Shift}')
   expect(document.activeElement).toBe(document.querySelector('.x'))
 })
@@ -151,8 +168,7 @@ test('Tab leaves the list and comes back to the row it left', async () => {
 test('the Enter that opened it, still held, chooses nothing', async () => {
   const opener = document.createElement('button')
   document.body.append(opener)
-  let opened: ReturnType<typeof show> | undefined
-  opener.onclick = () => (opened = show(line(80), 'e140'))
+  opener.onclick = () => show(line(80), 'e140')
   opener.focus()
   let held = 0
   const count = (e: KeyboardEvent) => e.repeat && on() && held++
@@ -162,22 +178,29 @@ test('the Enter that opened it, still held, chooses nothing', async () => {
   await settle()
   expect(held).toBeGreaterThan(0)
   expect(on()).toBe('Point e140')
-  expect(opened!.moveTo).not.toHaveBeenCalled()
+  expect(onGoTo).not.toHaveBeenCalled()
   await press('{Enter}')
-  expect(opened!.moveTo).toHaveBeenCalledOnce()
+  expect(onGoTo.mock.calls).toEqual([['k-e140']])
 })
 
-test('with no rows, or with them disabled, the focus is on the window', async () => {
-  const { s } = await openOn(line(80), 'e140', 'busy')
-  expect(document.activeElement).toBe(panel())
-  expect(inside(document.querySelector('.row.leaf')!, list())).toBe(true)
-  // Once they can be used it stays there: the user goes to them with Tab.
-  s.block = null
-  await settle()
-  expect(document.activeElement).toBe(panel())
-  unmount(app!)
+test('with no rows the focus is on the window', async () => {
   await openOn([], '')
   expect(document.activeElement).toBe(panel())
+})
+
+test('while the agent replies the rows still have the focus and the arrows; what moves the conversation says why it waits', async () => {
+  const { moveTo } = await openOn([...line(20), prompt('side', 'e105')], 'e119', 'busy')
+  expect(on()).toBe('Point e119')
+  const side = all().find((r) => r.textContent!.includes('side'))!
+  const pick = side.querySelector<HTMLElement>('.pick')!
+  expect([pick.ariaDisabled, pick.title]).toEqual(['true', 'Point side\n\nbusy'])
+  pick.click()
+  const act = row().querySelector<HTMLElement>('.act')!
+  expect([act.ariaDisabled, act.title]).toEqual(['true', 'busy'])
+  act.click()
+  await press('{Home}{ArrowDown}{Enter}')
+  expect(onGoTo.mock.calls).toEqual([['k-e101']])
+  expect(moveTo).not.toHaveBeenCalled()
 })
 
 test('entries that change leave the focus and the scroll where the user has them', async () => {
@@ -197,16 +220,9 @@ test('entries that change leave the focus and the scroll where the user has them
   expect(list().scrollTop).toBe(300)
 })
 
-test('a row that is disabled under the focus gives it to the window, and has it back after', async () => {
+test('a row that goes away leaves the focus to the current point', async () => {
   const { s } = await openOn(line(80), 'e140')
   await press('{ArrowDown}')
-  s.block = 'moving'
-  await settle()
-  expect(document.activeElement).toBe(panel())
-  s.block = null
-  await settle()
-  expect(on()).toBe('Point e141')
-  // One that goes away leaves it to the current point.
   s.at = { entries: line(10), leaf: 'e109' }
   await settle()
   expect(on()).toBe('Point e109')
@@ -226,4 +242,21 @@ test('the focus shows on the current row too, apart from its own background, ope
   await press('{ArrowUp}')
   expect([ring(current), ring(other)]).toEqual(['none', 'solid'])
   expect(getComputedStyle(current).backgroundColor).not.toBe(getComputedStyle(other).backgroundColor)
+})
+
+test("a row's text goes to its end, and gives room to the button only under the pointer or with the focus", async () => {
+  const long = line(6).map((e) => ({ ...e, text: `${e.text} ${'and so on '.repeat(30)}` }))
+  await openOn(long, 'e105')
+  const end = (r: HTMLElement) => Math.round(r.getBoundingClientRect().right - r.querySelector('.text')!.getBoundingClientRect().right)
+  const [first, second] = all()
+  const height = first.offsetHeight
+  expect([end(first), end(second)]).toEqual([12, 12])
+  await userEvent.hover(first)
+  await settle()
+  const act = first.querySelector('.act')!.getBoundingClientRect()
+  expect(first.querySelector('.text')!.getBoundingClientRect().right).toBeLessThanOrEqual(act.left)
+  expect(getComputedStyle(first.querySelector('.act')!).opacity).toBe('1')
+  expect([end(second), first.offsetHeight]).toEqual([12, height])
+  await press('{Home}{ArrowDown}')
+  expect(end(second)).toBeGreaterThan(12)
 })

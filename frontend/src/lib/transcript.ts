@@ -397,6 +397,11 @@ export function applyEvent(t: Transcript, ev: any, full = false): boolean {
   return false
 }
 
+/** An entry's whole text as a message, to show as the conversation does; a summary, which has no role, shows as a reply. */
+export function entryMsg(e: { id: string; role?: string; customType?: string }, blocks: string[]): Msg {
+  return { key: e.id, role: e.role || 'assistant', customType: e.customType, content: blocks.map((text) => ({ type: 'text', text })), streaming: false }
+}
+
 /** Builds a transcript from saved messages (get_messages). */
 export function fromHistory(messages: any[]): Transcript {
   const t = newTranscript()

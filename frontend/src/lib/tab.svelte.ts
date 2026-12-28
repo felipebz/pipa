@@ -826,6 +826,19 @@ export class TabState {
     return this.transcript.messages.find((m) => m.role !== 'toolResult' && this.tree.entryOf(m) === entryId)
   }
 
+  /** The key of each entry's message in the conversation as it shows; a compaction's is its divider. */
+  messageKeys(): Map<string, string> {
+    const keys = new Map<string, string>()
+    for (const m of this.transcript.messages) {
+      if (m.role === 'toolResult') continue
+      const recorded = m.role === 'compactionSummary'
+      const live = m.role === 'contextMark' && (m.mark?.kind === 'compact' || m.mark?.kind === 'handoff')
+      const id = recorded || live ? this.tree.compactionAt(m.timestamp ?? 0, recorded) : this.tree.entryOf(m)
+      if (id && !keys.has(id)) keys.set(id, m.key)
+    }
+    return keys
+  }
+
   /** Why the conversation's branches cannot be moved now, or null. */
   get branchBlock(): string | null {
     if (this.blocked) return t('branch.closed')

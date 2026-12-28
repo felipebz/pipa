@@ -1,18 +1,30 @@
 <script lang="ts">
   // The whole session tree, as omp's /tree shows it: every branch, the active path
-  // marked. Clicking a point moves there; a prompt comes back to the composer.
-  // To the keyboard the rows are one stop of Tab: the arrows go between them.
-  import { tick } from 'svelte'
+  // marked. Choosing a point shows it: in the chat, on its branch, or here when the chat
+  // no longer has it. Going back to one is the button on its row: a prompt comes back to
+  // the composer. To the keyboard the rows are one stop of Tab, and that row's button the
+  // next: the arrows go between the rows.
+  import { setContext, tick } from 'svelte'
+  import { SvelteMap } from 'svelte/reactivity'
   import type { TabState } from '../lib/tab.svelte'
+  import type { TreeRow } from '../lib/branches'
+  import { errorText } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { arrowTarget } from '../lib/menuKeys'
+  import { conversationFiles } from '../lib/open'
+  import { entryMsg, newTranscript } from '../lib/transcript'
   import Kite from './Kite.svelte'
+  import Message from './Message.svelte'
   import Modal from './Modal.svelte'
 
-  let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
+  let { tab, onClose, onGoTo }: { tab: TabState; onClose: () => void; onGoTo: (key: string) => void } = $props()
+  setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
+  const nothing = newTranscript()
 
   let summarize = $state(false)
   const rows = $derived(tab.tree.rows())
+  const keys = $derived(tab.messageKeys())
   const block = $derived(tab.branchBlock)
   let panel = $state<HTMLElement | null>(null)
   let list = $state<HTMLElement | null>(null)
@@ -20,11 +32,44 @@
   let focused = $state('')
   /** the row Tab stops at; as the tree opens, the current point */
   const stop = $derived((rows.find((r) => r.id === focused) ?? rows.find((r) => r.leaf) ?? rows.at(-1))?.id)
-  const stopRow = () => list?.querySelector<HTMLButtonElement>('.row[tabindex="0"]')
+  const stopRow = () => list?.querySelector<HTMLButtonElement>('.pick[tabindex="0"]')
   const kinds = { user: 'tree.user', assistant: 'tree.assistant', summary: 'tree.summary', compaction: 'tree.compaction' } as const
+  /** the points whose text shows here, under their rows */
+  const texts = new SvelteMap<string, { blocks?: string[]; error?: string }>()
 
-  async function jump(id: string) {
-    if (await tab.moveTo(id, summarize)) onClose()
+  /** Why a row cannot be chosen now, or null: showing a point of this branch waits for nothing but a move. */
+  const rowBlock = (r: TreeRow) => (!r.active || tab.moving || tab.loading ? block : null)
+  const hint = (r: TreeRow) => rowBlock(r) ?? t(!r.active ? 'tree.otherHint' : keys.has(r.id) ? 'tree.goHint' : 'tree.textHint')
+  /** The reply the conversation is at has nowhere to go back to. */
+  const movable = (r: TreeRow) => !r.leaf || r.kind === 'user'
+
+  async function choose(r: TreeRow) {
+    if (rowBlock(r)) return
+    if (!r.active && !(await tab.moveTo(tab.tree.branchLeaf(r.id)))) return
+    const key = tab.messageKeys().get(r.id)
+    if (key) onGoTo(key)
+    // A branch that ends at a prompt never answered: it is in the composer.
+    else if (!r.active && tab.draft.edit?.target === r.id) onClose()
+    else if (r.active || !texts.has(r.id)) toggleText(r.id)
+  }
+
+  function toggleText(id: string) {
+    if (texts.delete(id)) return
+    texts.set(id, {})
+    const read = (text: { blocks?: string[]; error?: string }) => void (texts.has(id) && texts.set(id, text))
+    tab.entryText(id).then(
+      (blocks) => read({ blocks }),
+      (e) => read({ error: errorText(e) }),
+    )
+  }
+
+  /** Attachment: a text that opens below what shows is brought in, with its row. */
+  function bringIn(el: HTMLElement) {
+    void tick().then(() => el.closest('.item')?.scrollIntoView({ block: 'nearest' }))
+  }
+
+  async function move(r: TreeRow) {
+    if (!block && (await tab.moveTo(r.id, summarize))) onClose()
   }
 
   // While it moves, the tree stays: Esc and a click outside wait for it.
@@ -42,30 +87,44 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    // The Enter that opened the tree, still held, is no choice of a row.
-    if (e.key === 'Enter' && e.repeat) return e.preventDefault()
-    const to = arrowTarget(e, [...list!.querySelectorAll<HTMLElement>('.row')], false)
+    if (e.key === 'Enter') {
+      // The Enter that opened the tree, still held, is no choice of a row.
+      if (e.repeat) e.preventDefault()
+      else ignoreHeld()
+      return
+    }
+    const row = (e.currentTarget as HTMLElement).closest('.row')!.querySelector('.pick')
+    const to = arrowTarget(e, [...list!.querySelectorAll<HTMLElement>('.pick')], false, row)
     if (!to) return
     e.preventDefault()
     to.focus({ preventScroll: true })
     to.scrollIntoView({ block: 'nearest' })
   }
 
+  /** Nor is the one that chose a row, still held as the tree closes, a press of what has the focus next. */
+  function ignoreHeld() {
+    const on = (e: KeyboardEvent) => {
+      if (e.type === 'keydown' && e.repeat) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
+      window.removeEventListener('keydown', on, true)
+      window.removeEventListener('keyup', on, true)
+    }
+    window.addEventListener('keydown', on, true)
+    window.addEventListener('keyup', on, true)
+  }
+
   // A control that is disabled or goes away drops the focus out of the dialog, and the keys
-  // with it: the panel holds it, and a row that had it has it back once it can.
-  let fromRow = false
+  // with it: the row of the list takes it, or the panel when there is none.
   $effect.pre(() => {
     void [rows, block]
-    const at = document.activeElement
-    if (!panel?.contains(at)) return
-    if (at !== panel) fromRow = !!list?.contains(at)
+    if (!panel?.contains(document.activeElement)) return
     void tick().then(() => {
       if (!panel) return
       const now = document.activeElement
-      const lost = !panel.contains(now) || now!.matches(':disabled')
-      if (!lost && !(now === panel && fromRow)) return
-      const row = stopRow()
-      ;(row && !row.disabled ? row : panel).focus({ preventScroll: true })
+      if (!panel.contains(now) || now!.matches(':disabled')) (stopRow() ?? panel).focus({ preventScroll: true })
     })
   })
 </script>
@@ -79,22 +138,51 @@
     <p class="faint hint">{t('tree.hint')}</p>
     <div class="rows" bind:this={list} {@attach start}>
       {#each rows as r (r.id)}
-        <button
-          class={['row', { active: r.active, user: r.kind === 'user', leaf: r.leaf, start: r.start }]}
-          style:padding-left="{10 + r.depth * 18}px"
-          disabled={!!block}
-          tabindex={r.id === stop ? 0 : -1}
-          title={block ?? r.text}
-          onfocus={() => (focused = r.id)}
-          onkeydown={keydown}
-          onclick={() => jump(r.id)}
-        >
-          <span class="mark">{r.start ? '↳' : ''}</span>
-          {#if r.label}<span class="label">[{r.label}]</span>{/if}
-          <span class="kind {r.kind}">{t(kinds[r.kind])}</span>
-          <span class="text ellipsis">{r.text}</span>
-          {#if r.leaf}<span class="cur">{t('tree.current')}</span>{/if}
-        </button>
+        {const text = $derived(texts.get(r.id))}
+        {const folds = $derived(r.active && !keys.has(r.id))}
+        <div class="item">
+          <div class={['row', { active: r.active, user: r.kind === 'user', leaf: r.leaf, start: r.start }]} style:padding-left="{10 + r.depth * 18}px">
+            <!-- One that cannot be chosen now keeps the focus, for the arrows and to say why. -->
+            <button
+              class="pick"
+              aria-disabled={!!rowBlock(r)}
+              aria-expanded={folds ? !!text : undefined}
+              tabindex={r.id === stop ? 0 : -1}
+              title={[r.text, hint(r)].filter(Boolean).join('\n\n')}
+              onfocus={() => (focused = r.id)}
+              onkeydown={keydown}
+              onclick={() => void choose(r)}
+            >
+              <span class="mark">{r.start ? '↳' : ''}</span>
+              {#if r.label}<span class="label">[{r.label}]</span>{/if}
+              <span class="kind {r.kind}">{t(kinds[r.kind])}</span>
+              <span class="text ellipsis">{r.text}</span>
+              {#if folds}<span class="faint" aria-hidden="true">{text ? '▾' : '▸'}</span>{/if}
+              {#if !r.active}<span class="other">{t('tree.other')}</span>{/if}
+              {#if r.leaf}<span class="cur">{t('tree.current')}</span>{/if}
+            </button>
+            {#if movable(r)}
+              <button
+                class="act"
+                aria-disabled={!!block}
+                tabindex={r.id === stop ? 0 : -1}
+                title={block ?? t(r.kind === 'user' ? 'tree.editHint' : 'tree.continueHint')}
+                onfocus={() => (focused = r.id)}
+                onkeydown={keydown}
+                onclick={() => void move(r)}>{t(r.kind === 'user' ? 'branch.edit' : 'tree.continue')}</button
+              >
+            {/if}
+          </div>
+          {#if text?.error}
+            <p class="note err selectable" role="alert" {@attach bringIn}>{t('pins.unread', { error: text.error })}</p>
+          {:else if text?.blocks}
+            {#if text.blocks.join('').trim()}
+              <div class="whole selectable" {@attach bringIn}><Message msg={entryMsg(tab.tree.get(r.id)!, text.blocks)} transcript={nothing} /></div>
+            {:else}
+              <p class="note faint" {@attach bringIn}>{t('tree.noText')}</p>
+            {/if}
+          {/if}
+        </div>
       {/each}
       {#if rows.length === 0}<div class="faint none">{tab.entriesError ? t('tree.failed', { error: tab.entriesError }) : t('tree.empty')}</div>{/if}
     </div>
@@ -149,19 +237,59 @@
     padding: 6px 0;
   }
   .row {
+    position: relative;
     display: flex;
     align-items: baseline;
     gap: 8px;
-    width: 100%;
-    text-align: left;
-    padding-top: 4px;
-    padding-bottom: 4px;
     padding-right: 12px;
     color: var(--text-dim);
   }
-  .row:hover:not(:disabled) {
+  .row:hover {
     background: var(--hover-bg);
     color: var(--text);
+  }
+  .pick {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 0;
+    text-align: left;
+    color: inherit;
+    font-weight: inherit;
+  }
+  .pick[aria-disabled='true'],
+  .act[aria-disabled='true'] {
+    cursor: default;
+  }
+  .pick[aria-disabled='true'] {
+    opacity: 0.6;
+  }
+  /* Only the row in use gives it room, from its text; on the others it is out of the way, but Tab still finds it. */
+  .act {
+    position: absolute;
+    right: 12px;
+    flex: none;
+    padding: 0 6px;
+    border-radius: var(--radius);
+    font-size: var(--fs-xs);
+    font-weight: 400;
+    color: var(--text);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .row:hover .act,
+  .row:focus-within .act {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .act:hover:not([aria-disabled='true']) {
+    background: var(--bg-active);
+  }
+  .row .act[aria-disabled='true'] {
+    color: var(--text-faint);
   }
   /* Your turns stand out as bands, the chat's own bubble; omp's answers sit dimmer between them. */
   .row.user {
@@ -181,7 +309,10 @@
     color: var(--sel-fg);
   }
   /* However it came: the tree opens with it, by the mouse too. Inside the row, as the list cuts what is out of it. */
-  .row:focus {
+  .pick:focus {
+    outline: none;
+  }
+  .row:has(.pick:focus) {
     outline: 1.5px solid var(--focus-ring);
     outline-offset: -2px;
   }
@@ -231,6 +362,24 @@
     flex: none;
     font-size: var(--fs-xs);
     color: var(--sel-mark);
+  }
+  .other {
+    flex: none;
+    font-size: var(--fs-xs);
+    font-weight: 400;
+    color: var(--text-faint);
+  }
+  /* A point the chat no longer has, read here. */
+  .whole {
+    padding: 4px 16px 12px 34px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .note {
+    margin: 4px 16px 8px 34px;
+    font-size: var(--fs-sm);
+  }
+  .note.err {
+    color: var(--err);
   }
   .none {
     padding: 8px 16px;
