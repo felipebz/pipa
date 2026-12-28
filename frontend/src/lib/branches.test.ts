@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { recording } from './__fixtures__/recordings'
-import { SessionTree } from './branches'
+import { SessionTree, type Entry } from './branches'
 import { trimEntries } from './__fixtures__/entries'
 
 const lines = recording('branches')
@@ -69,5 +69,50 @@ describe('SessionTree', () => {
   test('a message not yet in the entries has no entry', () => {
     expect(tree.entryOf({ role: 'user', timestamp: 1 })).toBeUndefined()
     expect(tree.entryOf({ role: 'user' })).toBeUndefined()
+  })
+})
+
+describe('the row of the current point', () => {
+  let n = 0
+  const entry = (id: string, parentId: string, type: string, more: Partial<Entry> = {}): Entry => ({ id, parentId: parentId || undefined, type, time: new Date(++n * 1000).toISOString(), ...more })
+  const user = (id: string, parentId: string) => entry(id, parentId, 'message', { role: 'user', text: id })
+  const reply = (id: string, parentId: string, text = id) => entry(id, parentId, 'message', { role: 'assistant', text })
+  const talk = () => [user('u1', ''), reply('a1', 'u1'), user('u2', 'a1'), reply('a2', 'u2')]
+  /** The rows marked as the current point, and where the tree says it is. */
+  const at = (entries: Entry[], leaf: string) => {
+    const tree = new SessionTree(entries, leaf)
+    return { marked: tree.rows().flatMap((r) => (r.leaf ? [r.id] : [])), leafId: tree.leafId }
+  }
+
+  test("omp's record of a reopened conversation at the end: the reply above it", () => {
+    expect(at([...talk(), entry('s1', 'a2', 'session_activation')], 's1')).toEqual({ marked: ['a2'], leafId: 's1' })
+  })
+
+  test('several records in a row, of any type, and the tool results among them', () => {
+    const end = [reply('call', 'a2', ''), entry('r', 'call', 'message', { role: 'toolResult', text: 'out' }), entry('s1', 'r', 'session_activation'), entry('m', 's1', 'model_change'), entry('x', 'm', 'not_known_yet'), entry('s2', 'x', 'session_activation')]
+    expect(at([...talk(), ...end], 's2')).toEqual({ marked: ['a2'], leafId: 's2' })
+  })
+
+  test('with branches: the one on the active path, not the newest', () => {
+    const forked = [...talk(), user('u3', 'a1'), reply('a3', 'u3')]
+    expect(at([...forked, entry('s1', 'a2', 'session_activation')], 's1').marked).toEqual(['a2'])
+    expect(at([...forked, entry('s1', 'a3', 'session_activation')], 's1').marked).toEqual(['a3'])
+    // On the message they branch from, with records below it on a branch of their own.
+    expect(at([...forked, entry('s1', 'a1', 'session_activation')], 's1').marked).toEqual(['a1'])
+  })
+
+  test('a label at the end, on its own and over a record', () => {
+    const label = (parentId: string) => entry('l', parentId, 'label', { targetId: 'a1', label: 'plan' })
+    expect(at([...talk(), label('a2')], 'l')).toEqual({ marked: ['a2'], leafId: 'a2' })
+    expect(at([...talk(), entry('s1', 'a2', 'session_activation'), label('s1')], 'l')).toEqual({ marked: ['a2'], leafId: 's1' })
+  })
+
+  test('a reply without text that is the current point is a row, and the one marked', () => {
+    expect(at([...talk(), reply('a3', 'a2', '')], 'a3')).toEqual({ marked: ['a3'], leafId: 'a3' })
+  })
+
+  test('nothing said yet: none', () => {
+    expect(at([entry('s1', '', 'session_activation')], 's1').marked).toEqual([])
+    expect(at([], '').marked).toEqual([])
   })
 })

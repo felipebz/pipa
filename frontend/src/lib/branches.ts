@@ -45,6 +45,7 @@ export interface TreeRow {
   label?: string
   /** on the path from the root to the leaf */
   active: boolean
+  /** where the conversation is: the leaf, or the nearest row above it when it is none (omp's own records) */
   leaf: boolean
   /** the first row of a branch that leaves the line above */
   start: boolean
@@ -314,11 +315,13 @@ export class SessionTree {
    */
   rows(): TreeRow[] {
     const rows: TreeRow[] = []
+    // The path goes from the leaf up.
+    const current = [...this.path].find((id) => this.kind(id))
     const visit = (start: string, depth: number, side: boolean) => {
       for (let id: string | undefined = start; id; ) {
         const row = this.row(id, depth)
         if (row) {
-          rows.push({ ...row, start: side })
+          rows.push({ ...row, leaf: id === current, start: side })
           side = false
         }
         const kids: string[] = [...(this.kids.get(id) ?? [])].sort((a, b) => this.time(a).localeCompare(this.time(b)))
@@ -339,14 +342,18 @@ export class SessionTree {
     return this.byId.get(id)?.time ?? ''
   }
 
-  private row(id: string, depth: number): Omit<TreeRow, 'start'> | null {
+  /** What an entry is as a row; null for one that is none. */
+  private kind(id: string): TreeRow['kind'] | null {
     const e = this.byId.get(id)!
-    let kind: TreeRow['kind']
-    if ((e.type === 'message' && e.role === 'user') || (e.type === 'custom_message' && isPrompt(e))) kind = 'user'
-    else if (e.type === 'message' && e.role === 'assistant' && (e.text || id === this.leafId)) kind = 'assistant'
-    else if (e.type === 'branch_summary') kind = 'summary'
-    else if (e.type === 'compaction') kind = 'compaction'
-    else return null
-    return { id, depth, kind, text: e.text ?? '', label: this.labels.get(id), active: this.path.has(id), leaf: id === this.leafId }
+    if ((e.type === 'message' && e.role === 'user') || (e.type === 'custom_message' && isPrompt(e))) return 'user'
+    if (e.type === 'message' && e.role === 'assistant' && (e.text || id === this.leafId)) return 'assistant'
+    if (e.type === 'branch_summary') return 'summary'
+    if (e.type === 'compaction') return 'compaction'
+    return null
+  }
+
+  private row(id: string, depth: number): Omit<TreeRow, 'start' | 'leaf'> | null {
+    const kind = this.kind(id)
+    return kind && { id, depth, kind, text: this.byId.get(id)!.text ?? '', label: this.labels.get(id), active: this.path.has(id) }
   }
 }
