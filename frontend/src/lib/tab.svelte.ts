@@ -8,12 +8,13 @@ import { mentionText } from './modelMentions'
 import { Subagents } from './subagents.svelte'
 import { fromContent, promptParams, type Attachment, type ImageContent } from './images'
 import { Draft } from './draft.svelte'
-import { SessionTree, type Entry } from './branches'
+import { SessionTree, type Entry, type Pin } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
 import { folderError, folderErrorText, folderGone } from './folderError'
 import { hostError, hostErrorText, unsure } from './hostError'
 import { lentError, lentProfile } from './lent'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
+import { headline } from './markdown'
 import { ChangeTracker } from './changes.svelte'
 import { ContextState } from './context.svelte'
 import { CommandOutputs, NOT_MINE } from './commandOutput'
@@ -58,7 +59,7 @@ interface RemovedQueued {
 }
 
 /** The panels beside a tab's conversation. */
-export type SidePanel = 'subagents' | 'changes' | 'btw' | 'usage'
+export type SidePanel = 'subagents' | 'changes' | 'btw' | 'pins' | 'usage'
 
 /** A move in the session's tree that happened. */
 type Move = {
@@ -84,6 +85,8 @@ export interface TabView {
   /** the last search request (tab.find) the bar opened for */
   findSeq: number
   btwTopic: string | null
+  /** the pinned message open in its panel, and how far down each was read */
+  pins: { id: string | null; read: Map<string, number> }
   composerFocused: boolean
 }
 
@@ -263,6 +266,14 @@ export class TabState {
   /** why the entries could not be read, until they are */
   entriesError = $state('')
   tree = $derived(new SessionTree(this.entries, this.leafId))
+  /** the messages pinned: omp's labels, the ones its /tree makes too */
+  pins = $derived<Pin[]>(this.tree.pins())
+  /** a message is being pinned or unpinned */
+  pinning = $state(false)
+  /** the message the conversation's view has to go to, by its key; Chat takes it */
+  jumpTo = $state<string | null>(null)
+  /** the whole texts of the pinned messages read so far, by entry: an entry never changes */
+  private entryTexts = new Map<string, Promise<string[]>>()
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
   private entryLoad: Promise<void> = Promise.resolve()
@@ -349,7 +360,7 @@ export class TabState {
   /** the file whose diff is open in the changes panel */
   changesFile = $state<string | null>(null)
   /** where the user was in this tab, kept while another one shows (memory only) */
-  view: TabView = { top: null, following: true, search: null, findSeq: 0, btwTopic: null, composerFocused: true }
+  view: TabView = { top: null, following: true, search: null, findSeq: 0, btwTopic: null, pins: { id: null, read: new Map() }, composerFocused: true }
   /** a tab reopened at start whose omp has not started yet: it starts when the tab first shows */
   dormant = $state.raw<SavedTab | null>(null)
 
@@ -771,6 +782,50 @@ export class TabState {
     return this.entryLoad
   }
 
+  /** Pins a message, under its first heading or line. */
+  pin(entryId: string, text: string): Promise<void> {
+    return this.setLabel(entryId, headline(text))
+  }
+
+  /** Unpins a message; with the last one, their panel goes. */
+  async unpin(entryId: string) {
+    await this.setLabel(entryId)
+    if (this.side === 'pins' && !this.pins.length) this.side = null
+  }
+
+  /** Has omp record a label, none to clear it. omp sends no event of it: what shows is what the entries then say. */
+  private async setLabel(entryId: string, label?: string) {
+    if (this.pinning) return
+    this.pinning = true
+    try {
+      if (this.asleep && !(await this.ready())) return
+      await call(this.id, 'set_label', label ? { entryId, label } : { entryId })
+      await this.loadEntries()
+      if (this.entriesError) this.toast('error', t('tree.failed', { error: this.entriesError }))
+    } catch (e) {
+      this.toast('error', t(label ? 'pins.pinFailed' : 'pins.unpinFailed', { error: errorText(e) }))
+    } finally {
+      this.pinning = false
+    }
+  }
+
+  /** The whole text of an entry, in the blocks it was written in: the entries only have its start. */
+  entryText(entryId: string): Promise<string[]> {
+    let text = this.entryTexts.get(entryId)
+    if (!text) {
+      const at = this.entries.findIndex((e) => e.id === entryId)
+      text = svc.EntryText(this.id, entryId, this.entries[at - 1]?.id ?? '').then((r) => r ?? [])
+      text.catch(() => this.entryTexts.delete(entryId))
+      this.entryTexts.set(entryId, text)
+    }
+    return text
+  }
+
+  /** The message of an entry in the conversation as it shows; none for one compacted or on another branch. */
+  messageOf(entryId: string): Msg | undefined {
+    return this.transcript.messages.find((m) => m.role !== 'toolResult' && this.tree.entryOf(m) === entryId)
+  }
+
   /** Why the conversation's branches cannot be moved now, or null. */
   get branchBlock(): string | null {
     if (this.blocked) return t('branch.closed')
@@ -799,7 +854,10 @@ export class TabState {
       const back = this.leafId
       const before = this.transcript
       const msg = before.messages.find((m) => this.tree.entryOf(m) === entryId)
-      const r = (await call(this.id, 'navigate_tree', { entryId, summarize })) as any
+      // Where it is already, the leaf may be a label: to omp, the point above it is another one.
+      const at = this.tree.get(entryId)
+      const here = entryId === this.tree.leafId && at?.role !== 'user' && at?.type !== 'custom_message'
+      const r = (await call(this.id, 'navigate_tree', { entryId: here ? back : entryId, summarize })) as any
       if (r?.cancelled) return null
       if (r?.editorText != null && !msg && this.tree.get(entryId)?.images) this.toast('warning', t('branch.imagesLeft'))
       await this.reload()
@@ -954,6 +1012,8 @@ export class TabState {
 
   /** The copy, null when an extension cancelled it; throws in the user's words. */
   private async copyTo(entryId: string): Promise<SessionCopy | null> {
+    // Here the Go side mends omp's copy; it cannot reach a file on another machine.
+    if (this.host && this.tree.labelled(entryId)) throw new Error(t('branch.copyPinned'))
     this.moving = 'moving'
     try {
       const r = await svc.ForkTab(this.id, entryId, this.leafId ?? '')

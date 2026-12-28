@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { setContext, untrack } from 'svelte'
+  import { setContext, tick, untrack } from 'svelte'
   import { fade } from 'svelte/transition'
   import type { TabState } from '../lib/tab.svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
@@ -56,6 +56,34 @@
     followed = tab.followRequest
     untrack(toBottom)
   })
+  // A pinned message is gone to: its top to the view's, below the search bar if it is
+  // open, held until the replies above it, which render as they come near, are laid out.
+  $effect(() => {
+    const key = tab.jumpTo
+    if (!key || !scroller) return
+    tab.jumpTo = null
+    void untrack(() => goTo(key))
+  })
+  async function goTo(key: string) {
+    const view = scroller!
+    pin.pinned = false
+    const latest = lazy.reveal('jump', key)
+    const user = new AbortController()
+    for (const e of ['wheel', 'pointerdown', 'keydown']) view.addEventListener(e, () => user.abort(), { signal: user.signal, passive: true })
+    await tick()
+    for (let tries = 0, still = 0; tries < 40 && still < 6 && latest() && !pin.pinned && !user.signal.aborted; tries++) {
+      const el = view.querySelector<HTMLElement>(`.msg[data-key="${CSS.escape(key)}"]`)
+      if (!el) break
+      const off = el.getBoundingClientRect().top - view.getBoundingClientRect().top - (tab.view.search ? 52 : 12)
+      const was = view.scrollTop
+      if (Math.abs(off) >= 1) view.scrollTop += off
+      // Close to the end, it does not follow it.
+      pin.rests(view.scrollHeight, view.scrollTop, view.clientHeight)
+      still = view.scrollTop === was ? still + 1 : 0
+      await new Promise((r) => requestAnimationFrame(r))
+    }
+    user.abort()
+  }
   // The view is kept in the tab as it moves: the message at its top (by key,
   // as replies far from view are not laid out) and whether it follows the end,
   // when that is all there is to keep.

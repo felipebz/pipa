@@ -1,6 +1,9 @@
-import { SvelteSet } from 'svelte/reactivity'
+import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { startsTurn, type Msg, type ToolRun } from './transcript'
 import { cardText } from './tools'
+
+/** What brings a message far from the view into it: Ctrl+F, or going to a pinned one. */
+type Revealer = 'search' | 'jump'
 
 /**
  * Which messages of a long list render in full: those near the view. The
@@ -11,8 +14,9 @@ import { cardText } from './tools'
  */
 export class LazyList {
   readonly shown = new SvelteSet<string>()
-  /** a message that renders wherever it is: the one search shows */
-  revealed = $state<string | null>(null)
+  /** messages that render wherever they are: the one search shows, and the one gone to */
+  private held = new SvelteMap<Revealer, string>()
+  private turn = 0
   private keys = new Map<Element, string>()
   private near?: IntersectionObserver
   private far?: IntersectionObserver
@@ -21,6 +25,26 @@ export class LazyList {
     private render = 1500,
     private keep = 4000,
   ) {}
+
+  /**
+   * Has a message render wherever it is, in place of the last one `by` had; null
+   * lets go of it. What it returns says whether this is still the last message
+   * revealed: only then is the view for the caller to move.
+   */
+  reveal(by: Revealer, key: string | null): () => boolean {
+    if (key === null) {
+      this.held.delete(by)
+      return () => false
+    }
+    this.held.set(by, key)
+    const turn = ++this.turn
+    return () => turn === this.turn
+  }
+
+  revealed(key: string): boolean {
+    for (const k of this.held.values()) if (k === key) return true
+    return false
+  }
 
   /** Starts watching once the scrolling element exists: the margins extend it, not the window. */
   setRoot(root: HTMLElement) {

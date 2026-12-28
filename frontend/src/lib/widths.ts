@@ -22,6 +22,7 @@ export const SIZES: Record<Part, Size> = {
   changes: { min: 220, max: 480, usual: (w) => clamp(0.18 * w, 220, 300) },
   diff: { min: 320, max: 1600, usual: (w) => clamp(0.34 * w, 320, 760) },
   btw: { min: 260, max: 800, usual: (w) => clamp(0.27 * w, 300, 420) },
+  pins: { min: 280, max: 1200, usual: (w) => clamp(0.32 * w, 320, 560) },
   usage: { min: 260, max: 800, usual: (w) => clamp(0.27 * w, 300, 420) },
 }
 

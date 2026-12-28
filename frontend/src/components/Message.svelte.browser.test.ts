@@ -46,7 +46,7 @@ async function show(content: unknown[], stopReason: string, more: Partial<Msg> =
   const reply: Msg = { key: 'a1', role: 'assistant', streaming: false, stopReason, content, ...more }
   const transcript = newTranscript()
   transcript.messages = [prompt, reply]
-  const tab = { tree: { entryOf: () => 'e1', siblings: () => null }, branchBlock: null } as unknown as TabState
+  const tab = { tree: { entryOf: () => 'e1', siblings: () => null, label: () => undefined }, branchBlock: null } as unknown as TabState
   await userEvent.hover(before)
   app = mount(Message, { target: document.body, props: { msg: reply, transcript, tab } })
   flushSync()
@@ -104,7 +104,7 @@ test.each([
 
 test('a reply that ended normally does not say it was interrupted', async () => {
   await show([TEXT], 'stop')
-  expect(actions().map((b) => b.textContent)).toEqual([t('message.copy'), t('branch.retry'), t('branch.fork')])
+  expect(actions().map((b) => b.textContent)).toEqual([t('message.copy'), t('pins.pin'), t('branch.retry'), t('branch.fork')])
   expect(interrupted()).toBeUndefined()
 })
 
@@ -139,7 +139,7 @@ describe.each(['en', 'pt-BR'] as Locale[])('the row of a reply in %s', (locale) 
       expect(b.getBoundingClientRect().right).toBeLessThanOrEqual(right + 0.5)
       expect(cut(b)).toBe(false)
     }
-    expect(actions()[1].innerText).toBe(t(width > 600 ? 'branch.retry' : 'branch.retryShort'))
+    expect(actions().map((b) => b.innerText)).toContain(t(width > 600 ? 'branch.retry' : 'branch.retryShort'))
     const rate = reply().querySelector<HTMLElement>('.rate')
     expect(!!rate && shown(rate) && !cut(rate)).toBe(rated)
   })
@@ -176,7 +176,7 @@ describe.each(['en', 'pt-BR'] as Locale[])('the row under a prompt in %s', (loca
   test.each([900, 640, 520, 400])('in %i px has its time and whole buttons on one line, under the mouse alone', async (width) => {
     document.body.style.width = `${width}px`
     const msg: Msg = { key: 'u1', role: 'user', streaming: false, content: 'question', timestamp: new Date(2025, 11, 28, 20, 45).getTime() }
-    const tab = { tree: { entryOf: () => 'e1', siblings: () => ({ ids: ['a', 'b'], index: 1 }) }, branchBlock: null } as unknown as TabState
+    const tab = { tree: { entryOf: () => 'e1', siblings: () => ({ ids: ['a', 'b'], index: 1 }), label: () => undefined }, branchBlock: null } as unknown as TabState
     await userEvent.hover(before)
     app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab } })
     flushSync()

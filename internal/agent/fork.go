@@ -1,10 +1,14 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	omprpc "github.com/can1357/oh-my-pi/sdk/go/omp-rpc"
@@ -30,6 +34,91 @@ type Fork struct {
 // takes no calls (ErrMoving), and for a restart it is still on its own session
 // and in its own mode. An error means that there is no copy.
 func (t *Tab) Fork(ctx context.Context, entry, leaf string) (Fork, error) {
+	f, err := t.fork(ctx, entry, leaf)
+	if err != nil || f.File == "" || t.Host != "" {
+		return f, err
+	}
+	if err := mendCopy(f.File); err != nil {
+		return Fork{}, fmt.Errorf("the copy lacks the start of the conversation: %w", err)
+	}
+	return f, nil
+}
+
+// mendCopy ties the entries of a session omp just copied together again. omp
+// leaves the labels on the way to the entry out of the copy, but what came
+// after one still names it as its parent: the conversation would start there,
+// without a word. A copy is one path, so the parent lost is the entry before.
+func mendCopy(file string) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	seen := map[string]bool{}
+	last, mended := "", false
+	for line := range bytes.SplitAfterSeq(b, []byte("\n")) {
+		if id, parent := entryLinks(line); id != "" {
+			if parent != "" && !seen[parent] {
+				to := "null"
+				if last != "" {
+					to = strconv.Quote(last)
+				}
+				line = bytes.Replace(line, []byte(`"parentId":`+strconv.Quote(parent)), []byte(`"parentId":`+to), 1)
+				if _, now := entryLinks(line); now != last {
+					return errors.New("its entries are not written as expected")
+				}
+				mended = true
+			}
+			seen[id], last = true, id
+		}
+		out.Write(line)
+	}
+	if !mended {
+		return nil
+	}
+	tmp := file + ".pipa"
+	if err := os.WriteFile(tmp, out.Bytes(), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, file); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// entryLinks returns the id and the parent of a session line that is an entry,
+// reading no further than them: omp writes them before the bulk.
+func entryLinks(line []byte) (id, parent string) {
+	dec := json.NewDecoder(bytes.NewReader(line))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return "", ""
+	}
+	for linked := false; dec.More() && (id == "" || !linked); {
+		key, err := dec.Token()
+		if err != nil {
+			return "", ""
+		}
+		var v any
+		if dec.Decode(&v) != nil {
+			return "", ""
+		}
+		s, _ := v.(string)
+		switch key {
+		case "id":
+			id = s
+		case "parentId":
+			parent, linked = s, true
+		case "type":
+			if s == "session" || s == "title" {
+				return "", ""
+			}
+		}
+	}
+	return id, parent
+}
+
+func (t *Tab) fork(ctx context.Context, entry, leaf string) (Fork, error) {
 	p, done, err := t.use(ctx, true)
 	if err != nil {
 		return Fork{}, err
@@ -115,7 +204,7 @@ func (t *Tab) move(ctx context.Context, p *process, command string, params map[s
 }
 
 // at reports whether p, on a session it just opened, is where leaf is in the
-// conversation: nothing but omp's own records came after it.
+// conversation: nothing but omp's own records and labels came after it.
 func (t *Tab) at(ctx context.Context, p *process, leaf string) bool {
 	data, err := t.callOn(ctx, p, "get_entries", map[string]any{"since": leaf})
 	if err != nil {
@@ -134,7 +223,7 @@ func (t *Tab) at(ctx context.Context, p *process, leaf string) bool {
 	}
 	at := r.LeafID
 	for i := len(r.Entries) - 1; i >= 0 && at != leaf; i-- {
-		if e := r.Entries[i]; e.ID == at && (e.Type == "mode_change" || e.Type == "custom") {
+		if e := r.Entries[i]; e.ID == at && (e.Type == "mode_change" || e.Type == "custom" || e.Type == "label") {
 			at = e.ParentID
 		}
 	}

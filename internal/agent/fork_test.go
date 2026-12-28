@@ -170,3 +170,57 @@ func TestAForkCutShort(t *testing.T) {
 		tab.Close()
 	}
 }
+
+// omp leaves a label on the way out of a copy, and what follows it with a parent that is not there.
+func TestACopyKeepsWhatCameBeforeALabel(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	whole := `{"type":"title","v":1,"title":"T"}
+{"type":"session","id":"sess","cwd":"/w"}
+{"type":"model_change","id":"m0","parentId":null}
+{"type":"message","id":"u1","parentId":"m0","message":{"role":"user","content":"plan"}}
+{"type":"message","id":"a1","parentId":"u1","message":{"role":"assistant","content":"say \"parentId\":\"lost\" here"}}
+{"type":"message","id":"u2","parentId":"a1","message":{"role":"user","content":"go"}}
+{"type":"label","id":"l9","parentId":"u2","targetId":"a1","label":"plan"}
+`
+	for name, written := range map[string]string{
+		"after a label": strings.Replace(whole, `"id":"u2","parentId":"a1"`, `"id":"u2","parentId":"lost"`, 1),
+		"without one":   whole,
+	} {
+		if err := os.WriteFile(file, []byte(written), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := mendCopy(file); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, _ := os.ReadFile(file); string(got) != whole {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	// One at the very start: what follows it is the start.
+	root := `{"type":"message","id":"u1","parentId":"lost"}` + "\n"
+	_ = os.WriteFile(file, []byte(root), 0o600)
+	if err := mendCopy(file); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != `{"type":"message","id":"u1","parentId":null}`+"\n" {
+		t.Errorf("at the start: %s", got)
+	}
+}
+
+func TestAForkMendsItsCopy(t *testing.T) {
+	tab, _, _, own := forkTab(t, "ok")
+	b, _ := os.ReadFile(own)
+	if err := os.WriteFile(own, []byte(string(b)+`{"type":"message","id":"u9","parentId":"lost"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := tab.Fork(context.Background(), "u1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(f.File); strings.Contains(string(got), "lost") {
+		t.Errorf("the copy: %s", got)
+	}
+	if got, _ := os.ReadFile(own); !strings.Contains(string(got), "lost") {
+		t.Error("the tab's own session was changed")
+	}
+}

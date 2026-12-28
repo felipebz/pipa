@@ -415,7 +415,7 @@ test('a prompt shows when it was sent, live and reopened, before its actions; on
   const live = newTranscript()
   applyEvent(live, { type: 'message_start', messageId: 'u', message: prompt })
   applyEvent(live, { type: 'message_end', messageId: 'u', message: prompt })
-  const tab = { tree: { entryOf: () => 'e1', siblings: () => null }, branchBlock: null } as unknown as TabState
+  const tab = { tree: { entryOf: () => 'e1', siblings: () => null, label: () => undefined }, branchBlock: null } as unknown as TabState
   const show = (msg: Msg, tab?: TabState) => {
     if (app) unmount(app)
     app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab } })

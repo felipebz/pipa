@@ -29,7 +29,7 @@ type SavedTab struct {
 	Title string `json:"title,omitempty"`
 	// Approval is the tab's own approval mode, "" for its profile's.
 	Approval string `json:"approval,omitempty"`
-	// Panel is the side panel the tab shows: subagents, changes, btw or "".
+	// Panel is the side panel the tab shows: subagents, changes, btw, pins or "".
 	Panel string `json:"panel,omitempty"`
 }
 

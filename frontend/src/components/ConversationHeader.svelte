@@ -54,10 +54,12 @@
    * to last. What says which work this is (its name, folder, state and
    * approval mode) never leaves; the panels with something in them go last.
    */
-  type HeadItem = 'newSession' | 'tree' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
+  type HeadItem = 'newSession' | 'tree' | 'pins' | 'btw' | 'changes' | 'subagents' | 'bell' | 'statuses'
   const changesCount = $derived(tab.changes.count)
   /** A tab on another machine has no changes panel: its repository is there. */
   const hasChanges = $derived(!tab.host)
+  /** the panel of pinned messages has its button only while there are some */
+  const pinned = $derived(tab.pins.length)
   const headOrder = $derived.by<HeadItem[]>(() => {
     const subs = tab.subagents.list.length
     const statuses = !!tab.usage.limit || Object.keys(tab.statuses).length > 0
@@ -69,6 +71,7 @@
       ...(subs ? [] : (['subagents'] as const)),
       'bell',
       ...(statuses ? (['statuses'] as const) : []),
+      ...(pinned ? (['pins'] as const) : []),
       ...(changesCount && hasChanges ? (['changes'] as const) : []),
       ...(subs ? (['subagents'] as const) : []),
     ]
@@ -102,10 +105,18 @@
     count?: Count | null
     kbd?: string
   }
-  const panelOn = (p: 'btw' | 'changes' | 'subagents') => room.panelShown && tab.side === p
-  const actions = $derived<Record<'newSession' | 'tree' | 'btw' | 'changes' | 'subagents', Action>>({
+  const panelOn = (p: 'pins' | 'btw' | 'changes' | 'subagents') => room.panelShown && tab.side === p
+  const actions = $derived<Record<'newSession' | 'tree' | 'pins' | 'btw' | 'changes' | 'subagents', Action>>({
     newSession: { label: t('app.newSession'), hint: t('app.newSessionHint'), run: () => tab.newSession() },
     tree: { label: t('tree.open'), hint: t('tree.openHint'), run: onOpenTree },
+    pins: {
+      label: t('pins.title'),
+      hint: t('pins.hint'),
+      run: () => room.togglePanel('pins'),
+      on: panelOn('pins'),
+      counted: true,
+      count: { n: pinned, kind: 'faint', pulse: false },
+    },
     btw: {
       label: t('btw.chip'),
       hint: t('btw.hint'),
@@ -207,8 +218,9 @@
   {/if}
   {#if !headOut.has('tree')}{@render chip(actions.tree)}{/if}
   {#if !headOut.has('newSession')}{@render chip(actions.newSession)}{/if}
-  {#if (!headOut.has('tree') || !headOut.has('newSession')) && (!headOut.has('btw') || !headOut.has('changes') || !headOut.has('subagents'))}<span class="sep" aria-hidden="true"></span>{/if}
+  {#if (!headOut.has('tree') || !headOut.has('newSession')) && ((pinned && !headOut.has('pins')) || !headOut.has('btw') || !headOut.has('changes') || !headOut.has('subagents'))}<span class="sep" aria-hidden="true"></span>{/if}
   <!-- Activity shows in the chips (a count, a short pulse as it grows); a panel opens only when asked. -->
+  {#if pinned && !headOut.has('pins')}{@render chip(actions.pins)}{/if}
   {#if !headOut.has('btw')}{@render chip(actions.btw)}{/if}
   {#if hasChanges && !headOut.has('changes')}{@render chip(actions.changes)}{/if}
   {#if !headOut.has('subagents')}{@render chip(actions.subagents)}{/if}

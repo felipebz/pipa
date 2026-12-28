@@ -7,7 +7,7 @@ import type { FileAttachment } from './files'
 import type { DraftText, Edit } from './draft.svelte'
 import { TabState, type SidePanel } from './tab.svelte'
 
-const PANELS: readonly SidePanel[] = ['subagents', 'changes', 'btw']
+const PANELS: readonly SidePanel[] = ['subagents', 'changes', 'btw', 'pins']
 
 /**
  * A tab as the next start reopens it. One nothing was sent in has no

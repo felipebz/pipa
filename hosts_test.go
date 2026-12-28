@@ -289,7 +289,7 @@ var (
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
-		"OpenTab", "OpenHostFolder", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "ForkTab", "Call", "Messages", "Entries", "Respond",
+		"OpenTab", "OpenHostFolder", "CloseTab", "RestartTab", "ReconnectTab", "ReloadTab", "ForkTab", "Call", "Messages", "Entries", "EntryText", "Respond",
 		"ApprovalMode", "SetTabApprovalMode", "Notify", "Withdraw",
 	}
 	// These belong to the window: no tab, and no path a conversation names.
@@ -369,6 +369,13 @@ func TestEveryMethodIsSafeOnAHost(t *testing.T) {
 	// Its tree comes from its omp.
 	if got, err := s.Entries(info.ID, ""); err != nil || len(got.Entries) != 1 || got.Entries[0].Text != "hi" || got.LeafID != "e1" {
 		t.Errorf("entries: %+v, %v", got, err)
+	}
+	// So does the whole text of one of its entries.
+	if got, err := s.EntryText(info.ID, "e1", ""); err != nil || !slices.Equal(got, []string{"hi"}) {
+		t.Errorf("entry: %q, %v", got, err)
+	}
+	if got, err := s.EntryText(info.ID, "gone", ""); err == nil {
+		t.Errorf("an entry that is not there: %q", got)
 	}
 	if got, err := s.ApprovalMode(info.ID); err != nil || got != (ApprovalInfo{Profile: "write"}) {
 		t.Errorf("approval mode: %+v, %v", got, err)

@@ -48,6 +48,7 @@
   import SubagentPanel from './components/SubagentPanel.svelte'
   import ChangesPanel from './components/ChangesPanel.svelte'
   import BtwPanel from './components/BtwPanel.svelte'
+  import PinsPanel from './components/PinsPanel.svelte'
   import UsagePanel from './components/UsagePanel.svelte'
   import Welcome from './components/Welcome.svelte'
   import Toasts from './components/Toasts.svelte'
@@ -761,6 +762,18 @@
             {:else if active.side === 'btw'}
               {#key active.id}
                 <BtwPanel tab={active} onClose={() => (active.side = null)} />
+              {/key}
+            {:else if active.side === 'pins'}
+              {#key active.id}
+                <PinsPanel
+                  tab={active}
+                  onClose={() => (active.side = null)}
+                  onGoTo={(key) => {
+                    // Over the conversation, the panel would hide what it goes to.
+                    if (!room.panelInline) active.side = null
+                    active.jumpTo = key
+                  }}
+                />
               {/key}
             {:else if active.side === 'usage'}
               {#key active.id}

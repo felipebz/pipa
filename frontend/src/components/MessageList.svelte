@@ -47,7 +47,7 @@
 {#each messages as msg, i (msg.key)}
   <!-- The list is told of each message once: its key is the block's, and never changes. -->
   <div class="msg" {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto {roomFor(msg)}px">
-    {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed === msg.key}
+    {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed(msg.key)}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} />
     {:else}
       <div class="far selectable">{plainText(msg, transcript.tools)}</div>

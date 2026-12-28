@@ -367,6 +367,18 @@ export function markdownText(src: string): string {
   return out.join('')
 }
 
+/** What a reply is called in a list: its first heading, else its first line with text, without markdown. */
+export function headline(src: string, max = 60): string {
+  const heading = md.lexer(src).find((tok) => tok.type === 'heading' && markdownText(tok.raw).trim())
+  const line = (text: string) => text.split('\n').find((l) => l.trim())?.trim() ?? ''
+  const chars = [...(line(markdownText(heading?.raw ?? src)) || line(src))]
+  if (chars.length <= max) return chars.join('')
+  const cut = chars.slice(0, max).join('')
+  // At the end of a word, unless that leaves little.
+  const space = cut.lastIndexOf(' ')
+  return (space > max / 2 ? cut.slice(0, space) : cut).trimEnd() + '…'
+}
+
 /** The reply as HTML, before sanitizing; breaks: each line break is one on screen. */
 export function markdownHtml(src: string, breaks = false): string {
   return md.parse(src, { async: false, breaks }) as string

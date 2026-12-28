@@ -50,6 +50,19 @@ export interface TreeRow {
   start: boolean
 }
 
+/** An entry with a label and a text: omp's /tree makes labels too, on any entry. */
+export interface Pin {
+  id: string
+  label: string
+  /** when the entry was written, in ms */
+  time: number
+  role: string
+  type: string
+  customType?: string
+  /** its place among the labels, the last one made the highest */
+  order: number
+}
+
 /** The branches at a prompt: the prompts that answer the same message, oldest first. */
 export interface Siblings {
   ids: string[]
@@ -67,7 +80,13 @@ function isMessage(e: Entry | undefined): boolean {
   return e?.type === 'message' || (e?.type === 'custom_message' && isPrompt(e))
 }
 
+/**
+ * The session as a tree of points. omp records a label as an entry under the
+ * leaf, and makes it the leaf: here it is a note on its target and no point,
+ * so what follows one hangs from the point above it, and so does the leaf.
+ */
 export class SessionTree {
+  /** the point the conversation is at */
   readonly leafId: string
   private byId = new Map<string, Entry>()
   private kids = new Map<string, string[]>()
@@ -77,24 +96,33 @@ export class SessionTree {
   private path = new Set<string>()
 
   constructor(entries: Entry[], leafId: string) {
-    this.leafId = leafId
     for (const e of entries) {
       this.byId.set(e.id, e)
       if (e.type === 'label' && e.targetId) {
+        // Deleted first, a label made again goes last.
+        this.labels.delete(e.targetId)
         if (e.label) this.labels.set(e.targetId, e.label)
-        else this.labels.delete(e.targetId)
       }
       if (isMessage(e) && e.role && e.msgTime != null) {
         const k = `${e.role}:${e.msgTime}`
         this.byMessage.set(k, [...(this.byMessage.get(k) ?? []), e.id])
       }
     }
+    this.leafId = this.point(leafId)
     for (const e of entries) {
-      const p = e.parentId && e.parentId !== e.id && this.byId.has(e.parentId) ? e.parentId : ''
+      if (e.type === 'label') continue
+      const p = e.parentId !== e.id ? this.point(e.parentId) : ''
       if (p) this.kids.set(p, [...(this.kids.get(p) ?? []), e.id])
       else this.roots.push(e.id)
     }
-    for (let id: string | undefined = leafId; id && !this.path.has(id); id = this.byId.get(id)?.parentId) this.path.add(id)
+    for (let id = this.leafId; id && !this.path.has(id); id = this.point(this.byId.get(id)?.parentId)) this.path.add(id)
+  }
+
+  /** The entry id is, or the first above it that is no label; "" for none. */
+  private point(id: string | undefined): string {
+    let e = id ? this.byId.get(id) : undefined
+    while (e?.type === 'label') e = e.parentId && e.parentId !== e.id ? this.byId.get(e.parentId) : undefined
+    return e?.id ?? ''
   }
 
   get size(): number {
@@ -107,6 +135,34 @@ export class SessionTree {
 
   label(id: string): string | undefined {
     return this.labels.get(id)
+  }
+
+  /** Whether an entry is on the way from the start of the conversation to where it is. */
+  onPath(id: string): boolean {
+    return this.path.has(id)
+  }
+
+  /** Whether a label was recorded on the way to an entry: omp's copy of the conversation up to it starts after that. */
+  labelled(id: string): boolean {
+    const seen = new Set<string>()
+    for (let e = this.byId.get(id); e && !seen.has(e.id); e = e.parentId ? this.byId.get(e.parentId) : undefined) {
+      if (e.type === 'label') return true
+      seen.add(e.id)
+    }
+    return false
+  }
+
+  /** The labelled entries that have a text, in the order they were written. */
+  pins(): Pin[] {
+    const order = new Map([...this.labels.keys()].map((id, i) => [id, i]))
+    const out: Pin[] = []
+    if (order.size)
+      for (const e of this.byId.values()) {
+        const at = order.get(e.id)
+        if (at === undefined || !e.text) continue
+        out.push({ id: e.id, label: this.labels.get(e.id)!, time: e.msgTime ?? Date.parse(e.time), role: e.role ?? '', type: e.type, customType: e.customType, order: at })
+      }
+    return out
   }
 
   /** The entry of a transcript message: same role and timestamp, the one on the active path first. */

@@ -132,6 +132,10 @@
   const entry = $derived(tab && (startsTurn(msg) || (msg.role === 'assistant' && msg.attribution !== 'agent')) ? tab.tree.entryOf(msg) : undefined)
   const sib = $derived(entry && startsTurn(msg) ? tab!.tree.siblings(entry) : null)
   const block = $derived(tab?.branchBlock ?? null)
+  /** a finished reply is pinned as the entry it is; one that is pinned already, whatever it is, can be unpinned */
+  const pinned = $derived(!!entry && tab!.tree.label(entry) !== undefined)
+  const pinnable = $derived(!!entry && (pinned || (msg.stopReason !== 'aborted' && msg.stopReason !== 'error')))
+  const pinBlock = $derived(tab?.blocked ? t('branch.closed') : tab?.moving ? t('branch.moving') : null)
   const origin = $derived.by(() => {
     if (!tab || msg.role !== 'assistant') return undefined
     const list = transcript.messages
@@ -264,6 +268,7 @@
         {#if msg.stopReason === 'aborted'}<span class="warn">{t('message.aborted')}</span>{/if}
         <span class="hover">
           {#if replyText}<button class={['chip', { fail: copied && !copied.ok }]} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>{/if}
+          {#if replyText && pinnable}<button class="chip pin" disabled={!!pinBlock || tab!.pinning} title={pinBlock ?? t(pinned ? 'pins.unpinHint' : 'pins.pinHint')} onclick={() => void (pinned ? tab!.unpin(entry!) : tab!.pin(entry!, replyText))}>{t(pinned ? 'pins.unpin' : 'pins.pin')}</button>{/if}
           <span class="facts faint">
             {#if msg.model}<span class="model" title={msg.model}>{msg.model}</span>{/if}
             <span class="rest">
@@ -700,14 +705,18 @@
     .end {
       display: none;
     }
+    .meta .hover {
+      gap: 2px;
+    }
   }
   .meta .warn {
     flex: none;
   }
-  .meta .chip:first-child {
+  .meta .chip:first-child,
+  .meta .chip.pin {
     flex: none;
   }
-  .meta .chip:not(:first-child) {
+  .meta .chip:not(:first-child, .pin) {
     display: block;
     min-width: 0;
     overflow: hidden;

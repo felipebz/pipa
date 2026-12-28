@@ -116,14 +116,7 @@ func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
 	if _, err := tab.Call(ctx, "get_state", nil); err != nil {
 		return SessionEntries{}, err
 	}
-	s.mu.Lock()
-	l := s.entryLogs[id]
-	if l == nil {
-		l = &entryLog{}
-		s.entryLogs[id] = l
-	}
-	s.mu.Unlock()
-	all, err := l.read(tab.SessionFile(), getEntries)
+	all, err := s.entryLog(id).read(tab.SessionFile(), getEntries)
 	if err != nil || since == "" {
 		return all, err
 	}
@@ -135,6 +128,54 @@ func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
 	return SessionEntries{}, fmt.Errorf("unknown entries cursor: %s (unknown_since)", since)
 }
 
+// EntryText returns the whole text of an entry of a tab's session, as the
+// blocks it came in; Entries only has its start. after is the entry before it
+// in the session, "" for none: the entries omp is asked for, when they are not
+// in a file here, start there.
+func (s *OmpService) EntryText(id, entry, after string) ([]string, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return nil, err
+	}
+	if file := tab.SessionFile(); tab.Host == "" && file != "" {
+		if raw := s.entryLog(id).line(file, entry); raw != nil {
+			return entryBlocks(raw), nil
+		}
+	}
+	var params any
+	if after != "" {
+		params = map[string]any{"since": after}
+	}
+	raw, err := tab.Call(context.Background(), "get_entries", params)
+	if err != nil {
+		return nil, err
+	}
+	var all struct {
+		Entries []json.RawMessage `json:"entries"`
+	}
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, err
+	}
+	for _, e := range all.Entries {
+		if entryID(e) == entry {
+			return entryBlocks(e), nil
+		}
+	}
+	return nil, fmt.Errorf("entry %s is not in the conversation", entry)
+}
+
+// entryLog returns the log of a tab's session file.
+func (s *OmpService) entryLog(id string) *entryLog {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.entryLogs[id]
+	if l == nil {
+		l = &entryLog{}
+		s.entryLogs[id] = l
+	}
+	return l
+}
+
 // entryLog is what a tab has read of its session file. omp only appends to
 // it, or rewrites it whole into a new file it renames over the old one.
 type entryLog struct {
@@ -144,6 +185,13 @@ type entryLog struct {
 	offset  int64
 	end     []byte // the last bytes read: a file rewritten since no longer has them there
 	entries []EntrySummary
+	lines   []span // where each of the entries is in the file
+}
+
+// span is a line of a file.
+type span struct {
+	at   int64
+	size int
 }
 
 const (
@@ -160,14 +208,8 @@ const (
 func (l *entryLog) read(file string, getEntries func(after string) (json.RawMessage, error)) (SessionEntries, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if file != l.file {
-		l.file = file
-		l.forget()
-	}
-	if file != "" {
-		if err := l.readFile(); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return SessionEntries{}, err
-		}
+	if err := l.open(file); err != nil {
+		return SessionEntries{}, err
 	}
 	last := ""
 	if n := len(l.entries); n > 0 {
@@ -193,6 +235,47 @@ func (l *entryLog) read(file string, getEntries func(after string) (json.RawMess
 		entries = append(l.entries[:len(l.entries):len(l.entries)], tail.Entries...)
 	}
 	return SessionEntries{Entries: entries, LeafID: tail.LeafID}, nil
+}
+
+// open takes the log to file, with what it has now.
+func (l *entryLog) open(file string) error {
+	if file != l.file {
+		l.file = file
+		l.forget()
+	}
+	if file == "" {
+		return nil
+	}
+	if err := l.readFile(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// line returns an entry of file as it is written there, nil when it is not.
+func (l *entryLog) line(file, id string) []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.open(file) != nil {
+		return nil
+	}
+	for i := len(l.entries) - 1; i >= 0; i-- {
+		if l.entries[i].ID != id {
+			continue
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+		raw := make([]byte, l.lines[i].size)
+		// The file may have been rewritten since it was read above.
+		if _, err := f.ReadAt(raw, l.lines[i].at); err != nil || entryID(raw) != id {
+			return nil
+		}
+		return raw
+	}
+	return nil
 }
 
 // readFile reads the entries added to the file since the last read, or the
@@ -249,7 +332,8 @@ func (l *entryLog) readFile() error {
 		if err != nil {
 			return err
 		}
-		l.offset += size + int64(len(chunk))
+		read := span{l.offset, int(size) + len(chunk)}
+		l.offset += int64(read.size)
 		var s EntrySummary
 		var ok bool
 		if over {
@@ -266,6 +350,7 @@ func (l *entryLog) readFile() error {
 		// A header, the title slot or a broken line is no entry of the tree.
 		if ok && s.ID != "" && s.Type != "session" {
 			l.entries = append(l.entries, s)
+			l.lines = append(l.lines, read)
 		}
 		long, tail, size, over = long[:0], tail[:0], 0, false
 	}
@@ -292,7 +377,7 @@ func (l *entryLog) stillEnds(f *os.File) bool {
 
 // forget drops what was read, for the file to be read whole again.
 func (l *entryLog) forget() {
-	l.info, l.offset, l.end, l.entries = nil, 0, nil, nil
+	l.info, l.offset, l.end, l.entries, l.lines = nil, 0, nil, nil, nil
 }
 
 // rawEntry is a session entry as omp writes it and get_entries sends it, but
@@ -430,6 +515,49 @@ func summarize(raw []byte) (EntrySummary, bool) {
 	return s, true
 }
 
+func entryID(raw []byte) string {
+	var e struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	return e.ID
+}
+
+// entryBlocks returns the text of an entry, whole: each text block of a reply,
+// or one with the rest's, a prompt as it was typed.
+func entryBlocks(raw []byte) []string {
+	var e struct {
+		Type    string `json:"type"`
+		Message struct {
+			Role     string          `json:"role"`
+			Content  json.RawMessage `json:"content"`
+			RichText json.RawMessage `json:"richText"`
+		} `json:"message"`
+		Summary string          `json:"summary"`
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &e); err != nil {
+		var mismatch *json.UnmarshalTypeError
+		if !errors.As(err, &mismatch) {
+			return nil
+		}
+	}
+	switch e.Type {
+	case "message":
+		blocks, _ := contentBlocks(e.Message.Content)
+		if e.Message.Role != "user" {
+			return blocks
+		}
+		return []string{agent.MentionNames(agent.TypedPrompt(strings.Join(blocks, "")), e.Message.RichText)}
+	case "custom_message":
+		blocks, _ := contentBlocks(e.Content)
+		return []string{strings.Join(blocks, "")}
+	case "branch_summary", "compaction":
+		return []string{e.Summary}
+	}
+	return nil
+}
+
 // summarizeHead summarizes an entry from the start of a line too long to
 // read whole: what omp writes before the bulk, its id, type, parent, time
 // and a message's role. Its text and the rest stay out.
@@ -486,18 +614,24 @@ func summarizeHead(head []byte) (EntrySummary, bool) {
 }
 
 // contentText returns a content's text and how many images it has.
-// Content is a string or a list of blocks.
 func contentText(raw json.RawMessage) (string, int) {
+	blocks, images := contentBlocks(raw)
+	return strings.Join(blocks, " "), images
+}
+
+// contentBlocks returns a content's texts and how many images it has.
+// Content is a string or a list of blocks.
+func contentBlocks(raw json.RawMessage) ([]string, int) {
 	var str string
 	if json.Unmarshal(raw, &str) == nil {
-		return str, 0
+		return []string{str}, 0
 	}
 	var blocks []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
 	if json.Unmarshal(raw, &blocks) != nil {
-		return "", 0
+		return nil, 0
 	}
 	var text []string
 	images := 0
@@ -509,7 +643,7 @@ func contentText(raw json.RawMessage) (string, int) {
 			images++
 		}
 	}
-	return strings.Join(text, " "), images
+	return text, images
 }
 
 // toolCalls counts the tools a message's content calls.

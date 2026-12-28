@@ -291,3 +291,51 @@ func TestEntriesSayWhatWasCutShort(t *testing.T) {
 		t.Errorf("%d calls", s.Calls)
 	}
 }
+
+// Entries has the start of each text; the panel of pinned messages reads one whole.
+func TestEntryLogGivesTheWholeOfOneEntry(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.jsonl")
+	plan := "# Plan\\n\\n" + strings.Repeat("step ", 200)
+	head := `{"type":"session","id":"sess","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/w"}` + "\n"
+	u1, a1 := entryLine("u1", "", "user", "plan it"), entryLine("a1", "u1", "assistant", plan)
+	if err := os.WriteFile(file, []byte(head+u1+"\n"+a1+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := &entryLog{}
+	want := []string{strings.ReplaceAll(plan, `\n`, "\n")}
+	if got := entryBlocks(l.line(file, "a1")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q", got)
+	}
+	// omp compacts, which only adds to the file, and the entry is still there; one added since is found too.
+	f, _ := os.OpenFile(file, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"type":"compaction","id":"c1","parentId":"a1","timestamp":"2026-01-01T00:00:03.000Z","summary":"All of it."}` + "\n")
+	f.Close()
+	if got := entryBlocks(l.line(file, "a1")); !reflect.DeepEqual(got, want) {
+		t.Errorf("after a compaction: %q", got)
+	}
+	if got := entryBlocks(l.line(file, "c1")); !reflect.DeepEqual(got, []string{"All of it."}) {
+		t.Errorf("the summary: %q", got)
+	}
+	// Rewritten, the file has it elsewhere, or not at all.
+	os.WriteFile(file+".tmp", []byte(head+strings.Replace(u1, "plan it", "plan it, please", 1)+"\n"+a1+"\n"), 0o600)
+	os.Rename(file+".tmp", file)
+	if got := entryBlocks(l.line(file, "a1")); !reflect.DeepEqual(got, want) {
+		t.Errorf("after a rewrite: %q", got)
+	}
+	if got := l.line(file, "c1"); got != nil {
+		t.Errorf("an entry gone: %q", got)
+	}
+}
+
+func TestEntryBlocks(t *testing.T) {
+	for raw, want := range map[string][]string{
+		`{"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"# One"},{"type":"toolCall","id":"1","name":"bash"},{"type":"text","text":"# Two"}]}}`: {"# One", "# Two"},
+		`{"type":"message","message":{"role":"user","content":"ask ^fake/fake-text-model","richText":["ask ",{"type":"model","selector":"fake/fake-text-model","name":"Fake Text Model","agent":"m1"}]}}`:            {"ask Fake Text Model"},
+		`{"type":"custom_message","customType":"btw-inject","content":[{"type":"text","text":"Pause and\n check"}]}`:                                                                                                 {"Pause and\n check"},
+		`{"type":"label","targetId":"a","label":"x"}`: nil,
+	} {
+		if got := entryBlocks([]byte(raw)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %q", raw, got)
+		}
+	}
+}

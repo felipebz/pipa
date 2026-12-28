@@ -114,7 +114,7 @@
 
   function close() {
     open = false
-    lazy.revealed = null
+    lazy.reveal('search', null)
     layer?.remove()
     layer = undefined
     const done = async () => {
@@ -264,7 +264,7 @@
       return
     }
     onReveal?.()
-    lazy.revealed = m.key
+    const latest = lazy.reveal('search', m.key)
     const frame = () => new Promise((r) => requestAnimationFrame(r))
     await tick()
     const el = element(m.key)
@@ -275,8 +275,8 @@
     const q = fold(query.trim())
     /** what was opened for this match: once each */
     const tried = new Set<Element>()
-    // Closed meanwhile, the search leaves the page alone.
-    const going = () => open && current === i
+    // Closed meanwhile, or the view taken to another message, the search leaves the page alone.
+    const going = () => open && current === i && latest()
     for (let tries = 0; tries < 8 && going(); tries++) {
       const ranges = rangesIn(el, q)
       const range = ranges[m.index]
@@ -313,7 +313,7 @@
       await frame()
       await frame()
     }
-    if (going()) paint()
+    if (open && current === i) paint()
   }
 
   /**
@@ -365,7 +365,7 @@
 
   // Leaving (another tab shows) takes the marks away; the bar's state stays in memory.
   $effect(() => () => {
-    lazy.revealed = null
+    lazy.reveal('search', null)
     release()
     layer?.remove()
   })
