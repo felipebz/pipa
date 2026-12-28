@@ -439,6 +439,7 @@ const en = {
   'sidebar.goal.dropped': 'objective dropped',
   'sidebar.close': 'Close (Ctrl+W)',
   'sidebar.asleep': 'Asleep',
+  'sidebar.notConnected': 'Not connected',
   'sidebar.conversations': 'Conversations',
   'sidebar.scope': 'Scope',
   'sidebar.folder': 'Folder',

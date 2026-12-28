@@ -25,6 +25,7 @@
 
   let {
     tabs,
+    resting,
     active,
     opening,
     sessions,
@@ -56,6 +57,8 @@
     onRetryList,
   }: {
     tabs: TabState[]
+    /** why a tab has no omp for now, null when that is not to be said */
+    resting: (t: TabState) => 'asleep' | 'notConnected' | null
     active: string | null
     /** the saved conversation being opened, null for none */
     opening: string | null
@@ -287,7 +290,8 @@
               <div class="sub faint ellipsis">{t.phase === 'idle' ? '' : tr(`phase.${t.phase}`) + ' · '}{t.host ? `${t.host}:` : ''}{basename(t.cwd)}{plan?.total ? ` · ${plan.done}/${plan.total}` : ''}{t.goal ? ` · ◎ ${tr(`sidebar.goal.${t.goal.goal.status}`)}` : ''}{t.subagents.running ? ' · ' + tr('sidebar.subagents', { n: t.subagents.running }) : ''}</div>
             {/if}
           </div>
-          {#if t.sleeping}<span class="asleep" role="img" title={tr('sidebar.asleep')} aria-label={tr('sidebar.asleep')}><Icon name="moon" size={12} /></span>{/if}
+          {const rest = $derived(resting(t))}
+          {#if rest}<span class="asleep" role="img" title={tr(`sidebar.${rest}`)} aria-label={tr(`sidebar.${rest}`)}><Icon name="moon" size={12} /></span>{/if}
           {#if t.jobs.running}
             {const label = $derived(tn('jobs.left', t.jobs.running))}
             <span class="jobs-left" role="img" title={label} aria-label={label}><Icon name="terminal" size={12} /></span>

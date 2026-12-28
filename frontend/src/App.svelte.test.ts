@@ -200,7 +200,8 @@ describe('a tab that sleeps', () => {
   })
 
   test('has a mark with a name, and wakes as it shows; the others do not', async () => {
-    expect([mark(0), mark(1), mark(2)]).toEqual([undefined, undefined, 'sidebar.asleep'])
+    // The second one, reopened and not shown yet, has no omp either.
+    expect([mark(0), mark(1), mark(2)]).toEqual([undefined, 'sidebar.asleep', 'sidebar.asleep'])
     expect(items()[2].textContent).not.toContain('sidebar.asleep')
     expect(woken).toEqual([])
     items()[2].click()
@@ -236,6 +237,67 @@ describe('a tab that sleeps', () => {
     expect(closed).toEqual(['tab-1'])
     expect(woken).toEqual([])
     expect(go.sent).toEqual([])
+  })
+})
+
+describe('the mark of a reopened tab', () => {
+  const items = () => [...document.querySelectorAll<HTMLElement>('.side .tabs .item')]
+  const marks = () => items().map((i) => i.querySelector('.asleep')?.getAttribute('aria-label') ?? null)
+  const at = (host: string) => ({ tabs: [SAVED.tabs[0], { host, cwd: '/b', profile: '', session: '/s/b.jsonl', title: 'Beta' }], active: 0, dropped: [] })
+
+  test('not used yet it is as one asleep; the mark goes as its omp starts', async () => {
+    go.overrides.RestoreTabs = async () => at('')
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(marks()).toEqual([null, 'sidebar.asleep'])
+    expect(items()[1].querySelector('.asleep')?.getAttribute('title')).toBe('sidebar.asleep')
+
+    const start = go.overrides.OpenTab
+    let proceed = () => {}
+    go.overrides.OpenTab = async (...args) => {
+      await new Promise<void>((r) => (proceed = r))
+      return start(...args)
+    }
+    items()[1].click()
+    await settle()
+    expect(marks()).toEqual([null, null])
+    proceed()
+    await settle()
+    expect(marks()).toEqual([null, null])
+    expect(started).toHaveLength(2)
+  })
+
+  test('one that failed to start has none, on show or not', async () => {
+    go.overrides.RestoreTabs = async () => at('')
+    app = mount(App, { target: document.body })
+    await settle()
+    go.overrides.OpenTab = async () => Promise.reject(new Error('no'))
+    items()[1].click()
+    await settle()
+    expect(marks()).toEqual([null, null])
+    items()[0].click()
+    await settle()
+    expect(marks()).toEqual([null, null])
+  })
+
+  test('on another machine it says it is not connected, on show too, until the user connects', async () => {
+    go.overrides.RestoreTabs = async () => at('box')
+    app = mount(App, { target: document.body })
+    await settle()
+    expect(marks()).toEqual([null, 'sidebar.notConnected'])
+    items()[1].click()
+    await settle()
+    expect(marks()).toEqual([null, 'sidebar.notConnected'])
+    expect(started).toHaveLength(1)
+
+    let fail = (_: Error) => {}
+    go.overrides.OpenTab = () => new Promise((_, no) => (fail = no))
+    button(document, 'host.connect')!.click()
+    await settle()
+    expect(marks()).toEqual([null, null])
+    fail(new Error('host(connect): refused'))
+    await settle()
+    expect(marks()).toEqual([null, null])
   })
 })
 

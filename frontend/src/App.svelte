@@ -562,6 +562,7 @@
 {#snippet sidebar()}
   <Sidebar
     tabs={workspace.tabs}
+    resting={(t) => workspace.resting(t)}
     active={workspace.activeId}
     opening={workspace.opening?.file ?? null}
     sessions={lists.sessions}

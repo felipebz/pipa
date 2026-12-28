@@ -426,6 +426,7 @@ const ptBR: Record<Key, string> = {
   'sidebar.goal.dropped': 'objetivo largado',
   'sidebar.close': 'Fechar (Ctrl+W)',
   'sidebar.asleep': 'Dormindo',
+  'sidebar.notConnected': 'Não conectada',
   'sidebar.conversations': 'Conversas',
   'sidebar.scope': 'Escopo',
   'sidebar.folder': 'Pasta',

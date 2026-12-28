@@ -34,8 +34,8 @@ type HostSession = NonNullable<HostSessions['sessions']>[number]
 const titleOf = (s: HostSession) => s.title || s.preview
 
 /** A tab being opened: omp starting and, for a saved conversation, reading it. */
-// A tab connecting again (`tab`) shows it itself.
-export type Opening = { cwd: string; file: string; title: string; host: string; tab?: string }
+// A tab connecting again (`tab`) shows it itself; `wakes` is the reopened tab that starts.
+export type Opening = { cwd: string; file: string; title: string; host: string; tab?: string; wakes?: string }
 
 /**
  * The open tabs and which one shows, the frames for them, and their saving:
@@ -103,6 +103,16 @@ export class Workspace {
 
   find(id: string): TabState | undefined {
     return this.tabs.find((t) => t.id === id)
+  }
+
+  /**
+   * Why a tab has no omp until it shows, or until the user connects it, for the
+   * sidebar's mark; null for one that has it, starts it or failed to.
+   */
+  resting(tab: TabState): 'asleep' | 'notConnected' | null {
+    if (tab.sleeping) return 'asleep'
+    if (!tab.dormant || this.wakeFailed[tab.id] || this.opening?.wakes === tab.id) return null
+    return tab.host ? 'notConnected' : 'asleep'
   }
 
   /**
@@ -213,7 +223,7 @@ export class Workspace {
   /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. to: in this folder, as its own is gone. */
   private async wake(tab: TabState, anyway = false, to = '') {
     const s = tab.dormant!
-    this.startOpening({ cwd: to || s.cwd, file: s.session ?? '', title: tab.title, host: tab.host })
+    this.startOpening({ cwd: to || s.cwd, file: s.session ?? '', title: tab.title, host: tab.host, wakes: tab.id })
     try {
       const r = to
         ? await svc.ContinueSession(to, s.session ?? '', s.profile, s.approval ?? '')
