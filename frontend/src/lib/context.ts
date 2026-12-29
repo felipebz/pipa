@@ -49,7 +49,7 @@ export function markHint(m: Mark): string | undefined {
   return m.kind === 'move' ? t('mark.moveHint', { from: m.from, to: m.to }) : undefined
 }
 
-const HEADING = /^ {0,3}#{1,6}[ \t]+(.*)$/
+const HEADING = /^ {0,3}#{1,6}[ \t]+(?![ \t])(.*)$/
 
 /**
  * An objective in a line, for where only one fits. One written as a document,

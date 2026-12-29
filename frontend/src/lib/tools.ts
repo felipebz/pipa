@@ -83,7 +83,7 @@ export function editPaths(args: any): string[] {
   }
   if (typeof args?.path === 'string') add(args.path)
   const input = typeof args?.input === 'string' ? args.input : ''
-  for (const m of input.matchAll(/^(?:@@:open[ \t]+(\S+)|\[([^\]\n]+?)#[0-9A-Fa-f]{4}\][ \t]*$|\*\*\* (?:Update|Add|Delete) File:[ \t]*(.+?)[ \t]*$)/gm)) add(m[1] ?? m[2] ?? m[3])
+  for (const m of input.matchAll(/^(?:@@:open[ \t]+(\S+)|\[([^\]\n]+?)#[0-9A-Fa-f]{4}\][ \t]*$|\*\*\* (?:Update|Add|Delete) File:(.+)$)/gm)) add(m[1] ?? m[2] ?? m[3])
   return out
 }
 
@@ -231,7 +231,7 @@ export function webPage(address: string): string | undefined {
 
 /** The first line a read's selector starts at (`a.cs:50-60` reads from 50); undefined without one or for the last lines (`:-60`). */
 export function selectorLine(path: string): number | undefined {
-  const m = /:(\d+)[-+,\d]*(?::raw)?$/.exec(path)
+  const m = /:(\d+)(?!\d)[-+,\d]*(?::raw)?$/.exec(path)
   return m ? Number(m[1]) : undefined
 }
 
@@ -467,7 +467,7 @@ export function pathListing(text: string): PathListing | undefined {
     groups.at(-1)!.files.push(file)
   }
   for (const line of text.split('\n')) {
-    const heading = /^(#+)\s+(.+)$/.exec(line)
+    const heading = /^(#+)\s+(\S.*)$/.exec(line)
     if (heading) {
       afterBlank = false
       const level = heading[1].length
@@ -491,7 +491,7 @@ export function pathListing(text: string): PathListing | undefined {
       }
       continue
     }
-    const row = /^\s*(\*?)\s*(\d+)\s*[|│](.*)$/.exec(line)
+    const row = /^\s*(?:(\*)\s*)?(\d+)\s*[|│](.*)$/.exec(line)
     if (row && file && !afterBlank) {
       file.lines.push({ num: row[2], text: row[3], match: row[1] === '*' })
       continue
@@ -555,7 +555,7 @@ export function editPreview(input: string): DiffLine[] {
   const rows = input.split('\n')
   if (rows.at(-1) === '') rows.pop()
   for (const row of rows) {
-    const op = /^@@:(\w+)\s*(.*)$/.exec(row)
+    const op = /^@@:(\w+)\b\s*(?!\s)(.*)$/.exec(row)
     if (op) {
       if (op[1] === 'before' || op[1] === 'after') for (const l of found) l.kind = ' '
       insert = op[1] === 'before' && found.length ? out.indexOf(found[0]) : -1

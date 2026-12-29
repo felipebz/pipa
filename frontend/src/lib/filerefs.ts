@@ -19,7 +19,7 @@ const inText = new RegExp(`(?<=^|[\\s'"\`(\\[<=])(${PATH})${AT}`, 'g')
 /** A path with a folder in it, or a file name with an extension that has a letter. */
 function looksLikeFile(path: string): boolean {
   if (/^\.+$/.test(path)) return false
-  return /[\\/]/.test(path.replace(/[\\/]+$/, '')) || /\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/.test(path)
+  return /[\\/]/.test(path.replace(/[\\/]+$/, '')) || /\.\d*[A-Za-z][A-Za-z0-9]*$/.test(path)
 }
 
 function toRef(m: RegExpExecArray): FileRef {

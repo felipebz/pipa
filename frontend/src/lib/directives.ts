@@ -83,7 +83,7 @@ export interface DirectiveTextToken {
 
 const OPENER = /^ {0,3}(:{3,})[ \t]*([A-Za-z][A-Za-z0-9-]*)(?![A-Za-z0-9-])(?=[ \t[]|$)(.*)$/
 const CLOSER = /^ {0,3}(:{3,})[ \t]*$/
-const FENCE_OPENER = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/
+const FENCE_OPENER = /^ {0,3}(?:(`{3,})[^`]*|(~{3,})(?!~).*)$/
 const LEAD = /^ {0,3}(\S)/
 
 function lineEnd(src: string, pos: number): number {

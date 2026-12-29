@@ -159,7 +159,8 @@ export interface InlineImage {
 }
 
 const imgTag = /^\s*<img\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>\s*$/i
-const attr = /([a-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi
+// A name without a value matches too, so that the search does not start again at each of its letters.
+const attr = /([a-z][\w-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gi
 const cssSize = /^\d+(?:\.\d+)?(?:px|%|vw|vh|ch|em|rem)?$/
 
 /** The image of raw HTML that is one <img> tag and nothing else; undefined for any other HTML. */
@@ -167,7 +168,10 @@ export function inlineImage(html: string): InlineImage | undefined {
   const tag = imgTag.exec(html)
   if (!tag) return undefined
   const attrs: Record<string, string> = {}
-  for (const m of tag[1].matchAll(attr)) attrs[m[1].toLowerCase()] = unescapeHtml(m[2] ?? m[3] ?? m[4])
+  for (const m of tag[1].matchAll(attr)) {
+    const value = m[2] ?? m[3] ?? m[4]
+    if (value != null) attrs[m[1].toLowerCase()] = unescapeHtml(value)
+  }
   const src = attrs.src?.trim()
   if (!src) return undefined
   const size = (v: string | undefined) => (v != null && cssSize.test(v.trim()) ? v.trim() : undefined)

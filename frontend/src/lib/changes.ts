@@ -96,7 +96,7 @@ export const READ_ONLY_TOOLS: Record<string, true> = {
 
 /** A path with forward slashes, without a trailing one. */
 function slashes(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '')
+  return p.replace(/\\/g, '/').replace(/(?<!\/)\/+$/, '')
 }
 
 /** omp's own places (local://, proc://, xd://…): not files in the folder. */
