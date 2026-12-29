@@ -7,7 +7,6 @@ import {
   type OmpUpdateStatus,
   type SearchBatch,
   type SSHQuestion,
-  type TabInfo,
 } from '../../bindings/github.com/felipebz/pipa'
 
 export type { AppInfo, HostSessions, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchScope, TabInfo, WorktreeRemoval, WorktreeState } from '../../bindings/github.com/felipebz/pipa'

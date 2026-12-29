@@ -70,6 +70,9 @@ export function parsePartialJson(text: string): unknown {
   return undefined
 }
 
+/** The lines that name a file in an edit's input, one form each. */
+const FILE_HEADERS = [/^@@:open[ \t]+(\S+)/, /^\[([^\]]+?)#[0-9A-Fa-f]{4}\][ \t]*$/, /^\*\*\* (?:Update|Add|Delete) File:(.+)$/]
+
 /**
  * The files an edit call names, in the order it names them, from whichever
  * form omp's edit mode takes: a path argument, `@@:open <path>`, a hashline
@@ -83,7 +86,7 @@ export function editPaths(args: any): string[] {
   }
   if (typeof args?.path === 'string') add(args.path)
   const input = typeof args?.input === 'string' ? args.input : ''
-  for (const m of input.matchAll(/^(?:@@:open[ \t]+(\S+)|\[([^\]\n]+?)#[0-9A-Fa-f]{4}\][ \t]*$|\*\*\* (?:Update|Add|Delete) File:(.+)$)/gm)) add(m[1] ?? m[2] ?? m[3])
+  for (const line of input.split(/[\r\n]/)) for (const header of FILE_HEADERS) add(header.exec(line)?.[1])
   return out
 }
 
