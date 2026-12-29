@@ -267,7 +267,7 @@
         <!-- A stopped reply says so all along; the rest of the row shows on hover or focus. -->
         {#if msg.stopReason === 'aborted'}<span class="warn">{t('message.aborted')}</span>{/if}
         <span class="hover">
-          {#if replyText}<button class={['chip', { fail: copied && !copied.ok }]} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'message.copied' : 'message.copyFailed') : t('message.copy')}</button>{/if}
+          {#if replyText}<button class={['chip', { fail: copied && !copied.ok }]} title={copied?.error ?? ''} onclick={copyAll}>{copied ? t(copied.ok ? 'button.copied' : 'button.copyFailed') : t('button.copy')}</button>{/if}
           {#if replyText && pinnable}<button class="chip pin" disabled={!!pinBlock || tab!.pinning} title={pinBlock ?? t(pinned ? 'pins.unpinHint' : 'pins.pinHint')} onclick={() => void (pinned ? tab!.unpin(entry!) : tab!.pin(entry!, replyText))}>{t(pinned ? 'pins.unpin' : 'pins.pin')}</button>{/if}
           <span class="facts faint">
             {#if msg.model}<span class="model" title={msg.model}>{msg.model}</span>{/if}
@@ -679,16 +679,17 @@
     margin-bottom: 0;
     list-style: none;
   }
+  /* On one baseline: its texts are of two sizes and line heights. */
   .meta {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     margin-top: 4px;
     font-size: var(--fs-xs);
   }
   .meta .hover {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 6px;
     min-width: 0;
     opacity: 0;
@@ -724,6 +725,7 @@
   }
   .facts {
     display: flex;
+    align-items: baseline;
     flex-shrink: 1000000;
     gap: 6px;
     min-width: 0;

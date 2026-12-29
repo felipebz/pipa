@@ -63,7 +63,7 @@ function seen(el: Element): number {
 }
 
 describe.each([
-  ['with text', [TEXT], ['message.copy', 'branch.retry', 'branch.fork']],
+  ['with text', [TEXT], ['button.copy', 'branch.retry', 'branch.fork']],
   ['with only thinking', [THINKING], ['branch.retry', 'branch.fork']],
   ['with only a tool call', [CALL], ['branch.retry', 'branch.fork']],
   ['with nothing', [], ['branch.retry', 'branch.fork']],
@@ -104,8 +104,32 @@ test.each([
 
 test('a reply that ended normally does not say it was interrupted', async () => {
   await show([TEXT], 'stop')
-  expect(actions().map((b) => b.textContent)).toEqual([t('message.copy'), t('pins.pin'), t('branch.retry'), t('branch.fork')])
+  expect(actions().map((b) => b.textContent)).toEqual([t('button.copy'), t('pins.pin'), t('branch.retry'), t('branch.fork')])
   expect(interrupted()).toBeUndefined()
+})
+
+test.each([100, 125])('at %i percent, all that is written in the row of a reply is on one baseline', async (scale) => {
+  document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
+  document.body.style.width = '1100px' // room for all of it
+  try {
+    await show([TEXT], 'aborted', { model: 'claude-opus-5-6', usage: { output: 152 }, duration: 2_400, timestamp: Date.now() } as Partial<Msg>)
+    const texts = [interrupted()!, ...actions(), ...reply().querySelectorAll<HTMLElement>('.facts .model, .facts .rest > *')]
+    expect(texts).toHaveLength(7)
+    // An empty box in line sits on the baseline. In a span with the text: a flex button would lay it out apart.
+    const marks = texts.map((e) => {
+      const line = document.createElement('span')
+      const mark = line.appendChild(document.createElement('i'))
+      mark.style.cssText = 'display: inline-block; width: 0; height: 0'
+      line.append(...e.childNodes)
+      e.append(line)
+      return mark
+    })
+    const baselines = marks.map((mark) => mark.getBoundingClientRect().bottom)
+    expect(Math.max(...baselines) - Math.min(...baselines), String(baselines)).toBeLessThan(0.1)
+  } finally {
+    document.documentElement.style.removeProperty('--ui-scale')
+    document.body.style.width = ''
+  }
 })
 
 describe.each(['en', 'pt-BR'] as Locale[])('the row of a reply in %s', (locale) => {

@@ -93,7 +93,7 @@
       </div>
     {/if}
     <div class="acts">
-      <button class="chip" disabled={!blocks} title={copied?.error ?? ''} onclick={copy}>{copied ? t(copied.ok ? 'pins.copied' : 'message.copyFailed') : t('pins.copy')}</button>
+      <button class="chip" disabled={!blocks} title={copied?.error ?? ''} onclick={copy}>{copied ? t(copied.ok ? 'button.copied' : 'button.copyFailed') : t('button.copy')}</button>
       <!-- The hint is on what holds the button too: one that is off may not show its own. -->
       <span title={away}><button class="chip" disabled={!shown} title={away || t('pins.goToHint')} onclick={() => shown && onGoTo(shown.key)}>{t('pins.goTo')}</button></span>
       <button class="chip" disabled={!!block || tab.pinning} title={block || t('pins.unpinHint')} onclick={() => void tab.unpin(pin.id)}>{t('pins.unpin')}</button>

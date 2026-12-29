@@ -68,7 +68,7 @@
       {#if login.instructions}<p>{login.instructions}</p>{/if}
       <div class="url">
         <code class="mono ellipsis" title={login.url}>{login.url}</code>
-        <button class="btn" title={copied?.error ?? ''} onclick={() => void copy(login.url!)}>{copied ? t(copied.ok ? 'accounts.copied' : 'message.copyFailed') : t('accounts.copy')}</button>
+        <button class="btn" title={copied?.error ?? ''} onclick={() => void copy(login.url!)}>{copied ? t(copied.ok ? 'button.copied' : 'button.copyFailed') : t('button.copy')}</button>
         <button class="btn" onclick={() => accounts.openLink()}>{t('accounts.openAgain')}</button>
       </div>
     {:else}
