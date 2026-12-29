@@ -349,7 +349,7 @@ describe('a request left for another tab comes back as it was', () => {
   test('ask: the option chosen over the recommended one and the "Other" text come back', async () => {
     const { a, away, back } = tabs([ask])
     const on = () => Array.from(document.querySelectorAll('.dialog .opt.on'), (o) => o.textContent?.trim())
-    expect(on()).toEqual(['◉ SQLite'])
+    expect(on()).toEqual(['SQLite'])
     document.querySelectorAll<HTMLButtonElement>('.dialog .opt')[1].click()
     flushSync()
     type(document.querySelector<HTMLInputElement>('.dialog input.field')!, 'postgres on staging')
@@ -357,7 +357,7 @@ describe('a request left for another tab comes back as it was', () => {
     await back()
     await away()
     await back()
-    expect(on()).toEqual(['◉ Postgres'])
+    expect(on()).toEqual(['Postgres'])
     expect(document.querySelector<HTMLInputElement>('.dialog input.field')!.value).toBe('postgres on staging')
     document.querySelector<HTMLButtonElement>('.dialog .btn.primary')!.click()
     expect(a.answer).toHaveBeenCalledWith('a1', { answers: [{ id: 'q', selectedOptions: [], customInput: 'postgres on staging' }] })

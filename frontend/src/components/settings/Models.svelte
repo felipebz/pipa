@@ -12,6 +12,7 @@
   import type { ModelInfo, ModelRoles } from '../../../bindings/github.com/felipebz/pipa/internal/agent'
   import ModelList from '../ModelList.svelte'
   import type { SectionProps } from './sections'
+  import Caret from '../Caret.svelte'
 
   let { profile, tabId = '', onSection }: SectionProps = $props()
 
@@ -263,7 +264,7 @@
                 {#if l.alone}<span class="faint mono small">{selectorOf(l.alone)}</span>{/if}
               {/if}
             </span>
-            <span class="faint">{picking === l.role ? '▴' : '▾'}</span>
+            <span class="faint"><Caret to={picking === l.role ? 'up' : 'down'} /></span>
           </button>
           {#if l.now && !l.asked}
             {const now = $derived(l.now)}

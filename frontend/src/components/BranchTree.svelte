@@ -17,6 +17,7 @@
   import Kite from './Kite.svelte'
   import Message from './Message.svelte'
   import Modal from './Modal.svelte'
+  import Caret from './Caret.svelte'
 
   let { tab, onClose, onGoTo }: { tab: TabState; onClose: () => void; onGoTo: (key: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
@@ -157,7 +158,7 @@
               {#if r.label}<span class="label">[{r.label}]</span>{/if}
               <span class="kind {r.kind}">{t(kinds[r.kind])}</span>
               <span class="text ellipsis">{r.text}</span>
-              {#if folds}<span class="faint" aria-hidden="true">{text ? '▾' : '▸'}</span>{/if}
+              {#if folds}<span class="faint" aria-hidden="true"><Caret to={text ? 'down' : 'right'} /></span>{/if}
               {#if !r.active}<span class="other">{t('tree.other')}</span>{/if}
               {#if r.leaf}<span class="cur">{t('tree.current')}</span>{/if}
             </button>

@@ -12,6 +12,7 @@
   import GoalSetter from './GoalSetter.svelte'
   import LoopForm from './LoopForm.svelte'
   import Icon from './Icon.svelte'
+  import Caret from './Caret.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -86,7 +87,7 @@
       {#if i}<span class="faint">+</span>{/if}{#if m.icon}<span class="ico">{m.icon}</span>{/if}<span class={['part', { left: !!m.chip }]}>{m.chip || m.label}</span>{#if m.held}<span class="held" title={m.held} aria-label={m.held}><Icon name="pause" size={12} /></span>{/if}
     {:else}
       <span>{t('modes.chip')}</span>
-    {/each}<span class="faint">▾</span>
+    {/each}<span class="faint"><Caret /></span>
   </button>
   {#if open}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

@@ -13,6 +13,7 @@
   import { keepPlace } from '../lib/place'
   import { layer } from '../lib/layers'
   import Icon from './Icon.svelte'
+  import Caret from './Caret.svelte'
 
   let { tab, home = '', listWidth, diffWidth, onClose }: { tab: TabState; home?: string; listWidth: number; diffWidth: number; onClose: () => void } = $props()
 
@@ -367,7 +368,7 @@
                 onclick={() => (folded[s.key] = !folded[s.key])}
                 title={s.repo ? (s.repo.branch ? `${s.repo.path} · ${s.repo.branch}` : s.repo.path) : t('changes.outsideHint')}
               >
-                <span class="chev">{folded[s.key] ? '▸' : '▾'}</span>
+                <span class="chev"><Caret to={folded[s.key] ? 'right' : 'down'} /></span>
                 <span class="kind"><Icon name={s.repo ? 'branch' : 'file'} size={13} /></span>
                 {#if s.repo?.parent}<span class="sdir mono ellipsis">{s.repo.parent}</span>{/if}
                 <span class={['sname ellipsis', { mono: !!s.repo }]}>{s.repo ? s.repo.name : t('changes.outside')}</span>
@@ -403,7 +404,7 @@
       {/each}
       {#if others.length}
         <button class="link others small" aria-expanded={tab.changes.showDuring} onclick={() => (tab.changes.showDuring = !tab.changes.showDuring)} title={t('changes.during')}>
-          {tab.changes.showDuring ? '▾' : '▸'} {tn('changes.others', others.length)}
+          <Caret to={tab.changes.showDuring ? 'down' : 'right'} /> {tn('changes.others', others.length)}
         </button>
         {#if tab.changes.showDuring}
           <div class="others-group">

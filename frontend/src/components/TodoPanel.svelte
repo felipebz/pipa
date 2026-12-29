@@ -8,6 +8,7 @@
   import { selectOnMount } from '../lib/focus'
   import { closed, current, progress, taskCount, withContent, withStatus, type TodoStatus } from '../lib/todos'
   import { motion } from '../lib/motion.svelte'
+  import Icon from './Icon.svelte'
   import FoldBox from './FoldBox.svelte'
 
   let { tab }: { tab: TabState } = $props()
@@ -100,7 +101,7 @@
                   <button onclick={(e) => setStatus(e, pi, ti, 'completed')} title={t('todo.markDone')} aria-label={t('todo.markDone')}>✓</button>
                   <button onclick={(e) => setStatus(e, pi, ti, 'abandoned')} title={t('todo.abandon')} aria-label={t('todo.abandon')}>✕</button>
                 {/if}
-                <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')} aria-label={t('todo.edit')}>✎</button>
+                <button onclick={() => startEdit(pi, ti, task.content)} title={t('todo.edit')} aria-label={t('todo.edit')}><Icon name="edit" size={11} /></button>
               </span>
             {/if}
           </div>

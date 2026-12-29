@@ -299,6 +299,8 @@
     answer({ answers: list })
   }
 
+  const picked = (q: any, label: string) => !!answers[q.id]?.selected.includes(label)
+
   function toggle(q: any, label: string) {
     const a = answers[q.id]
     if (q.multi) {
@@ -574,8 +576,11 @@
             <div class="text selectable">{q.question}</div>
             <div class="options">
               {#each q.options ?? [] as o, i (i)}
-                <button class={['opt', { on: answers[q.id]?.selected.includes(o.label) }]} onclick={() => toggle(q, o.label)}>
-                  <span class="mark">{q.multi ? (answers[q.id]?.selected.includes(o.label) ? '☑' : '☐') : answers[q.id]?.selected.includes(o.label) ? '◉' : '○'}</span>
+                <button class={['opt', { on: picked(q, o.label) }]} aria-pressed={picked(q, o.label)} onclick={() => toggle(q, o.label)}>
+                  <svg class="mark" viewBox="0 0 14 14" aria-hidden="true">
+                    {#if q.multi}<rect x="1.5" y="1.5" width="11" height="11" rx="1.5" />{#if picked(q, o.label)}<path d="M4 7.2l2.2 2.3L10.2 4.8" />{/if}
+                    {:else}<circle cx="7" cy="7" r="5.5" />{#if picked(q, o.label)}<circle class="in" cx="7" cy="7" r="2.75" />{/if}{/if}
+                  </svg>
                   <span>{o.label}</span>
                   {#if o.description}<span class="faint desc">{o.description}</span>{/if}
                 </button>
@@ -798,7 +803,20 @@
     box-shadow: inset 0 0 0 1px var(--focus-ring);
   }
   .mark {
-    color: var(--sel-mark);
+    flex: none;
+    width: calc(14px * var(--ui-scale));
+    height: calc(14px * var(--ui-scale));
+    position: relative; /* centred on the text, not on its baseline */
+    top: calc(2px * var(--ui-scale));
+    fill: none;
+    stroke: var(--sel-mark);
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .mark .in {
+    fill: var(--sel-mark);
+    stroke: none;
   }
   .desc {
     font-size: var(--fs-sm);

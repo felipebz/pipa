@@ -67,7 +67,7 @@ function visible(el: HTMLElement): boolean {
   const r = el.getBoundingClientRect()
   if (r.width < 1 || r.height < 1) return false
   for (let e: Element | null = el; e; e = e.parentElement) if (getComputedStyle(e).opacity !== '1') return false
-  return document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === el
+  return el.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))
 }
 /** how far the row's text stops short of the row's end: none when the actions take no room */
 const taken = (row: number) => rows()[row].getBoundingClientRect().right - rows()[row].querySelector('.text')!.getBoundingClientRect().right

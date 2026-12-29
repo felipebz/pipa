@@ -7,6 +7,7 @@
   import { markKind } from '../lib/transcript'
   import { layer } from '../lib/layers'
   import { focusOnMount } from '../lib/focus'
+  import Caret from './Caret.svelte'
 
   let { tab, onClose }: { tab: TabState; onClose: () => void } = $props()
 
@@ -131,7 +132,7 @@
           <span class="cmd faint mono">/compact</span>
         </button>
         {#if compactModes.length}
-          <button class="more" onclick={() => toggleModes('compact')} aria-expanded={showModes === 'compact'} aria-label={t('context.modes')} title={t('context.modes')}>{showModes === 'compact' ? '▴' : '▾'}</button>
+          <button class="more" onclick={() => toggleModes('compact')} aria-expanded={showModes === 'compact'} aria-label={t('context.modes')} title={t('context.modes')}><Caret to={showModes === 'compact' ? 'up' : 'down'} /></button>
         {/if}
       </div>
       {#if showModes === 'compact'}
@@ -161,7 +162,7 @@
           <span class="cmd faint mono">/shake</span>
         </button>
         {#if shakeModes.length}
-          <button class="more" onclick={() => toggleModes('shake')} aria-expanded={showModes === 'shake'} aria-label={t('context.modes')} title={t('context.modes')}>{showModes === 'shake' ? '▴' : '▾'}</button>
+          <button class="more" onclick={() => toggleModes('shake')} aria-expanded={showModes === 'shake'} aria-label={t('context.modes')} title={t('context.modes')}><Caret to={showModes === 'shake' ? 'up' : 'down'} /></button>
         {/if}
       </div>
       {#if showModes === 'shake'}

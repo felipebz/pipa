@@ -315,13 +315,15 @@
     display: none;
   }
   .head::before {
-    content: '▸';
-    width: 1em;
-    color: var(--text-dim);
-    font-weight: 400;
+    content: '';
+    width: 0.55em;
+    height: 0.55em;
+    margin: 0 0.3em 0 0.15em;
+    background: var(--text-dim);
+    clip-path: polygon(10% 0, 95% 50%, 10% 100%);
   }
   .group[open] > .head::before {
-    content: '▾';
+    clip-path: polygon(0 15%, 100% 15%, 50% 100%);
   }
   .count {
     font-size: var(--fs-xs);

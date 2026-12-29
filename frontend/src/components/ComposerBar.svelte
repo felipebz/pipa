@@ -14,6 +14,7 @@
   import ModeChip from './ModeChip.svelte'
   import ModelPicker from './ModelPicker.svelte'
   import ContextMenu from './ContextMenu.svelte'
+  import Caret from './Caret.svelte'
 
   let {
     tab,
@@ -111,7 +112,7 @@
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
     <button class="chip" onclick={() => (tab.modelPickerOpen = !tab.modelPickerOpen)} title={t('composer.modelHint')}>
-      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}{const label = $derived(advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active'))}<span class={['advisor', { trouble: advisorTrouble(advisor) }]} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint">▾</span>
+      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}{const label = $derived(advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active'))}<span class={['advisor', { trouble: advisorTrouble(advisor) }]} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint"><Caret /></span>
     </button>
     {#if tab.modelPickerOpen}<ModelPicker {tab} onClose={() => (tab.modelPickerOpen = false)} />{/if}
   </div>
@@ -131,7 +132,7 @@
   <div class="pop">
     {#if !compact}
       <button class="chip" onclick={openThinking} title={t('composer.thinkingHint')}>
-        <span>{thinkingLabel}</span><span class="faint">▾</span>
+        <span>{thinkingLabel}</span><span class="faint"><Caret /></span>
       </button>
     {/if}
     {#if showThinking}
@@ -174,7 +175,7 @@
         aria-expanded={showContext}
       >
         <span class="track"><span class={['fill', { hi: ctxPct > 75 }]} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
-        <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : tight ? `${Math.round(ctxPct)}%` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} {showContext ? '▴' : '▾'}</span>
+        <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : tight ? `${Math.round(ctxPct)}%` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} <Caret to={showContext ? 'up' : 'down'} /></span>
       </button>
       {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
     </div>

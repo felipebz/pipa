@@ -84,7 +84,7 @@ describe('rich blocks', () => {
     const { root } = show(':::steps\n- ✓ built\n- ✗ tests\n- ○ ship\n:::')
     expect([...root.querySelectorAll('ol.steps > li')].map((li) => [li.className, li.querySelector('.step-mark')!.textContent, li.querySelector('.step-body')!.textContent!.trim()])).toEqual([
       ['step done', '✓', 'built'],
-      ['step failed', '✗', 'tests'],
+      ['step failed', '✕', 'tests'],
       ['step pending', '', 'ship'],
     ])
   })

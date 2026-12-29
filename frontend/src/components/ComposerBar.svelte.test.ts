@@ -40,7 +40,7 @@ const GOAL = { id: 'g1', objective: 'Ship it', status: 'active', tokensUsed: 0, 
 describe('the Mode chip', () => {
   test('without a mode on: a quiet "Mode ▾"; the menu lists Plan and the objective, each with what it does', () => {
     show({})
-    expect(chip().textContent).toBe('modes.chip▾')
+    expect(chip().textContent).toBe('modes.chip')
     expect(chip().classList.contains('on')).toBe(false)
     expect(document.querySelector('.chip.plan')).toBeNull()
     openMenu()
@@ -59,7 +59,7 @@ describe('the Mode chip', () => {
     expect(setPlanMode).toHaveBeenLastCalledWith(true)
     tab.state = { planModeEnabled: true }
     flushSync()
-    expect(chip().textContent).toBe('plan.chip▾')
+    expect(chip().textContent).toBe('plan.chip')
     expect(chip().classList.contains('on')).toBe(true)
     openMenu()
     expect(row('plan').querySelector('.state')?.textContent).toBe('modes.on')
@@ -81,7 +81,7 @@ describe('the Mode chip', () => {
     expect(document.querySelector('.setter[role="dialog"]')).not.toBeNull()
     tab.goal = { enabled: true, mode: 'active', goal: GOAL } as any
     flushSync()
-    expect(chip().textContent).toBe('◎goal.chip▾')
+    expect(chip().textContent).toBe('◎goal.chip')
     expect(chip().classList.contains('on')).toBe(true)
     openMenu()
     expect(actions('goal')).toEqual([['goal.pause', false], ['goal.drop', false]])
@@ -164,7 +164,7 @@ describe('the Mode chip', () => {
     show({ planModeEnabled: true })
     await tick()
     flushSync()
-    expect(chip().textContent).toBe('plan.chip▾')
+    expect(chip().textContent).toBe('plan.chip')
     document.querySelector<HTMLButtonElement>('.chip[aria-label="app.more"]')!.click()
     flushSync()
     expect([...document.querySelectorAll('.menu .item')].map((b) => b.textContent)).toEqual(['composer.thinking'])
@@ -183,15 +183,15 @@ describe('the Mode chip', () => {
     try {
       const { tab } = show({})
       const label = (frame: object) => (tab.handle(frame), flushSync(), chip().textContent)
-      expect(label(loop('waiting'))).toBe('loop.chip▾')
-      expect(label(loop('running', { kind: 'iterations', initial: 5, remaining: 3 }))).toBe('loop.chip 3/5▾')
-      expect(label(loop('paused', { kind: 'iterations', initial: 5, remaining: 3 }))).toBe('loop.chip 3/5▾')
+      expect(label(loop('waiting'))).toBe('loop.chip')
+      expect(label(loop('running', { kind: 'iterations', initial: 5, remaining: 3 }))).toBe('loop.chip 3/5')
+      expect(label(loop('paused', { kind: 'iterations', initial: 5, remaining: 3 }))).toBe('loop.chip 3/5')
       expect(chip().querySelector('.held')?.getAttribute('aria-label')).toBe('loop.pausedMark')
-      expect(label(loop('running', { kind: 'duration', durationMs: 120_000, deadlineMs: Date.now() + 120_000 }))).toBe('loop.chip 2m▾')
+      expect(label(loop('running', { kind: 'duration', durationMs: 120_000, deadlineMs: Date.now() + 120_000 }))).toBe('loop.chip 2m')
       vi.advanceTimersByTime(90_000)
       flushSync()
-      expect(chip().textContent).toBe('loop.chip 30s▾')
-      expect(label({ type: 'loop_updated', loop: null })).toBe('modes.chip▾')
+      expect(chip().textContent).toBe('loop.chip 30s')
+      expect(label({ type: 'loop_updated', loop: null })).toBe('modes.chip')
     } finally {
       vi.useRealTimers()
     }
@@ -201,7 +201,7 @@ describe('the Mode chip', () => {
     const { tab } = show({ planModeEnabled: true })
     tab.handle(loop('waiting'))
     flushSync()
-    expect(chip().textContent?.replace(/\s/g, '')).toBe('plan.chip+loop.chip▾')
+    expect(chip().textContent?.replace(/\s/g, '')).toBe('plan.chip+loop.chip')
   })
 
   test('Loop: offered where omp has it; "Turn on…" opens the form in the menu, and starts with what it holds', async () => {
@@ -308,7 +308,7 @@ describe('the model chip', () => {
     for (const state of [{ fastModeEnabled: false, fastModeActive: false, fastModeSupported: true }, { fastModeEnabled: true, fastModeActive: false }, {}]) {
       show({ model, ...state })
       expect(mark()).toBeNull()
-      expect(document.querySelector('.pop.model .chip')?.textContent).toBe('Claude Opus▾')
+      expect(document.querySelector('.pop.model .chip')?.textContent).toBe('Claude Opus')
       unmount(app!)
       app = null
     }
@@ -372,7 +372,7 @@ describe('the thinking chip in auto mode', () => {
   test('says the level omp chose for the turn beside auto', () => {
     show({ configuredThinkingLevel: 'auto', thinkingLevel: 'high' })
     expect(chip()).toContain('composer.thinking')
-    expect(chip()).toContain('composer.thinking▾')
+    expect(chip()).toContain('composer.thinking')
     expect(t).toHaveBeenCalledWith('composer.thinking', { level: 'composer.thinkingAuto:high' })
   })
   test('a fixed level shows as it is', () => {

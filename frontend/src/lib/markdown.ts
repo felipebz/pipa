@@ -208,7 +208,7 @@ function inlineImageHtml(img: InlineImage): string {
 /** SVG sources that loaded as images: a reply re-rendered while streaming shows them at once. */
 export const loadedSvgs = new Set<string>()
 
-const STEP_GLYPH: Record<StepStatus, string> = { done: '✓', failed: '✗', pending: '' }
+const STEP_GLYPH: Record<StepStatus, string> = { done: '✓', failed: '✕', pending: '' }
 
 /** A step list of a `steps` block: a vertical timeline, each step marked by its status. */
 function stepsHtml(parser: Parser, list: StepsList): string {

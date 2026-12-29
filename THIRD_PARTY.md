@@ -43,5 +43,5 @@ Installed from [Fontsource](https://fontsource.org) packages; each package ships
 
 | Font | Package | License |
 |---|---|---|
-| [IBM Plex Sans](https://github.com/IBM/plex) (Latin, 400, 400 italic, 500, 600) | `@fontsource/ibm-plex-sans` | OFL-1.1 |
+| [IBM Plex Sans](https://github.com/IBM/plex) (Latin and a few signs, 400, 400 italic, 500, 600) | `@fontsource/ibm-plex-sans` | OFL-1.1 |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (variable) | `@fontsource-variable/jetbrains-mono` | OFL-1.1 |

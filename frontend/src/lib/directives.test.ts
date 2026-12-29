@@ -88,7 +88,7 @@ describe('steps', () => {
     expect(html).toContain('<div class="block steps"><div class="block-title">Release</div><p>What ran:</p>')
     expect([...html.matchAll(/<li class="step (\w+)"><span class="step-mark"[^>]*>(.?)<\/span><div class="step-body">(.*?)<\/div>/gs)].map((m) => [m[1], m[2], m[3].trim()])).toEqual([
       ['done', '✓', '<p>built <strong>all</strong></p>'],
-      ['failed', '✗', '<p>tests</p>'],
+      ['failed', '✕', '<p>tests</p>'],
       ['pending', '', '<p>ship</p>'],
     ])
   })
