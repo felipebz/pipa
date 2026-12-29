@@ -296,6 +296,15 @@
         <button class="btn small" onclick={() => void trust(repoDir, commands)} title={t('changes.trustHint')}>{t('changes.trust')}</button>
       </div>
     {/snippet}
+    <!-- Where a change came from. Drawn, not written: no font of the app has all three signs, and each system has its own. -->
+    {#snippet mark(from: 'agent' | 'by-tool' | 'during', title?: string)}
+      <span class="from {from}" {title} role={title ? 'img' : undefined} aria-label={title} aria-hidden={title ? undefined : true}>
+        <svg viewBox="0 0 10 10">
+          <circle cx="5" cy="5" r={from === 'agent' ? 3 : 4} />
+          {#if from === 'by-tool'}<path d="M5 1a4 4 0 0 0 0 8z" />{/if}
+        </svg>
+      </span>
+    {/snippet}
     {#if repo}
       <label class="filter small" title={t('changes.touchedOnlyHint')}>
         <input type="checkbox" bind:checked={tab.changes.touchedOnly} />
@@ -303,9 +312,9 @@
       </label>
       {#if marked}
         <p class="legend faint small">
-          <span><span class="agent">●</span> {t('changes.legendTouched')}</span>
-          <span><span class="by-tool">◐</span> {t('changes.legendTool')}</span>
-          <span><span class="during">◌</span> {t('changes.legendDuring')}</span>
+          <span>{@render mark('agent')}{t('changes.legendTouched')}</span>
+          <span>{@render mark('by-tool')}{t('changes.legendTool')}</span>
+          <span>{@render mark('during')}{t('changes.legendDuring')}</span>
         </p>
       {/if}
       {#if !nested && !sections[0]?.repo && tab.changes.status?.untrusted?.length}{@render untrustedNote('', tab.changes.status.untrusted)}{/if}
@@ -334,9 +343,9 @@
         <button class={['file', { on: f.path === selected }]} onclick={() => open(f.path)} title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}>
           <span class="st {f.status}" title={t(`changes.status.${f.status}`)}>{STATUS[f.status]}</span>
           <span class={['fname mono ellipsis', { gone: f.status === 'deleted' }]}>{name(f.path)}{f.nested ? '/' : ''}</span>
-          {#if f.during}<span class="during" title={t('changes.during')}>◌</span>
-          {:else if f.tool}<span class="by-tool" title={t('changes.byTool', { tool: f.tool })}>◐</span>
-          {:else if f.touched && repo && !f.agent}<span class="agent" title={t('changes.touched')}>●</span>{/if}
+          {#if f.during}{@render mark('during', t('changes.during'))}
+          {:else if f.tool}{@render mark('by-tool', t('changes.byTool', { tool: f.tool }))}
+          {:else if f.touched && repo && !f.agent}{@render mark('agent', t('changes.touched'))}{/if}
           <span class="spacer"></span>
           {#if f.nested}
             <span class="faint small" title={t('changes.innerRepoNote')}>{t('changes.innerRepo')}</span>
@@ -617,6 +626,11 @@
     margin: 0;
     padding: 4px 14px 2px;
   }
+  .legend > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
   /* the question takes what room the buttons leave, a long path broken anywhere */
   .confirm-text {
     flex: 1 1 16em;
@@ -829,13 +843,25 @@
     text-decoration: line-through;
     color: var(--text-dim);
   }
-  .agent {
+  .from {
+    display: inline-flex;
+    flex: none;
     color: var(--text-dim);
-    font-size: calc(8px * var(--ui-scale));
   }
-  .by-tool {
-    color: var(--text-dim);
-    font-size: var(--fs-xs);
+  .from svg {
+    width: calc(10px * var(--ui-scale));
+    height: calc(10px * var(--ui-scale));
+    fill: currentColor;
+  }
+  .by-tool circle,
+  .during circle {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+  }
+  /* eight dashes around */
+  .during circle {
+    stroke-dasharray: 1.571;
   }
   .others {
     display: block;
@@ -851,7 +877,6 @@
   }
   .during {
     color: var(--warn);
-    font-size: var(--fs-xs);
   }
   .plus {
     color: var(--ok);

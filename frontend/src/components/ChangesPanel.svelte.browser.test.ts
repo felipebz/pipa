@@ -189,3 +189,26 @@ test.each(['en', 'pt-BR'] as Locale[])('in %s, a confirmation too narrow for its
     expect(cancel.left >= box.left && revert.right <= box.right + 0.5, `inside at ${at}`).toBe(true)
   }
 })
+
+test.each([100, 125])('at %i percent, the signs of where a change came from have one size, in the legend and in the rows, and the legend is aligned', async (scale) => {
+  setLocale('pt-BR')
+  document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
+  await page.viewport(1280, 860)
+  const [a, b, c] = FILES.slice(1).map((f) => f.path)
+  const tab = openTab({ touched: new Set([a]), toolWritten: new Map([[b, 'make']]), replyWritten: new Set([c]) })
+  app = mount(ChangesPanel, { target: document.body, props: { tab: tab as unknown as TabState, ...widths(), onClose: () => {} } })
+  await settle()
+
+  const size = (e: Element) => {
+    const r = e.getBoundingClientRect()
+    return [r.width, r.height].map((v) => Math.round(v * 10) / 10)
+  }
+  const signs = [...document.querySelectorAll('.legend .from svg'), ...document.querySelectorAll('.file .from svg')]
+  expect(signs.map(size)).toEqual(Array(6).fill([scale / 10, scale / 10]))
+  const starts = [...document.querySelectorAll('.legend > span')].map((s) => {
+    const text = document.createRange()
+    text.selectNodeContents(s.lastChild!)
+    return Math.round(text.getBoundingClientRect().left - s.getBoundingClientRect().left)
+  })
+  expect(new Set(starts).size, String(starts)).toBe(1)
+})

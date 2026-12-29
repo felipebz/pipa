@@ -236,8 +236,12 @@ test('the count beside the title is what the patch copies; the legend says what 
   expect(go.copies.at(-1)).toEqual(['gen.go', 'notes.md', 'user.txt'])
 
   // Each mark, with what it means in words, without hovering.
-  const legend = [...document.querySelectorAll('.legend > span')].map((s) => s.textContent?.trim())
-  expect(legend).toEqual(['● changes.legendTouched', '◐ changes.legendTool', '◌ changes.legendDuring'])
+  const legend = [...document.querySelectorAll('.legend > span')].map((s) => [s.querySelector('.from')?.classList[1], s.textContent?.trim()])
+  expect(legend).toEqual([
+    ['agent', 'changes.legendTouched'],
+    ['by-tool', 'changes.legendTool'],
+    ['during', 'changes.legendDuring'],
+  ])
 
   const origin = () => document.querySelector('.view .origin')?.textContent?.trim()
   const revertNote = () => {
