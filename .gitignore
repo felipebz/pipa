@@ -5,6 +5,9 @@ frontend/dist
 frontend/node_modules
 # screenshots the layout tests leave when they fail
 frontend/.vitest
+# coverage reports, for SonarQube
+coverage.out
+frontend/coverage
 frontend/bindings
 .idea
 build/linux/appimage/*

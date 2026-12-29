@@ -55,6 +55,12 @@ export default defineConfig({
   // Tests mount components as the page does, with Svelte's browser build.
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   test: {
+    // Only with --coverage. SonarQube reads lcov, and does not analyze .svelte files.
+    coverage: {
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.d.ts", "src/**/*.test.ts", "src/test-*.ts", "src/readme.screenshot.ts", "src/**/__fixtures__/**"],
+      reporter: ["text-summary", "lcovonly"],
+    },
     projects: [
       {
         extends: true,

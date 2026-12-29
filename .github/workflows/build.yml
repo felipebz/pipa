@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history: SonarQube dates each line by its commit to tell what is new.
+          fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -51,7 +53,7 @@ jobs:
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 
       - name: Check
-        run: wails3 task check
+        run: wails3 task check COVERAGE=true
 
       - name: Build
         run: wails3 build
@@ -61,6 +63,14 @@ jobs:
         run: |
           GOOS=darwin CGO_ENABLED=0 go vet -tags purego ./...
           wails3 task darwin:package:universal
+
+      # Only main: SonarQube's Community Build analyzes no other branch and no pull request.
+      - name: Analyze with SonarQube
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
 
   windows:
     runs-on: windows-latest

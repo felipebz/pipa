@@ -38,7 +38,7 @@ tasks:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
   check:
-    summary: Runs every check CI runs; run it before opening a PR
+    summary: Runs every check CI runs; run it before opening a PR. COVERAGE=true also writes the coverage reports SonarQube reads
     deps:
       # Regenerates frontend/bindings from the Go services and builds frontend/dist,
       # which svelte-check type-checks against and the Go package embeds.
@@ -47,9 +47,9 @@ tasks:
       - task: common:frontend:run
         vars: { SCRIPT: check }
       - task: common:frontend:run
-        vars: { SCRIPT: test }
+        vars: { SCRIPT: '{{if .COVERAGE}}test:coverage{{else}}test{{end}}' }
       - go vet ./...
-      - go test ./...
+      - go test {{if .COVERAGE}}-coverprofile=coverage.out {{end}}./...
 
   install:msix:tools:
     summary: Installs tools required for Windows MSIX packaging

@@ -29,6 +29,18 @@ func TestMain(m *testing.M) {
 	if plan := os.Getenv("PIPA_FAKE_OMP"); plan != "" {
 		os.Exit(fakeOmp(plan, os.Getenv("PIPA_FAKE_OMP_DIR")))
 	}
+	// The fakes are this binary: with coverage on, each would warn on stderr
+	// that it has no folder to write its own to.
+	if testing.CoverMode() != "" {
+		dir, err := os.MkdirTemp("", "pipa-cover")
+		if err != nil {
+			panic(err)
+		}
+		os.Setenv("GOCOVERDIR", dir)
+		code := m.Run()
+		os.RemoveAll(dir)
+		os.Exit(code)
+	}
 	os.Exit(m.Run())
 }
 

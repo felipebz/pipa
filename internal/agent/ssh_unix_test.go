@@ -50,7 +50,7 @@ func fakeSSH(t *testing.T) string {
 while [ $# -gt 1 ]; do shift; done; exec /bin/sh -c "$1"`)
 	return script(t, filepath.Join(home, "ssh"), `for c; do :; done
 printf 'printed before'
-exec env -i HOME='`+home+`' SHELL='`+shell+`' PATH=/usr/bin:/bin /bin/sh -c "$c"`)
+exec env -i ${GOCOVERDIR:+GOCOVERDIR="$GOCOVERDIR"} HOME='`+home+`' SHELL='`+shell+`' PATH=/usr/bin:/bin /bin/sh -c "$c"`)
 }
 
 // The command goes through whatever shell the user has there, whose files
