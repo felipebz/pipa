@@ -195,7 +195,11 @@ function inlineImageHtml(img: InlineImage): string {
     return `<a class="remote-img" href="${escapeHtml(img.src)}" title="${escapeHtml(img.src)}">${escapeHtml(label)}</a>`
   }
   // A bare number is pixels, as in the HTML attribute.
-  const css = (prop: string, v: string | undefined) => (v ? `${prop}:${v}${/\d$/.test(v) ? 'px' : ''};` : '')
+  const css = (prop: string, v: string | undefined) => {
+    if (!v) return ''
+    const unit = /\d$/.test(v) ? 'px' : ''
+    return `${prop}:${v}${unit};`
+  }
   const style = css('width', img.width) + css('height', img.height)
   return (
     `<img class="inline-img" alt="${escapeHtml(img.alt)}" title="${escapeHtml(img.alt)}"` +
@@ -521,7 +525,8 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   if (toggle) {
     const block = toggle.closest('.code')
     const showing = block?.classList.toggle('source')
-    toggle.textContent = t(showing ? (block?.hasAttribute('data-svg') ? 'message.showImage' : 'message.showDiagram') : 'message.showSource')
+    const drawing = block?.hasAttribute('data-svg') ? 'message.showImage' : 'message.showDiagram'
+    toggle.textContent = t(showing ? drawing : 'message.showSource')
     ev.preventDefault()
     return
   }

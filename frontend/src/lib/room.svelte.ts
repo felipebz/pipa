@@ -78,8 +78,9 @@ export class Room {
 
   /** The widths on screen. */
   readonly sidebarW = $derived.by(() => {
-    const room = this.sidebarInline ? this.across - Room.MIN_CENTER - (this.panelInline ? this.panelLeast : 0) : this.across
-    return Math.min(this.want('sidebar'), room)
+    if (!this.sidebarInline) return Math.min(this.want('sidebar'), this.across)
+    const panel = this.panelInline ? this.panelLeast : 0
+    return Math.min(this.want('sidebar'), this.across - Room.MIN_CENTER - panel)
   })
   readonly panelW = $derived.by(() => Math.min(this.panelWant, this.across - (this.panelInline ? Room.MIN_CENTER : 0) - (this.sidebarInline ? this.sidebarW : 0)))
   /** the changes panel's list; its diff shrinks first */
@@ -243,7 +244,8 @@ export class Room {
       min = Math.max(min, both - SIZES.diff.max)
       max = Math.min(max, both - SIZES.diff.min)
     } else if (b === 'sidebar') {
-      max = Math.min(max, this.across - (this.sidebarInline ? Room.MIN_CENTER + (this.panelInline ? this.panelW : 0) : 0))
+      const panel = this.panelInline ? this.panelW : 0
+      max = Math.min(max, this.across - (this.sidebarInline ? Room.MIN_CENTER + panel : 0))
     } else {
       const rest = this.panelW - now
       max = Math.min(max, this.across - rest - (this.panelInline ? Room.MIN_CENTER : 0) - (this.sidebarInline ? this.sidebarW : 0))

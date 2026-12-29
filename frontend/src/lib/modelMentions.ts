@@ -113,7 +113,9 @@ export function resolveSelector(selector: string, rows: PickerRow[]): ModelOptio
   const typed = selector.slice(colon + 1).toLowerCase()
   if (typed === 'auto') return { selector: base, name: displayName(r) }
   const all = efforts(r)
-  const level = all.includes(typed) ? typed : all.filter((e) => e.startsWith(typed)).length === 1 ? all.find((e) => e.startsWith(typed)) : undefined
+  // A level typed in part counts when only one starts that way.
+  const meant = all.includes(typed) ? [typed] : all.filter((e) => e.startsWith(typed))
+  const level = meant.length === 1 ? meant[0] : undefined
   return level ? { selector: `${base}:${level}`, name: `${displayName(r)} · ${level}` } : null
 }
 

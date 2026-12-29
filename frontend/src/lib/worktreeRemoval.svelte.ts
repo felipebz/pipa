@@ -104,8 +104,11 @@ export class WorktreeRemoval {
     this.refreshLists()
     for (const w of r.warnings ?? []) addNote(a.tab.transcript, 'command', w)
     const root = a.state.tree.root
-    if (r.error) addNote(a.tab.transcript, 'error', `${t(!r.left ? 'removal.failed' : r.listed ? 'removal.kept' : 'removal.partly', { path: r.left || root })}\n\n${r.error}`)
-    else a.tab.toast('info', t('removal.done', { path: root, branch: a.state.tree.branch }))
+    if (r.error) {
+      const remains = r.listed ? 'removal.kept' : 'removal.partly'
+      const said = t(r.left ? remains : 'removal.failed', { path: r.left || root })
+      addNote(a.tab.transcript, 'error', `${said}\n\n${r.error}`)
+    } else a.tab.toast('info', t('removal.done', { path: root, branch: a.state.tree.branch }))
     if (this.ask !== a) return
     this.ask = null
     void tick().then(focusComposer)

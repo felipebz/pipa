@@ -70,18 +70,15 @@ export function loopLeft(loop: LoopState, now: number): string {
   return l.kind === 'iterations' ? t('loop.left', { left: l.remaining, total: l.initial }) : timeLeft(l.deadlineMs - now)
 }
 
+/** What is left of a limit, in words. */
+function limitText(l: LoopLimit, now: number): string {
+  if (l.kind === 'iterations') return l.remaining ? tn('loop.repeatsLeft', l.remaining, { total: l.initial }) : t('loop.last')
+  return l.deadlineMs > now ? t('loop.endsIn', { left: timeLeft(l.deadlineMs - now) }) : t('loop.last')
+}
+
 /** Where the loop stands, in a line: what the next message does, what is left, and the condition. */
 export function loopText(loop: LoopState, now: number): string {
-  const l = loop.limit
-  const limit = !l
-    ? ''
-    : l.kind === 'iterations'
-      ? l.remaining
-        ? tn('loop.repeatsLeft', l.remaining, { total: l.initial })
-        : t('loop.last')
-      : l.deadlineMs > now
-        ? t('loop.endsIn', { left: timeLeft(l.deadlineMs - now) })
-        : t('loop.last')
+  const limit = loop.limit ? limitText(loop.limit, now) : ''
   const c = loop.condition
   return [t(`loop.state.${loop.state}`), limit, c && t(c.until ? 'loop.until' : 'loop.while', { command: c.command })].filter(Boolean).join(' · ')
 }

@@ -54,7 +54,8 @@ function applySizes() {
 
 /** One step bigger (+1) or smaller (-1) for the interface, or back to 100% (0). */
 export function stepUiScale(by: -1 | 0 | 1) {
-  const at = SCALES.indexOf(prefs.uiScale)
-  const next = by === 0 ? 100 : SCALES[Math.max(0, Math.min(SCALES.length - 1, (at < 0 ? SCALES.indexOf(100) : at) + by))]
+  const known = SCALES.indexOf(prefs.uiScale)
+  const at = known < 0 ? SCALES.indexOf(100) : known
+  const next = by === 0 ? 100 : SCALES[Math.max(0, Math.min(SCALES.length - 1, at + by))]
   if (next !== prefs.uiScale) void setPrefs({ uiScale: next })
 }

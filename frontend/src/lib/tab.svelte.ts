@@ -2034,7 +2034,9 @@ export class TabState {
     this.stopped()
     const ev = this.tracker.stopped(reason)
     if (ev) this.onAttention(ev)
-    addNote(this.transcript, 'error', this.host || folder ? reason : reason ? t('app.processExitedReason', { reason }) : t('app.processExited'))
+    let note = reason
+    if (!this.host && !folder) note = reason ? t('app.processExitedReason', { reason }) : t('app.processExited')
+    addNote(this.transcript, 'error', note)
     this.awake()
   }
 

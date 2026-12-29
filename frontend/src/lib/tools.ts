@@ -608,7 +608,10 @@ export function highlightDiff(lines: DiffLine[], lang?: string): string[] {
   }
   const before = side((k) => k === '-' || k === ' ')
   const after = side((k) => k === '+' || k === ' ')
-  return lines.map((l, i) => (l.kind === '@' ? highlight(l.text) : ((l.kind === '-' ? before : after).get(i) ?? '')))
+  return lines.map((l, i) => {
+    if (l.kind === '@') return highlight(l.text)
+    return (l.kind === '-' ? before : after).get(i) ?? ''
+  })
 }
 
 export interface ShellStep {

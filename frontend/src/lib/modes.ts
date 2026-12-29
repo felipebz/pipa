@@ -44,6 +44,8 @@ export function composerModes(tab: TabState, menu: ModeMenu): ComposerMode[] {
   const goal = tab.goal?.goal
   const loop = tab.loop
   const left = loop ? loopLeft(loop, menu.now) : ''
+  // With a goal, its own actions run whatever goalBlock says (it says a goal exists).
+  const closed = tab.blocked ? t('goal.closed') : null
   const goalActions: ModeAction[] = !goal
     ? [
         { id: 'set', label: t('modes.goalSet'), run: menu.openGoal },
@@ -70,8 +72,7 @@ export function composerModes(tab: TabState, menu: ModeMenu): ComposerMode[] {
       icon: '◎',
       description: t('modes.goalDescription'),
       active: !!goal,
-      // With a goal, its own actions run whatever goalBlock says (it says a goal exists).
-      block: goal ? (tab.blocked ? t('goal.closed') : null) : tab.goalBlock,
+      block: goal ? closed : tab.goalBlock,
       actions: goalActions,
     },
     ...(tab.loopOffered
