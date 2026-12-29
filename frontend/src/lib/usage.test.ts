@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { amountNote, byAccount, limitText, parseResetList, parseUsageReport, resetBlocked, resetSummary, resetWhen, sameProvider, usageLimitOf } from './usage'
 import { usageText as fixture } from './__fixtures__/usage'
 
@@ -7,6 +7,10 @@ vi.mock('./i18n.svelte', () => ({
   tn: (key: string, n: number) => `${key}(${n})`,
   i18n: { locale: 'en-GB' },
 }))
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('/usage report', () => {
   test('reads each provider, its limits with their share, window and reset, and the account in use', () => {
@@ -226,6 +230,8 @@ describe('/usage reset listing', () => {
   })
 
   test("an account's summary is in the app's words, with omp's reason; a line it does not know stays as it came", () => {
+    // On the day it expires, only the time is given.
+    vi.useFakeTimers({ now: new Date(2026, 11, 18, 12, 0) })
     const [first, third, second] = parseResetList(fixture('usage-resets.txt'))!
     expect(resetSummary(first)).toMatch(/^usage\.saved\(1\), usage\.usable\(1\), usage\.expires\((29|30) Dec.*\)$/)
     expect(resetSummary(third)).toBe('usage.saved(2), usage.noneUsable (cooldown until 2026-12-19T08:00:00Z)')
