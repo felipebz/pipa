@@ -51,7 +51,7 @@ if (typeof window !== 'undefined') {
       if (e.key !== 'Escape' || e.isComposing || !stack.length) return
       e.preventDefault()
       e.stopPropagation()
-      stack[stack.length - 1].close()
+      stack.at(-1)!.close()
     },
     true,
   )

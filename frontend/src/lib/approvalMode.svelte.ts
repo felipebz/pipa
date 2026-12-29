@@ -39,7 +39,7 @@ export class ApprovalModeState {
   private reads = 0
   private taken = 0
 
-  constructor(private d: ApprovalModeDeps) {}
+  constructor(private readonly d: ApprovalModeDeps) {}
 
   /** The mode the tab runs with; null when omp did not say. */
   get mode(): ApprovalMode | null {

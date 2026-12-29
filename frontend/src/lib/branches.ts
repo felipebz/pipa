@@ -89,12 +89,12 @@ function isMessage(e: Entry | undefined): boolean {
 export class SessionTree {
   /** the point the conversation is at */
   readonly leafId: string
-  private byId = new Map<string, Entry>()
-  private kids = new Map<string, string[]>()
-  private roots: string[] = []
-  private byMessage = new Map<string, string[]>()
-  private labels = new Map<string, string>()
-  private path = new Set<string>()
+  private readonly byId = new Map<string, Entry>()
+  private readonly kids = new Map<string, string[]>()
+  private readonly roots: string[] = []
+  private readonly byMessage = new Map<string, string[]>()
+  private readonly labels = new Map<string, string>()
+  private readonly path = new Set<string>()
 
   constructor(entries: Entry[], leafId: string) {
     for (const e of entries) {
@@ -171,7 +171,7 @@ export class SessionTree {
     if (msg.timestamp == null) return undefined
     const ids = this.byMessage.get(`${msg.role}:${msg.timestamp}`)
     if (!ids) return undefined
-    return ids.find((id) => this.path.has(id)) ?? ids[ids.length - 1]
+    return ids.find((id) => this.path.has(id)) ?? ids.at(-1)
   }
 
   /**

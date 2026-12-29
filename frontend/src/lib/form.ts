@@ -108,7 +108,7 @@ function choiceGroups(root: ParentNode): Map<string, HTMLInputElement[]> {
 export function addOtherInputs(root: HTMLElement) {
   for (const [name, inputs] of choiceGroups(root)) {
     if (inputs.length < 2 || !takesOther(root, inputs)) continue
-    const last = inputs[inputs.length - 1]
+    const last = inputs.at(-1)!
     const anchor = last.closest('label') ?? last
     const box = document.createElement('input')
     box.type = 'text'

@@ -81,7 +81,7 @@ test.each([1, 42, 777, 5000])('a text opens with line %i in sight and marked, lo
   const marked = el('dialog .marked')
   expect(marked.textContent!.startsWith(`line ${line}`)).toBe(true)
   await vi.waitFor(() => expect(inside(marked, el('dialog .body'))).toBe(true))
-  expect(document.querySelectorAll('dialog .marked').length).toBe(1)
+  expect(document.querySelectorAll('dialog .marked')).toHaveLength(1)
   // Long lines wrap: nothing to scroll sideways.
   expect(el('dialog .body').scrollWidth).toBe(el('dialog .body').clientWidth)
   // The number drawn, in the chunk it opens at and in those that came near since.
@@ -165,7 +165,7 @@ test('another file takes its place, from its start and with the focus', async ()
   await viewer.open({ tab: { id: 'tab-1', host: '' }, base: '/w', address: 'b.md', otherwise: () => {} })
   await tick()
   await frames()
-  expect(document.querySelectorAll('dialog').length).toBe(1)
+  expect(document.querySelectorAll('dialog')).toHaveLength(1)
   expect(el('dialog h2').textContent).toBe('b.md')
   expect(el('dialog .body').scrollTop).toBe(0)
   expect(document.activeElement).toBe(el('dialog .body'))

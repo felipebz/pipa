@@ -34,7 +34,7 @@ export class UsageState {
   /** the login provider the usage panel scrolls to, from Settings > Accounts */
   focus = $state<{ id: string; name: string } | null>(null)
 
-  constructor(private d: UsageDeps) {}
+  constructor(private readonly d: UsageDeps) {}
 
   /** omp offers /usage, and /usage reset when `reset`. */
   available(reset = false): boolean {

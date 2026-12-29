@@ -118,7 +118,7 @@ test('with branches the focus is on the current point, not on the last row', asy
 
 test('without a current point it opens on the last row', async () => {
   await openOn(line(80), '')
-  expect(document.querySelector('.row.leaf')).toBe(null)
+  expect(document.querySelector('.row.leaf')).toBeNull()
   expect(on()).toBe('Point e179')
   expect(inside(row(), list())).toBe(true)
 })

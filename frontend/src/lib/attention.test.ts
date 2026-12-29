@@ -12,7 +12,7 @@ describe('AttentionTracker', () => {
   it('gives one done per reply, not one per frame that ends it', () => {
     // agent_end, then prompt_result and session_settled for the same turn
     expect(events('bash')).toEqual([{ kind: 'done', detail: '' }])
-    expect(events('branches').filter((e) => e.kind === 'done').length).toBe(
+    expect(events('branches').filter((e) => e.kind === 'done')).toHaveLength(
       frames('branches').filter((f) => f.type === 'agent_start').length,
     )
   })

@@ -17,8 +17,8 @@ export class Elsewhere {
   private answer: (to: string | null) => void = () => {}
 
   constructor(
-    private families: Pick<SessionFamilies, 'dirs' | 'ask'>,
-    private active: () => TabState | undefined,
+    private readonly families: Pick<SessionFamilies, 'dirs' | 'ask'>,
+    private readonly active: () => TabState | undefined,
   ) {}
 
   /** The folder the user says, null for none. */

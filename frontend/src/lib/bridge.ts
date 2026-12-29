@@ -2,23 +2,16 @@
 import { Events } from '@wailsio/runtime'
 import {
   OmpService,
-  type AppInfo,
   type DroppedFile,
-  type DroppedTab,
   type HostSessions,
   type OmpUpdateStatus,
-  type PipaUpdateStatus,
-  type RestoredTabs,
-  type SavedTab,
-  type SavedTabs,
   type SearchBatch,
-  type SearchScope,
   type SSHQuestion,
   type TabInfo,
-  type WorktreeRemoval,
-  type WorktreeState,
 } from '../../bindings/github.com/felipebz/pipa'
-import type { SearchHit, SearchResult, SessionSummary, UpdateCheck } from '../../bindings/github.com/felipebz/pipa/internal/agent'
+
+export type { AppInfo, HostSessions, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchScope, TabInfo, WorktreeRemoval, WorktreeState } from '../../bindings/github.com/felipebz/pipa'
+export type { SearchHit, SearchResult, SessionSummary, UpdateCheck } from '../../bindings/github.com/felipebz/pipa/internal/agent'
 
 export type Json = any
 
@@ -124,8 +117,6 @@ export function onSearch(fn: (batch: SearchBatch) => void): () => void {
 export function onFocusChanged(fn: () => void): () => void {
   return Events.On('pipa:focus', () => fn())
 }
-
-export type { AppInfo, HostSessions, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchHit, SearchResult, SearchScope, SessionSummary, TabInfo, UpdateCheck, WorktreeRemoval, WorktreeState }
 
 /** Files dropped on the window, read by the Go side (WebKitGTK drops). */
 export function onFilesDropped(fn: (files: DroppedFile[]) => void): () => void {

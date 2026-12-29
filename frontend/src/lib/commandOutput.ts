@@ -18,11 +18,11 @@ const LATE_MS = 3000
  * the chat.
  */
 export class CommandOutputs {
-  private queue: ((text: string) => unknown)[] = []
+  private readonly queue: ((text: string) => unknown)[] = []
 
   constructor(
-    private id: string,
-    private call: typeof bridgeCall,
+    private readonly id: string,
+    private readonly call: typeof bridgeCall,
   ) {}
 
   /**

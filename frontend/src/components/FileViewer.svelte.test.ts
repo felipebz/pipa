@@ -140,7 +140,7 @@ test('relative links and images start from the folder of the file, and a link sh
     ['OpenURL', 'https://example.com/'],
   ])
   await click(b)
-  expect(document.querySelectorAll('dialog').length).toBe(1)
+  expect(document.querySelectorAll('dialog')).toHaveLength(1)
   expect(el('dialog h2').title).toBe('/w/docs/sub/b.md')
   await click(links()[0])
   expect([el('dialog h2').title, el('dialog .source').textContent!.trim()]).toEqual(['/w/docs/c.txt', 'c'])

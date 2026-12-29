@@ -11,7 +11,7 @@ export function keyNames(s: string, mac = isMac): string {
   if (!mac) return s
   return s
     .replace(/Ctrl(?:\+(Shift)\+|\+| )/g, (_, shift) => (shift ? '⇧⌘' : '⌘'))
-    .replace(/Alt\+/g, '⌥')
+    .replaceAll('Alt+', '⌥')
     .replace(/⌘(?=cli)/g, '⌘-')
 }
 

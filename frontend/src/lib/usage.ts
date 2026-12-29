@@ -85,7 +85,7 @@ const USED = /^(\d+(?:\.\d+)?)% used/
 /** Reads /usage's output; any line it does not expect gives the raw text back. */
 export function parseUsageReport(text: string): UsageReport {
   const raw: UsageReport = { kind: 'raw', raw: text }
-  const all = text.replace(/\r/g, '').trim()
+  const all = text.replaceAll('\r', '').trim()
   if (/^Usage\nInput tokens: \d+/.test(all)) return { kind: 'local' }
   if (!all.startsWith('```\n')) return raw
   const end = all.indexOf('\n```', 4)
@@ -307,7 +307,7 @@ function resetCredit(line: string): ResetCredit | null {
 
 /** Reads /usage reset's listing; null when it is not that listing. */
 export function parseResetList(text: string): ResetAccount[] | null {
-  const lines = text.replace(/\r/g, '').trim().split('\n')
+  const lines = text.replaceAll('\r', '').trim().split('\n')
   if (lines[0] !== 'Saved rate-limit resets:') return null
   const out: ResetAccount[] = []
   /** the account whose resets the next lines list */

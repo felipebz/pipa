@@ -288,7 +288,7 @@ describe.each([90, 100, 125])('as narrow as they go, at %i percent', (scale) => 
     expect(cut('.sidebar-slot .side')).toEqual([])
     // Subagents, the changes with a diff open, and the side questions.
     const chips = [...document.querySelectorAll<HTMLElement>('.head .chip')].slice(-6).filter((c) => /Suba|Chang|Mudan|Aside|Paral/.test(c.textContent!))
-    expect(chips.length).toBe(3)
+    expect(chips).toHaveLength(3)
     for (const c of chips) {
       c.click()
       await settle()

@@ -50,7 +50,7 @@ function pathReplacer(dir, to) {
   const head = /^[\\/]/.test(dir) ? '[\\\\/]' : ''
   // (?![\w.-]): /work/proj must not match /work/project.
   const re = new RegExp(head + parts.join('[\\\\/]+') + '(?![\\w.-])((?:[\\\\/][^\\\\/\\s"\'<>|*?]*)*)', windows ? 'gi' : 'g')
-  return (s) => s.replace(re, (_, tail) => to + tail.replace(/\\/g, '/'))
+  return (s) => s.replace(re, (_, tail) => to + tail.replaceAll('\\', '/'))
 }
 
 const ISO = /\b(\d{4}-\d\d-\d\dT\d\d):(\d\d):(\d\d(?:\.\d+)?)Z\b/g
@@ -140,7 +140,7 @@ export function sanitize(lines, o) {
     s = s.replace(/http:\/\/127\.0\.0\.1:\d+/g, 'http://127.0.0.1:8080')
     if (wordRe) s = s.replace(wordRe, (m) => (m.toLowerCase() === user.toLowerCase() ? 'user' : 'host'))
     s = s.replace(ISO, (_, a, b, c) => iso(Date.parse(`${a}:${b}:${c}Z`)))
-    s = s.replace(FILE_TS, (_, d, h, m, sec, ms) => iso(Date.parse(`${d}T${h}:${m}:${sec}.${ms}Z`)).replace(/:/g, '-').replace('.', '-'))
+    s = s.replace(FILE_TS, (_, d, h, m, sec, ms) => iso(Date.parse(`${d}T${h}:${m}:${sec}.${ms}Z`)).replaceAll(':', '-').replace('.', '-'))
     s = s.replace(UUID, (m) => ids.get(m) ?? m)
     s = s.replace(CALL, (m) => ids.get(m) ?? m)
     return ids.get(s) ?? s

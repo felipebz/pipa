@@ -56,7 +56,7 @@ class AccountsState {
   private seq = 0
   /** counts logins: one cancelled or replaced has nothing more to say */
   private loginSeq = 0
-  private listeners = new Set<Listener>()
+  private readonly listeners = new Set<Listener>()
   private off: (() => void) | null = null
 
   /** Shows profile's providers; the omp behind them starts on the first call. */

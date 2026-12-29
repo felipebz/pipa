@@ -64,7 +64,7 @@ export function contentText(content: any): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
   return content
-    .filter((b) => b && b.type === 'text')
+    .filter((b) => b?.type === 'text')
     .map((b) => b.text ?? '')
     .join('')
 }

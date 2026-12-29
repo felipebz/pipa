@@ -49,7 +49,7 @@ export class AdvisorState {
   private catching = ''
   private timer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(private d: AdvisorDeps) {}
+  constructor(private readonly d: AdvisorDeps) {}
 
   /** get_state's account of the advisors. */
   get overview(): AdvisorOverview {

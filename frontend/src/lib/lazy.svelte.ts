@@ -15,15 +15,15 @@ type Revealer = 'search' | 'jump'
 export class LazyList {
   readonly shown = new SvelteSet<string>()
   /** messages that render wherever they are: the one search shows, and the one gone to */
-  private held = new SvelteMap<Revealer, string>()
+  private readonly held = new SvelteMap<Revealer, string>()
   private turn = 0
-  private keys = new Map<Element, string>()
+  private readonly keys = new Map<Element, string>()
   private near?: IntersectionObserver
   private far?: IntersectionObserver
 
   constructor(
-    private render = 1500,
-    private keep = 4000,
+    private readonly render = 1500,
+    private readonly keep = 4000,
   ) {}
 
   /**

@@ -65,12 +65,12 @@ export class ChangeTracker {
    * before it ended, null while it runs; at: when it began. A window goes
    * once a read started after its end is applied.
    */
-  private toolWindows = new Map<string, { label: string; from: number; to: number | null; at: number }>()
+  private readonly toolWindows = new Map<string, { label: string; from: number; to: number | null; at: number }>()
 
-  constructor(private d: ChangeDeps) {}
+  constructor(private readonly d: ChangeDeps) {}
 
   /** the folders the conversation left: what the agent did there was not in the tab's */
-  private left = $derived.by(() => foldersLeft(this.d.transcripts()[0]))
+  private readonly left = $derived.by(() => foldersLeft(this.d.transcripts()[0]))
 
   /** The listed paths of the files this conversation's edits and writes changed, subagents' included; absolute ones without git. */
   touched = $derived.by(() => {

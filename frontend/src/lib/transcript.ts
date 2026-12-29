@@ -290,18 +290,18 @@ function applyDelta(msg: Msg, ev: any) {
     case 'text_start':
     case 'thinking_start':
     case 'toolcall_start':
-      c[i] = { ...(ev.block ?? {}) }
+      c[i] = { ...ev.block }
       break
     case 'text_delta':
-      c[i] = { type: 'text', ...(c[i] ?? {}) }
+      c[i] = { type: 'text', ...c[i] }
       c[i].text = (c[i].text ?? '') + (ev.delta ?? '')
       break
     case 'thinking_delta':
-      c[i] = { type: 'thinking', ...(c[i] ?? {}) }
+      c[i] = { type: 'thinking', ...c[i] }
       c[i].thinking = (c[i].thinking ?? '') + (ev.delta ?? '')
       break
     case 'toolcall_delta':
-      c[i] = { type: 'toolCall', ...(c[i] ?? {}) }
+      c[i] = { type: 'toolCall', ...c[i] }
       c[i].partialJson = (c[i].partialJson ?? '') + (ev.delta ?? '')
       break
     case 'text_end':

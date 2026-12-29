@@ -172,7 +172,7 @@ export function oauthOf(f: OAuthForm): OAuthData {
     clientSecret: f.clientSecret.trim(),
     scope: f.scope.trim(),
     redirectUri: f.redirectUri.trim(),
-    callbackPort: port === '' ? 0 : /^\d+$/.test(port) ? Number(port) : NaN,
+    callbackPort: port === '' ? 0 : /^\d+$/.test(port) ? Number(port) : Number.NaN,
     callbackPath: f.callbackPath.trim(),
     prompt: f.prompt.trim(),
   }

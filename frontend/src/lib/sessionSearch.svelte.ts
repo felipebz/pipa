@@ -31,7 +31,7 @@ export class MessageSearch {
   searched = $state('')
   private id = 0
 
-  constructor(private owner: string) {}
+  constructor(private readonly owner: string) {}
 
   /** Takes this search's results as they come; run in an effect, it returns the unsubscribe. */
   listen() {

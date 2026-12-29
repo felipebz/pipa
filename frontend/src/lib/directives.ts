@@ -358,7 +358,7 @@ export function groupPanels(token: DirectiveToken): Panel[] | undefined {
   for (const child of token.tokens) {
     const d = child as unknown as DirectiveToken
     if (child.type === 'directive' && d.name === member) panels.push({ member: d, blocks: d.tokens.slice() })
-    else if (panels.length) panels[panels.length - 1].blocks.push(child)
+    else if (panels.length) panels.at(-1)!.blocks.push(child)
     else leading.push(child)
   }
   if (!panels.length) return undefined

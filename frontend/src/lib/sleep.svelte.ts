@@ -25,7 +25,7 @@ export class Sleeper {
   private at = Date.now()
   private ticking = false
 
-  constructor(private d: SleeperDeps) {
+  constructor(private readonly d: SleeperDeps) {
     // At once, not at the next tick: a short reply between two of them starts the time anew.
     $effect(() => {
       for (const t of this.d.tabs()) if (!this.may(t)) untrack(() => this.still.delete(t.id))

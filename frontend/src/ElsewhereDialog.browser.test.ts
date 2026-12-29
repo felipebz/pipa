@@ -122,7 +122,7 @@ test('from the list, a tab of the same repository suggests its folder: Enter goe
   await settle()
   expect(dialog()).toBeNull()
   expect(continued).toEqual([['/work/proj', LOST.file, '', '']])
-  expect(document.querySelectorAll('.side .tabs .item').length).toBe(2)
+  expect(document.querySelectorAll('.side .tabs .item')).toHaveLength(2)
 })
 
 test('a tab of another repository suggests nothing: the user picks, and may pick again', async () => {
@@ -247,7 +247,7 @@ describe('an open tab', () => {
     await userEvent.keyboard('{Enter}')
     await settle()
     expect(continued).toEqual([['/work/other', `${S}/proj/a.jsonl`, '', '']])
-    expect(document.querySelectorAll('.side .tabs .item').length).toBe(1)
+    expect(document.querySelectorAll('.side .tabs .item')).toHaveLength(1)
     expect(composer()).not.toBeNull()
   })
 })

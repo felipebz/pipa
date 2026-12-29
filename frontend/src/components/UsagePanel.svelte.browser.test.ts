@@ -102,7 +102,7 @@ test('spending the last reset of a long panel brings the answer into view; readi
   const at = body.scrollTop
   const reads = sent.length
   box.querySelector<HTMLElement>('header button')!.click()
-  await vi.waitFor(() => expect(sent.length).toBe(reads + 2))
+  await vi.waitFor(() => expect(sent).toHaveLength(reads + 2))
   await new Promise((r) => setTimeout(r, 400))
   expect(at).toBeGreaterThan(200)
   expect(body.scrollTop).toBe(at)

@@ -59,7 +59,7 @@ export class Subagents {
   /** the reads of a transcript asked for: one that answers after a later one is dropped */
   private reads = 0
 
-  constructor(private d: SubagentsDeps) {}
+  constructor(private readonly d: SubagentsDeps) {}
 
   /** Newest first. */
   get list(): Subagent[] {

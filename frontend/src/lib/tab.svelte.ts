@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 import { contentText, truncate } from './format'
 import { mentionText } from './modelMentions'
@@ -34,7 +34,6 @@ import { goalLine, modesOf } from './context'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
 import { ApprovalModeState } from './approvalMode.svelte'
 import { approvalTarget, type ApprovalTarget } from './permission'
-import type { Msg } from './transcript'
 import type { SlashCommand } from './slash'
 
 /** An extension's widget: lines it wrote for the terminal, over or under the composer. */
@@ -235,9 +234,9 @@ export class TabState {
   /** the tab shows again and its omp is starting; from here on it is as a tab at rest, whose calls wait */
   waking = $state(false)
   /** called once omp serves the tab again, or will not */
-  private awaited: (() => void)[] = []
+  private readonly awaited: (() => void)[] = []
   /** what extensions put on screen since omp woke, by key */
-  private shown = new Set<string>()
+  private readonly shown = new Set<string>()
   /** what was going on when the connection to the host was lost */
   private dropped: Dropped | null = null
   /** a reply was running when omp stopped: the restart note says it was lost */
@@ -273,18 +272,18 @@ export class TabState {
   /** the message the conversation's view has to go to, by its key; Chat takes it */
   jumpTo = $state<string | null>(null)
   /** the whole texts of the pinned messages read so far, by entry: an entry never changes */
-  private entryTexts = new Map<string, Promise<string[]>>()
+  private readonly entryTexts = new Map<string, Promise<string[]>>()
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
   private entryLoad: Promise<void> = Promise.resolve()
   /** commands sent for their output (/context, /usage), not for the chat */
-  private outputs: CommandOutputs
+  private readonly outputs: CommandOutputs
   /**
    * / commands sent whose answer has not come, oldest first: omp runs one
    * itself before it answers, so a command_output meanwhile is its output.
    * key: the note that shows it in the conversation, once there is one.
    */
-  private slashSent: { text: string; key: string | null }[] = []
+  private readonly slashSent: { text: string; key: string | null }[] = []
   /** the folder of a move whose command has yet to say where it went, which the divider says already */
   private moveUnsaid = ''
   /** toWorktree's command runs: called once omp moved the conversation */
@@ -315,7 +314,7 @@ export class TabState {
   attention = $state<AttentionKind | null>(null)
   /** called with each event that needs you; the app decides where it shows */
   onAttention: (e: AttentionEvent) => void = () => {}
-  private tracker = new AttentionTracker()
+  private readonly tracker = new AttentionTracker()
   /** the agent's todo list, as omp keeps it on the session branch */
   todos = $state.raw<TodoPhase[]>([])
   /** the list is done with: every task closed when the tab loaded, or for a while since */

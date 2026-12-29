@@ -25,7 +25,7 @@ class OmpUpdates {
   private asked = false
   private events = 0
   private off: (() => void) | null = null
-  private listeners = new Set<(version: string) => void>()
+  private readonly listeners = new Set<(version: string) => void>()
 
   /**
    * Listens to the Go side, then has it start the check at start. current is

@@ -5,9 +5,9 @@
  * first rather than all at once.
  */
 export class Lru<K, V> {
-  private map = new Map<K, V>()
+  private readonly map = new Map<K, V>()
 
-  constructor(private limit: number) {}
+  constructor(private readonly limit: number) {}
 
   get(key: K): V | undefined {
     const v = this.map.get(key)

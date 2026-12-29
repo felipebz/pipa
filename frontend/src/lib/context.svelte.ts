@@ -37,7 +37,7 @@ export class ContextState {
    */
   private op: { kind: ContextMark['kind']; mode?: string; before?: number; ok: boolean } | null = null
 
-  constructor(private d: ContextDeps) {}
+  constructor(private readonly d: ContextDeps) {}
 
   /** An action's output is to come. */
   get waiting(): boolean {

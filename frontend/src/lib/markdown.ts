@@ -1,4 +1,4 @@
-import { Marked, type Parser, type Token, type TokenizerAndRendererExtension } from 'marked'
+import { Marked, type Parser, type Token } from 'marked'
 import { alertExtension, CALLOUTS, directiveExtension, directiveOpenRenderer, directiveTextRenderer, groupPanels, type DirectiveToken, type Panel, type StepStatus, type StepsList } from './directives'
 import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/core'

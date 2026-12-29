@@ -24,9 +24,9 @@ export class WorktreeRemoval {
   ask = $state<RemovalAsk | null>(null)
 
   constructor(
-    private tabs: () => TabState[],
+    private readonly tabs: () => TabState[],
     /** the conversation is in another folder: the lists read theirs again */
-    private refreshLists: () => void,
+    private readonly refreshLists: () => void,
   ) {}
 
   start(tab: TabState) {

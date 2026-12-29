@@ -54,7 +54,7 @@ export class Workspace {
   private savedTabs = ''
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   // Frames for tabs that are still opening are held until the tab exists.
-  private pending = new Map<string, any[]>()
+  private readonly pending = new Map<string, any[]>()
   /** settles when the last run's tabs are back, and the folders of the command line open */
   private restoring: Promise<void> = Promise.resolve()
   /** the tab being opened */
@@ -73,10 +73,10 @@ export class Workspace {
   /** the open that failed for want of a model to start omp with: it runs again once an account is logged in */
   failedOpen = $state<{ cwd: string; file: string; profile: string; approval: string; to: string } | null>(null)
   /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
-  private closedTabs: ClosedTab[] = []
+  private readonly closedTabs: ClosedTab[] = []
   private reopened = 0
 
-  constructor(private d: WorkspaceDeps) {
+  constructor(private readonly d: WorkspaceDeps) {
     $effect(() => {
       const data = JSON.stringify(snapshot(this.tabs, this.activeId))
       if (!this.restored || data === this.savedTabs) return
@@ -310,7 +310,7 @@ export class Workspace {
       if (tab.dormant && !tab.host && tab.dormant.profile === profile && noModel(this.wakeFailed[tab.id] ?? '')) this.retryWake(tab)
     }
     const f = this.failedOpen
-    if (f && f.profile === profile) {
+    if (f?.profile === profile) {
       this.failedOpen = null
       this.d.report('')
       void this.open(f.cwd, f.file, f.profile, f.approval, '', '', '', f.to)

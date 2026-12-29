@@ -37,10 +37,10 @@ export class WorktreeFlow {
   ask = $state<WorktreeAsk | null>(null)
 
   constructor(
-    private workspace: Pick<Workspace, 'open' | 'openCopy' | 'close' | 'find' | 'activeId'>,
+    private readonly workspace: Pick<Workspace, 'open' | 'openCopy' | 'close' | 'find' | 'activeId'>,
     /** a new conversation nobody used yet */
-    private untouched: (tab: TabState) => boolean,
-    private lists: Pick<Lists, 'canTrash' | 'deleteSession'>,
+    private readonly untouched: (tab: TabState) => boolean,
+    private readonly lists: Pick<Lists, 'canTrash' | 'deleteSession'>,
   ) {}
 
   start(kind: WorktreeAsk['kind'], from: TabState) {

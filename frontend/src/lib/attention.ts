@@ -31,7 +31,7 @@ const asking: Record<string, true> = { select: true, confirm: true, input: true,
 export class AttentionTracker {
   /** the current turn already gave its event, or ended without one (aborted) */
   private turnDone = false
-  private asked = new Set<string>()
+  private readonly asked = new Set<string>()
   private closed = false
   /** the session's goal as omp last reported it */
   private goal: { id: string; status: string; enabled: boolean } | null = null

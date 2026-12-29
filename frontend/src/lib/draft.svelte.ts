@@ -77,7 +77,7 @@ export class Draft {
   /** the content the attachments being read are for: they take a while, and it may be put aside meanwhile */
   private slot = Symbol()
 
-  constructor(private d: DraftDeps) {}
+  constructor(private readonly d: DraftDeps) {}
 
   /** Nothing typed, chosen or attached, nor kept from before an edit. */
   get empty(): boolean {

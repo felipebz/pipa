@@ -60,7 +60,7 @@ function markOf(status: GoalMark['status'], g: Goal): GoalMark {
 export function goalChange(prev: GoalState | null, next: GoalState | null): GoalMark | null {
   if (!next) return null
   const g = next.goal
-  if (!prev || prev.goal.id !== g.id) return g.status === 'active' && g.tokensUsed === 0 ? markOf('set', g) : null
+  if (prev?.goal.id !== g.id) return g.status === 'active' && g.tokensUsed === 0 ? markOf('set', g) : null
   if (prev.goal.status === g.status) return null
   if (g.status === 'complete' || g.status === 'budget-limited' || g.status === 'dropped') return markOf(g.status, g)
   return null

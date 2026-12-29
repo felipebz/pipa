@@ -55,7 +55,7 @@ export function insertMention(text: string, token: MentionToken, path: string, d
   // A path already in quotes stays in them.
   const quote = token.quote || (needsQuotes(path) ? (path.includes('"') ? "'" : '"') : '')
   const head = `@${quote}${full}`
-  const tail = quote ? quote : ''
+  const tail = quote || ''
   const after = text.slice(token.end)
   if (dir) {
     return { text: text.slice(0, token.start) + head + tail + after, caret: token.start + head.length }

@@ -21,7 +21,7 @@ function trimEnd(p: string): string {
 
 function key(p: string): string {
   const t = trimEnd(p)
-  return isWindows(t) ? t.replace(/\//g, '\\').toLowerCase() : t
+  return isWindows(t) ? t.replaceAll('/', '\\').toLowerCase() : t
 }
 
 export function samePath(a: string, b: string): boolean {

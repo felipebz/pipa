@@ -458,7 +458,7 @@ describe('subagents', () => {
 
   test('reopening a conversation restores its subagents from history', async () => {
     const tab = await play('reopen-subagents')
-    expect(tab.transcript.messages.length).toBe(6)
+    expect(tab.transcript.messages).toHaveLength(6)
     const task = Object.values(tab.transcript.tools).find((r) => r.name === 'task')
     const list = [...tab.subagents.list].sort((a, b) => a.index - b.index)
     expect(list.map((s) => [s.id, s.agent, s.status, s.assignment, s.progress?.durationMs])).toEqual([
@@ -480,7 +480,7 @@ describe('subagents', () => {
     expect(svc.SubagentTranscript).toHaveBeenCalledWith(tab.id, tab.state.sessionFile, 'MapRoutes')
     expect(call).not.toHaveBeenCalledWith('tab-1', 'get_subagent_messages', expect.anything())
     expect(tab.subagents.byId.MapRoutes.transcript.messages.map((m) => m.role)).toEqual(['user', 'assistant'])
-    expect(saved.length).toBe(2)
+    expect(saved).toHaveLength(2)
   })
 })
 
@@ -776,7 +776,7 @@ test('a request passed from /btw starts a turn: it branches and retries as a pro
   // Retrying sent its text and image as a prompt.
   const sent = recording('reopen-btw-inject').find((l) => l.pipa === 'sent' && l.command === 'prompt')!
   expect(sent.params?.message).toBe('Pause and check the failing test in `src/app.go` first.')
-  expect((sent.params?.images as unknown[]).length).toBe(1)
+  expect(sent.params?.images as unknown[]).toHaveLength(1)
   const request = tab.transcript.messages.find(isBtwInject)!
   expect(request.content.filter((b: { type: string }) => b.type === 'image')).toHaveLength(1)
   const entry = tab.tree.entryOf(request)!

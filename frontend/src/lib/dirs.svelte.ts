@@ -29,7 +29,7 @@ export class DirsState {
   /** the added folders `changed` was last called for */
   private told = ''
 
-  constructor(private d: DirsDeps) {}
+  constructor(private readonly d: DirsDeps) {}
 
   get extra(): string[] {
     return this.list?.extra ?? []

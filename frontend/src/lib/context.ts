@@ -102,7 +102,7 @@ const SPECIAL: Record<string, ContextPart['kind']> = { 'Auto-compact buf': 'buff
 
 /** Reads /context's output; any line it does not expect gives the raw text back. */
 export function parseContextReport(text: string): ContextReport {
-  const lines = text.replace(/\r/g, '').split('\n')
+  const lines = text.replaceAll('\r', '').split('\n')
   const head = HEADER.exec(lines[0]?.trim() ?? '')
   if (!head) return { raw: text }
   const parts: ContextPart[] = []

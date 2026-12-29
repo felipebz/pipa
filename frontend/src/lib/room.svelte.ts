@@ -92,7 +92,7 @@ export class Room {
   })
   readonly diffW = $derived.by(() => (this.diff ? this.panelW - EDGE - this.listW : this.want('diff')))
 
-  constructor(private d: RoomDeps) {
+  constructor(private readonly d: RoomDeps) {
     // A tab or a conversation picked from the sidebar over the conversation closes it.
     $effect(() => {
       void this.d.screen()

@@ -57,7 +57,7 @@ export class JobsState {
   /** when `check` last asked omp, answered or not */
   private checkedAt = 0
 
-  constructor(private d: JobsDeps) {}
+  constructor(private readonly d: JobsDeps) {}
 
   /** The panel above the composer is open: it reads /jobs at its own pace. */
   get open(): boolean {

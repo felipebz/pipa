@@ -35,7 +35,7 @@ const key = (p: Part) => `pipa.width.${p}`
 export function savedWidths(): Widths {
   const out: Widths = {}
   for (const p of Object.keys(SIZES) as Part[]) {
-    const width = parseFloat(localStorage.getItem(key(p)) ?? '')
+    const width = Number.parseFloat(localStorage.getItem(key(p)) ?? '')
     if (Number.isFinite(width)) out[p] = within(p, width)
   }
   return out

@@ -14,7 +14,7 @@ const URL = /https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]}]/g
  */
 export function termLines(text: string): TermPart[][] {
   return text
-    .replace(/\r\n/g, '\n')
+    .replaceAll('\r\n', '\n')
     .split('\n')
     .map((line) => {
       const over = line.lastIndexOf('\r')

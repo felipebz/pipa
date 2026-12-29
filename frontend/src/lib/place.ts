@@ -69,7 +69,7 @@ export class Place {
   /** since the last change of width, until the reader scrolls: what lays out late above does not move them either */
   private holding = false
 
-  constructor(private view: HTMLElement) {
+  constructor(private readonly view: HTMLElement) {
     this.width = view.clientWidth
   }
 

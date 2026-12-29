@@ -130,5 +130,5 @@ export function advisorNotes(m: any): AdvisorNote[] | undefined {
  * warning then has no file to open.
  */
 export function watchdogFile(warning: string): string | undefined {
-  return warning.match(/(?<![^\s("'])((?:[A-Za-z]:[\\/]|\/)[^\s;]*?WATCHDOG\.ya?ml)(?=:)/)?.[1]
+  return /(?<![^\s("'])((?:[A-Za-z]:[\\/]|\/)[^\s;]*?WATCHDOG\.ya?ml)(?=:)/.exec(warning)?.[1]
 }
