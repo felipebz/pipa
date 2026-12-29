@@ -3,7 +3,7 @@
 // lists them together. It only looks: nothing is created or moved.
 import { writeSync } from "node:fs";
 
-export default async function () {
+export default async function familyExtension() {
 	const { mark, cwd } = JSON.parse(process.env.PIPA_FAMILY!);
 	const find = async () => {
 		const paths = await import("@oh-my-pi/pi-coding-agent/session/session-paths");

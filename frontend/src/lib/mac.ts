@@ -1,7 +1,7 @@
 // What a Mac has different: Command is its shortcut key, Ctrl moves the caret in a
 // text field (Ctrl+F, Ctrl+B…), and the keys go by their symbols.
 
-export const isMac = /^Mac/.test(navigator.platform)
+export const isMac = navigator.platform.startsWith('Mac')
 
 /** Whether a shortcut's key is held: Command on a Mac, Ctrl (or the other) elsewhere. */
 export const mod = (e: KeyboardEvent, mac = isMac): boolean => (mac ? e.metaKey : e.ctrlKey || e.metaKey)

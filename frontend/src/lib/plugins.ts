@@ -64,7 +64,7 @@ export function parseInstalled(text: string): InstalledList {
       if (p) found.push(p)
       else list.other.push(JSON.stringify(item))
     }
-    list.plugins.push(...found.sort((a, b) => a.id.localeCompare(b.id) || (a.scope ?? '').localeCompare(b.scope ?? '')))
+    list.plugins.push(...found.toSorted((a, b) => a.id.localeCompare(b.id) || (a.scope ?? '').localeCompare(b.scope ?? '')))
   }
   take(json.marketplace, marketplacePlugin)
   take(json.npm, npmPlugin)

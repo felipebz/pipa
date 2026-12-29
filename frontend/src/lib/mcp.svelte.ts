@@ -123,7 +123,7 @@ export class McpState extends OmpScreen<McpDeps> {
           wait()
           return false
         }
-        if (/^✓ /.test(text)) this.changed = true
+        if (text.startsWith('✓ ')) this.changed = true
         finish(result)
       }
       wait()

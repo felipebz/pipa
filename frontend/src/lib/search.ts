@@ -62,7 +62,10 @@ export function searchText(msg: Msg, tools: Record<string, ToolRun> = {}): strin
   for (const b of msg.content) {
     if (b?.type === 'text' && b.text) {
       let text = texts.get(b.text)
-      if (text === undefined) texts.set(b.text, (text = markdownText(b.text)))
+      if (text === undefined) {
+        text = markdownText(b.text)
+        texts.set(b.text, text)
+      }
       out.push(text)
     } else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b))
   }
@@ -90,7 +93,10 @@ export interface Match {
 export function foldedText(m: Msg, tools?: Record<string, ToolRun>): string {
   const text = searchText(m, tools)
   let folded = folds.get(text)
-  if (folded === undefined) folds.set(text, (folded = fold(text)))
+  if (folded === undefined) {
+    folded = fold(text)
+    folds.set(text, folded)
+  }
   return folded
 }
 

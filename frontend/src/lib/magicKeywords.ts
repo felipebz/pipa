@@ -37,7 +37,10 @@ const matchers = new Map<string, RegExp>()
 
 function matcher(word: string): RegExp {
   let re = matchers.get(word)
-  if (!re) matchers.set(word, (re = new RegExp(`${LEFT}${word}${RIGHT}`, 'gu')))
+  if (!re) {
+    re = new RegExp(`${LEFT}${word}${RIGHT}`, 'gu')
+    matchers.set(word, re)
+  }
   return re
 }
 
@@ -87,7 +90,7 @@ function openingFence(line: string): { char: string; len: number } | undefined {
 
 function closesFence(line: string, char: string, len: number): boolean {
   const close = FENCE.exec(line)
-  return close !== null && close[2][0] === char && close[2].length >= len && line.slice(close[1].length + close[2].length).trim() === ''
+  return close !== null && close[2].startsWith(char) && close[2].length >= len && line.slice(close[1].length + close[2].length).trim() === ''
 }
 
 function backtickRunEnd(text: string, i: number): number {

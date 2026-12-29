@@ -108,7 +108,7 @@ function fenceOpener(line: string): Fence | undefined {
 
 function closesFence(line: string, fence: Fence): boolean {
   const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
-  return !!m && m[1][0] === fence.char && m[1].length >= fence.length
+  return !!m && m[1].startsWith(fence.char) && m[1].length >= fence.length
 }
 
 /**

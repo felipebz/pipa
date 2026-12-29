@@ -165,7 +165,8 @@ export class Workspace {
    * Folders on the command line open after them.
    */
   restore(): Promise<void> {
-    return (this.restoring = this.bringBack())
+    this.restoring = this.bringBack()
+    return this.restoring
   }
 
   private async bringBack() {

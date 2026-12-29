@@ -61,7 +61,7 @@ async function modelsOf({ port, token }: Gateway): Promise<Model[]> {
 let ready = false;
 let open = false;
 
-export default async function (pi: any) {
+export default async function lendExtension(pi: any) {
 	if (!gateway) return;
 	const { port, token, providers } = gateway;
 	const register = (models?: Model[]) => {

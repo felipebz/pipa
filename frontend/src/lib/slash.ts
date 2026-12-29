@@ -40,7 +40,7 @@ function ranked<T>(items: T[], q: string, names: (x: T) => string[], description
     const r = ns.some((n) => n.toLowerCase() === q) ? -1 : rank(q, ns, description(item))
     if (r !== null) out.push({ item, r, i })
   })
-  return out.sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.item)
+  return out.toSorted((a, b) => a.r - b.r || a.i - b.i).map((x) => x.item)
 }
 
 export function matchCommands(commands: SlashCommand[], q: string): SlashCommand[] {

@@ -82,7 +82,7 @@ export function withoutSubagents(list: JobsList, known: (id: string) => boolean)
     const under = rows.at(-1)
     if (under && under.indent > row.indent) rows.push({ kind: 'agent', indent: row.indent, id })
   }
-  return { running, rows: rows.reverse() }
+  return { running, rows: rows.toReversed() }
 }
 
 /** The custom message omp gives the agent the results of finished jobs with. */

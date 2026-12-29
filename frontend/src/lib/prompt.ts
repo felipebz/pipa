@@ -27,9 +27,9 @@ export function promptParts(text: string): PromptPart[] {
   for (let i = 0; i < lines.length; i++) {
     const open = OPEN.exec(lines[i])
     // A backtick fence's info string cannot hold a backtick.
-    if (open && !(open[1][0] === '`' && open[2].includes('`'))) {
+    if (open && !(open[1].startsWith('`') && open[2].includes('`'))) {
       const fence = open[1]
-      const close = new RegExp(`^ {0,3}${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`)
+      const close = new RegExp(String.raw`^ {0,3}${fence.startsWith('`') ? '`' : '~'}{${fence.length},}[ \t]*$`)
       const end = lines.findIndex((l, j) => j > i && close.test(l))
       if (end > 0) {
         flush()

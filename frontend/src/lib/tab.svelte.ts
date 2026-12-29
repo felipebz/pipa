@@ -420,7 +420,9 @@ export class TabState {
       },
     })
     const restartFrom = (kind: ScreenKind) => ({
-      reload: (endJobs: boolean) => void (this.reloadWanted = endJobs ? { kind, endJobs } : { kind }),
+      reload: (endJobs: boolean) => {
+        this.reloadWanted = endJobs ? { kind, endJobs } : { kind }
+      },
       // One that jobs hold back can be asked for again, to end them.
       reloading: () => this.reloadWanted?.kind === kind && (endsJobs(this.reloadWanted) || !this.jobs.running),
     })

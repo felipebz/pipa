@@ -28,7 +28,7 @@ export function hostErrorText(error: string, host: string, dir = ''): string {
 }
 
 /** What agent.ValidHost takes: a name of the ssh config, or user@address. */
-export const validHost = (host: string) => /^[A-Za-z0-9_][A-Za-z0-9._@-]*$/.test(host)
+export const validHost = (host: string) => /^\w[\w.@-]*$/.test(host)
 
 /** What agent.ValidHostDir takes: an absolute path, or one from the home there. */
 export const validHostDir = (dir: string) => /^(\/|~$|~\/)/.test(dir)

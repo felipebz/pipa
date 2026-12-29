@@ -3,7 +3,7 @@
 // record that plan mode is off.
 import { writeSync } from "node:fs";
 
-export default async function (pi: any) {
+export default async function renameExtension(pi: any) {
 	const { mark, file, title, cwd } = JSON.parse(process.env.PIPA_RENAME!);
 	const said = await pi.pi.SessionManager.renameSessionTitle(file, title, { cwd: cwd || undefined }).then(
 		(name: string | null) => ({ name }),

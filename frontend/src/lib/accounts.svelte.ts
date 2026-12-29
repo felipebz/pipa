@@ -106,7 +106,7 @@ class AccountsState {
       if (mine !== this.seq) return
       // omp lists a hundred of them: the connected ones first, the unavailable last.
       const rank = (p: LoginProvider) => (p.authenticated ? 0 : p.available ? 1 : 2)
-      this.providers = rows.sort((a, b) => rank(a) - rank(b))
+      this.providers = rows.toSorted((a, b) => rank(a) - rank(b))
       this.error = ''
     } catch (e) {
       if (mine === this.seq) this.error = errorText(e)

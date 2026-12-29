@@ -574,10 +574,16 @@ export function editPreview(input: string): DiffLine[] {
   return out
 }
 
+/** What a diff's line is, by its first character: anything but + and - is context. */
+export function lineKind(line: string): '+' | '-' | ' ' {
+  if (line.startsWith('+')) return '+'
+  return line.startsWith('-') ? '-' : ' '
+}
+
 /** Parses omp's edit diff (` N|text`, `-N|text`, `+N|text`). */
 export function parseDiff(diff: string): DiffLine[] {
   return diff.split('\n').map((line) => {
-    const kind = (line[0] === '+' || line[0] === '-' ? line[0] : ' ') as DiffLine['kind']
+    const kind = lineKind(line)
     const rest = line.slice(1)
     const bar = rest.indexOf('|')
     if (bar >= 0 && /^\s*\d*$/.test(rest.slice(0, bar))) {

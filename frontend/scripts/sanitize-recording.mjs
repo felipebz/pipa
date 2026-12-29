@@ -47,9 +47,9 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 function pathReplacer(dir, to) {
   const windows = /^[A-Za-z]:/.test(dir) || dir.includes('\\')
   const parts = dir.split(/[\\/]+/).filter(Boolean).map(escape)
-  const head = /^[\\/]/.test(dir) ? '[\\\\/]' : ''
+  const head = /^[\\/]/.test(dir) ? String.raw`[\\/]` : ''
   // (?![\w.-]): /work/proj must not match /work/project.
-  const re = new RegExp(head + parts.join('[\\\\/]+') + '(?![\\w.-])((?:[\\\\/][^\\\\/\\s"\'<>|*?]*)*)', windows ? 'gi' : 'g')
+  const re = new RegExp(head + parts.join(String.raw`[\\/]+`) + String.raw`(?![\w.-])((?:[\\/][^\\/\s"'<>|*?]*)*)`, windows ? 'gi' : 'g')
   return (s) => s.replace(re, (_, tail) => to + tail.replaceAll('\\', '/'))
 }
 
@@ -90,11 +90,11 @@ export function sanitize(lines, o) {
   for (const n of names) dirs.push([profileDirs[n].replace(/[\\/]+agent[\\/]*$/, ''), `${PROFILES}/${placeholder.get(n)}`])
   const nameWords = names.filter((n) => !PLACEHOLDER_WORDS.has(n))
   // Whole names: omp shows π-<name>, but acme-corporate is not acme-corp.
-  const nameRe = nameWords.length ? new RegExp(`(?<!\\w)(?:${nameWords.map(escape).join('|')})(?!-?\\w)`, 'g') : null
+  const nameRe = nameWords.length ? new RegExp(String.raw`(?<!\w)(?:${nameWords.map(escape).join('|')})(?!-?\w)`, 'g') : null
 
   // Longest first: the project and agent folders usually live under home.
   const replacers = dirs
-    .sort((a, b) => b[0].length - a[0].length)
+    .toSorted((a, b) => b[0].length - a[0].length)
     .map(([from, to]) => pathReplacer(from, to))
   const words = [user, host].filter((w) => w && w.length > 2)
   const wordRe = words.length ? new RegExp(words.map(escape).join('|'), 'gi') : null

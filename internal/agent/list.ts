@@ -4,7 +4,7 @@
 //
 // It goes to the host in one line (listExtension): a comment has a line of its
 // own, and every statement its semicolon.
-export default async function (pi: any) {
+export default async function listExtension(pi: any) {
 	const { writeSync } = await import("node:fs");
 	const { mark, limit } = JSON.parse(process.env.PIPA_LIST!);
 	const omp = pi.pi;

@@ -43,7 +43,7 @@ export function parseMcpList(text: string): McpList {
  * first word, and add reads the first argument, where a quote or a leading "-"
  * means something else.
  */
-export const NAME = /^[A-Za-z0-9_][A-Za-z0-9._:-]*$/
+export const NAME = /^\w[\w.:-]*$/
 
 /** A server omp's commands can name: those that read one word cannot take a name with a space. */
 export function nameable(name: string): boolean {
@@ -61,7 +61,7 @@ export function quoteArg(arg: string): string {
   if (!arg) throw new Error('empty')
   if (/[\r\n\0]/.test(arg)) throw new Error('newline')
   if (!/[ \t"']/.test(arg)) return arg
-  for (const q of ['"', "'"]) if (!new RegExp(`${q}[ \\t]`).test(arg)) return q + arg + q
+  for (const q of ['"', "'"]) if (!new RegExp(String.raw`${q}[ \t]`).test(arg)) return q + arg + q
   throw new Error('quotes')
 }
 
@@ -115,12 +115,12 @@ export const rowsOf = (pairs: Pair[]): PairRow[] => pairs.map((p) => newRow(p.ke
 export const pairsOf = (rows: Pair[]): Pair[] => rows.filter((r) => r.key.trim() || r.value).map((r) => ({ key: r.key.trim(), value: r.value }))
 
 /** What omp's configuration values refer to: a variable's name or a !command. Anything else is the secret itself. */
-export const isReference = (value: string): boolean => value === '' || value.startsWith('!') || /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
+export const isReference = (value: string): boolean => value === '' || value.startsWith('!') || /^[A-Za-z_]\w*$/.test(value)
 
 /** The field of a server that holds its pairs: stdio has the environment, http and sse the headers. */
 export const pairField = (type: string): 'env' | 'headers' => (type === 'http' || type === 'sse' ? 'headers' : 'env')
 
-const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const ENV_NAME = /^[A-Za-z_]\w*$/
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
 
 /** Why pairs cannot be saved: a name that is not valid or empty, or given twice; null when they can. */
@@ -281,16 +281,16 @@ export function reauthable(s: Pick<McpServer, 'type'>): boolean {
 export function mcpWorked(action: McpAction | 'add', text: string): boolean {
   switch (action) {
     case 'add':
-      return /^Added MCP server /.test(text)
+      return text.startsWith('Added MCP server ')
     case 'enable':
     case 'disable':
       return /^Server ".*" (enabled|disabled)/.test(text)
     case 'remove':
-      return /^Removed server /.test(text)
+      return text.startsWith('Removed server ')
     case 'test':
       return /^Server ".*" connected/.test(text)
     case 'reauth':
-      return reauthProgress(text) || /^✓ /.test(text)
+      return reauthProgress(text) || text.startsWith('✓ ')
   }
 }
 

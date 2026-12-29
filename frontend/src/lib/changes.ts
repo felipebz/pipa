@@ -1,5 +1,5 @@
 import type { ToolRun, Transcript } from './transcript'
-import { parseDiff, type DiffLine } from './tools'
+import { lineKind, parseDiff, type DiffLine } from './tools'
 
 /** One changed file, as the backend's `Changes` lists it. */
 export interface ChangedFile {
@@ -269,7 +269,10 @@ export function groupByFolder<T extends ChangedFile>(files: T[]): FileGroup<T>[]
     const cut = f.path.lastIndexOf('/')
     const dir = cut < 0 ? '' : f.path.slice(0, cut)
     let g = groups.get(dir)
-    if (!g) groups.set(dir, (g = []))
+    if (!g) {
+      g = []
+      groups.set(dir, g)
+    }
     g.push(f)
   }
   return [...groups].map(([dir, files]) => ({ dir, files })).sort((a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0))
@@ -356,7 +359,7 @@ export function parseUnified(text: string): DiffLine[] {
       inHunk = false
       continue
     }
-    const kind = row[0] === '+' || row[0] === '-' ? row[0] : ' '
+    const kind = lineKind(row)
     const textPart = row.slice(1)
     if (kind === '-') out.push({ kind, num: String(oldNo++), text: textPart })
     else {

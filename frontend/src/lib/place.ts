@@ -80,7 +80,10 @@ export class Place {
       this.width = view.clientWidth
       this.holding = true
     }
-    if (following) return void (this.spot = null)
+    if (following) {
+      this.spot = null
+      return
+    }
     if (!this.holding || !spot?.el.isConnected) return this.keep()
     const r = spot.el.getBoundingClientRect()
     const off = ('gap' in spot ? r.top - spot.gap : r.top + spot.above * r.height) - view.getBoundingClientRect().top
@@ -107,7 +110,9 @@ export const keepPlace: Attachment<HTMLElement> = (node) => {
   const place = new Place(node)
   const ro = new ResizeObserver(() => place.resized())
   ro.observe(node)
-  const scroll = () => void place.scrolled()
+  const scroll = () => {
+    place.scrolled()
+  }
   node.addEventListener('scroll', scroll, { passive: true })
   return () => {
     ro.disconnect()

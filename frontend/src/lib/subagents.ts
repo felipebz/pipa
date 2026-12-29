@@ -107,7 +107,7 @@ export function subagentsFromHistory(messages: unknown[]): HistorySubagent[] {
         const s = byId.get(str(job.agentId) ?? str(job.jobId) ?? '')
         const status = jobStatus(job.status)
         if (!s || !status) continue
-        const cancelled = new RegExp(`<task-result id="${s.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*\\sstatus="cancelled"`).test(text)
+        const cancelled = new RegExp(String.raw`<task-result id="${s.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*\sstatus="cancelled"`).test(text)
         s.status = cancelled ? 'aborted' : status
         s.durationMs = num(job.durationMs) ?? s.durationMs
       }
