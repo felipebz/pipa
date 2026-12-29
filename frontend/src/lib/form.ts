@@ -24,7 +24,6 @@ export function formMarkup(html: string): string {
     el.removeAttribute('name')
   })
   const clean = DOMPurify.sanitize(raw.body.innerHTML, {
-    ADD_TAGS: ['form', 'fieldset', 'legend'],
     FORBID_TAGS: ['style', 'script', 'button'],
     FORBID_ATTR: ['style', 'class', 'id', 'action', 'formaction', 'target'],
   })
