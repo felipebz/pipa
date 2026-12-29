@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.8.0](https://github.com/felipebz/pipa/compare/v0.7.0...v0.8.0) (2026-12-29)
+
+
+### Features
+
+* choosing a message in the tree shows it, and moving the conversation is a button ([bd7feed](https://github.com/felipebz/pipa/commit/bd7feed415e6b0ae9ae64965b38421653bb5df7e))
+* pin replies, to go back to a long plan while working on it ([e9eee06](https://github.com/felipebz/pipa/commit/e9eee0659e263dffdd4a28cf73d6dbaf6e96cdbd))
+* the tree opens on the current point and is used with the arrow keys ([6276494](https://github.com/felipebz/pipa/commit/6276494dafbc2e83e9660e879d853824c7d44454))
+
+
+### Bug Fixes
+
+* **deps:** update fontsource monorepo to v6 ([75a9005](https://github.com/felipebz/pipa/commit/75a9005f563d5de101696c168a60138aee50421e))
+* **deps:** update fontsource monorepo to v6 ([e464b81](https://github.com/felipebz/pipa/commit/e464b815eb77f0a821a0e3873012a62921fdcdac))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to d8edcc4 ([4a1d610](https://github.com/felipebz/pipa/commit/4a1d61012f028c195d173685fbb6449537504b18))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to d8edcc4 ([0629658](https://github.com/felipebz/pipa/commit/062965874c9497d40cf8dd18806f0f98ea703667))
+* reopened tabs not used yet show in the sidebar that they are asleep ([80c0249](https://github.com/felipebz/pipa/commit/80c0249dafcfd1d70260a37fb6e6a94d0a352fc5))
+* text made to be slow to read no longer freezes the window ([1128d9e](https://github.com/felipebz/pipa/commit/1128d9eb81f55d7c0ce928c03b32efe2a7ec7159))
+* the tree marks the current point in a reopened conversation ([c826312](https://github.com/felipebz/pipa/commit/c826312402decfc8db1fef47f70d82351bdbde04))
+
 ## [0.7.0](https://github.com/felipebz/pipa/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 
