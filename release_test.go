@@ -27,7 +27,7 @@ func TestPackagesShareTheVersion(t *testing.T) {
 	if len(plist) != 2 || plist[0][1] != version || plist[1][1] != version {
 		t.Errorf("build/darwin/Info.plist: %v, want %q twice", plist, version)
 	}
-	if m := regexp.MustCompile(`(?m)^sonar\.projectVersion=(.*)$`).FindStringSubmatch(read("sonar-project.properties")); m == nil || m[1] != version {
+	if m := regexp.MustCompile(`(?m)^sonar\.projectVersion=([^\r\n]*)`).FindStringSubmatch(read("sonar-project.properties")); m == nil || m[1] != version {
 		t.Errorf("sonar-project.properties: %v, want %q", m, version)
 	}
 	var info struct {
