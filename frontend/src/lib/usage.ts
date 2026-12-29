@@ -31,6 +31,12 @@ export interface UsageResets {
   details: string[]
 }
 
+/** What the report says of an account as a whole ("12.5 credits · paying for requests"), as omp writes it. */
+export interface UsageInfo {
+  account: string
+  text: string
+}
+
 export interface UsageProvider {
   name: string
   /** models whose usage this provider reports */
@@ -40,6 +46,7 @@ export interface UsageProvider {
   /** accounts that report no limits */
   empty: string[]
   resets: UsageResets[]
+  info: UsageInfo[]
 }
 
 /**
@@ -62,6 +69,7 @@ const UNIT_MS: Record<DurationUnit, number> = { s: 1000, m: 60_000, h: 3_600_000
 //     Models with usage data                             optional, with the models indented below
 //       anthropic/claude-opus-5
 //     Limits are shared with claude.ai.                  provider notes
+//   - first@example.test: 12.5 credits                   about the account: nothing indented below, as a limit has
 //   - first@example.test: 1 saved rate-limit reset — available — /usage reset to spend
 //     soonest expires in 12d (2026-12-30)
 //   - Session — 5 hours                                  a limit: title — window
@@ -101,13 +109,19 @@ export function parseUsageReport(text: string): UsageReport {
 
   const providers: UsageProvider[] = []
   let provider: UsageProvider | null = null
-  /** the limit being read, with the lines of it read so far */
-  let limit: { row: UsageLimit; account: boolean; bar: boolean; models: boolean } | null = null
+  /** the limit being read, with its first line and the lines of it read so far */
+  let limit: { row: UsageLimit; body: string; account: boolean; bar: boolean; models: boolean } | null = null
+  /** the "account: text" lines of the provider */
+  let about: string[] = []
   let resets: UsageResets | null = null
   let inModelList = false
-  // A limit ends complete: its account line and its bar both came.
+  // A limit ends complete: its account line and its bar both came. With nothing below it, a line
+  // "account: text" was not a limit, but something omp says of the account.
   const close = () => {
-    if (limit && (!limit.account || !limit.bar)) return false
+    if (limit && !limit.account && limit.body.includes(': ')) {
+      provider!.limits.pop()
+      about.push(limit.body)
+    } else if (limit && (!limit.account || !limit.bar)) return false
     limit = null
     resets = null
     return true
@@ -117,7 +131,9 @@ export function parseUsageReport(text: string): UsageReport {
     if (!line.trim()) continue
     if (!line.startsWith(' ') && !line.startsWith('- ')) {
       if (!close()) return raw
-      provider = { name: line, models: [], notes: [], limits: [], empty: [], resets: [] }
+      if (provider) provider.info = aboutAccounts(provider, about)
+      about = []
+      provider = { name: line, models: [], notes: [], limits: [], empty: [], resets: [], info: [] }
       providers.push(provider)
       inModelList = false
       continue
@@ -145,7 +161,7 @@ export function parseUsageReport(text: string): UsageReport {
           notes: [],
         }
         provider.limits.push(row)
-        limit = { row, account: false, bar: false, models: false }
+        limit = { row, body, account: false, bar: false, models: false }
       }
       continue
     }
@@ -197,27 +213,49 @@ export function parseUsageReport(text: string): UsageReport {
       provider.notes.push(line.trim())
     } else return raw
   }
-  if (!close() || !providers.length) return raw
+  if (!close() || !provider) return raw
+  provider.info = aboutAccounts(provider, about)
   return { kind: 'providers', age: head[1], providers, extra }
 }
 
-/** One account's limits under a provider, with whether the session uses it. */
+/**
+ * Splits "account: text" lines. An account's name may have a ": " of its own
+ * ("first@example.test · plan: plus"): the names the provider's other lines give
+ * decide where it ends, and without one, the last ": ".
+ */
+function aboutAccounts(p: UsageProvider, lines: readonly string[]): UsageInfo[] {
+  const names = [...p.limits.map((l) => l.account), ...p.empty, ...p.resets.map((r) => r.account)].sort((a, b) => b.length - a.length)
+  return lines.map((line) => {
+    const end = names.find((n) => line.startsWith(`${n}: `))?.length ?? line.lastIndexOf(': ')
+    return { account: line.slice(0, end), text: line.slice(end + 2) }
+  })
+}
+
+/** What a provider reports of one account, with whether the session uses it. */
 export interface UsageAccount {
   account: string
   inUse: boolean
+  info: string[]
   limits: UsageLimit[]
+  /** the report says the account has no limits */
+  empty: boolean
 }
 
-/** A provider's limits by account, in the report's order: each account named once. */
-export function byAccount(limits: readonly UsageLimit[]): UsageAccount[] {
+/** A provider's accounts, each named once: those with limits, in the report's order, then the others. */
+export function byAccount(p: Pick<UsageProvider, 'limits' | 'empty' | 'info'>): UsageAccount[] {
   const groups = new Map<string, UsageAccount>()
-  for (const l of limits) {
-    const g = groups.get(l.account)
-    if (g) {
-      g.limits.push(l)
-      g.inUse ||= l.inUse
-    } else groups.set(l.account, { account: l.account, inUse: l.inUse, limits: [l] })
+  const of = (account: string) => {
+    let g = groups.get(account)
+    if (!g) groups.set(account, (g = { account, inUse: false, info: [], limits: [], empty: false }))
+    return g
   }
+  for (const l of p.limits) {
+    const g = of(l.account)
+    g.limits.push(l)
+    g.inUse ||= l.inUse
+  }
+  for (const a of p.empty) of(a).empty = true
+  for (const i of p.info) of(i.account).info.push(i.text)
   return [...groups.values()]
 }
 

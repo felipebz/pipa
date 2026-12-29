@@ -1,0 +1,28 @@
+```
+Usage (0s ago)
+
+OpenAI Codex
+  Models with usage data
+    openai-codex/gpt-5.6-luna
+    openai-codex/gpt-5.6-sol
+    openai-codex/gpt-5.6-terra
+    openai-codex/gpt-6-astra
+    openai-codex/gpt-6-luna
+    openai-codex/gpt-6-sol
+    openai-codex/gpt-6.1-sol
+    openai-codex/gpt-6.1-terra
+    openai-codex/gpt-6.2-astra
+    openai-codex/gpt-6.2-sol
+    openai-codex/gpt-6.3-astra
+- first@example.test · plan: plus: 12.5 credits · paying for requests
+- first@example.test · plan: plus: 1 saved rate-limit reset — available — /usage reset to spend
+  soonest expires in 12d (2027-01-11)
+- 5 hours
+  first@example.test · plan: plus: 100.00% used (0.0% left)  ← in use by this session
+  [████████████████████████] 100%
+  resets in 1h
+- 7 days
+  first@example.test · plan: plus: 60.00% used (40.0% left)  ← in use by this session
+  [██████████████░░░░░░░░░░] 60%
+  resets in 4d
+```

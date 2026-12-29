@@ -1,0 +1,7 @@
+```
+Usage (0s ago)
+
+OpenAI Codex
+- first@example.test · plan: plus: 12.5 credits
+- first@example.test · plan: plus: no limits reported
+```

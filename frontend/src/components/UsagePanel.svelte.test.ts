@@ -88,6 +88,23 @@ test('each limit shows a real bar, its share, its window, when it resets in loca
   expect(text('details li')).toEqual(['claude-opus-5', 'claude-sonnet-5'])
 })
 
+test("what omp says of an account shows once, above its limits, in omp's words and without a warning's color", async () => {
+  app = mountPanel(fakeTab('usage-credits-multi.txt'))
+  await settle()
+  expect(document.querySelector('pre.raw')).toBeNull()
+  const codex = [...document.querySelectorAll('.provider')][1]
+  expect([...codex.querySelectorAll('.account')].map((a) => [...a.children].map((e) => [e.classList[0], e.classList.contains('about') ? e.textContent : '']))).toEqual([
+    [['account-head', ''], ['faint', '12.5 credits · paying for requests'], ['limit', ''], ['limit', '']],
+    [['account-head', ''], ['faint', '40 credits'], ['limit', ''], ['limit', '']],
+  ])
+})
+
+test('an account without limits is named once, with its credits', async () => {
+  app = mountPanel(fakeTab('usage-credits-nolimits.txt'))
+  await settle()
+  expect(text('.provider:first-of-type .account')).toEqual(['first@example.test · plan: plus 12.5 credits usage.noLimits'])
+})
+
 test("each saved reset is spent only after it is confirmed, with its listed target; one that cannot be used now can't be", async () => {
   const tab = fakeTab('usage-multi.txt')
   app = mountPanel(tab)

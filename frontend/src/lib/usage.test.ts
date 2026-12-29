@@ -93,6 +93,74 @@ describe('/usage report', () => {
   })
 })
 
+describe("a line about an account: omp's purchased credits", () => {
+  const first = 'first@example.test · plan: plus'
+  const second = 'second@example.test · plan: pro'
+  const read = (text: string) => {
+    const r = parseUsageReport(text)
+    if (r.kind !== 'providers') throw new Error(r.kind)
+    return r.providers
+  }
+  /** each account with its lines, its limits' shares, and whether it has none */
+  const accounts = (text: string) => read(text).map((p) => [p.name, byAccount(p).map((g) => [g.account, g.info, g.limits.map((l) => l.fraction), g.empty])])
+
+  test.each([
+    ['a balance not in use', 'balance', ['1,234.5 credits'], [0.12, 0.3], false],
+    ['credits paying for requests', 'paying', ['12.5 credits · paying for requests'], [1, 0.6], false],
+    ['the limit spent and no credits', 'spent', ['0 credits'], [1, 0.6], false],
+    ['with saved resets', 'resets', ['12.5 credits · paying for requests'], [1, 0.6], false],
+    ['an account without limits', 'nolimits', ['12.5 credits'], [], true],
+  ])('%s: with its account, once, and the limits as they were', (_name, file, info, limits, empty) => {
+    const text = fixture(`usage-credits-${file}.txt`)
+    expect(accounts(text)).toEqual([['OpenAI Codex', [[first, info, limits, empty]]]])
+    expect(read(text)[0].resets.map((r) => [r.account, r.details.length])).toEqual(file === 'resets' ? [[first, 1]] : [])
+  })
+
+  test('two Codex accounts keep each their own, and the other provider is read', () => {
+    expect(accounts(fixture('usage-credits-multi.txt'))).toEqual([
+      ['Anthropic', [['first@example.test', [], [0.83, 0.41], false]]],
+      [
+        'OpenAI Codex',
+        [
+          [first, ['12.5 credits · paying for requests'], [1, 0.6], false],
+          [second, ['40 credits'], [0.05, 0.3], false],
+        ],
+      ],
+    ])
+  })
+
+  test('the report of omp 19.8.15 is the same but for those lines', () => {
+    const now = read(fixture('usage-credits-multi.txt'))
+    expect(read(fixture('usage-codex-19.8.15.txt'))).toEqual(now.map((p) => ({ ...p, info: [] })))
+  })
+
+  const report = (...lines: string[]) => ['```', 'Usage', '', 'OpenAI Codex', ...lines, '```'].join('\n')
+  const limit = ['- 5 hours', `  ${first}: 5.00% used (95.0% left)`, '  [█░░░] 5%']
+
+  test('any other line of the kind is kept, wherever it comes; without a limit of that name, under its own', () => {
+    expect(accounts(report(`- ${first}: something new: soon`, ...limit, '- third@example.test · plan: pro: 3 credits', '', 'Z.ai', '- account: no limits reported'))).toEqual([
+      [
+        'OpenAI Codex',
+        [
+          [first, ['something new: soon'], [0.05], false],
+          ['third@example.test · plan: pro', ['3 credits'], [], false],
+        ],
+      ],
+      ['Z.ai', [['account', [], [], true]]],
+    ])
+  })
+
+  test.each([
+    ['nothing below, and no account in it', ['- 5 hours', ...limit]],
+    ['nothing below, as the last line', [...limit, '- 5 hours']],
+    ['its account and no bar', ['- Spend: monthly', `  ${first}: 5.00% used (95.0% left)`, ...limit]],
+    ['its bar and no account', ['- Spend: monthly', '  [█░░░] 5%', ...limit]],
+  ])('a limit cut short still gives the text as it came: %s', (_name, lines) => {
+    const text = report(...lines)
+    expect(parseUsageReport(text)).toEqual({ kind: 'raw', raw: text })
+  })
+})
+
 describe('/usage reset listing', () => {
   test('gives each account its target, its counts and whether the session uses it; an older omp lists no resets', () => {
     expect(parseResetList(fixture('usage-resets.txt'))).toEqual([
@@ -176,7 +244,7 @@ test("a provider's limits by account, each named once; amounts that only repeat 
   const r = parseUsageReport(fixture('usage-multi.txt'))
   if (r.kind !== 'providers') throw new Error(r.kind)
   const [claude, copilot, ultra] = r.providers
-  expect(byAccount(claude.limits).map((g) => [g.account, g.inUse, g.limits.map((l) => l.title)])).toEqual([
+  expect(byAccount(claude).map((g) => [g.account, g.inUse, g.limits.map((l) => l.title)])).toEqual([
     ['first@example.test', true, ['Session', 'Weekly']],
     ['second@example.test (Team)', false, ['Session']],
   ])

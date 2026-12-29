@@ -126,12 +126,13 @@
             </details>
           {/if}
           {#each p.notes as n, j (j)}<div class="faint small">{n}</div>{/each}
-          {#each byAccount(p.limits) as g (g.account)}
+          {#each byAccount(p) as g (g.account)}
             <div class={['account', { 'in-use': g.inUse }]}>
               <div class="account-head">
                 <span class="ellipsis selectable" title={g.account}>{g.account}</span>
                 {#if g.inUse}<span class="badge">{t('usage.inUse')}</span>{/if}
               </div>
+              {#each g.info as text, j (j)}<div class="faint small selectable about">{text}</div>{/each}
               {#each g.limits as l, j (j)}
                 <div class="limit">
                   <div class="row">
@@ -154,12 +155,7 @@
                   {#each l.notes as n, k (k)}<div class="faint small">{n}</div>{/each}
                 </div>
               {/each}
-            </div>
-          {/each}
-          {#each p.empty as a (a)}
-            <div class="account">
-              <div class="account-head"><span class="ellipsis selectable" title={a}>{a}</span></div>
-              <div class="faint small">{t('usage.noLimits')}</div>
+              {#if g.empty}<div class="faint small">{t('usage.noLimits')}</div>{/if}
             </div>
           {/each}
           <!-- The listing names the accounts that can spend a reset; without it, the report's words. -->
@@ -352,6 +348,9 @@
     min-width: 0;
     font-size: var(--fs-xs);
     color: var(--text-dim);
+  }
+  .about {
+    overflow-wrap: anywhere;
   }
   .subhead {
     margin: 14px 0 2px;
