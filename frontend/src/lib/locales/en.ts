@@ -859,6 +859,8 @@ const en = {
   'context.title': 'Context',
   'context.usage': '{used} of {total} tokens · {pct}%',
   'context.breakdown': '{pct}% of {total} tokens used',
+  'context.buffer': 'Auto-compaction',
+  'context.free': 'Free',
   'context.compact': 'Compact',
   'context.compactHint': 'Summarizes the conversation to free context',
   'context.modes': 'Other modes',

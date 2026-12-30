@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
-import { commandLine, goalLine, markText, modesOf, parseContextReport } from './context'
+import { commandLine, contextReport, goalLine, markText, modesOf } from './context'
+import { breakdown } from './__fixtures__/contextBreakdown'
 import { frames } from './__fixtures__/recordings'
 import { markOf } from './transcript'
 
@@ -76,41 +77,27 @@ describe('menu commands', () => {
   })
 })
 
-describe("/context's report", () => {
-  // The first /context output of the recorded session, as omp wrote it.
-  const real = String(frames('context').find((f) => f.type === 'command_output' && String(f.text).startsWith('Context window:'))?.text)
-
-  test('reads every category by the label omp gives it, then the auto-compaction buffer and free room', () => {
-    expect(real.split('\n')[1]).toMatch(/^ {2}System prompt +\[/)
-    expect(parseContextReport(real)).toEqual({
+describe('what fills the context window', () => {
+  test("omp's categories in its order and by its labels, without the empty ones, then the auto-compaction room and the free one", () => {
+    expect(contextReport(breakdown)).toEqual({
       window: 200000,
-      percent: 7,
+      percent: 3,
       parts: [
-        { label: 'System prompt', tokens: 2945, kind: 'used' },
-        { label: 'System tools', tokens: 6062, kind: 'used' },
-        { label: 'System context', tokens: 819, kind: 'used' },
-        { label: 'Skills', tokens: 1363, kind: 'used' },
-        { label: 'Messages', tokens: 3521, kind: 'used' },
-        { label: 'Auto-compact buf', tokens: 30000, kind: 'buffer' },
-        { label: 'Free', tokens: 155290, kind: 'free' },
+        { kind: 'used', label: 'System Prompt', tokens: 2109 },
+        { kind: 'used', label: 'Built-in Tools', tokens: 3236 },
+        { kind: 'used', label: 'User / Developer Messages', tokens: 7 },
+        { kind: 'used', label: 'Assistant Messages', tokens: 156 },
+        { kind: 'used', label: 'Assistant Thinking', tokens: 13 },
+        { kind: 'used', label: 'Tool Calls', tokens: 10 },
+        { kind: 'used', label: 'Tool Output', tokens: 673 },
+        { kind: 'buffer', tokens: 30000 },
+        { kind: 'free', tokens: 163796 },
       ],
-      notes: [],
     })
   })
 
-  test('keeps the snapcompact estimates omp adds below, as text', () => {
-    const text = real + '\nSnapcompact (estimated wire savings):\n  Tool results: 2 of 3 imaged, 5200 text tokens → 2 frames ≈ 1600 tokens (saves ~3600)\n  Estimated next request: ~10800 tokens on the wire'
-    const r = parseContextReport(text)
-    expect(r).toMatchObject({ percent: 7, notes: ['Snapcompact (estimated wire savings):', 'Tool results: 2 of 3 imaged, 5200 text tokens → 2 frames ≈ 1600 tokens (saves ~3600)', 'Estimated next request: ~10800 tokens on the wire'] })
-    expect('parts' in r && r.parts).toHaveLength(7)
-  })
-
-  test('gives the text back as it came when it is not that format', () => {
-    // What omp says without a model, and the real report with a row it would not write.
-    const none = 'Context usage is unavailable: no model is selected for this session.'
-    expect(parseContextReport(none)).toEqual({ raw: none })
-    const changed = real.replace(/\n {2}Skills .*\n/, '\n  Skills: 1363 tokens\n')
-    expect(parseContextReport(changed)).toEqual({ raw: changed })
-    expect(parseContextReport('Context window: 200000 tokens (0% used)')).toEqual({ raw: 'Context window: 200000 tokens (0% used)' })
+  test('no room is kept with auto-compaction off, and none is free in a full window', () => {
+    const { thresholdTokens: _, ...off } = { ...breakdown, autoCompactBufferTokens: 0, freeTokens: 0 }
+    expect(contextReport(off).parts.every((p) => p.kind === 'used')).toBe(true)
   })
 })

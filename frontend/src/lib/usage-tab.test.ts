@@ -75,15 +75,15 @@ test('an omp without /usage is never sent one: the model would get it as a promp
 test('each output goes to the command that asked for it, in the order sent; the rest goes to the chat', async () => {
   const tab = tabWith([USAGE])
   const load = tab.usage.load()
-  await tab.context.load()
+  const jobs = tab['outputs'].text('/jobs')
   await flush()
-  expect(sent()).toEqual(['/usage', '/context'])
+  expect(sent()).toEqual(['/usage', '/jobs'])
   tab.handle({ type: 'command_output', text: fixture('usage-local.txt') })
-  tab.handle({ type: 'command_output', text: 'Context window: 200000 tokens (5% used)\n  Messages         [░░░░] 5%  10000 tokens' })
+  tab.handle({ type: 'command_output', text: 'No background jobs running.' })
   tab.handle({ type: 'command_output', text: 'Reloaded.' })
   await load
   expect(tab.usage.data?.report).toEqual({ kind: 'local' })
-  expect(tab.context.report).toMatchObject({ window: 200000, percent: 5 })
+  expect(await jobs).toBe('No background jobs running.')
   expect(notes(tab)).toEqual(['Reloaded.'])
 })
 
@@ -92,7 +92,7 @@ test('a command omp gave to the model, or that failed to send, leaves the next o
   vi.mocked(call).mockResolvedValueOnce({ agentInvoked: true })
   await tab.usage.load()
   vi.mocked(call).mockRejectedValueOnce(new Error('closed'))
-  await tab.context.load()
+  expect(await tab['outputs'].text('/jobs')).toBeNull()
   tab.handle({ type: 'command_output', text: 'Reloaded.' })
   expect(notes(tab)).toEqual(['Reloaded.'])
   expect(tab.usage.data).toBeNull()

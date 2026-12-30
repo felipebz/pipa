@@ -12,12 +12,14 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: {}, errorText: String }))
 
 import ContextMenu from './ContextMenu.svelte'
 import type { TabState } from '../lib/tab.svelte'
+import { contextReport, type ContextReport } from '../lib/context'
+import { breakdown } from '../lib/__fixtures__/contextBreakdown'
 import type { ContextState } from '../lib/context.svelte'
 import type { UsageState } from '../lib/usage.svelte'
 
 /** The tab as the context menu reads it: a field it starts reading fails the check here. */
 type MenuTab = Pick<TabState, 'state' | 'commands' | 'sideRequest'> & {
-  context: Pick<ContextState, 'report' | 'block' | 'load' | 'command' | 'clear'>
+  context: Pick<ContextState, 'report' | 'block' | 'show' | 'command' | 'clear'>
   usage: Pick<UsageState, 'available'>
 }
 
@@ -34,13 +36,15 @@ const COMMANDS = [
   { name: 'handoff', subcommands: [] },
 ]
 
-function show(hasUsage: boolean) {
+const closed = vi.fn()
+
+function show(hasUsage: boolean, report: ContextReport | null = null) {
   const tab: MenuTab = {
     state: { contextUsage: { tokens: 3000, contextWindow: 100000, percent: 3 } },
     commands: COMMANDS,
     usage: { available: () => hasUsage },
     sideRequest: null,
-    context: { report: null, block: null, load: vi.fn(), command: vi.fn(), clear: vi.fn() },
+    context: { report, block: null, show: vi.fn(() => closed), command: vi.fn(), clear: vi.fn() },
   }
   app = mount(ContextMenu, { target: document.body, props: { tab: tab as unknown as TabState, onClose: () => {} } })
   flushSync()
@@ -96,4 +100,33 @@ test("the account's usage comes last, after a divider, and opens its panel", () 
   expect(usage.querySelector('.desc')).toBeNull()
   usage.click()
   expect(tab.sideRequest).toBe('usage')
+})
+
+const legend = () => [...document.querySelectorAll('.legend li')].map((li) => li.querySelector('.ellipsis')?.textContent)
+
+test("the breakdown shows by omp's labels, then the auto-compaction room and the free one, each category in a color of its own", () => {
+  const full = { ...breakdown, categories: breakdown.categories.map((c) => ({ ...c, tokens: 100 })) }
+  show(false, contextReport(full))
+  expect(legend()).toEqual([...full.categories.map((c) => c.label), 'context.buffer', 'context.free'])
+  expect(document.querySelector('.head .faint')?.textContent).toBe('context.breakdown')
+  const colors = [...document.querySelectorAll<HTMLElement>('.sw.used')].map((e) => e.getAttribute('style'))
+  expect(new Set(colors).size).toBe(full.categories.length)
+})
+
+test('without a breakdown, as with an older omp, the summary and the actions show, and nothing else', () => {
+  show(false)
+  expect(document.querySelector('.head .faint')?.textContent).toBe('context.usage')
+  expect(document.querySelector('.usage')).toBeNull()
+  expect(document.querySelector('.block')).toBeNull()
+  expect(lines()).toHaveLength(4)
+})
+
+test('the breakdown is asked for once as the menu opens, and no longer waited for once it closes', () => {
+  closed.mockClear()
+  const tab = show(false)
+  expect(tab.context.show).toHaveBeenCalledTimes(1)
+  expect(closed).not.toHaveBeenCalled()
+  unmount(app!)
+  app = null
+  expect(closed).toHaveBeenCalledTimes(1)
 })

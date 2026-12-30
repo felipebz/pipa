@@ -13,7 +13,7 @@ const BATCH_MS = 250
 const LATE_MS = 3000
 
 /**
- * Commands sent for their output (/context, /usage), oldest first: omp runs
+ * Commands sent for their output (/usage, /jobs), oldest first: omp runs
  * typed input in order, so each command_output goes to the oldest, not to
  * the chat.
  */

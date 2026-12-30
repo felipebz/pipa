@@ -3,16 +3,16 @@ import { errorText } from './bridge'
 import { t } from './i18n.svelte'
 import { promptParams } from './images'
 import { addMark, addNote, markKind, type ContextMark, type Transcript } from './transcript'
-import { parseContextReport, type ContextReport } from './context'
-import type { CommandOutputs } from './commandOutput'
+import { contextReport, type ContextBreakdown, type ContextReport } from './context'
 
 /** What the context state reads from its tab. */
 export type ContextDeps = {
   id: string
   call: typeof bridgeCall
   toast: (level: string, text: string) => void
-  outputs: CommandOutputs
   transcript: () => Transcript
+  /** the conversation the tab is in, as get_state last said */
+  session: () => string
   /** the context tokens get_state last gave */
   tokens: () => number | undefined
   /** the tab's session is closed */
@@ -24,12 +24,16 @@ export type ContextDeps = {
   refresh: () => Promise<void>
 }
 
-/** The context window: /context's breakdown and the actions that shrink it. */
+/** The context window: what fills it and the actions that shrink it. */
 export class ContextState {
   /** a context action (compact, shake, handoff, clear) runs: the context menu waits for it */
   running = $state(false)
-  /** /context's breakdown of the window, last read; the context menu shows it */
-  report = $state.raw<ContextReport | null>(null)
+  /** the last breakdown read, and the conversation it is of; report null: omp has none to give */
+  private read = $state.raw<{ session: string; report: ContextReport | null } | null>(null)
+  /** the context menu shows */
+  private shown = false
+  /** the last read: an answer to one before it is dropped */
+  private asked = 0
   /**
    * The context action in progress, from the menu or a typed command, until
    * its command_output: its kind, mode and context tokens before, and whether
@@ -38,6 +42,11 @@ export class ContextState {
   private op: { kind: ContextMark['kind']; mode?: string; before?: number; ok: boolean } | null = null
 
   constructor(private readonly d: ContextDeps) {}
+
+  /** What fills the window, as last read in this conversation; null when that is not known. */
+  get report(): ContextReport | null {
+    return this.read?.session === this.d.session() ? this.read.report : null
+  }
 
   /** An action's output is to come. */
   get waiting(): boolean {
@@ -90,7 +99,7 @@ export class ContextState {
     } finally {
       this.running = false
     }
-    void this.load()
+    this.changed()
   }
 
   /**
@@ -136,18 +145,41 @@ export class ContextState {
         addNote(this.d.transcript(), 'command', text)
       }
       this.running = false
-      void this.load()
+      this.changed()
     })()
     return true
   }
 
+  /** The context menu shows: reads the breakdown for it. Returns what to do as it closes. */
+  show(): () => void {
+    this.shown = true
+    void this.load()
+    return () => {
+      this.shown = false
+      this.asked++
+    }
+  }
+
+  /** An action ended: the breakdown read before it no longer holds. */
+  private changed() {
+    if (this.shown) void this.load()
+    else this.read = null
+  }
+
   /**
-   * Reads /context's breakdown again. omp gives it only as the command's
-   * text; it runs during a reply too. Not while an action runs: the action
-   * reads it when it ends.
+   * Reads the breakdown. omp counts every message for it, so only while the
+   * menu shows; it answers during a reply too. Not while an action runs: it is
+   * read when that ends. An older omp does not know the command, and one
+   * without a model has no window to break down: the menu goes without it.
    */
-  async load() {
+  private async load() {
     if (this.d.closed() || this.running) return
-    await this.d.outputs.promptFor('/context', (text) => (this.report = parseContextReport(text)))
+    const asked = ++this.asked
+    const session = this.d.session()
+    const report = await this.d
+      .call(this.d.id, 'get_context_breakdown')
+      .then((b: ContextBreakdown) => contextReport(b))
+      .catch(() => null)
+    if (asked === this.asked) this.read = { session, report }
   }
 }

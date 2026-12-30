@@ -9,6 +9,7 @@ import { CONTINUATION } from './goal'
 import { injectOf, latestTurn, turnsOf } from './btw'
 import { fromHistory, isBtwInject, markKind, newTranscript, startsTurn, type ContextMark, type Mark } from './transcript'
 import { modesOf } from './context'
+import { breakdown } from './__fixtures__/contextBreakdown'
 import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
 import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
@@ -98,8 +99,6 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
 
   const tab = new TabState('tab-1', '/work/proj', next('get_state'))
   let lastSent = ''
-  /** recorded /context reads so far: the menu's and the tab's own */
-  let reports = 0
   /** recorded get_btw_history reads so far: the panel's and the tab's own */
   let histories = 0
   for (; pos < lines.length; pos++) {
@@ -116,14 +115,6 @@ async function play(name: string, at?: (tab: TabState, line: Line, n: number) =>
           break
         case 'prompt': {
           const message = String(p.message)
-          if (message === '/context') {
-            // The context menu reads /context when it opens; the tab reads it
-            // again itself after each action, which it has done by now.
-            reports++
-            const sentByTab = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && (c[2] as { message?: string })?.message === '/context').length
-            if (sentByTab < reports) await tab.context.load()
-            break
-          }
           const start = contextAction(lines, pos)
           if (start != null && CONTEXT_COMMAND.test(message)) {
             // The context menu: refresh, then the command.
@@ -1201,7 +1192,7 @@ describe('context actions', () => {
 
   test('the menu leaves a divider with the context before and after; an action that changed nothing shows its output', async () => {
     const tab = await play('context')
-    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !ownRead(c[2])).map((c) => messageOf(c[2])).filter((m) => m.startsWith('/') && m !== '/context')).toEqual([
+    expect(vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt' && !ownRead(c[2])).map((c) => messageOf(c[2])).filter((m) => m.startsWith('/'))).toEqual([
       '/shake elide',
       '/shake',
       '/compact',
@@ -1217,36 +1208,104 @@ describe('context actions', () => {
     expect(tab.context.block).toBeNull()
   })
 
-  test("/context's breakdown goes to the menu, never to the chat, is read during a reply, and again after each action", async () => {
-    const reads: { working: boolean; percent?: number }[] = []
-    const tab = await play('context', (t, l) => {
-      if (l.type === 'command_output' && l.text?.toString().startsWith('Context window:')) {
-        const r = t.context.report
-        reads.push({ working: t.working, percent: r && 'percent' in r ? r.percent : undefined })
+  test('/context typed in the composer shows what omp says, in the chat', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    const said = 'Context window: 200000 tokens (5% used)\n  Skills           [░░░░] 5%  10000 tokens'
+    replayer.next = (command) => {
+      if (command === 'prompt') tab.handle({ type: 'command_output', text: said })
+      return { agentInvoked: false }
+    }
+    await tab.send('/context', 'prompt')
+    expect(commandNotes(tab)).toEqual([['/context', said]])
+    expect(tab.context.report).toBeNull()
+  })
+
+  describe("the context menu's breakdown", () => {
+    const used = (tokens: number) => ({ ...breakdown, usedTokens: tokens })
+    /** A tab whose answers to get_context_breakdown come when the test says. */
+    function reading() {
+      const tab = new TabState('tab-1', '/work/proj', { sessionId: 's1' })
+      const answers: { with: (v: unknown) => Promise<void>; fail: (text: string) => Promise<void> }[] = []
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) await Promise.resolve()
       }
+      replayer.next = (command) => {
+        if (command === 'get_state') return tab.state
+        if (command !== 'get_context_breakdown') return {}
+        return new Promise((resolve, reject) => {
+          answers.push({ with: (v) => (resolve(v), settle()), fail: (text) => (reject(new Error(text)), settle()) })
+        })
+      }
+      return { tab, answers, settle }
+    }
+
+    test('is read as the menu opens, during a reply too, and the last one shows until the new one comes', async () => {
+      const { tab, answers } = reading()
+      tab.busy = true
+      const close = tab.context.show()
+      expect(tab.context.report).toBeNull()
+      await answers[0].with(used(20_000))
+      expect(tab.context.report?.percent).toBe(10)
+      close()
+      tab.context.show()
+      expect(tab.context.report?.percent).toBe(10)
+      await answers[1].with(used(40_000))
+      expect(tab.context.report?.percent).toBe(20)
     })
-    expect(tab.transcript.messages.some((m) => contentText(m.content).includes('Context window'))).toBe(false)
-    // Opened before the shake, twice after it, during the slow reply, then after the compaction.
-    expect(reads.map((r) => r.percent)).toEqual([7, 5, 5, 5, 6, 6, 6])
-    expect(reads.filter((r) => r.working)).toHaveLength(1)
-    // The tab reads it itself right after each action's divider.
-    const sent = vi.mocked(call).mock.calls.filter((c) => c[1] === 'prompt').map((c) => (c[2] as { message: string }).message)
-    expect(sent.filter((m) => m === '/context')).toHaveLength(7)
-    expect(sent.indexOf('/context', sent.indexOf('/shake elide'))).toBe(sent.indexOf('/shake elide') + 1)
-    expect(sent.indexOf('/context', sent.indexOf('/compact'))).toBe(sent.indexOf('/compact') + 1)
-    expect(tab.context.report).toEqual({
-      window: 200000,
-      percent: 6,
-      parts: [
-        { label: 'System prompt', tokens: 2945, kind: 'used' },
-        { label: 'System tools', tokens: 6062, kind: 'used' },
-        { label: 'System context', tokens: 819, kind: 'used' },
-        { label: 'Skills', tokens: 1363, kind: 'used' },
-        { label: 'Messages', tokens: 424, kind: 'used' },
-        { label: 'Auto-compact buf', tokens: 30000, kind: 'buffer' },
-        { label: 'Free', tokens: 158387, kind: 'free' },
-      ],
-      notes: [],
+
+    test.each(['Unknown command: get_context_breakdown', 'Context usage is unavailable: no model is selected or its context window is unknown'])('an omp that answers "%s" gives none, and no error shows', async (text) => {
+      const { tab, answers } = reading()
+      tab.context.show()
+      await answers[0].fail(text)
+      expect(tab.context.report).toBeNull()
+      expect(tab.toasts).toEqual([])
+      expect(tab.transcript.messages).toEqual([])
+    })
+
+    test('an answer that comes after the menu closed, or after a newer one, is dropped', async () => {
+      const { tab, answers } = reading()
+      const close = tab.context.show()
+      await answers[0].with(used(20_000))
+      close()
+      tab.context.show()()
+      await answers[1].with(used(40_000))
+      expect(tab.context.report?.percent).toBe(10)
+
+      tab.context.show()()
+      tab.context.show()
+      await answers[3].with(used(60_000))
+      await answers[2].with(used(80_000))
+      expect(tab.context.report?.percent).toBe(30)
+    })
+
+    test('an answer about the conversation the tab left is dropped, as is what was read of it', async () => {
+      const { tab, answers } = reading()
+      tab.context.show()
+      await answers[0].with(used(20_000))
+      tab.context.show()
+      tab.state = { sessionId: 's2' }
+      expect(tab.context.report).toBeNull()
+      await answers[1].with(used(40_000))
+      expect(tab.context.report).toBeNull()
+    })
+
+    test('after an action, what was read before it is gone; with the menu open, it is read again', async () => {
+      const { tab, answers, settle } = reading()
+      const close = tab.context.show()
+      await answers[0].with(used(20_000))
+      close()
+      await tab.context.clear()
+      expect(tab.context.report).toBeNull()
+      expect(answers).toHaveLength(1)
+
+      const clearing = tab.context.clear()
+      tab.context.show()
+      expect(answers).toHaveLength(1)
+      await clearing
+      await settle()
+      expect(answers).toHaveLength(2)
+      await answers[1].with(used(4_000))
+      expect(tab.context.report?.percent).toBe(2)
     })
   })
 

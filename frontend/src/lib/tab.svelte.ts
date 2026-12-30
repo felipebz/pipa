@@ -276,7 +276,7 @@ export class TabState {
   /** a move in the tree runs (navigate_tree, fork); summarizing: it summarizes the branch left */
   moving = $state<'' | 'moving' | 'summarizing'>('')
   private entryLoad: Promise<void> = Promise.resolve()
-  /** commands sent for their output (/context, /usage), not for the chat */
+  /** commands sent for their output (/usage, /jobs), not for the chat */
   private readonly outputs: CommandOutputs
   /**
    * / commands sent whose answer has not come, oldest first: omp runs one
@@ -296,7 +296,7 @@ export class TabState {
   private fileTitle = $state('')
   private fileTitleOf = ''
   private fileTitleLoading = false
-  /** the context window: /context's breakdown and the actions that shrink it */
+  /** the context window: what fills it and the actions that shrink it */
   context: ContextState
   /** the account's usage: /usage, its saved resets and its limit */
   usage: UsageState
@@ -375,8 +375,8 @@ export class TabState {
       id,
       call,
       toast: (level, text) => this.toast(level, text),
-      outputs: this.outputs,
       transcript: () => this.transcript,
+      session: () => this.state?.sessionId ?? '',
       tokens: () => this.contextTokens,
       closed: () => this.blocked,
       busy: () => this.working || this.loading || !!this.moving,
@@ -1449,7 +1449,7 @@ export class TabState {
         this.dirs.open(this.state?.sessionId ?? '')
         break
       case 'command_output':
-        // /context and /usage run at once, even during a reply, so their
+        // Commands like /usage run at once, even during a reply, so their
         // output comes before that of an action sent after them.
         if (this.saidMove(frame.text ?? '')) break
         if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) {

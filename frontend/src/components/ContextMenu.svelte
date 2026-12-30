@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { untrack } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { has, t } from '../lib/i18n.svelte'
   import { tokens } from '../lib/format'
-  import { commandLine, modesOf, type ContextMode } from '../lib/context'
+  import { commandLine, modesOf, type ContextMode, type ContextPart } from '../lib/context'
   import { markKind } from '../lib/transcript'
   import { layer } from '../lib/layers'
   import { focusOnMount } from '../lib/focus'
@@ -13,16 +13,22 @@
 
   const ctx = $derived(tab.state?.contextUsage)
   const report = $derived(tab.context.report)
-  const parts = $derived(report && 'parts' in report ? report : null)
   // One color per category, in omp's order; the buffer is hatched and free room left empty.
-  const COLORS = ['var(--accent)', 'var(--accent-2)', '#8fa8ff', 'var(--warn)', '#c792ea', 'var(--ok)', 'var(--err)']
+  const COLORS = ['var(--accent)', 'var(--accent-2)', '#8fa8ff', 'var(--warn)', '#c792ea', 'var(--ok)', 'var(--err)', '#5fb8e8', '#e58fb8', '#b5a642']
   const colors = $derived.by(() => {
     let n = 0
-    return parts?.parts.map((p) => (p.kind === 'used' ? COLORS[n++ % COLORS.length] : undefined)) ?? []
+    return report?.parts.map((p) => (p.kind === 'used' ? COLORS[n++ % COLORS.length] : undefined)) ?? []
   })
 
-  // omp gives the breakdown only as /context's text, read each time the menu opens.
-  onMount(() => void tab.context.load())
+  const label = (p: ContextPart) => (p.kind === 'used' ? p.label : t(`context.${p.kind}`))
+
+  // Read each time the menu opens, and again if the tab goes to another conversation meanwhile.
+  const session = $derived(tab.state?.sessionId)
+  $effect(() => {
+    void session
+    const { context } = tab
+    return untrack(() => context.show())
+  })
   // The modes come from omp (get_available_commands), not from a list here.
   const compactModes = $derived(modesOf(tab.commands, 'compact'))
   const shakeModes = $derived(modesOf(tab.commands, 'shake'))
@@ -62,7 +68,7 @@
   }
 
   /** A mode in words: ours for the shake modes pipa knows, else omp's description, else its name. */
-  function effect(command: string, m: ContextMode): string {
+  function modeText(command: string, m: ContextMode): string {
     const key = `context.mode.${command}.${m.name}`
     return has(key) ? t(key) : m.description || m.name
   }
@@ -93,32 +99,29 @@
 <div class="ctxmenu" role="dialog" aria-label={t('context.title')} tabindex="-1" bind:this={root} {@attach layer(close)} {@attach focusOnMount}>
   <div class="head">
     <span class="title">{t('context.title')}</span>
-    {#if parts}
-      <span class="faint">{t('context.breakdown', { pct: parts.percent, total: tokens(parts.window) })}</span>
-    {:else if !report && ctx}
+    {#if report}
+      <span class="faint">{t('context.breakdown', { pct: report.percent, total: tokens(report.window) })}</span>
+    {:else if ctx}
       <span class="faint">{t('context.usage', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow), pct: Math.round(ctx.percent ?? 0) })}</span>
     {/if}
   </div>
-  {#if parts}
+  {#if report}
     <div class="usage">
-      <div class="stack" role="img" aria-label={t('context.breakdown', { pct: parts.percent, total: tokens(parts.window) })}>
-        {#each parts.parts as p, i (i)}
-          <span class="seg {p.kind}" style:width="{(p.tokens / parts.window) * 100}%" style:background={colors[i]} title="{p.label}: {tokens(p.tokens)}"></span>
+      <div class="stack" role="img" aria-label={t('context.breakdown', { pct: report.percent, total: tokens(report.window) })}>
+        {#each report.parts as p, i (i)}
+          <span class="seg {p.kind}" style:width="{(p.tokens / report.window) * 100}%" style:background={colors[i]} title="{label(p)}: {tokens(p.tokens)}"></span>
         {/each}
       </div>
       <ul class="legend">
-        {#each parts.parts as p, i (i)}
+        {#each report.parts as p, i (i)}
           <li>
             <span class="sw {p.kind}" style:background={colors[i]}></span>
-            <span class="ellipsis">{p.label}</span>
+            <span class="ellipsis" title={label(p)}>{label(p)}</span>
             <span class="faint">{tokens(p.tokens)}</span>
           </li>
         {/each}
       </ul>
-      {#each parts.notes as n, i (i)}<div class="note faint">{n}</div>{/each}
     </div>
-  {:else if report && 'raw' in report}
-    <pre class="raw mono">{report.raw}</pre>
   {/if}
   {#if block}<div class="block faint">{block}</div>{/if}
 
@@ -168,7 +171,7 @@
       {#if showModes === 'shake'}
         <div class="modes">
           {#each shakeModes as m (m.name)}
-            <button class="mode" disabled={!!block} title={block ?? m.description} onclick={() => run('shake', m.name)}>{effect('shake', m)}</button>
+            <button class="mode" disabled={!!block} title={block ?? m.description} onclick={() => run('shake', m.name)}>{modeText('shake', m)}</button>
           {/each}
         </div>
       {/if}
@@ -314,20 +317,6 @@
   }
   .sw.free {
     border: 1px solid var(--text-faint);
-  }
-  .note {
-    margin-top: 6px;
-    font-size: var(--fs-xs);
-  }
-  .raw {
-    margin: 0 12px 10px;
-    padding: 8px;
-    max-height: 200px;
-    overflow: auto;
-    font-size: var(--fs-xs);
-    white-space: pre;
-    background: var(--bg);
-    border-radius: var(--radius);
   }
   .actions {
     padding: 4px;

@@ -840,6 +840,8 @@ const ptBR: Record<Key, string> = {
   'context.title': 'Contexto',
   'context.usage': '{used} de {total} tokens · {pct}%',
   'context.breakdown': '{pct}% de {total} tokens em uso',
+  'context.buffer': 'Autocompactação',
+  'context.free': 'Livre',
   'context.compact': 'Compactar',
   'context.compactHint': 'Resume a conversa para liberar contexto',
   'context.modes': 'Outros modos',
