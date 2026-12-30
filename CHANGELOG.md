@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.0](https://github.com/felipebz/pipa/compare/v0.8.0...v0.9.0) (2026-12-30)
+
+
+### Features
+
+* switch omp's model presets from the model picker ([19e90eb](https://github.com/felipebz/pipa/commit/19e90ebbc37da3c54696458c0c946c4281a9e846))
+
+
+### Bug Fixes
+
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to c293f2d ([b2bc86c](https://github.com/felipebz/pipa/commit/b2bc86c9c87b4a513e03a6138bc0716a04808402))
+* **deps:** update github.com/can1357/oh-my-pi/sdk/go/omp-rpc digest to c293f2d ([2f00ca7](https://github.com/felipebz/pipa/commit/2f00ca76bab0b84f50313bbc4a2cd165f5c1ed40))
+* the composer's bar no longer ends up a pixel too wide ([572cb59](https://github.com/felipebz/pipa/commit/572cb59892acdbb6e840fc5c2c446dc7837a86a5))
+* the row under a reply is on one line, and its Copy is written as the others ([f3fd116](https://github.com/felipebz/pipa/commit/f3fd1167e25ab2ed647db0fc56f8ec71d6ed7491))
+* the signs in the changes panel look the same on every system ([82a8df5](https://github.com/felipebz/pipa/commit/82a8df52d6273a4896c86664236f5f2a3fcb9570))
+* the signs of the interface look the same on every system ([63026b6](https://github.com/felipebz/pipa/commit/63026b67314fe8f8ae9fd10d7f4627cc8dd787c8))
+* the usage panel reads the credits line of omp 19.8.16 ([c022b90](https://github.com/felipebz/pipa/commit/c022b90da82b90fbd7d30b7750aaba75840603dd))
+
 ## [0.8.0](https://github.com/felipebz/pipa/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 
