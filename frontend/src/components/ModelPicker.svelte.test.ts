@@ -21,7 +21,7 @@ const ROWS: Row[] = [
 const go = vi.hoisted(() => ({
   rows: null as Record<string, unknown>[] | null,
   svc: {
-    ModelRoles: vi.fn(async (_tab: string, _profile: string): Promise<{ profile: Record<string, unknown>; project: Record<string, unknown> }> => ({ profile: {}, project: {} })),
+    ModelRoles: vi.fn(async (_tab: string, _profile: string): Promise<{ profile: Record<string, unknown>; project: Record<string, unknown>; preset?: string; storage?: string }> => ({ profile: {}, project: {} })),
     SetModelRoles: vi.fn(async (_tab: string, _profile: string, _roles: Record<string, string>) => {}),
     Models: vi.fn(async (_profile: string): Promise<unknown[]> => []),
   },
@@ -43,7 +43,7 @@ afterEach(() => {
 
 test('with many roles the model keeps its own line; two roles show and "+N roles" opens the rest', async () => {
   const advisor = { overview: { supported: false, enabled: false, advisors: [] }, loadCost: vi.fn() }
-  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false }, slow: { enabled: false, supported: false, scope: '' }, advisor } as unknown as TabState
+  const tab = { id: 'tab-1', command: vi.fn(), fast: { enabled: false, active: false, supported: false }, slow: { enabled: false, supported: false, scope: '' }, presets: { names: [], active: null }, advisor } as unknown as TabState
   app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
   await tick()
   await new Promise((r) => setTimeout(r, 0))
@@ -338,9 +338,85 @@ describe('the default of new conversations', () => {
     expect(go.svc.SetModelRoles).toHaveBeenLastCalledWith('tab-1', 'work', { default: 'a/opus-6:off' })
   })
 
+  test('a preset in effect is what they start on, without the button, whatever the model here; the line follows a change of it', async () => {
+    const roles = { profile: { default: 'a/opus-5' }, project: { default: 'a/opus-5' } }
+    go.rows = [five, six]
+    go.svc.ModelRoles.mockResolvedValueOnce({ ...roles, preset: 'deep' })
+    const tab = new TabState('tab-1', '/work', { model: six })
+    app = mount(ModelPicker, { target: document.body, props: { tab, onClose: () => {} } })
+    await settled()
+    expect(line()?.textContent).toBe('models.startPreset')
+    expect(line()?.querySelector('button')).toBeNull()
+    go.svc.ModelRoles.mockResolvedValueOnce({ ...roles, preset: '' })
+    tab.handle({ type: 'config_update' })
+    // omp tells of it before it has written the file.
+    await settled()
+    expect(go.svc.ModelRoles).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(line()?.textContent).toContain('models.startProject'))
+  })
+
   test('the project\'s default is told, without the button: writing the profile\'s would not change it', async () => {
     await on(six, { default: 'a/opus-6' }, { default: 'a/opus-5' })
     expect(line()?.textContent).toContain('models.startProject')
     expect(line()?.querySelector('button')).toBeNull()
+  })
+})
+
+describe('the presets', () => {
+  const NAMES = ['deep', 'text']
+  const row = () => document.querySelector<HTMLElement>('.picker .presets')
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.presets button')]
+  const button = (name: string) => buttons().find((b) => b.textContent === name)!
+  async function on(modelPresets: unknown, storage = 'global') {
+    go.svc.ModelRoles.mockResolvedValueOnce({ profile: {}, project: {}, storage })
+    const tab = new TabState('tab-1', '/work', { modelPresets, advisorEnabled: true, advisors: [{ name: 'default', status: 'no_model' }] })
+    const switchPreset = vi.spyOn(tab, 'switchPreset')
+    const onClose = vi.fn()
+    app = mount(ModelPicker, { target: document.body, props: { tab, onClose } })
+    await tick()
+    await new Promise((r) => setTimeout(r, 0))
+    flushSync()
+    return { tab, switchPreset, onClose }
+  }
+
+  test('show by name, the active one marked and with "None" to leave it; nothing without any', async () => {
+    await on({ names: NAMES, active: null })
+    expect(buttons().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['deep', 'false'], ['text', 'false']])
+    unmount(app!)
+    await on({ names: NAMES, active: 'text' })
+    expect(buttons().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['deep', 'false'], ['text', 'true'], ['presets.none', null]])
+    // Not the advisor's: its model is not a preset's to choose.
+    document.querySelector<HTMLButtonElement>('.nomodel button')!.click()
+    flushSync()
+    expect(row()).toBeNull()
+    unmount(app!)
+    await on({ names: [], active: null })
+    expect(row()).toBeNull()
+    unmount(app!)
+    await on(undefined)
+    expect(row()).toBeNull()
+  })
+
+  test('the hint says how far a switch goes', async () => {
+    await on({ names: NAMES, active: 'text' })
+    expect(new Set(buttons().map((b) => b.title))).toEqual(new Set(['presets.hint']))
+    unmount(app!)
+    await on({ names: NAMES, active: 'text' }, 'session')
+    expect(new Set(buttons().map((b) => b.title))).toEqual(new Set(['presets.hintSession']))
+  })
+
+  test('the picker closes once the switch is done, and stays on a refusal', async () => {
+    const { switchPreset, onClose } = await on({ names: NAMES, active: 'text' })
+    switchPreset.mockResolvedValueOnce(false)
+    button('deep').click()
+    await tick()
+    expect(switchPreset).toHaveBeenLastCalledWith('deep')
+    expect(onClose).not.toHaveBeenCalled()
+    switchPreset.mockResolvedValueOnce(true)
+    button('presets.none').click()
+    await tick()
+    await tick()
+    expect(switchPreset).toHaveBeenLastCalledWith(null)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

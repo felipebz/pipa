@@ -186,6 +186,9 @@ export interface RequestDraft {
   shown: boolean
 }
 
+/** omp writes its configuration 100 ms after it says it changed: well over that. */
+const CONFIG_SAVE_MS = 300
+
 /** A copy of a conversation: its file, and why plan mode, on in the one copied, is off in it. */
 export type SessionCopy = { file: string; planLost: string }
 
@@ -267,6 +270,10 @@ export class TabState {
   tree = $derived(new SessionTree(this.entries, this.leafId))
   /** the messages pinned: omp's labels, the ones its /tree makes too */
   pins = $derived<Pin[]>(this.tree.pins())
+  /** /modelpreset runs, sent from the model picker */
+  switchingPreset = $state(false)
+  /** bumped once omp's configuration file has a change omp told of */
+  configSeq = $state(0)
   /** a message is being pinned or unpinned */
   pinning = $state(false)
   /** the message the conversation's view has to go to, by its key; Chat takes it */
@@ -1208,6 +1215,30 @@ export class TabState {
     return done
   }
 
+  /** omp's model presets, from get_state: their names and the one the conversation is on; none on an omp before 19.9.0. */
+  get presets(): { names: string[]; active: string | null } {
+    const p = this.state?.modelPresets
+    return { names: p?.names ?? [], active: p?.active ?? null }
+  }
+
+  /**
+   * Puts the conversation on a model preset, or on none with null. What omp says
+   * is a toast; whether it was done is the preset omp has active after it.
+   */
+  async switchPreset(name: string | null): Promise<boolean> {
+    if (this.switchingPreset || this.blocked) return false
+    this.switchingPreset = true
+    try {
+      const said = await this.outputs.text(name === null ? '/modelpreset clear' : `/modelpreset switch ${name}`)
+      await this.refresh()
+      const done = said !== null && this.presets.active === name
+      this.toast(done ? 'info' : 'error', said || t('presets.failed'))
+      return done
+    } finally {
+      this.switchingPreset = false
+    }
+  }
+
   /** Sets a goal: the agent starts on it at once, or after the reply in progress. */
   async createGoal(objective: string, tokenBudget?: number): Promise<boolean> {
     if (this.goalBlock || !objective.trim()) return false
@@ -1433,6 +1464,9 @@ export class TabState {
       case 'thinking_level_changed':
       case 'session_info_update':
         void this.refresh()
+        break
+      case 'config_update':
+        setTimeout(() => this.configSeq++, CONFIG_SAVE_MS)
         break
       case 'goal_updated': {
         const g = frame.goal
@@ -2074,6 +2108,7 @@ export class TabState {
     this.loop = null
     this.jobs.stop()
     this.advisor.reset()
+    this.switchingPreset = false
     this.dirs.reset()
     settle(this.transcript)
     this.subagents.abortRunning()

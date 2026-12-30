@@ -91,17 +91,30 @@
   // conversations start with, a line says which that is and offers to change it.
   let roles = $state.raw<ModelRoles | null>(null)
   let saving = $state(false)
-  onMount(async () => {
+  let rolesSeq = 0
+  async function loadRoles() {
+    const mine = ++rolesSeq
     try {
-      roles = await svc.ModelRoles(tab.id, tab.profile)
+      const r = await svc.ModelRoles(tab.id, tab.profile)
+      if (mine === rolesSeq) roles = r
     } catch {
       /* no line: nothing else here depends on it */
     }
+  }
+  // As it opens, and as omp's configuration changes.
+  $effect(() => {
+    void tab.configSeq
+    void loadRoles()
   })
+
+  async function pickPreset(name: string | null) {
+    // Closed meanwhile, the focus is where the user took it.
+    if ((await tab.switchPreset(name)) && !gone) chosen()
+  }
   const here = $derived(tab.state?.model as { provider: string; id: string; name?: string } | undefined)
   // Not before the rows are there, which have the names.
   const start = $derived.by(() => {
-    if (!here || !roles || !home.length) return null
+    if (!here || !roles || roles.preset || !home.length) return null
     const s = startModel(roles, home)
     return s.selector !== selectorOf(here) ? s : null
   })
@@ -121,6 +134,7 @@
       const model = models.find((m) => m.selector === selector) ?? { selector, name: here.name || here.id, thinking: null }
       const { values, lost } = switchRoles(roles.profile ?? {}, ['default'], model, models)
       await svc.SetModelRoles(tab.id, tab.profile, values)
+      rolesSeq++ // a read from before it has the old one
       roles = { ...roles, profile: { ...roles.profile, ...values } }
       void relabel(selector)
       tab.toast('info', t(lost.length ? 'models.defaultSetLost' : 'models.defaultSet', { model: model.name, level: lost[0]?.level ?? '' }))
@@ -165,6 +179,18 @@
       <span class="nm">{t('advisor.pickTitle')}</span>
     </div>
     <div class="pick-scope faint">{advisorHere ? t('advisor.pickProject', { model: advisorHere }) : t('advisor.pickScope')}</div>
+  {/if}
+  {#if target === 'chat' && tab.presets.names.length}
+    {const hint = $derived(t(roles?.storage === 'session' ? 'presets.hintSession' : 'presets.hint'))}
+    {const waits = $derived(tab.switchingPreset || tab.blocked)}
+    <div class="presets" role="group" aria-label={t('presets.title')}>
+      <span class="faint">{t('presets.title')}</span>
+      {#each tab.presets.names as name (name)}
+        {const on = $derived(tab.presets.active === name)}
+        <button class={['preset', { on }]} aria-pressed={on} aria-disabled={waits} title={hint} onclick={() => void pickPreset(name)}>{name}</button>
+      {/each}
+      {#if tab.presets.active !== null}<button class="preset none" aria-disabled={waits} title={hint} onclick={() => void pickPreset(null)}>{t('presets.none')}</button>{/if}
+    </div>
   {/if}
   {#key target}
     <ModelList {rows} bind:query {recent} {loading} {error} placeholder={target === 'advisor' ? t('advisor.pickSearch') : t('models.search')} mark={target === 'chat'} onPick={(row) => void pick(row)}>
@@ -244,7 +270,10 @@
       {/if}
     </div>
   {/if}
-  {#if target === 'chat' && start}
+  {#if target === 'chat' && roles?.preset}
+    <!-- Its roles are used over the profile's and the project's: writing a default there would change nothing. -->
+    <div class="start faint"><span>{t('models.startPreset', { name: roles.preset })}</span></div>
+  {:else if target === 'chat' && start}
     <div class="start faint">
       <span>{t(start.project ? 'models.startProject' : start.auto ? 'models.startAuto' : 'models.start', { model: start.name })}</span>
       {#if !start.project}
@@ -375,6 +404,43 @@
   .nomodel {
     align-items: center;
     justify-content: space-between;
+  }
+  /* As many lines as the names take, up to a few: the picker grows up from the composer. */
+  .presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-height: calc(130px * var(--ui-scale));
+    padding: 8px 12px;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--border);
+    font-size: var(--fs-xs);
+  }
+  .presets .faint {
+    margin-right: 2px;
+  }
+  .preset {
+    max-width: 100%;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text-dim);
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .preset:hover {
+    background: var(--hover-bg);
+    color: var(--hover-fg);
+  }
+  .preset.on {
+    border-color: var(--accent);
+    background: var(--sel-bg);
+    color: var(--text);
+  }
+  .preset[aria-disabled='true'] {
+    opacity: 0.5;
+    cursor: default;
   }
   .pick-head {
     display: flex;

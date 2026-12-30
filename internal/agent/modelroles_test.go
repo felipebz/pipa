@@ -147,6 +147,30 @@ func TestReadModelRolesTellsTheProjectsFromTheProfiles(t *testing.T) {
 	}
 }
 
+func TestReadModelRolesNamesThePresetInEffect(t *testing.T) {
+	const presets = `, "modelRoleStorage": {"value": "session", "type": "enum"}, "modelPresets": {"value": {"deep": {"modelRoles": {}}, "gone": null}, "type": "record"}`
+	for _, tc := range []struct{ name, config, preset, storage string }{
+		{"on one", presets + `, "modelPreset": {"value": "deep", "type": "string"}`, "deep", "session"},
+		{"on none", presets + `, "modelPreset": {"type": "string"}`, "", "session"},
+		{"a name no preset has", presets + `, "modelPreset": {"value": "nope", "type": "string"}`, "", "session"},
+		{"one taken out", presets + `, "modelPreset": {"value": "gone", "type": "string"}`, "", "session"},
+		{"an omp without presets", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, _ := fakeOptions(t, "PIPA_FAKE_CONFIG="+tc.config)
+			for _, dir := range []string{"", t.TempDir()} {
+				got, err := ReadModelRoles(context.Background(), opts, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Preset != tc.preset || got.Storage != tc.storage {
+					t.Errorf("in %q: preset %q, storage %q", dir, got.Preset, got.Storage)
+				}
+			}
+		})
+	}
+}
+
 func TestListModelsReadsWhatOmpLists(t *testing.T) {
 	opts, _ := fakeOptions(t)
 	got, err := ListModels(context.Background(), opts)

@@ -9,10 +9,11 @@ const go = vi.hoisted(() => {
     project: {} as Record<string, unknown>,
     rows: [] as unknown[],
     refuse: '',
+    preset: '',
   }
   const model = (provider: string, id: string, name: string, thinking: string[] | null, kind = 'chat') => ({ selector: `${provider}/${id}`, provider, id, name, kind, thinking })
   const svc = {
-    ModelRoles: vi.fn(async (_tab: string, _profile: string) => ({ profile: { ...state.profile }, project: { ...state.project } })),
+    ModelRoles: vi.fn(async (_tab: string, _profile: string) => ({ profile: { ...state.profile }, project: { ...state.project }, preset: state.preset })),
     Models: vi.fn(async (_profile: string) => [
       model('a', 'opus-5', 'Opus 5', ['low', 'high', 'max']),
       model('a', 'opus-6', 'Opus 6', ['low', 'high']),
@@ -41,6 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   setLocale('pt-BR')
   go.state.refuse = ''
+  go.state.preset = ''
   go.state.project = {}
   go.state.profile = { slow: 'a/opus-5:max', default: 'a/opus-5', plan: 'a/opus-5:high', commit: 'b/mini:batch', review: ['a/opus-5', 'b/mini:batch'] }
   go.state.rows = [
@@ -345,4 +347,14 @@ test('the list starts on the role\'s own model, then those in use, searches, and
   flushSync()
   expect(role('commit').querySelector('.picker')).toBeNull()
   expect(document.activeElement).toBe(button)
+})
+
+test('a preset in effect is told on top: its roles are used instead of these', async () => {
+  await show()
+  expect(document.querySelector('[role="note"]')).toBeNull()
+  unmount(app!)
+  go.state.preset = 'deep'
+  await show()
+  expect(document.querySelector('[role="note"]')?.textContent).toBe('Os papéis definidos pelo preset deep valem no lugar dos desta tela.')
+  expect(document.querySelectorAll('[data-role]').length).toBeGreaterThan(0)
 })

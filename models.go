@@ -7,7 +7,7 @@ import (
 )
 
 // ModelRoles reads which model each of omp's roles has in a profile, and what
-// the folder of the tab tabID ("" for none) sets over it.
+// the folder of the tab tabID ("" for none) and a model preset put over it.
 func (s *OmpService) ModelRoles(tabID, profile string) (agent.ModelRoles, error) {
 	dir := ""
 	if tabID != "" {

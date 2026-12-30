@@ -18,6 +18,15 @@ import (
 // a list of them to fall back on, another role ("@slow") or a pattern.
 const modelRolesKey = "modelRoles"
 
+// omp's settings for its model presets: the presets by name, the one new
+// conversations start on, and where a switch is kept ("session" leaves the
+// configuration as it is).
+const (
+	modelPresetsKey     = "modelPresets"
+	modelPresetKey      = "modelPreset"
+	modelRoleStorageKey = "modelRoleStorage"
+)
+
 // ModelRoles is modelRoles as written, each value whatever it is there.
 type ModelRoles struct {
 	// Profile is what the profile's config.yml sets.
@@ -25,36 +34,84 @@ type ModelRoles struct {
 	// Project is what the folder's own settings set, which wins over the
 	// profile's in that folder; a null there leaves the role to the profile.
 	Project map[string]json.RawMessage `json:"project"`
+	// Preset is the model preset in effect in the folder, whose roles are used
+	// over these: new conversations start on it. "" for none, or for a name no
+	// preset has, which omp ignores.
+	Preset string `json:"preset"`
+	// Storage is where omp keeps a change of roles or preset: "global",
+	// "project" or "session"; "" when omp does not say.
+	Storage string `json:"storage"`
 }
 
-// ReadModelRoles reads the roles of the profile and, with a dir, those its project sets.
+// ReadModelRoles reads the roles of the profile and, with a dir, those its
+// project sets; and the preset in effect there, or in the profile without a dir.
 func ReadModelRoles(ctx context.Context, opts Options, dir string) (ModelRoles, error) {
-	profile, err := profileRoles(ctx, opts)
-	if err != nil {
+	var (
+		wg                              sync.WaitGroup
+		profile, project                []roleValue
+		preset, storage                 string
+		profileErr, projectErr, listErr error
+	)
+	wg.Go(func() { profile, profileErr = profileRoles(ctx, opts) })
+	wg.Go(func() { preset, storage, listErr = modelPreset(ctx, opts, dir) })
+	if dir != "" {
+		wg.Go(func() { project, projectErr = projectRoles(ctx, opts, dir) })
+	}
+	wg.Wait()
+	if err := errors.Join(profileErr, projectErr, listErr); err != nil {
 		return ModelRoles{}, err
 	}
-	roles := ModelRoles{Profile: roleMap(profile), Project: map[string]json.RawMessage{}}
-	if dir == "" {
-		return roles, nil
-	}
-	out, err := runCLI(ctx, opts.Executable, dir, configEnv(opts), configTimeout, "config", "list", "--json", "--scope", "project")
+	return ModelRoles{Profile: roleMap(profile), Project: roleMap(project), Preset: preset, Storage: storage}, nil
+}
+
+// projectRoles reads the modelRoles the settings of the folder's project set.
+func projectRoles(ctx context.Context, opts Options, dir string) ([]roleValue, error) {
+	entries, err := configList(ctx, opts, dir, "--scope", "project")
 	if err != nil {
-		return ModelRoles{}, err
-	}
-	entries, err := parseConfigList(out)
-	if err != nil {
-		return ModelRoles{}, err
+		return nil, err
 	}
 	for _, e := range entries {
 		if e.ID == modelRolesKey {
-			project, err := parseRoles(e.Value)
-			if err != nil {
-				return ModelRoles{}, err
-			}
-			roles.Project = roleMap(project)
+			return parseRoles(e.Value)
 		}
 	}
-	return roles, nil
+	return nil, nil
+}
+
+// modelPreset reads the preset in effect in the folder ("" for the profile
+// alone), and where omp keeps a change of it.
+func modelPreset(ctx context.Context, opts Options, dir string) (name, storage string, err error) {
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	entries, err := configList(ctx, opts, dir)
+	if err != nil {
+		return "", "", err
+	}
+	var presets map[string]json.RawMessage
+	for _, e := range entries {
+		// A value of another shape is as none, which is how omp takes it.
+		switch e.ID {
+		case modelPresetKey:
+			_ = json.Unmarshal(e.Value, &name)
+		case modelPresetsKey:
+			_ = json.Unmarshal(e.Value, &presets)
+		case modelRoleStorageKey:
+			_ = json.Unmarshal(e.Value, &storage)
+		}
+	}
+	if p, ok := presets[name]; !ok || string(p) == "null" {
+		name = ""
+	}
+	return name, storage, nil
+}
+
+func configList(ctx context.Context, opts Options, dir string, args ...string) ([]ConfigEntry, error) {
+	out, err := runCLI(ctx, opts.Executable, dir, configEnv(opts), configTimeout, append([]string{"config", "list", "--json"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseConfigList(out)
 }
 
 // rolesMu keeps a write of the roles from starting between another's read and

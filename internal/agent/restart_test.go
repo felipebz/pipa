@@ -546,9 +546,9 @@ func fakeConfig(dir string, args []string) int {
   "providers.secret": {"redacted": true, "type": "string", "description": ""},
   "magicKeywords.enabled": {"value": %t, "type": "boolean", "description": ""},
   "magicKeywords.ultrathink": {"value": true, "type": "boolean", "description": ""},
-  "magicKeywords.jevify": {"value": false, "type": "boolean", "description": ""}
+  "magicKeywords.jevify": {"value": false, "type": "boolean", "description": ""}%s
 }
-`, profile != "work")
+`, profile != "work", os.Getenv("PIPA_FAKE_CONFIG"))
 		return 0
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && slices.Equal(args, []string{"list", "--json", "--scope", "project"}) {

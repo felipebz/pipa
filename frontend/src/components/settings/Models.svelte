@@ -233,6 +233,7 @@
 {#if loading}
   <p class="faint" role="status">{t('roles.loading')}</p>
 {:else if roles}
+  {#if roles.preset}<p class="small warn preset" role="note">{t('roles.preset', { name: roles.preset })}</p>{/if}
   {#each lines as l (l.role)}
     {const off = $derived(busy || (asking !== null && !l.asked))}
     <div class="role" data-role={l.role}>
@@ -425,6 +426,10 @@
   }
   .warn {
     color: var(--warn);
+  }
+  .preset {
+    margin: 6px 0;
+    overflow-wrap: anywhere;
   }
   .problem {
     margin: 0;

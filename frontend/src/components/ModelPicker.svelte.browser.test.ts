@@ -139,3 +139,44 @@ test('the default made another: its label follows once omp has read it, with the
   await settle()
   expect(at()).toEqual(before)
 })
+
+test('the presets are reached and switched by the keyboard, and keep the focus while omp works and when it refuses', async () => {
+  const on = (active: string | null) => ({ modelPresets: { names: ['deep', 'text'], active } })
+  await open(on(null))
+  const button = (name: string) => [...document.querySelectorAll('.presets button')].find((b) => b.textContent === name)!
+  await reach(() => button('deep'), '{Shift>}{Tab}{/Shift}')
+  await press('{Enter}')
+  expect(go.sent).toEqual(['/modelpreset switch deep'])
+  expect(document.activeElement).toBe(button('deep'))
+  expect(button('text').getAttribute('aria-disabled')).toBe('true')
+  await press('{Enter}')
+  expect(go.sent).toHaveLength(1)
+  tab.handle({ type: 'command_output', text: 'not applied' })
+  await settle()
+  expect(document.activeElement).toBe(button('deep'))
+  expect(button('text').getAttribute('aria-disabled')).toBe('false')
+
+  // Done: the focus is the composer's.
+  const composer = document.createElement('textarea')
+  composer.dataset.composer = ''
+  document.body.append(composer)
+  await press('{Enter}')
+  go.state = on('deep')
+  tab.handle({ type: 'command_output', text: 'Switched' })
+  await settle()
+  expect(document.activeElement).toBe(composer)
+})
+
+test('many presets, and a long name, take more lines and not more width; the list stays on screen', async () => {
+  await open({})
+  const width = q('.picker').getBoundingClientRect().width
+  unmount(app!)
+  await open({ modelPresets: { names: ['a'.repeat(120), ...Array.from({ length: 60 }, (_, i) => `preset-${i}`)], active: 'preset-3' } })
+  const picker = q('.picker').getBoundingClientRect()
+  expect(picker.width).toBe(width)
+  expect(picker.top).toBeGreaterThan(0)
+  const row = q('.presets')
+  expect(row.scrollWidth).toBe(row.clientWidth)
+  const tops = new Set([...row.querySelectorAll('button')].map((b) => b.getBoundingClientRect().top))
+  expect(tops.size).toBeGreaterThan(3)
+})
