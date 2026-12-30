@@ -2133,6 +2133,32 @@ describe("the tool approval mode follows omp's config", () => {
     expect(document.querySelector('.center')?.textContent).toContain('approval.changedConfig')
   })
 
+  test("omp's limits changed out of pipa: the context meter has them when the window is back, but a reply is not asked midway", async () => {
+    let focused = false
+    go.overrides.WindowFocused = async () => focused
+    app = mount(App, { target: document.body })
+    await settle()
+    await show(0)
+    const mark = () => document.querySelector<HTMLElement>('.meter .mark')?.style.left
+    const back = async (state: object) => {
+      go.states['tab-1'] = { ...(go.states['tab-1'] as object), contextUsage: { tokens: 1000, contextWindow: 200_000, percent: 1 }, ...state }
+      focused = false
+      window.dispatchEvent(new Event('focus'))
+      await settle()
+      focused = true
+      window.dispatchEvent(new Event('focus'))
+      await settle()
+    }
+    await back({ compactionBoundaries: { thresholdPercent: 85, speculationPercent: 74 } })
+    expect(mark()).toBe('85%')
+    await back({ compactionBoundaries: { thresholdPercent: 40, speculationPercent: 35 } })
+    expect(mark()).toBe('40%')
+    go.emit.frames('tab-1', [{ type: 'agent_start' }])
+    await settle()
+    await back({ compactionBoundaries: null })
+    expect(mark()).toBe('40%')
+  })
+
   test('a mode that cannot be read is said in the chip, not the one read before', async () => {
     app = mount(App, { target: document.body })
     await settle()

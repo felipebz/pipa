@@ -607,7 +607,7 @@ export class TabState {
   }
 
   /** Nothing runs, a shell command of the user's included, or waits for an answer but, maybe, background jobs. */
-  private get idle(): boolean {
+  get idle(): boolean {
     return !this.dormant && !this.asleep && !this.blocked && !this.working && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
   }
 

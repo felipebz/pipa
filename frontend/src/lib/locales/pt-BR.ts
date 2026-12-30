@@ -116,6 +116,8 @@ const ptBR: Record<Key, string> = {
   'composer.thinkingHint': 'Nível de raciocínio',
   'composer.noLevels': 'Este modelo não tem níveis.',
   'composer.context': '{used} de {total} tokens do contexto do modelo. Compactar, shake, handoff ou limpar',
+  'composer.autoCompact': 'O omp compacta sozinho em {pct}%',
+  'composer.noAutoCompact': 'A compactação automática está desligada ou indisponível',
   'composer.contextLabel': 'Contexto {pct}%',
   'composer.stop': '■ Parar',
   'composer.stopReply': '■ Parar resposta',

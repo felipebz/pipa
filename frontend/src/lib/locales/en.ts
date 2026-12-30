@@ -124,6 +124,8 @@ const en = {
   'composer.thinkingHint': 'Thinking level',
   'composer.noLevels': 'This model has no thinking levels.',
   'composer.context': "{used} of {total} tokens of the model's context. Compact, shake, handoff or clear",
+  'composer.autoCompact': 'omp compacts on its own at {pct}%',
+  'composer.noAutoCompact': 'Automatic compaction is off or unavailable',
   'composer.contextLabel': 'Context {pct}%',
   'composer.stop': '■ Stop',
   'composer.stopReply': '■ Stop reply',

@@ -380,3 +380,54 @@ describe('the thinking chip in auto mode', () => {
     expect(chip()).not.toContain('composer.thinkingAuto')
   })
 })
+
+describe('where omp compacts on its own, on the context meter', () => {
+  const at = (percent: number, compactionBoundaries?: unknown) => ({ contextUsage: { tokens: 1000, contextWindow: 200_000, percent }, ...(compactionBoundaries === undefined ? {} : { compactionBoundaries }) })
+  const mark = () => document.querySelector<HTMLElement>('.meter .mark')
+  const warns = () => document.querySelector('.meter .fill')!.classList.contains('hi')
+  const hint = () => document.querySelector<HTMLElement>('.meter')!.title.split('\n')
+  /** Whether the bar warns at each of these uses, with the tab's state changing as omp sends it. */
+  const warnsAt = (percents: number[], boundaries?: unknown) => {
+    const { tab } = show(at(0, boundaries))
+    return percents.map((p) => ((tab.state = at(p, boundaries)), flushSync(), warns()))
+  }
+
+  test("the default limit: a mark on it, and the warning from where omp prepares the summary", () => {
+    expect(warnsAt([67.9, 68, 90], { thresholdPercent: 85.04, speculationPercent: 68 })).toEqual([false, true, true])
+    expect(mark()?.style.left).toBe('85.04%')
+    expect(hint()).toEqual(['composer.context', 'composer.autoCompact'])
+    expect(vi.mocked(t)).toHaveBeenCalledWith('composer.autoCompact', { pct: 85 })
+  })
+
+  test('a limit below 75, with no summary prepared: the warning starts on it', () => {
+    expect(warnsAt([39, 40], { thresholdPercent: 40, speculationPercent: null })).toEqual([false, true])
+    expect(mark()?.style.left).toBe('40%')
+  })
+
+  test('a limit above 75, with no summary prepared: the warning starts at 75', () => {
+    expect(warnsAt([74, 75], { thresholdPercent: 90, speculationPercent: null })).toEqual([false, true])
+    expect(mark()?.style.left).toBe('90%')
+  })
+
+  test('none will run: no mark, the warning at 75, and the hint says so', () => {
+    expect(warnsAt([74, 76], null)).toEqual([false, true])
+    expect(mark()).toBeNull()
+    expect(hint()).toEqual(['composer.context', 'composer.noAutoCompact'])
+  })
+
+  test('an omp that does not say: as before', () => {
+    expect(warnsAt([74, 76])).toEqual([false, true])
+    expect(mark()).toBeNull()
+    expect(hint()).toEqual(['composer.context'])
+  })
+
+  test('the mark goes where omp says it is now', () => {
+    const { tab } = show(at(10, { thresholdPercent: 85, speculationPercent: 68 }))
+    tab.state = at(10, { thresholdPercent: 50, speculationPercent: null })
+    flushSync()
+    expect(mark()?.style.left).toBe('50%')
+    tab.state = at(10, null)
+    flushSync()
+    expect(mark()).toBeNull()
+  })
+})

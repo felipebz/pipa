@@ -71,6 +71,15 @@
 
   const ctx = $derived(tab.state?.contextUsage)
   const ctxPct = $derived(ctx?.percent ?? 0)
+  // Where omp compacts on its own, in percent of the context: null when it will not, absent before omp 19.9.0.
+  const auto = $derived(tab.state?.compactionBoundaries)
+  // The warning colour comes as omp starts preparing the summary, or before it compacts.
+  const warnAt = $derived(auto ? (auto.speculationPercent ?? Math.min(75, auto.thresholdPercent)) : 75)
+  const contextHint = $derived.by(() => {
+    const used = t('composer.context', { used: tokens(ctx?.tokens), total: tokens(ctx?.contextWindow) })
+    if (auto === undefined) return used
+    return `${used}\n${auto ? t('composer.autoCompact', { pct: Math.round(auto.thresholdPercent) }) : t('composer.noAutoCompact')}`
+  })
   const model = $derived(tab.state?.model)
   const cost = $derived(tab.stats?.cost)
   const thinking = $derived(tab.state?.configuredThinkingLevel ?? tab.state?.thinkingLevel)
@@ -170,11 +179,14 @@
       <button
         class={['meter', { on: showContext }]}
         onclick={() => (showContext = !showContext)}
-        title={t('composer.context', { used: tokens(ctx.tokens), total: tokens(ctx.contextWindow) })}
+        title={contextHint}
         aria-haspopup="dialog"
         aria-expanded={showContext}
       >
-        <span class="track"><span class={['fill', { hi: ctxPct > 75 }]} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
+        <span class="gauge">
+          <span class="track"><span class={['fill', { hi: ctxPct >= warnAt }]} style={`width:${Math.min(100, ctxPct)}%`}></span></span>
+          {#if auto}<span class="mark" style={`left:${auto.thresholdPercent}%`}></span>{/if}
+        </span>
         <span class="faint ctxlabel">{tab.context.running ? `${t('context.title')} …` : tight ? `${Math.round(ctxPct)}%` : t('composer.contextLabel', { pct: Math.round(ctxPct) })} <Caret to={showContext ? 'up' : 'down'} /></span>
       </button>
       {#if showContext}<ContextMenu {tab} onClose={() => (showContext = false)} />{/if}
@@ -216,12 +228,12 @@
     text-overflow: ellipsis;
   }
   @container (max-width: 420px) {
-    .track,
+    .gauge,
     .cost {
       display: none;
     }
   }
-  .tight .track,
+  .tight .gauge,
   .tight .cost {
     display: none;
   }
@@ -267,8 +279,22 @@
   .meter.on {
     background: var(--hover-bg);
   }
-  .track {
+  .gauge {
+    position: relative;
     width: 54px;
+  }
+  /* Taller than the track and set apart from it, to show over it empty or full. */
+  .mark {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--text);
+    box-shadow: 0 0 0 1px var(--bg-elev);
+  }
+  .track {
+    display: block;
     height: 4px;
     border-radius: var(--radius);
     background: var(--bg-active);

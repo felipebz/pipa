@@ -383,11 +383,15 @@
     if (focused && !was) lookAgain()
   }
 
-  /** What the tab on show reads again when it may have changed out of pipa: its changes, and its tool approval mode. */
+  /**
+   * What the tab on show reads again when it may have changed out of pipa: its changes, its tool
+   * approval mode, and omp's state, which follows its config with no event. A reply reads it as it goes.
+   */
   function lookAgain(wait?: number) {
     if (!active) return
     active.changes.refresh(wait)
     if (!active.dormant) void active.approval.load()
+    if (active.idle) void active.refresh()
   }
 
   // The tab on show reads them when it shows.
