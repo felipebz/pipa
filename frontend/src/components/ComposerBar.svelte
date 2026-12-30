@@ -86,7 +86,7 @@
   let compact = $state(false)
   let tight = $state(false)
   let showMore = $state(false)
-  const over = () => !!bar && bar.scrollWidth > bar.clientWidth + 1
+  const over = () => !!bar && bar.scrollWidth > bar.clientWidth
   /** the last measuring: one that a new change overtook would read the bar halfway */
   let measuring = 0
   $effect(() => {

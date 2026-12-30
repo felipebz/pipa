@@ -51,3 +51,22 @@ for (const locale of ['en', 'pt-BR'] as Locale[])
       const left = box.querySelector<HTMLElement>('.part.left')!
       expect(left.scrollWidth, left.textContent!).toBeLessThanOrEqual(left.clientWidth + 1)
     })
+
+// Where the bar runs out of room depends on how each system measures the text: around that
+// width, one pixel too many already makes it give up a label.
+test('no width leaves the bar a pixel too wide', async () => {
+  await document.fonts.ready
+  const box = document.createElement('div')
+  document.body.append(box)
+  const tab = new TabState('t', '/w', { model: { name: 'Claude Opus 4.5 (latest)' }, contextUsage: { tokens: 90_000, contextWindow: 200_000, percent: 45 }, ...STATES['a loop, replying'] })
+  tab.stats = { cost: 12.34 }
+  app = mount(ComposerBar, { target: box, props: { tab, onPick: () => {}, onSubmit: () => {}, canSend: true } })
+  const bar = box.querySelector<HTMLElement>('.bar')!
+  const wide: number[] = []
+  for (let width = 505; width <= 540; width++) {
+    box.style.width = `${width}px`
+    for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)).then(tick)
+    if (bar.scrollWidth > bar.clientWidth) wide.push(width)
+  }
+  expect(wide).toEqual([])
+})
