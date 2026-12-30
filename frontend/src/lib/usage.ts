@@ -246,7 +246,10 @@ export function byAccount(p: Pick<UsageProvider, 'limits' | 'empty' | 'info'>): 
   const groups = new Map<string, UsageAccount>()
   const of = (account: string) => {
     let g = groups.get(account)
-    if (!g) groups.set(account, (g = { account, inUse: false, info: [], limits: [], empty: false }))
+    if (!g) {
+      g = { account, inUse: false, info: [], limits: [], empty: false }
+      groups.set(account, g)
+    }
     return g
   }
   for (const l of p.limits) {
