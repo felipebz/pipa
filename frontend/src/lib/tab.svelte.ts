@@ -1,3 +1,4 @@
+import { addJobChanges } from './fileChanges'
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
@@ -753,6 +754,8 @@ export class TabState {
     // Shakes and goal changes are in the entries only: their dividers go after
     // the messages they followed.
     await entries
+    // And so is what a command changed that ended in the background.
+    this.addJobs(this.entries)
     const marks = this.tree.marksAfter()
     if (marks.size) {
       insertMarks(
@@ -784,6 +787,10 @@ export class TabState {
     }
   }
 
+  private addJobs(entries: Entry[]) {
+    addJobChanges(this.transcript.tools, entries.flatMap((e) => e.changes ?? []))
+  }
+
   /** Reads the session's entries: the new ones since the last read, or all of them. */
   loadEntries(all = false): Promise<void> {
     this.entryLoad = this.entryLoad.then(async () => {
@@ -794,6 +801,8 @@ export class TabState {
           this.entries = since ? [...this.entries, ...(r?.entries ?? [])] : (r?.entries ?? [])
           this.leafId = r?.leafId ?? ''
           this.entriesError = ''
+          // On another machine, only they say what a command changed that ended in the background.
+          this.addJobs(r?.entries ?? [])
           return
         } catch (e) {
           if (!since || failureCode(e) !== 'unknown_since') {

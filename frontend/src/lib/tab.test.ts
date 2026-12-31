@@ -489,6 +489,17 @@ describe('session entries', () => {
     expect(tab.entries.map((e) => e.id)).toEqual(['u1'])
     expect(tab.entriesError).toBe('')
   })
+
+  // The only word of it on another machine, whose tool updates do not come.
+  test('one that says what a background command changed gives it its files', async () => {
+    const tab = new TabState('tab-1', '/work/proj', {})
+    tab.handle({ type: 'tool_execution_start', toolCallId: 'c', toolName: 'bash', args: { command: 'x' } })
+    tab.handle({ type: 'tool_execution_end', toolCallId: 'c', toolName: 'bash', result: { content: [], details: { async: { state: 'running', type: 'bash' } } } })
+    const changes = [{ tool: 'write', args: { path: '/work/proj/a.txt', content: 'x' } }]
+    vi.mocked(svc.Entries).mockResolvedValueOnce({ entries: [{ id: 'j', type: 'custom', time: '', changes: { toolCallId: 'c', changes } }], leafId: 'j' } as never)
+    await tab.loadEntries()
+    expect([tab.transcript.tools.c.status, [...tab.changes.touched]]).toEqual(['done', ['/work/proj/a.txt']])
+  })
 })
 
 describe('queue and abort', () => {

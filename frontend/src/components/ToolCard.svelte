@@ -15,6 +15,7 @@
     ['web_search', 'search'],
     ['ask', 'chat'],
     ['task', 'branch'],
+    [BATCH, 'edit'],
   ])
 </script>
 
@@ -22,7 +23,7 @@
   import { getContext, onMount, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { askOutcome, cardSummary, diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, mediaPaths, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
+  import { askOutcome, cardSummary, diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, changeStats, changesText, mediaPaths, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
   import { fileHint, openable, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
@@ -33,7 +34,9 @@
   import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
   import Icon, { type IconName } from './Icon.svelte'
+  import { BATCH } from '../lib/fileChanges'
   import Kite from './Kite.svelte'
+  import ToolCard from './ToolCard.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
   import { isRunning } from '../lib/subagents.svelte'
   import DiffView from './DiffView.svelte'
@@ -45,11 +48,14 @@
     block,
     subagents = [],
     onOpenSubagent,
+    listed = false,
   }: {
     run?: ToolRun
     block?: any
     subagents?: Subagent[]
     onOpenSubagent?: (id: string) => void
+    /** one of the files a command changed: closed until asked for, as there may be many */
+    listed?: boolean
   } = $props()
 
   const name = $derived(run?.name ?? block?.name ?? 'tool')
@@ -78,7 +84,9 @@
   }
   let viewing = $state<string | null>(null)
   const diff = $derived(run?.result?.details?.diff ? parseDiff(run.result.details.diff) : null)
-  const stats = $derived(diff ? diffStats(diff) : null)
+  /** the files a command changed, when this card is for them all */
+  const changed = $derived<ToolRun[] | null>(name === BATCH ? args.changes : null)
+  const stats = $derived(diff ? diffStats(diff) : changed ? changeStats(changed) : null)
   // The file the tool works on names the language: edit takes it from its input.
   const lang = $derived(langForPath(name === 'edit' ? toolSummary('edit', args) : withoutSelector(args.path ?? '')))
   const shownArgs = $derived(toolArgs(name, args))
@@ -98,7 +106,8 @@
           ? { address: args.path, line: undefined }
           : null,
   )
-  const target = $derived(named && openable(conversation?.tab(), targetOf(name, named.address, details)))
+  const deleted = $derived(name === 'edit' && details?.op === 'delete')
+  const target = $derived(named && !deleted && openable(conversation?.tab(), targetOf(name, named.address, details)))
   function openAt(line: number | undefined, e: MouseEvent) {
     if (!target || !conversation) return
     if ('file' in target) conversation.open(target.file, { line }, e, undefined, name === 'read' ? shots[0] : undefined)
@@ -179,11 +188,12 @@
   let revealed = $state(false)
   let card = $state<HTMLElement>()
   onMount(() => {
-    const on = (e: Event) => (revealed = (e as CustomEvent<boolean>).detail)
+    // Not what a card inside this one is told.
+    const on = (e: Event) => e.target === card && (revealed = (e as CustomEvent<boolean>).detail)
     card?.addEventListener('pipa-search', on)
     return () => card?.removeEventListener('pipa-search', on)
   })
-  const open = $derived(revealed || (manual ?? (!waiting && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || (name === 'ask' ? mark === 'failed' : status === 'error')))))
+  const open = $derived(revealed || (manual ?? (!waiting && !listed && (name === 'edit' || name === 'task' || (name === 'bash' && status === 'running') || (name === 'ask' ? mark === 'failed' : status === 'error')))))
 </script>
 
 <div class={['tool', { error: mark === 'failed', waiting }]} bind:this={card}>
@@ -201,7 +211,7 @@
         <span class="ico done" role="img" aria-label={t('phase.done')}><Icon name={ICONS.get(name) ?? 'tool'} size={14} /></span>
       {/if}
     </span>
-    <span class="name">{toolLabel(name)}</span>
+    <span class="name">{changed ? tn('tool.changed', changed.length) : toolLabel(name)}</span>
     {#if run?.intent}<span class="intent ellipsis">{run.intent}</span>{/if}
     {#if waiting}
       <button
@@ -227,9 +237,13 @@
     {:else if name === 'bash'}
       <!-- Search reads the whole command, which the card does not always show (its steps leave out a cd, a line's end): from a copy that is not shown, or, once it opens the card for a match, from the command in the body. -->
       <span class="sum mono ellipsis"><span class="vis">{summary}</span>{#if !revealed}<span class="full" hidden>{args.command ?? ''}</span>{/if}</span>
+    {:else if changed}
+      <!-- For search: the files, until the card is open on theirs. -->
+      <span class="sum">{#if !open}<span class="full" hidden>{changesText(changed)}</span>{/if}</span>
     {:else}
       <span class="sum mono ellipsis">{summary}</span>
     {/if}
+    {#if deleted}<span class="faint count">{t('tool.deleted')}</span>{/if}
     {#if stats}
       <span class="mono add">+{stats.add}</span><span class="mono del">−{stats.del}</span>
     {/if}
@@ -261,7 +275,11 @@
     </div>
   {/if}
 
-  {#if open}
+  {#if open && changed}
+    <div class="changed">
+      {#each changed as c (c.id)}<ToolCard run={c} listed />{/each}
+    </div>
+  {:else if open}
     <div class="body selectable">
       {#if name === 'task'}
         {#if taskRows.length}
@@ -388,6 +406,7 @@
           {/if}
         {/each}
       {:else}
+        {#if name === 'edit' && details?.diffOmitted}<div class="later">{t('tool.diffOmitted')}</div>{:else if listed && name === 'edit' && details?.diff === '' && !args.rename}<div class="later">{t('tool.diffNone')}</div>{/if}
         {#if flags.length}
           <div class="flags">{#each flags as f (f.key)}<span class="flag mono">{f.key}</span>{/each}</div>
         {/if}
@@ -543,6 +562,10 @@
     border-radius: var(--radius);
     max-height: 420px;
     overflow: auto;
+  }
+  /* The files of a command that changed many: their cards, under its name. */
+  .changed {
+    margin-left: 28px;
   }
   /* Nothing to show yet: no panel. */
   .body:not(:has(*)) {

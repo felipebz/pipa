@@ -44,9 +44,10 @@ const folds = new Lru<string, string>(5000)
  * The text a message shows by default, which search looks in: a reply's
  * text without markdown and its tool cards' heads, a prompt's text, a note.
  * Folded thinking and tool output are left out, as they are not on screen
- * until opened. tools: the conversation's calls, whose cards say how they went.
+ * until opened. tools: the conversation's calls, whose cards say how they went;
+ * cwd: its folder, which the files a command changed are shown from.
  */
-export function searchText(msg: Msg, tools: Record<string, ToolRun> = {}): string {
+export function searchText(msg: Msg, tools: Record<string, ToolRun> = {}, cwd?: string): string {
   // A divider, and what the conversation does not show at all.
   if (msg.mark || msg.customType === CONTINUATION || (msg.display === false && msg.role === 'custom')) return ''
   if (msg.advisor) return msg.advisor.map((n) => markdownText(n.note)).join('\n')
@@ -71,7 +72,7 @@ export function searchText(msg: Msg, tools: Record<string, ToolRun> = {}): strin
         texts.set(b.text, text)
       }
       out.push(text)
-    } else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b))
+    } else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b, cwd))
   }
   return out.join('\n')
 }
@@ -94,8 +95,8 @@ export interface Match {
  * A message's search text, folded. Kept per text: typing a query searches
  * the same messages again and again, and opening the bar prepares them all.
  */
-export function foldedText(m: Msg, tools?: Record<string, ToolRun>): string {
-  const text = searchText(m, tools)
+export function foldedText(m: Msg, tools?: Record<string, ToolRun>, cwd?: string): string {
+  const text = searchText(m, tools, cwd)
   let folded = folds.get(text)
   if (folded === undefined) {
     folded = fold(text)
@@ -105,12 +106,12 @@ export function foldedText(m: Msg, tools?: Record<string, ToolRun>): string {
 }
 
 /** Every match of query in the messages, in order. */
-export function findMatches(messages: Msg[], query: string, tools?: Record<string, ToolRun>): Match[] {
+export function findMatches(messages: Msg[], query: string, tools?: Record<string, ToolRun>, cwd?: string): Match[] {
   const q = fold(query.trim())
   const out: Match[] = []
   if (!q) return out
   for (const m of messages) {
-    const n = occurrences(foldedText(m, tools), q).length
+    const n = occurrences(foldedText(m, tools, cwd), q).length
     for (let i = 0; i < n; i++) out.push({ key: m.key, index: i })
   }
   return out

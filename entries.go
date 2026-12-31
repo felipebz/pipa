@@ -59,6 +59,16 @@ type EntrySummary struct {
 	// entry records, or the one a goal-completed entry (custom) reports.
 	Mode string      `json:"mode,omitempty"`
 	Goal *GoalRecord `json:"goal,omitempty"`
+	// Changes belongs to a job_result entry (custom): the files changed by a
+	// command that ended in the background, which get_messages does not say.
+	Changes *JobChanges `json:"changes,omitempty"`
+}
+
+// JobChanges is what omp lists of the files a command changed, as it lists it.
+type JobChanges struct {
+	ToolCallID     string          `json:"toolCallId"`
+	Changes        json.RawMessage `json:"changes,omitempty"`
+	ChangesOmitted json.RawMessage `json:"changesOmitted,omitempty"`
 }
 
 // GoalRecord is a goal as omp records it in a session.
@@ -503,6 +513,17 @@ func summarize(raw []byte) (EntrySummary, bool) {
 			}
 			if json.Unmarshal(e.Data, &d) == nil && d.Marker != nil {
 				s.Mark, s.Anchor = d.Marker, d.Anchor.EntryID
+			}
+		case "job_result":
+			var d struct {
+				ToolCallID string `json:"toolCallId"`
+				Result     struct {
+					Details JobChanges `json:"details"`
+				} `json:"result"`
+			}
+			if json.Unmarshal(e.Data, &d) == nil && d.ToolCallID != "" && (d.Result.Details.Changes != nil || d.Result.Details.ChangesOmitted != nil) {
+				d.Result.Details.ToolCallID = d.ToolCallID
+				s.Changes = &d.Result.Details
 			}
 		case "goal-completed":
 			var g GoalRecord

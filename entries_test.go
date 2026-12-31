@@ -77,6 +77,33 @@ func TestTrimEntries(t *testing.T) {
 	}
 }
 
+// What a command that ended in the background changed is in its job_result only.
+func TestTrimEntriesJobChanges(t *testing.T) {
+	entry := func(id, details string) string {
+		return `{"type":"custom","customType":"job_result","id":"` + id + `","data":{"toolCallId":"call_` + id + `","toolName":"bash","result":{"content":[{"type":"text","text":"SECRET"}],"details":` + details + `}}}`
+	}
+	got, err := trimEntries(json.RawMessage(`{"entries":[` + strings.Join([]string{
+		entry("a", `{"trace":{"script":"SECRET"},"changes":[{"tool":"edit","args":{"path":"/w/a"}}],"changesOmitted":2}`),
+		entry("b", `{"wallTimeMs":1}`),
+		entry("c", `null`),
+		entry("d", `"odd"`),
+	}, ",") + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := got.Entries[0].Changes; c == nil || c.ToolCallID != "call_a" || string(c.Changes) != `[{"tool":"edit","args":{"path":"/w/a"}}]` || string(c.ChangesOmitted) != "2" {
+		t.Errorf("changes: %+v", c)
+	}
+	for _, e := range got.Entries[1:] {
+		if e.Changes != nil {
+			t.Errorf("%s has changes: %+v", e.ID, e.Changes)
+		}
+	}
+	if b, _ := json.Marshal(got); strings.Contains(string(b), "SECRET") {
+		t.Errorf("content leaked: %s", b)
+	}
+}
+
 // A message the /btw panel passed to the conversation starts a turn as a
 // prompt does: it carries the role and timestamp get_messages gives it.
 func TestTrimEntriesBtwInject(t *testing.T) {

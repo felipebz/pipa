@@ -3,6 +3,7 @@
   import { startsTurn, type Msg, type Transcript } from '../lib/transcript'
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { estimateHeight, plainText, shownBlocks, type LazyList } from '../lib/lazy.svelte'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { thinkingHidden, thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
   import Message from './Message.svelte'
 
@@ -39,7 +40,8 @@
   const TAIL = 6
 
   /** The space a message takes until it is laid out. One still streaming keeps the same: each change lays the whole of it out again. */
-  const roomFor = (msg: Msg) => (msg.streaming ? 60 : estimateHeight(msg, hideThinking))
+  const roomFor = (msg: Msg) => (msg.streaming ? 60 : estimateHeight(msg, hideThinking, transcript.tools))
+  const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   const profileOf = getContext<ThinkingProfile | undefined>(thinkingProfile)
   const hideThinking = $derived(thinkingHidden(profileOf ? profileOf() : ''))
 
@@ -60,7 +62,7 @@
     {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed(msg.key)}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} {agent} />
     {:else}
-      <div class="far selectable">{plainText(msg, transcript.tools)}</div>
+      <div class="far selectable">{plainText(msg, transcript.tools, conversation?.cwd())}</div>
     {/if}
   </div>
 {/each}

@@ -2,6 +2,7 @@
 // conversation needs from it: which entry a transcript message is, the other
 // branches at a prompt, and the newest point of each branch.
 
+import type { JobChanges } from './fileChanges'
 import { BTW_INJECT, markOf, type Mark } from './transcript'
 import { goalMarks, type GoalRecord } from './goal'
 import { planMarks } from './plan'
@@ -34,6 +35,8 @@ export interface Entry {
   mode?: string
   /** the goal a mode_change records, or the one a goal-completed entry reports */
   goal?: GoalRecord | null
+  /** the files a command that ended in the background changed */
+  changes?: JobChanges | null
 }
 
 /** A row of the tree view. */

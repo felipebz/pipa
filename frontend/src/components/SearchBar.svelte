@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte'
+  import { getContext, onMount, tick, untrack } from 'svelte'
   import type { TabView } from '../lib/tab.svelte'
   import type { Msg, ToolRun } from '../lib/transcript'
   import type { LazyList } from '../lib/lazy.svelte'
   import { closedAround, findMatches, fold, foldedText, rangesIn, scrollWithin, shown, type Match } from '../lib/search'
   import { mod } from '../lib/mac'
+  import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { steady } from '../lib/place'
   import { t } from '../lib/i18n.svelte'
   import { openModal } from '../lib/layers'
@@ -37,6 +38,7 @@
     memory?: Pick<TabView, 'search' | 'findSeq'>
   } = $props()
 
+  const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
   const saved = untrack(() => memory?.search)
   let open = $state(!!saved)
   let query = $state(saved?.query ?? '')
@@ -180,9 +182,9 @@
     void asked
     // A card says how its call went, and a reply is whole only once it ended.
     void messages.at(-1)?.streaming
-    for (const id in tools) void tools[id].status
+    for (const id in tools) void [tools[id].status, tools[id].result]
     const timer = setTimeout(() => {
-      const found = findMatches(messages, q, tools)
+      const found = findMatches(messages, q, tools, conversation?.cwd())
       const keep = q === lastQuery && current >= 0 ? found.findIndex((m) => m.key === matches[current]?.key && m.index === matches[current]?.index) : -1
       matches = found
       searched = q
@@ -216,7 +218,7 @@
     let i = 0
     let timer = setTimeout(function slice() {
       const end = Math.min(i + 100, list.length)
-      for (; i < end; i++) foldedText(list[i], tools)
+      for (; i < end; i++) foldedText(list[i], tools, conversation?.cwd())
       if (i < list.length) timer = setTimeout(slice)
     })
     return () => clearTimeout(timer)

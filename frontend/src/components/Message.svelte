@@ -23,6 +23,7 @@
   import { highlight } from '../lib/markdown'
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
+  import ChangedFiles from './ChangedFiles.svelte'
   import ShellCard from './ShellCard.svelte'
   import WorkpoolBatch from './WorkpoolBatch.svelte'
   import Tail from './Tail.svelte'
@@ -279,6 +280,7 @@
         <Markdown text={b.text} />
       {:else if b?.type === 'toolCall'}
         <ToolCard run={transcript.tools[b.id]} block={b} {subagents} {onOpenSubagent} />
+        <ChangedFiles run={transcript.tools[b.id]} />
       {/if}
     {/each}
     {#if waiting}

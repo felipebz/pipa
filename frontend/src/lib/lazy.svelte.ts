@@ -1,3 +1,4 @@
+import { changeCards, changesOmitted } from './fileChanges'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { startsTurn, type Msg, type ToolRun } from './transcript'
 import { cardText } from './tools'
@@ -92,12 +93,12 @@ export class LazyList {
  * written (markdown source) and a line per tool call, as the card heads it.
  * Thinking is left out, as a rendered message shows it folded.
  */
-export function plainText(msg: Msg, tools: Record<string, ToolRun> = {}): string {
+export function plainText(msg: Msg, tools: Record<string, ToolRun> = {}, cwd?: string): string {
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
   const out: string[] = []
   for (const b of msg.content) {
     if (b?.type === 'text' && b.text) out.push(b.text)
-    else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b))
+    else if (b?.type === 'toolCall') out.push(cardText(tools[b.id], b, cwd))
   }
   return out.join('\n\n')
 }
@@ -113,11 +114,12 @@ export function shownBlocks(content: any, hideThinking: boolean): any[] {
  * before it is first laid out (contain-intrinsic-size): close enough that
  * the scrollbar of a long conversation does not jump much as it renders.
  * Rows of about 95 characters at prose line height, code a bit tighter;
- * cards by what they open with: an edit its diff, a task its subagents.
+ * cards by what they open with: an edit its diff, a task its subagents;
+ * tools: the calls, for the cards of the files a command changed.
  * Next to a card a reply has no margin, and a card has 10 pixels to the text
  * in its reply (Message.svelte). At the interface's own size: what sets it scales it.
  */
-export function estimateHeight(msg: Msg, hideThinking = false): number {
+export function estimateHeight(msg: Msg, hideThinking = false, tools: Record<string, ToolRun> = {}): number {
   if (!Array.isArray(msg.content)) return 60
   let h = startsTurn(msg) ? 48 : 16
   if (msg.role === 'assistant') {
@@ -141,6 +143,7 @@ export function estimateHeight(msg: Msg, hideThinking = false): number {
       h += (String(b.text).match(/!\[[^\]]*\]\(/g)?.length ?? 0) * 200
     } else if (b?.type === 'toolCall') {
       h += b.name === 'edit' ? 420 : b.name === 'task' ? 120 : 32
+      h += changeCards(tools[b.id]).length * 32 + (changesOmitted(tools[b.id]) ? 26 : 0)
     } else if (b?.type === 'image') {
       h += 220
     }

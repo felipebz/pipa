@@ -1,6 +1,7 @@
 import { contentText, truncate } from './format'
 import { goalLine } from './context'
 import { basename } from './paths'
+import { BATCH, changeCards, changesOmitted } from './fileChanges'
 import { phasesFrom, progress } from './todos'
 import { highlight, highlightLines } from './markdown'
 import type { ToolRun } from './transcript'
@@ -163,6 +164,7 @@ export function cardSummary(name: string, args: any, run?: Pick<ToolRun, 'status
   }
   if (name === 'edit') {
     const files = editPaths(args)
+    if (typeof args?.rename === 'string' && files.length === 1) return `${files[0]} → ${args.rename}`
     return files.length > 1 ? `${files[0]} +${files.length - 1}` : (files[0] ?? '')
   }
   if (name === 'bash') return steps && steps.length > 1 ? `${firstLine(steps[0].text)} ${tn('tool.moreCommands', steps.length - 1)}` : firstLine(args?.command ?? '')
@@ -175,11 +177,39 @@ export function mediaPaths(run: ToolRun | undefined): string[] {
   return Array.isArray(paths) ? paths : []
 }
 
-/** A tool card's text while it is closed, which search looks in: its header, a command whole, the names of the files an eval made. */
-export function cardText(run: ToolRun | undefined, block?: any): string {
+/**
+ * A tool card's text while it is closed, which search looks in: its header, a command whole, the names of the files an eval made.
+ * The cards of the files a command changed are with it; cwd: the conversation's folder, which their paths are shown from.
+ */
+export function cardText(run: ToolRun | undefined, block?: any, cwd?: string): string {
   const name = run?.name ?? block?.name ?? 'tool'
   const args = parseArgs(run, block)
-  return [toolLabel(name), name === 'bash' ? (args.command ?? '') : cardSummary(name, args, run), ...mediaPaths(run).map(basename)].join(' ')
+  if (name === BATCH) return `${tn('tool.changed', args.changes.length)} ${changesText(args.changes)}`
+  const omitted = changesOmitted(run)
+  return [
+    toolLabel(name),
+    name === 'bash' ? (args.command ?? '') : cardSummary(name, args, run),
+    ...mediaPaths(run).map(basename),
+    ...changeCards(run, cwd).map((c) => cardText(c)),
+    ...(omitted ? [tn('tool.changesOmitted', omitted)] : []),
+  ].join(' ')
+}
+
+/** The text of the cards of the files a command changed. */
+export function changesText(changes: ToolRun[]): string {
+  return changes.map((c) => cardText(c)).join(' ')
+}
+
+/** The lines the files a command changed gained and lost, a new file's all added; null without any, or when omp gives no diff of some. */
+export function changeStats(changes: ToolRun[]): { add: number; del: number } | null {
+  if (changes.some((c) => c.result?.details?.diffOmitted)) return null
+  const sum = { add: 0, del: 0 }
+  for (const { args, result } of changes) {
+    const { add, del } = result?.details?.diff ? diffStats(parseDiff(result.details.diff)) : { add: 0, del: 0 }
+    sum.add += add + (args?.content ? args.content.replace(/\n$/, '').split('\n').length : 0)
+    sum.del += del
+  }
+  return sum.add || sum.del ? sum : null
 }
 
 /** The arguments each tool's header summary shows. */
@@ -187,7 +217,7 @@ const SUMMARY_KEYS: Record<string, string[]> = {
   bash: ['command'],
   read: ['path'],
   write: ['path'],
-  edit: ['input', 'path'],
+  edit: ['input', 'path', 'rename'],
   grep: ['pattern', 'path'],
   glob: ['pattern', 'query'],
   find: ['pattern', 'query'],

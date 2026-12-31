@@ -1,4 +1,5 @@
 import type { ToolRun, Transcript } from './transcript'
+import { changeRuns } from './fileChanges'
 import { lineKind, parseDiff, type DiffLine } from './tools'
 
 /** One changed file, as the backend's `Changes` lists it. */
@@ -195,15 +196,17 @@ interface Edit {
   left?: string
 }
 
-function edits(transcripts: Transcript[], cwd: string, left: Left[]): Edit[] {
+/** commands: with the files omp says the shell commands and evals changed, one that failed included. */
+function edits(transcripts: Transcript[], cwd: string, left: Left[], commands: boolean): Edit[] {
   const base = slashes(cwd)
   return transcripts.flatMap((tr) => {
     const since = leftSince(tr, left)
     return Object.values(tr.tools)
-      .filter((run) => FILE_TOOLS[run.name] && run.status === 'done')
       .flatMap((run) => {
+        const made = FILE_TOOLS[run.name] ? (run.status === 'done' ? [run] : []) : commands ? changeRuns(run) : []
+        if (!made.length) return []
         const was = since(run)
-        return runFiles(run).map((f) => {
+        return made.flatMap(runFiles).map((f) => {
           const s = slashes(f.path)
           return { run, path: normalize(absolute(s) ? s : `${was ?? base}/${s}`), diff: f.diff, left: was }
         })
@@ -213,11 +216,12 @@ function edits(transcripts: Transcript[], cwd: string, left: Left[]): Edit[] {
 
 /**
  * The files the agent changed in these transcripts, as absolute paths with
- * forward slashes: what its finished edit and write runs name. Shell commands
- * are left out, as nothing says what they touched.
+ * forward slashes: what its finished edit and write runs name, and what omp
+ * lists of its shell commands and evals: up to 32 files each, none in a
+ * temporary folder.
  */
 export function touchedPaths(transcripts: Transcript[], cwd: string, left: Left[] = []): Set<string> {
-  return new Set(edits(transcripts, cwd, left).map((e) => e.path))
+  return new Set(edits(transcripts, cwd, left, true).map((e) => e.path))
 }
 
 /**
@@ -229,7 +233,7 @@ export function touchedPaths(transcripts: Transcript[], cwd: string, left: Left[
 export function carriedPaths(transcripts: Transcript[], cwd: string, left: Left[], files: ChangedFile[]): string[] {
   if (!left.length) return []
   const own = new Set(files.filter((f) => !f.repo).map((f) => f.path))
-  return edits(transcripts, cwd, left).flatMap((e) => {
+  return edits(transcripts, cwd, left, true).flatMap((e) => {
     if (e.left === undefined) return []
     for (let at = e.path.indexOf('/'); at >= 0 && at <= e.left.length; at = e.path.indexOf('/', at + 1)) {
       if (key(e.path.slice(0, at)) !== key(e.left.slice(0, at))) return []
@@ -379,7 +383,7 @@ export function parseUnified(text: string): DiffLine[] {
 export function agentDiffs(transcripts: Transcript[], cwd: string, only?: (abs: string) => boolean, left: Left[] = []): Map<string, DiffLine[]> {
   const base = key(slashes(cwd)) + '/'
   const out = new Map<string, DiffLine[]>()
-  for (const { run, path, diff, left: was } of edits(transcripts, cwd, left).sort((a, b) => (a.run.endedAt ?? 0) - (b.run.endedAt ?? 0))) {
+  for (const { run, path, diff, left: was } of edits(transcripts, cwd, left, false).sort((a, b) => (a.run.endedAt ?? 0) - (b.run.endedAt ?? 0))) {
     if ((only && !only(path)) || (was !== undefined && !key(path).startsWith(base))) continue
     let lines: DiffLine[] | null = null
     if (diff !== undefined) lines = parseDiff(diff)

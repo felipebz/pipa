@@ -15,7 +15,7 @@ interface RawEntry {
   attribution?: string
   content?: unknown
   mode?: string
-  data?: { marker?: Entry['mark']; anchor?: { entryId?: string }; goal?: GoalRecord } & Partial<GoalRecord>
+  data?: { toolCallId?: string; result?: { details?: { changes?: unknown; changesOmitted?: number } }; marker?: Entry['mark']; anchor?: { entryId?: string }; goal?: GoalRecord } & Partial<GoalRecord>
 }
 
 /** get_entries cut down as the Go side does (entries.go), for the fields the tree reads. */
@@ -46,6 +46,7 @@ export function trimEntries(data: unknown): { entries: Entry[]; leafId: string }
       label: e.label,
       ...(e.customType === 'shake-delta-v1' && e.data?.marker ? { mark: e.data.marker, anchor: e.data.anchor?.entryId } : {}),
       ...(e.type === 'mode_change' ? { mode: e.mode, ...(e.data?.goal?.objective ? { goal: e.data.goal } : {}) } : {}),
+      ...(e.customType === 'job_result' && e.data?.result?.details?.changes ? { changes: { toolCallId: e.data.toolCallId ?? '', changes: e.data.result.details.changes, changesOmitted: e.data.result.details.changesOmitted } } : {}),
       ...(e.customType === 'goal-completed' && e.data?.objective ? { goal: { ...(e.data as GoalRecord), status: 'complete' } } : {}),
     })),
   }

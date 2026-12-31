@@ -269,10 +269,18 @@ function backgroundStatus(result: { details?: { async?: { state?: string; type?:
   return job.state === 'running' ? 'running' : job.state === 'completed' ? 'done' : 'error'
 }
 
+/** Whether a result is the last of a call in the background. */
+function jobEnded(result: Parameters<typeof backgroundStatus>[0]): boolean {
+  const status = backgroundStatus(result)
+  return status === 'done' || status === 'error'
+}
+
 function applyToolResultMessage(t: Transcript, m: any, live = false) {
   const id = m?.toolCallId
   if (!id) return
   const run = t.tools[id] ?? { id, name: m.toolName, args: undefined, status: 'pending' as const }
+  // omp holds this back until the calls before it end: the job it says is running may have ended since.
+  if (jobEnded(run.result) && backgroundStatus(m) === 'running') return
   run.result = { content: m.content, details: m.details }
   run.status = m.isError ? 'error' : ((live && backgroundStatus(run.result)) || 'done')
   t.tools[id] = run
@@ -386,9 +394,11 @@ export function applyEvent(t: Transcript, ev: any, full = false): boolean {
     }
     case 'tool_execution_end': {
       const run = t.tools[ev.toolCallId] ?? { id: ev.toolCallId, name: ev.toolName, args: undefined, status: 'running' as const }
-      run.result = ev.result
+      // A job can end before the call that started it does: its last update came first.
+      const result = jobEnded(run.partial) && backgroundStatus(ev.result) === 'running' ? run.partial : ev.result
+      run.result = result
       run.partial = undefined
-      run.status = ev.isError ? 'error' : (backgroundStatus(ev.result) ?? 'done')
+      run.status = ev.isError ? 'error' : (backgroundStatus(result) ?? 'done')
       run.endedAt = run.status === 'running' ? undefined : Date.now()
       t.tools[ev.toolCallId] = run
       return true
