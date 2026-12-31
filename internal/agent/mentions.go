@@ -31,44 +31,13 @@ const (
 const maxMentions = 64
 
 // MentionNames is a prompt's text with its mentions as their names, as pipa
-// shows them: each ^ token and address omp registered (the
-// segments of the message's richText, in order; an address's label is omp's) and each model mention tag. Past maxMentions
-// segments the rest stay as typed: each one not in the text costs a scan of
-// it.
+// shows them: each ^ token and address omp registered (the segments of the
+// message's richText, in order; an address's label is omp's) and each model
+// mention tag. Past maxMentions segments the rest stay as typed: each one not
+// in the text costs a scan of it.
 func MentionNames(text string, richText json.RawMessage) string {
 	if strings.Contains(text, "^") && bytes.Contains(richText, []byte(`"model"`)) || hasAddress(text) {
-		var segs []json.RawMessage
-		if json.Unmarshal(richText, &segs) == nil {
-			var b strings.Builder
-			from, mentions := 0, 0
-			for _, raw := range segs {
-				var s struct{ Type, Selector, Name, URL, Label string }
-				if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &s) != nil {
-					continue
-				}
-				var token, name string
-				switch {
-				case s.Type == "model" && s.Selector != "":
-					token, name = "^"+s.Selector, s.Name
-				case s.Type == "mention" && isAddress(s.URL) && s.Label != "":
-					token, name = s.URL, s.Label
-				default:
-					continue
-				}
-				if mentions++; mentions > maxMentions {
-					break
-				}
-				if at := tokenAt(text, from, token); at >= 0 {
-					b.WriteString(text[from:at])
-					b.WriteString(name)
-					from = at + len(token)
-				}
-			}
-			if from > 0 {
-				b.WriteString(text[from:])
-				text = b.String()
-			}
-		}
+		text = registeredNames(text, richText)
 	}
 	if strings.Contains(text, "<") {
 		text = mentionTag.ReplaceAllStringFunc(text, func(tag string) string {
@@ -76,6 +45,51 @@ func MentionNames(text string, richText json.RawMessage) string {
 		})
 	}
 	return text
+}
+
+// registeredNames is text with the mentions of richText as their names.
+func registeredNames(text string, richText json.RawMessage) string {
+	var segs []json.RawMessage
+	if json.Unmarshal(richText, &segs) != nil {
+		return text
+	}
+	var b strings.Builder
+	from, mentions := 0, 0
+	for _, raw := range segs {
+		token, name := mentionOf(raw)
+		if token == "" {
+			continue
+		}
+		if mentions++; mentions > maxMentions {
+			break
+		}
+		if at := tokenAt(text, from, token); at >= 0 {
+			b.WriteString(text[from:at])
+			b.WriteString(name)
+			from = at + len(token)
+		}
+	}
+	if from == 0 {
+		return text
+	}
+	b.WriteString(text[from:])
+	return b.String()
+}
+
+// mentionOf is the token a segment of a richText stands for in the text, and
+// the name it shows; "" for one that is no mention.
+func mentionOf(raw json.RawMessage) (token, name string) {
+	var s struct{ Type, Selector, Name, URL, Label string }
+	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &s) != nil {
+		return "", ""
+	}
+	switch {
+	case s.Type == "model" && s.Selector != "":
+		return "^" + s.Selector, s.Name
+	case s.Type == "mention" && isAddress(s.URL) && s.Label != "":
+		return s.URL, s.Label
+	}
+	return "", ""
 }
 
 // tokenAt finds token in text from from, where it stands as a token: after

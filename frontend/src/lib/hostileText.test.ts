@@ -2,6 +2,7 @@
 // Text of a model or a command, made to have a regular expression try again at every character: with time that
 // grows with the square of its length, each of these would freeze the window for a second or more.
 import { expect, test, vi } from 'vitest'
+import { addressesIn } from './addresses'
 import { foldersLeft } from './changes'
 import { goalLine } from './context'
 import { findFileRefs, parseFileRef } from './filerefs'
@@ -24,6 +25,7 @@ test.each<[string, () => unknown]>([
   ['an edit operation with spaces', () => editPreview(`@@:open${long(' ')}x\r`)],
   ['a long line number', () => selectorLine(`a:${long('1')}x`)],
   ['a folder with many slashes', () => foldersLeft({ messages: [{ mark: { kind: 'move', from: `${long('/')}x`, to: '/' } }] } as any)],
+  ['an address with much punctuation in it', () => addressesIn(`git://diff/${long(',')}x`)],
   ['an objective with a heading of spaces', () => goalLine(`# ${long(' ')}\u2028x`)],
 ])('%s takes no time', (_, run) => {
   const start = performance.now()

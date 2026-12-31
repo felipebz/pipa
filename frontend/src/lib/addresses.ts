@@ -11,9 +11,16 @@ export const isConversation = (url: string) => /^session:\/\/[^/?#][^/]*$/.test(
 export const isGit = (url: string) => /^git:\/\/(?:diff(?:\/.+)?|(?:branch|commit)\/.+)$/.test(url)
 export const isAddress = (url: string) => isConversation(url) || isGit(url)
 
+/** Without the punctuation at its end: a regular expression would try each run of it, however long, from each of its characters. */
+function unpunctuated(url: string): string {
+  let end = url.length
+  while ('.,;:!?]}'.includes(url[end - 1])) end--
+  return url.slice(0, end)
+}
+
 /** The addresses in a text, without the punctuation that ends them. */
 export function addressesIn(text: string): { start: number; url: string }[] {
   return [...text.matchAll(/(?<=^|[\s"'`(<=])(?:session|git):\/\/[^\s"'`()<>]+/g)]
-    .map((m) => ({ start: m.index, url: m[0].replace(/[.,;:!?\]}]+$/, '') }))
+    .map((m) => ({ start: m.index, url: unpunctuated(m[0]) }))
     .filter((a) => isAddress(a.url))
 }
