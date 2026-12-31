@@ -388,6 +388,16 @@ func fakeOmp(plan, dir string) int {
 			data = fmt.Sprintf(`{"held":[%s],"unknown":[]}`, b)
 		case "set_event_filter", "set_subagent_subscription", "abort", "set_model", "set_host_tools":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", cmd.Type, n)), in.Bytes(), 0o644)
+			if cmd.Type == "set_host_tools" {
+				var given struct{ Tools []struct{ Name string } }
+				_ = json.Unmarshal(in.Bytes(), &given)
+				names := []string{}
+				for _, tool := range given.Tools {
+					names = append(names, tool.Name)
+				}
+				b, _ := json.Marshal(map[string]any{"toolNames": names})
+				data = string(b)
+			}
 		case "set_session_name":
 			name = strings.TrimSpace(cmd.Name)
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("name-%d", n)), []byte(name), 0o644)

@@ -41,6 +41,18 @@ func TestMain(m *testing.M) {
 		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
 			var cmd struct{ ID, Type, Message string }
 			if json.Unmarshal(in.Bytes(), &cmd) == nil {
+				if log := os.Getenv("PIPA_FAKE_PROMPTS"); log != "" && cmd.Type == "prompt" {
+					f, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+					fmt.Fprintf(f, "%q\n", cmd.Message)
+					f.Close()
+					if strings.Contains(cmd.Message, "die now") {
+						os.Exit(1)
+					}
+					if strings.Contains(cmd.Message, "refuse") {
+						fmt.Printf(`{"type":"response","id":%q,"command":"prompt","success":false,"error":"refused"}`+"\n", cmd.ID)
+						continue
+					}
+				}
 				if why := os.Getenv("PIPA_FAKE_NO_MOVE"); why != "" && strings.HasPrefix(cmd.Message, "/move ") {
 					fmt.Printf(`{"type":"command_output","text":%q}`+"\n", why)
 				} else if to, ok := strings.CutPrefix(cmd.Message, "/move "); ok {
@@ -285,7 +297,7 @@ var (
 		"SubagentTranscript", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
 		"Changes", "GitRefs", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
-		"ContinueTab", "SleepTab", "WakeTab", "SessionSplit", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
+		"RunSchedule", "FollowSchedule", "ContinueTab", "SleepTab", "WakeTab", "SessionSplit", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
 		"AgentModels", "SetAgentModels", "ListAgents",
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
@@ -303,6 +315,7 @@ var (
 		"OpenURL", "WindowFocused", "RequestAttention", "SetPending", "CloseSeen", "Quit",
 		"LoginProviders", "LoginAccounts", "Login", "LoginRespond", "Logout", "CloseAccounts", "StartLogin", "SendLoginInput", "StopLogin",
 		"CancelOpen", "SSHHosts", "AnswerSSH", "ChooseHostSession", "HostAccounts", "UsageHere", "MagicKeywords", "HideThinking", "SetHideThinking", "ThinkingTitles", "SetThinkingTitles", "Models", "SetOmpConfig", "ResetOmpConfig",
+		"Schedules", "EndSchedule", "RunScheduleNow", "PauseSchedule", "ResumeSchedule", "CancelSchedule", "SessionHeld",
 		"CheckPipaUpdate", "DismissPipaUpdate", "StartOmpUpdates", "OmpUpdateStatus", "CheckOmpUpdate", "InstallOmpUpdate", "OmpAutoUpdate", "SetOmpAutoUpdate",
 	}
 )

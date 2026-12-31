@@ -12,6 +12,8 @@
   import { statusLabel } from '../lib/advisor.svelte'
   import Icon from './Icon.svelte'
   import ModeChip from './ModeChip.svelte'
+  import ScheduleChip from './ScheduleChip.svelte'
+  import { scheduleOf, scheduleState } from '../lib/schedules.svelte'
   import ModelPicker from './ModelPicker.svelte'
   import ContextMenu from './ContextMenu.svelte'
   import Caret from './Caret.svelte'
@@ -90,6 +92,10 @@
   // The bar's chips keep their whole labels: measured with every chip, the bar goes
   // compact when they do not fit, then tight when that is not enough (two modes on in
   // the narrowest window), and again at each change of its width or labels.
+  const scheduled = $derived.by(() => {
+    const s = scheduleOf(tab)
+    return s && scheduleState(s)
+  })
   let bar = $state<HTMLDivElement>()
   let barW = $state(0)
   let compact = $state(false)
@@ -99,7 +105,7 @@
   /** the last measuring: one that a new change overtook would read the bar halfway */
   let measuring = 0
   $effect(() => {
-    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost, tab.planMode, tab.goal, tab.loop]
+    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost, tab.planMode, tab.goal, tab.loop, scheduled]
     untrack(async () => {
       const run = ++measuring
       compact = tight = false
@@ -173,6 +179,7 @@
     {/if}
   </div>
   <ModeChip {tab} />
+  <ScheduleChip {tab} />
   <span class="spacer"></span>
   {#if ctx}
     <div class="pop ctxpop">

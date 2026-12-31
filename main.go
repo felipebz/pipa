@@ -34,6 +34,7 @@ func init() {
 	application.RegisterEvent[SearchBatch]("pipa:search")
 	application.RegisterEvent[OmpUpdateStatus]("pipa:omp-update")
 	application.RegisterEvent[Launched]("pipa:launched")
+	application.RegisterEvent[[]ScheduleInfo]("pipa:schedules")
 }
 
 func main() {

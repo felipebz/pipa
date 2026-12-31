@@ -6,6 +6,7 @@ import { phasesFrom, progress } from './todos'
 import { highlight, highlightLines } from './markdown'
 import { SUGGEST, suggestionOf } from './suggestions'
 import { NOTIFY } from './notices'
+import { callWhen, SCHEDULE } from './schedule'
 import type { ToolRun } from './transcript'
 import { has, t, tn } from './i18n.svelte'
 
@@ -141,6 +142,8 @@ export function toolSummary(name: string, args: any, run?: Pick<ToolRun, 'status
       return args.title ?? ''
     case NOTIFY:
       return typeof args.message === 'string' ? args.message.trim() : ''
+    case SCHEDULE:
+      return [callWhen(args, run?.status === 'done' ? run.result?.details?.next : undefined), typeof args.prompt === 'string' && args.prompt.trim().replace(/\s+/g, ' ')].filter(Boolean).join(' · ')
     case 'eval': {
       if (typeof args.title === 'string' && args.title) return args.title
       const first = typeof args.code === 'string' ? args.code.split('\n').find((l: string) => l.trim()) : undefined

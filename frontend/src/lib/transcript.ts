@@ -3,7 +3,7 @@
 
 import { registeredMentions, type Mention } from './modelMentions'
 import { noticeKeyword } from './magicKeywords'
-import { typedPrompt } from './typedPrompt'
+import { scheduledPrompt, typedPrompt } from './typedPrompt'
 import { advisorNotes, type AdvisorNote } from './advisor'
 import { finishedJobs, type FinishedJob } from './jobs'
 import type { GoalMark } from './goal'
@@ -39,6 +39,8 @@ export interface Msg {
   /** a prompt's magic keywords omp applied: the ids of the notices it sent ahead of it */
   keywords?: string[]
   /** an advisor's card: the notes it left, one line each */
+  /** a prompt pipa sent at the time the user had scheduled */
+  scheduled?: boolean
   advisor?: AdvisorNote[]
   /** the background jobs whose results this message gives the agent */
   jobs?: FinishedJob[]
@@ -188,6 +190,13 @@ function promptContent(content: any): any {
   return blocks
 }
 
+/** What a prompt of the user's is that pipa sent at the time scheduled for it; null for any other message. */
+export function scheduledOf(m: any): { prompt: string; notifies: boolean } | null {
+  if (m?.role !== 'user') return null
+  const first = typeof m.content === 'string' ? m.content : m.content?.find?.((b: any) => b?.type === 'text')?.text
+  return typeof first === 'string' ? scheduledPrompt(first) : null
+}
+
 /** A command typed in omp's terminal, which may record the prompt it makes of it as a hidden message of its own; undefined for any other. */
 function hiddenCommand(m: any): string | undefined {
   if (m?.role !== 'developer') return undefined
@@ -223,6 +232,7 @@ function fromMessage(key: string, m: any, streaming: boolean): Msg {
     mark,
     skill: m?.role === 'custom' && m.customType === 'skill-prompt' && typeof m.details?.name === 'string' ? m.details.name : undefined,
     advisor: advisorNotes(m),
+    ...(scheduledOf(m) ? { scheduled: true } : {}),
     jobs: finishedJobs(m),
     ...(m?.role === 'bashExecution' ? { command: String(m.command ?? ''), shell: shellRun(m) } : {}),
   }

@@ -143,6 +143,13 @@ test("the agent's suggestions of conversations are on until turned off", async (
   expect(box('set-suggest').checked).toBe(false)
 })
 
+test('the agent may schedule messages until turned off', async () => {
+  expect(box('set-schedule').checked).toBe(true)
+  toggle(box('set-schedule'))
+  await settle()
+  expect(go.calls).toEqual([['SetPreferences', { scheduleMessages: false }]])
+})
+
 test('each notification setting is saved, and the kinds wait while they are off', async () => {
   section('Notifications').click()
   await settle()

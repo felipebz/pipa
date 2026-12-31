@@ -102,6 +102,11 @@ type Options struct {
 	// the user's config denies.
 	Suggest func() bool
 	Notify  func() bool
+	// Schedule is the same for ScheduleTool, which the overlay does not allow
+	// but goes with it all the same: a Host's omp has none of pipa's tools.
+	// SetSchedule does what a call of it asks, for the session of file and id.
+	Schedule    func() bool
+	SetSchedule func(file, id string, r ScheduleRequest) (ScheduleAnswer, error)
 	// Resume is a session file omp opens as it starts (--resume), as its own
 	// resume does: a goal that was running comes back paused, and plan mode on
 	// if it was left on.
@@ -212,6 +217,10 @@ type process struct {
 	// calls counts the calls under way, under the tab's lock.
 	calls  int
 	traces traces
+	// tools are those of pipa's that omp took, under the tab's lock.
+	tools []string
+	// offered is what it was given them as, for offerAgain.
+	offered []omprpc.HostTool
 
 	stopOnce sync.Once
 	ended    string
@@ -631,6 +640,10 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 		if s, err := readSession(data); err == nil && !moving {
 			t.keep(p, s)
 		}
+	}
+	if err == nil && command == "navigate_tree" {
+		// Before the answer: the next prompt may follow at once.
+		t.offerAgain(ctx, p)
 	}
 	if err == nil && command == "prompt" && isPlanCommand(params) {
 		// omp sends no event for plan mode, and may end before the next get_state.

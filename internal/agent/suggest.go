@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	omprpc "github.com/can1357/oh-my-pi/sdk/go/omp-rpc"
 )
 
 // SuggestTool is the tool pipa gives the agent to suggest a conversation. Its
@@ -20,13 +22,13 @@ var suggestTool = ownTool(SuggestTool, "Suggest a conversation",
 	`{"title":{"type":"string","description":"Short title"},`+
 		`"prompt":{"type":"string","description":"The whole request. That conversation knows nothing of this one: include the paths and the context it needs"}}`,
 	`["title","prompt"]`,
-	func(args json.RawMessage) (string, error) {
+	func(args json.RawMessage) (omprpc.HostToolResultPayload, error) {
 		var a struct{ Title, Prompt string }
 		if err := json.Unmarshal(args, &a); err != nil {
-			return "", err
+			return omprpc.HostToolResultPayload{}, err
 		}
 		if strings.TrimSpace(a.Title) == "" || strings.TrimSpace(a.Prompt) == "" {
-			return "", errors.New("the suggestion was not shown: it needs a title and a prompt")
+			return omprpc.HostToolResultPayload{}, errors.New("the suggestion was not shown: it needs a title and a prompt")
 		}
-		return "The suggestion is shown to the user, who decides what to do with it. Go on with your work, without waiting for that or bringing it up again.", nil
+		return omprpc.TextResult("The suggestion is shown to the user, who decides what to do with it. Go on with your work, without waiting for that or bringing it up again."), nil
 	})

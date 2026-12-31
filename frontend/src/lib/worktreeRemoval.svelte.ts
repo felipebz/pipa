@@ -83,9 +83,10 @@ export class WorktreeRemoval {
     a.running = true
     a.changed = false
     a.error = ''
+    a.tab.held++
     let r: Removal
     try {
-      r = await svc.RemoveWorktree(a.tab.id, a.state.tree.print, this.waiting())
+      r = await svc.RemoveWorktree(a.tab.id, a.state.tree.print, this.waiting()).finally(() => a.tab.held--)
     } catch (e) {
       a.running = false
       a.error = t('removal.notMoved', { error: errorText(e) })

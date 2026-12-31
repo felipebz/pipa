@@ -35,8 +35,21 @@ func WriteFile(path string, data []byte) error {
 		f.Close()
 		return err
 	}
+	// On the disk before it takes the place of the other: a power cut after leaves either.
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	// So that it took the place of the other is on the disk too, where a folder can be synced.
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { SUGGEST } from '../lib/suggestions'
   import { NOTIFY } from '../lib/notices'
+  import { SCHEDULE } from '../lib/schedule'
   // Cards the user opened or closed, by tool call: a reply far from the view
   // shows as text and its cards come back as they were left.
   const toggled = new Map<string, boolean>()
@@ -18,6 +19,7 @@
     ['ask', 'chat'],
     [SUGGEST, 'chat'],
     [NOTIFY, 'bell'],
+    [SCHEDULE, 'clock'],
     ['task', 'branch'],
     [BATCH, 'edit'],
   ])

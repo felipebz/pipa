@@ -39,6 +39,10 @@ type persisted struct {
 	SleepAfter *int `json:"sleepAfter,omitempty"`
 	// SuggestConversations is nil until the option is first changed: on by default.
 	SuggestConversations *bool `json:"suggestConversations,omitempty"`
+	// ScheduleMessages is nil until the option is first changed: on by default.
+	ScheduleMessages *bool `json:"scheduleMessages,omitempty"`
+	// Schedules maps a session file, as SessionApprovals does, to what runs in it later (schedules.go).
+	Schedules map[string]*savedSchedule `json:"schedules,omitempty"`
 	// OmpPath is the omp executable located in pipa, "" to look for one.
 	OmpPath string `json:"ompPath,omitempty"`
 	// UIScale and CodeScale are percents, 0 until first changed: 100.
@@ -72,7 +76,8 @@ func loadPersisted() *persisted {
 	if err == nil {
 		_ = json.Unmarshal(b, p)
 	}
-	if p.pruneSessionApprovals() {
+	approvals, schedules := p.pruneSessionApprovals(), p.pruneSchedules()
+	if approvals || schedules {
 		p.save()
 	}
 	return p
@@ -99,12 +104,19 @@ func (p *persisted) addRecent(dir, profile string) {
 
 // save writes the state; the caller holds mu.
 func (p *persisted) save() {
+	_ = p.write()
+}
+
+// write is save for what must be on the disk before going on.
+func (p *persisted) write() error {
 	if p.path == "" {
-		return
+		return errors.New("no folder for pipa's settings")
 	}
-	if b, err := json.MarshalIndent(p, "", "  "); err == nil {
-		_ = private.WriteFile(p.path, b)
+	b, err := json.MarshalIndent(p, "", "  ")
+	if err != nil {
+		return err
 	}
+	return private.WriteFile(p.path, b)
 }
 
 func (p *persisted) profile(dir string) string {

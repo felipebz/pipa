@@ -7,6 +7,7 @@
   import { editPreview, evalCells, toolLabel, toolSummary } from '../lib/tools'
   import { highlight, langForPath, type TabOrigin } from '../lib/markdown'
   import { taskItems } from '../lib/permission'
+  import { callWhen, SCHEDULE } from '../lib/schedule'
   import { t } from '../lib/i18n.svelte'
   import { openable, openHint, openTarget, targetOf } from '../lib/open'
   import DiffView from './DiffView.svelte'
@@ -68,6 +69,9 @@
       {#if cells.length > 1 || cell.title}<div class="file mono">{cell.title || `#${i + 1}`}</div>{/if}
       <pre class="code mono"><code class="hljs">{@html highlight(cell.code, cell.language)}</code></pre>
     {/each}
+  {:else if run.name === SCHEDULE && callWhen(args)}
+    <div class="file">{callWhen(args)}</div>
+    {#if typeof args.prompt === 'string'}<pre class="code wrap">{args.prompt}</pre>{/if}
   {:else if Object.keys(args).length}
     <pre class="code mono wrap">{JSON.stringify(args, null, 2)}</pre>
   {/if}

@@ -14,8 +14,11 @@ import (
 // startSuggesting opens a tab on the fake omp with plan, whose agent gets the tool while on says so.
 func startSuggesting(t *testing.T, plan string, on func() bool) (*Tab, *testSink, string) {
 	t.Helper()
-	opts, dir := fakeOptions(t, "PIPA_FAKE_OMP="+plan)
+	opts, dir := fakeOptions(t, "PIPA_FAKE_OMP="+plan, "PIPA_FAKE_SESSION=/s/one.jsonl")
 	opts.ID, opts.Cwd, opts.ConfigOverlay, opts.Suggest, opts.Notify = "tab-1", dir, "/overlay.yml", on, on
+	opts.Schedule, opts.SetSchedule = on, func(file, id string, r ScheduleRequest) (ScheduleAnswer, error) {
+		return ScheduleAnswer{Text: fmt.Sprintf("%t %t %+v", file != "", id != "", r), Next: "2026-01-01T09:00:00Z"}, nil
+	}
 	sink := newTestSink()
 	tab, err := Start(context.Background(), opts, sink)
 	if err != nil {
@@ -86,6 +89,9 @@ func TestPipasToolsAnswerTheAgent(t *testing.T) {
 		{"eval", SuggestTool, "js-" + SuggestTool + "-9495d0c1", `{"title":"Fix the parser","prompt":"In a.go, ..."}`, "directly", true},
 		{"empty", SuggestTool, "call_2", `{"title":"Fix the parser","prompt":"  "}`, "needs a title and a prompt", true},
 		{"told", NotifyTool, "call_3", `{"message":"The deploy failed"}`, "may not have seen it", false},
+		{"set", ScheduleTool, "call_5", `{"prompt":" Look at it ","at":"9:00","daily":true,"every_minutes":null}`, "true true {Cancel:false Prompt:Look at it InMinutes:0 At:09:00 Rule:{Every:0 Daily:09:00}}", false},
+		{"set-eval", ScheduleTool, "js-" + ScheduleTool + "-9495d0c1", `{"prompt":"Look","in_minutes":5}`, "directly", true},
+		{"set-bad", ScheduleTool, "call_6", `{"prompt":"Look"}`, "it needs a time", true},
 		{"told-eval", NotifyTool, "js-" + NotifyTool + "-9495d0c1", `{"message":"The deploy failed"}`, "directly", true},
 		{"told-empty", NotifyTool, "call_4", `{"message":" \n "}`, "the message is empty", true},
 	} {

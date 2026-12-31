@@ -27,6 +27,9 @@ type Preferences struct {
 	// SuggestConversations gives the agent the tool that suggests a conversation
 	// (agent.SuggestTool), from the next start of each tab's omp.
 	SuggestConversations bool `json:"suggestConversations"`
+	// ScheduleMessages is the same for the tool that schedules one in the
+	// conversation (agent.ScheduleTool); what is scheduled already stays.
+	ScheduleMessages bool `json:"scheduleMessages"`
 }
 
 // PreferencesChange sets the preferences it names and leaves the others.
@@ -40,6 +43,7 @@ type PreferencesChange struct {
 	SleepAfter   *int            `json:"sleepAfter,omitempty"`
 
 	SuggestConversations *bool `json:"suggestConversations,omitempty"`
+	ScheduleMessages     *bool `json:"scheduleMessages,omitempty"`
 }
 
 var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true, Message: true}
@@ -79,6 +83,9 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 	if c.SuggestConversations != nil {
 		s.state.SuggestConversations = c.SuggestConversations
 	}
+	if c.ScheduleMessages != nil {
+		s.state.ScheduleMessages = c.ScheduleMessages
+	}
 	s.state.save()
 	return s.state.preferences()
 }
@@ -96,6 +103,7 @@ func (p *persisted) preferences() Preferences {
 	out.CodeScale = scale(p.CodeScale)
 	out.SleepAfter = sleepAfter(p.SleepAfter)
 	out.SuggestConversations = p.SuggestConversations == nil || *p.SuggestConversations
+	out.ScheduleMessages = p.ScheduleMessages == nil || *p.ScheduleMessages
 	return out
 }
 

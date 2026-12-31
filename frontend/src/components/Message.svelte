@@ -35,6 +35,7 @@
   import SuggestionCard from './SuggestionCard.svelte'
   import { noticeOf } from '../lib/notices'
   import NoticeLine from './NoticeLine.svelte'
+  import Icon from './Icon.svelte'
   import { svc, errorText } from '../lib/bridge'
   import { copyError, copyFrom } from '../lib/clipboard'
   import { markHint, markText } from '../lib/context'
@@ -247,7 +248,7 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention?.url}{@render chat(p.mention.url, p.text)}{:else if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class={['shots', { below: !!userText }]}>
+        {#if msg.scheduled}<div class="from scheduled"><Icon name="clock" size={11} />{t('message.scheduled')}</div>{/if}{#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention?.url}{@render chat(p.mention.url, p.text)}{:else if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class={['shots', { below: !!userText }]}>
             {#each images as img, i (i)}
               <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
             {/each}
@@ -610,6 +611,12 @@
     font: var(--fs-xs) / 1.4 var(--mono);
     color: var(--accent-2);
     text-align: left;
+  }
+  .from.scheduled {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-dim);
   }
   button.from:hover {
     text-decoration: underline;

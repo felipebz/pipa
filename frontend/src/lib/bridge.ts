@@ -5,11 +5,12 @@ import {
   type DroppedFile,
   type HostSessions,
   type OmpUpdateStatus,
+  type ScheduleInfo,
   type SearchBatch,
   type SSHQuestion,
 } from '../../bindings/github.com/felipebz/pipa'
 
-export type { AppInfo, HostSessions, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, SearchBatch, SearchScope, TabInfo, WorktreeRemoval, WorktreeState } from '../../bindings/github.com/felipebz/pipa'
+export type { AppInfo, HostSessions, SSHQuestion, DroppedFile, DroppedTab, OmpUpdateStatus, PipaUpdateStatus, RestoredTabs, SavedTab, SavedTabs, ScheduleInfo, SearchBatch, SearchScope, TabInfo, WorktreeRemoval, WorktreeState } from '../../bindings/github.com/felipebz/pipa'
 export type { GitRefs } from '../../bindings/github.com/felipebz/pipa'
 export type { SearchHit, SearchResult, SessionSummary, UpdateCheck } from '../../bindings/github.com/felipebz/pipa/internal/agent'
 
@@ -65,6 +66,11 @@ export function onSlept(fn: (tab: string) => void): () => void {
 /** A new omp serves a tab that slept; changed: its conversation is not what it was; the rest as in onRestarted. */
 export function onWoke(fn: (tab: string, state: unknown, changed: boolean, newSession: boolean, planLost: string) => void): () => void {
   return Events.On('omp:woke', (ev) => fn(ev.data.tab, ev.data.state, ev.data.changed, ev.data.newSession, ev.data.planLost))
+}
+
+/** What is scheduled in the conversations changed, or its time came. */
+export function onSchedules(fn: (list: ScheduleInfo[] | null) => void): () => void {
+  return Events.On('pipa:schedules', (ev) => fn(ev.data))
 }
 
 /** The gateway of this machine, which `tabs` get their models through, ended by itself: it is back (`up`), or will not be. */

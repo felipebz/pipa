@@ -82,12 +82,11 @@
   import SessionMenu from './components/SessionMenu.svelte'
   import FileViewer from './components/FileViewer.svelte'
   import { viewer } from './lib/viewer.svelte'
+  import { Scheduler } from './lib/scheduler.svelte'
+  import { followSchedules, scheduleOf } from './lib/schedules.svelte'
 
   const workspace = new Workspace({
-    onAttention: (tab, e) => {
-      const next = () => attend(tab, e)
-      attending = attending.then(next, next)
-    },
+    onAttention: (tab, e) => heed(tab, e),
     leaveChooser: () => (chooser = null),
     report: (error) => {
       globalError = error
@@ -104,6 +103,13 @@
     },
     elsewhere: (s) => elsewhere.where(s),
     refreshLists: () => void lists.refresh(),
+  })
+  new Scheduler({
+    tabs: () => workspace.tabs,
+    ready: () => workspace.restored,
+    starts: (tab) => workspace.starts(tab),
+    wake: (tab) => workspace.wakeBehind(tab),
+    onAttention: (tab, e) => heed(tab, e),
   })
   const lists = new Lists()
   const families = new SessionFamilies()
@@ -259,6 +265,7 @@
     const offActivate = onActivateTab(showTab)
     const sshOver = (id: number) => (sshQuestions = sshQuestions.filter((q) => q.id !== id))
     const offGateway = onGateway((tabs, up, detail) => tabs.forEach((id) => workspace.find(id)?.onGateway(up, detail)))
+    const offSchedules = followSchedules()
     const offSSH = onSSHQuestion((q) => sshQuestions.push(q), sshOver)
     const offHostSessions = onHostSessions((l) => {
       if (workspace.opening) workspace.choosing = l
@@ -297,6 +304,7 @@
       offActivate()
       offLaunched()
       offSSH()
+      offSchedules()
       offHostSessions()
       offGateway()
       offFocus()
@@ -333,7 +341,7 @@
   /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */
   function untouched(tab: TabState): boolean {
     const draft = document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')?.value ?? ''
-    return tab.transcript.messages.length === 0 && !tab.draft.edit && !tab.draft.images.length && !tab.draft.files.length && !tab.working && !tab.ui.length && !draft.trim()
+    return tab.transcript.messages.length === 0 && !tab.loading && !tab.draft.edit && !tab.draft.images.length && !tab.draft.files.length && !tab.working && !tab.ui.length && !draft.trim()
   }
 
   async function openFolder() {
@@ -389,13 +397,19 @@
     else void openFolder()
   }
 
+  /** Something is scheduled in the tab's conversation, and does not run without the tab. */
+  function stops(tab: TabState): boolean {
+    const s = scheduleOf(tab)
+    return !!s && !s.paused
+  }
+
   /** Closes a tab, after asking when it holds something closing would lose. */
   async function requestClose(id: string) {
     const tab = workspace.find(id)
     if (!tab) return
     await tab.jobs.check()
     const close = () => workspace.close(id)
-    if (tab.closeRisks.length) closingTab = { tab, close, back: true }
+    if (tab.closeRisks.length || stops(tab)) closingTab = { tab, close, back: true }
     else void close()
   }
 
@@ -457,6 +471,11 @@
     outside = outside.then(what).catch(() => {})
   }
 
+  function heed(tab: TabState, e: AttentionEvent) {
+    const next = () => attend(tab, e)
+    attending = attending.then(next, next)
+  }
+
   async function attend(tab: TabState, e: AttentionEvent) {
     await refreshFocus()
     const r = route(e, focused, tab.id === workspace.activeId && !choosing, prefs.notify)
@@ -486,6 +505,7 @@
       if (e.approval) return t('notify.approval', { what: detail })
       return detail ? t('notify.question', { what: detail }) : t('notify.answer')
     }
+    if (e.schedule) return t(`schedule.why.${e.schedule}`)
     if (e.stopped && !detail) return t('notify.stopped')
     return detail ? t('notify.error', { error: detail }) : t('notify.errorPlain')
   }
@@ -498,9 +518,10 @@
 
   /** A notification was clicked: show its tab. */
   function showTab(id: string) {
-    if (!workspace.tabs.some((t) => t.id === id)) return
+    const tab = workspace.find(id)
+    if (!tab) return
     leaveChoosers()
-    workspace.activeId = id
+    workspace.activeId = tab.id
     void refreshFocus()
   }
 
@@ -934,7 +955,7 @@
         title={t('closeTab.title', { tab: tab.title })}
         text={tab.closeRisks.some((r) => r !== 'draft') ? t('closeTab.losing') : ''}
         items={tab.closeRisks.filter((r) => r !== 'draft').map((r) => riskText(tab, r))}
-        note={closingTab.back ? recoverable(tab) : ''}
+        note={closingTab.back ? [stops(tab) && t('closeTab.schedule'), recoverable(tab)].filter(Boolean).join(' ') : ''}
         confirm={t('close.quit')}
         stay={t('closeTab.stay')}
         onConfirm={() => {
@@ -958,16 +979,17 @@
         onClose={closeSettings}
       />
     {/if}
-    {#if workspace.opening && !workspace.opening.tab && !workspace.choosing}
+    {#if workspace.shownOpening && !workspace.choosing}
+      {const opening = $derived(workspace.shownOpening)}
       <!-- omp starts and reads the conversation: on a large one this takes seconds. -->
       <div class="opening" role="status">
         <Kite size={22} flying />
-        <div class="title ellipsis">{workspace.opening.host && !workspace.opening.file ? t('host.connecting', { host: workspace.opening.host }) : workspace.opening.file ? t('app.openingConversation', { title: workspace.opening.title }) : t('app.starting')}</div>
-        {#if workspace.opening.host}
-          <div class="faint mono small ellipsis">{workspace.opening.host}:{workspace.opening.cwd}</div>
+        <div class="title ellipsis">{opening.host && !opening.file ? t('host.connecting', { host: opening.host }) : opening.file ? t('app.openingConversation', { title: opening.title }) : t('app.starting')}</div>
+        {#if opening.host}
+          <div class="faint mono small ellipsis">{opening.host}:{opening.cwd}</div>
           <button class="btn" onclick={() => void svc.CancelOpen()}>{t('host.cancel')}</button>
         {:else}
-          <div class="faint mono small ellipsis">{shortPath(workspace.opening.cwd, info.home ?? '')}</div>
+          <div class="faint mono small ellipsis">{shortPath(opening.cwd, info.home ?? '')}</div>
         {/if}
       </div>
     {/if}

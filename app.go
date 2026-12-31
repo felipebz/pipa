@@ -136,6 +136,8 @@ type OmpService struct {
 	leases   map[string]*gateway.Lease
 	// cancelOpen ends the OpenTab in progress, if any (CancelOpen).
 	cancelOpen context.CancelFunc
+	// clock runs what is scheduled in the conversations (schedules.go).
+	clock scheduleClock
 }
 
 func NewOmpService() *OmpService {
@@ -146,6 +148,7 @@ func NewOmpService() *OmpService {
 		state:     loadPersisted(),
 		sessions:  agent.NewSessionIndex(),
 		overlay:   writeOverlay(),
+		clock:     scheduleClock{poke: make(chan struct{}, 1)},
 	}
 	if s.state.path != "" {
 		s.tabsFile.path = filepath.Join(filepath.Dir(s.state.path), "tabs.json")
@@ -165,6 +168,7 @@ func (s *OmpService) ServiceStartup(context.Context, application.ServiceOptions)
 	ctx, stop := context.WithCancel(context.Background())
 	s.stop = stop
 	go s.watchSessions(ctx)
+	go s.runClock(ctx)
 	return nil
 }
 
@@ -258,9 +262,12 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	id := fmt.Sprintf("tab-%d", s.nextID.Add(1))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.mu.Lock()
-	s.cancelOpen = cancel
-	s.mu.Unlock()
+	if host != "" {
+		// Only a connection is given up; a tab here may start beside it.
+		s.mu.Lock()
+		s.cancelOpen = cancel
+		s.mu.Unlock()
+	}
 	if host == "" && sessionFile != "" {
 		s.waitEnding(ctx, sessionFile)
 	}
@@ -279,7 +286,7 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Suggest: func() bool { return s.Preferences().SuggestConversations }, Notify: func() bool { return s.Preferences().Notify.Message }, Resume: sessionFile, Relocate: r.relocate, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Suggest: func() bool { return s.Preferences().SuggestConversations }, Notify: func() bool { return s.Preferences().Notify.Message }, Schedule: func() bool { return s.Preferences().ScheduleMessages }, SetSchedule: s.setSchedule, Resume: sessionFile, Relocate: r.relocate, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
 	if err != nil {
 		cancel()
 		if lend != nil {
@@ -305,9 +312,10 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 		s.state.setSessionApproval(onHost(host, tab.SessionFile()), approval)
 	}
 	s.mu.Lock()
-	s.cancelOpen = nil
 	s.tabs[id] = tab
-	if host == "" {
+	if host != "" {
+		s.cancelOpen = nil
+	} else {
 		s.indexes[id] = []*fileindex.Index{fileindex.New(tab.Cwd())}
 	}
 	s.mu.Unlock()
@@ -786,6 +794,9 @@ func (e eventSink) Moved(tabID, cwd string) {
 
 func (e eventSink) SessionMoved(_, from, to string) {
 	e.s.state.moveSessionApproval(onHost(e.host, from), onHost(e.host, to))
+	if e.host == "" {
+		e.s.moveSchedule(from, to)
+	}
 }
 
 // emit does nothing without an app, as in the tests.

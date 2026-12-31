@@ -15,7 +15,7 @@ const go = vi.hoisted(() => {
   /** the commands sent to omp, and the replies to some */
   const sent: string[] = []
   const replies: Record<string, unknown> = {}
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {}, launched: () => {}, slept: (_tab: string) => {}, woke: (_tab: string, _state: unknown, _changed: boolean, _fresh: boolean, _planLost: string) => {} }
+  const emit = { frames: (_tab: string, _frames: unknown[]) => {}, update: (_status: unknown) => {}, close: () => {}, dropped: (_files: unknown[]) => {}, loginOutput: (_run: number, _text: string) => {}, loginExit: (_run: number, _code: number) => {}, launched: () => {}, schedules: (_list: unknown[]) => {}, slept: (_tab: string) => {}, woke: (_tab: string, _state: unknown, _changed: boolean, _fresh: boolean, _planLost: string) => {} }
   /** whoever listens to the message search's results */
   const searchers = new Set<(batch: unknown) => void>()
   /** the messages sent, each with its tab, and who answers them */
@@ -72,6 +72,7 @@ vi.mock('./lib/bridge', () => {
     onSSHQuestion: off,
     onHostSessions: off,
     onGateway: off,
+    onSchedules: (fn: typeof go.emit.schedules) => ((go.emit.schedules = fn), () => {}),
     onFilesDropped: (fn: (files: unknown[]) => void) => {
       go.emit.dropped = fn
       return () => {}
@@ -2592,5 +2593,323 @@ describe("the agent's messages", () => {
     expect(document.querySelector('.notice button')).toBeNull()
     expect(notes).toEqual([])
     expect(bell()).toBeUndefined()
+  })
+})
+
+describe('what is scheduled in a conversation', () => {
+  const at = Date.now() + 3_600_000
+  const sched = (more: object = {}) => ({ id: 'x1', file: '/s/b.jsonl', prompt: 'Look at the deploy', every: 10, daily: '', next: at, paused: '', due: false, ...more })
+  const text = (notifies: boolean) => `## Scheduled Run\n\npipa sent this.${notifies ? ' Call `pipa_notify` only if it is worth it.' : ''}\n\n### Request\n\nLook at the deploy`
+  const GOAL = { enabled: true, mode: 'active', goal: { id: 'g', objective: 'Ship', status: 'active', tokensUsed: 1, timeUsedSeconds: 1 } }
+  const start = { type: 'agent_start' }
+  const says = (t: string) => ({ type: 'message_start', messageId: `u${t.length}`, message: { role: 'user', content: t, timestamp: 7 } })
+  const ends = (stopReason = 'stop') => [{ type: 'agent_end', yielded: true, messages: [{ role: 'assistant', stopReason, errorMessage: 'boom' }] }, { type: 'prompt_result', status: 'completed', sessionSettled: true }, { type: 'session_settled' }]
+  const notify = { enabled: true, done: true, waiting: true, error: true, message: true }
+  let calls: string[]
+  let notes: string[]
+  let paused: string
+  let held: boolean
+  const items = () => [...document.querySelectorAll<HTMLElement>('.side .tabs .item')]
+  const draft = () => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+  const names = () => items().map((e) => e.querySelector('.head-row .ellipsis')?.textContent?.trim())
+  const clock = (i: number) => items()[i].querySelector('.sched')?.getAttribute('aria-label')
+  const ran = () => calls.filter((c) => c.startsWith('run'))
+  async function tell(...list: unknown[]) {
+    go.emit.schedules(list)
+    await settle()
+  }
+  /** Two reopened tabs, the first on show; woken shows the second a moment, so that it has its omp. */
+  async function show(woken: boolean) {
+    calls = []
+    notes = []
+    paused = ''
+    held = false
+    const o = go.overrides
+    o.Preferences = async () => ({ reopenTabs: true, notify })
+    o.RestoreTabs = async () => ({ tabs: [{ cwd: '/a', profile: '', session: '/s/a.jsonl', title: 'Alpha' }, { cwd: '/b', profile: 'work', session: '/s/b.jsonl', title: 'Beta', approval: 'write' }], active: 0, dropped: [] })
+    o.StartupFolders = async () => []
+    o.Schedules = async () => []
+    o.RunSchedule = async (tab: string, id: string) => (calls.push(`run ${tab} ${id}`), true)
+    o.EndSchedule = async (id: string, how: string) => (calls.push(`end ${id} ${how}`), paused)
+    o.SessionHeld = async (file: string) => (calls.push(`held ${file}`), held)
+    o.WakeTab = async (tab: string) => void calls.push(`wake ${tab}`)
+    o.Notify = async (_tab: string, _title: string, body: string) => void notes.push(body)
+    o.WindowFocused = async () => false
+    app = mount(App, { target: document.body })
+    await settle()
+    if (woken) {
+      items()[1].click()
+      await settle()
+      items()[0].click()
+      await settle()
+    }
+  }
+  const type = (t: string) => {
+    draft().value = t
+    draft().dispatchEvent(new InputEvent('input', { bubbles: true }))
+  }
+
+  test('runs in the tab that has it without showing it, once, and leaves the composer alone', async () => {
+    await show(true)
+    type('my draft')
+    await tell(sched({ due: true }))
+    expect(ran()).toEqual(['run tab-2 x1'])
+    // The same news again, and then it moved on.
+    await tell(sched({ due: true }))
+    await tell(sched())
+    expect(ran()).toHaveLength(1)
+    expect(draft().value).toBe('my draft')
+    expect(items()[0].classList).toContain('active')
+    go.emit.frames('tab-2', [start, says(text(true)), ...ends()])
+    await settle()
+    expect(calls.at(-1)).toBe('end x1 done')
+    expect(notes).toEqual([])
+    // Its time comes again.
+    await tell(sched({ due: true }))
+    expect(ran()).toHaveLength(2)
+  })
+
+  test('a reopened tab gets its omp behind the one on show, with nothing over it, and the user can open others meanwhile', async () => {
+    await show(false)
+    let ready = () => {}
+    const open = go.overrides.OpenTab as (...a: string[]) => Promise<unknown>
+    go.overrides.OpenTab = (async (...a: string[]) => {
+      if (a[1] === '/s/b.jsonl') await new Promise<void>((r) => (ready = r))
+      return open(...a)
+    }) as never
+    await tell(sched({ due: true }))
+    expect(calls).toEqual(['held /s/b.jsonl'])
+    expect(document.querySelector('.opening')).toBeNull()
+    // Looked at while it starts: the window waits for that one, and no second omp starts.
+    items()[1].click()
+    await settle()
+    expect(document.querySelector('.opening')).not.toBeNull()
+    items()[0].click()
+    await settle()
+    expect(document.querySelector('.opening')).toBeNull()
+    ready()
+    await settle()
+    expect(started.filter((s) => s[1] === '/s/b.jsonl')).toEqual([['/b', '/s/b.jsonl', 'work', 'write']])
+    expect(ran()).toEqual([`run tab-${started.length} x1`])
+    expect(items()[0].classList).toContain('active')
+    expect(names()).toHaveLength(2)
+  })
+
+  test('a tab that sleeps wakes for it, and only for it', async () => {
+    await show(true)
+    go.emit.slept('tab-2')
+    await settle()
+    await tell(sched())
+    expect(calls).toEqual([])
+    await tell(sched({ due: true }))
+    expect(calls).toEqual(['held /s/b.jsonl', 'wake tab-2'])
+    go.emit.woke('tab-2', go.states['tab-2'], false, false, '')
+    await settle()
+    expect(ran()).toEqual(['run tab-2 x1'])
+    expect(items()[0].classList).toContain('active')
+  })
+
+  test('open in another omp, it is not opened: it pauses, and says so once', async () => {
+    await show(false)
+    held = true
+    paused = 'held'
+    await tell(sched({ due: true }))
+    await tell(sched({ due: true }))
+    expect(calls).toEqual(['held /s/b.jsonl', 'end x1 held'])
+    expect(started).toHaveLength(1)
+    expect(notes).toEqual(['schedule.why.held'])
+    await tell(sched({ paused: 'held' }))
+    expect(clock(1)).toContain('schedule.paused')
+  })
+
+  test.each([
+    ['a reply', [start], ends()],
+    ['a request', [{ type: 'extension_ui_request', method: 'confirm', id: 'c1', title: 'Sure?' }], [{ type: 'extension_ui_request', method: 'cancel', id: 'c2', targetId: 'c1' }]],
+    ['a queued message', [{ type: 'queue_update', steering: [], followUp: ['later'] }], [{ type: 'queue_update', steering: [], followUp: [] }]],
+    ['a loop', [{ type: 'loop_updated', loop: { state: 'running' } }], [{ type: 'loop_updated', loop: null }]],
+    ['a goal', [{ type: 'goal_updated', goal: GOAL.goal, state: GOAL }], [{ type: 'goal_updated', goal: null, state: null }]],
+  ])('waits for %s to end', async (what, busy, over) => {
+    await show(true)
+    const was = go.states['tab-2'] as object
+    if (what === 'a goal') go.states['tab-2'] = { ...was, goal: GOAL }
+    go.emit.frames('tab-2', busy)
+    await settle()
+    await tell(sched({ due: true }))
+    expect(ran()).toEqual([])
+    go.states['tab-2'] = was
+    go.emit.frames('tab-2', over)
+    await settle()
+    expect(ran()).toEqual(['run tab-2 x1'])
+  })
+
+  test('the end is quiet unless the agent notified, could not have, or the user joined in', async () => {
+    await show(true)
+    const turn = async (...frames: unknown[]) => {
+      await tell(sched({ due: true }))
+      await tell(sched())
+      notes = []
+      go.emit.frames('tab-2', [start, ...frames, ...ends()])
+      await settle()
+      return notes
+    }
+    const told = [
+      { type: 'tool_execution_start', toolCallId: 'n1', toolName: 'pipa_notify', args: { message: 'It failed' } },
+      { type: 'tool_execution_end', toolCallId: 'n1', toolName: 'pipa_notify', result: { content: [] }, isError: false },
+    ]
+    expect(await turn(says(text(true)))).toEqual([])
+    expect(await turn(says(text(true)), ...told)).toEqual(['It failed', 'It failed\nnotify.done'])
+    expect(await turn(says(text(false)))).toEqual(['notify.done'])
+    expect(await turn(says(text(true)), says('and the logs?'))).toEqual(['notify.done'])
+    expect(await turn(says(text(true)), { type: 'message_start', message: { role: 'custom', customType: 'btw-inject', attribution: 'user', content: 'and this', timestamp: 8 } })).toEqual(['notify.done'])
+    // A wait is told as ever; and the next turn, of the user's, ends as any.
+    expect(await turn(says(text(true)), { type: 'extension_ui_request', method: 'select', id: 'r1', title: 'Allow tool: bash', options: ['Approve'], approval: {} })).toEqual(['notify.approval {"what":"bash"}'])
+  })
+
+  test('a failure is told and counted; the one that pauses it is told last', async () => {
+    await show(true)
+    paused = 'failures'
+    await tell(sched({ due: true }))
+    go.emit.frames('tab-2', [start, says(text(true)), ...ends('error')])
+    await settle()
+    expect(calls.at(-1)).toBe('end x1 failed')
+    expect(notes).toEqual(['notify.error {"error":"boom"}', 'schedule.why.failures'])
+    // One the user stopped counts for nothing.
+    await tell(sched())
+    await tell(sched({ due: true }))
+    go.emit.frames('tab-2', [start, says(text(true)), ...ends('aborted')])
+    await settle()
+    expect(calls.at(-1)).toBe('run tab-2 x1')
+  })
+
+  test('one omp refuses is told, and the tab is free again', async () => {
+    await show(true)
+    paused = 'unsent'
+    go.overrides.RunSchedule = async () => Promise.reject('no API key')
+    await tell(sched({ due: true, every: 0 }))
+    expect(calls).toEqual(['end x1 unsent'])
+    expect(notes).toEqual(['schedule.why.unsent'])
+    items()[1].click()
+    await settle()
+    expect(document.querySelector('.stop')).toBeNull()
+    expect(document.querySelector('.center')?.textContent).toContain('no API key')
+  })
+
+  test('one that could not go out just now is tried again, and is no failure', async () => {
+    await show(true)
+    const later: (() => void)[] = []
+    const real = globalThis.setTimeout
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => (ms === 5000 && fn.toString().includes('seen') ? later.push(fn) : real(fn, ms))) as never)
+    try {
+      let there = false
+      go.overrides.RunSchedule = async (tab: string) => (calls.push(`run ${tab}`), there)
+      await tell(sched({ due: true }))
+      expect(calls).toEqual(['run tab-2'])
+      expect(later).toHaveLength(1)
+      there = true
+      later[0]()
+      await settle()
+      expect(calls).toEqual(['run tab-2', 'run tab-2'])
+      expect(notes).toEqual([])
+    } finally {
+      timers.mockRestore()
+    }
+  })
+
+  test('late as pipa starts, it goes out once the conversation on show is read', async () => {
+    let read = () => {}
+    go.overrides.Messages = () => new Promise((r) => (read = () => r([{ role: 'user', content: 'before', timestamp: 1 }])))
+    await show(false)
+    await tell(sched({ file: '/s/a.jsonl', due: true }))
+    expect(ran()).toEqual([])
+    read()
+    await settle()
+    expect(ran()).toEqual(['run tab-1 x1'])
+    expect(document.querySelector('.center')?.textContent).toContain('before')
+  })
+
+  test('a tab closed as it starts behind, and reopened, waits for that omp to end', async () => {
+    await show(false)
+    let ready = () => {}
+    const open = go.overrides.OpenTab as (...a: string[]) => Promise<unknown>
+    go.overrides.OpenTab = (async (...a: string[]) => {
+      calls.push(`open ${a[1]}`)
+      if (started.length === 1) await new Promise<void>((r) => (ready = r))
+      return open(...a)
+    }) as never
+    go.overrides.CloseTab = async (id: string) => void calls.push(`close ${id}`)
+    await tell(sched({ due: true }))
+    items()[1].querySelectorAll<HTMLElement>('.x')[1].click()
+    await settle()
+    ;[...document.querySelectorAll<HTMLElement>('.buttons button')].find((b) => b.textContent !== 'closeTab.stay')!.click()
+    await settle()
+    expect(names()).toHaveLength(1)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', ctrlKey: true, shiftKey: true }))
+    await settle()
+    expect(names()).toHaveLength(2)
+    ready()
+    await settle()
+    expect(calls.filter((c) => /^(open|close) /.test(c))).toEqual(['open /s/b.jsonl', 'close saved-1', 'close tab-2', 'open /s/b.jsonl'])
+  })
+
+  test('the tab it is on is a copy, its note dismissed or not: it pauses', async () => {
+    go.overrides.SessionSplit = async () => ({ of: 'orig', session: 'copy' })
+    await show(false)
+    go.states['tab-1'] = { sessionFile: '/s/copy.jsonl', sessionId: 'copy' }
+    go.overrides.OpenTab = async (cwd: string, _: string, profile: string) => ({ id: 'tab-9', cwd, profile, state: (go.states['tab-9'] = { sessionFile: '/s/copy.jsonl', sessionId: 'copy' }) })
+    items()[1].click()
+    await settle()
+    document.querySelector<HTMLElement>('.split .x')!.click()
+    await settle()
+    expect(document.querySelector('.split')).toBeNull()
+    paused = 'held'
+    await tell(sched({ due: true }))
+    expect(calls).toEqual(['end x1 held'])
+    expect(document.querySelector('.center')?.textContent).toContain('schedule.why.held')
+  })
+
+  test('the chip has the message and what to do with it; closing the tab says that it stops', async () => {
+    await show(true)
+    const asked: string[] = []
+    for (const m of ['RunScheduleNow', 'PauseSchedule', 'ResumeSchedule', 'CancelSchedule']) go.overrides[m] = async (id: string) => void asked.push(`${m} ${id}`)
+    await tell(sched({ file: '/s/a.jsonl' }))
+    const chip = () => document.querySelector<HTMLElement>('.sched .chip')
+    const press = async (key: string) => {
+      chip()!.click()
+      await settle()
+      expect(document.querySelector('.sched .menu .prompt')?.textContent).toBe('Look at the deploy')
+      ;[...document.querySelectorAll<HTMLElement>('.sched .menu button')].find((b) => b.textContent === key)!.click()
+      await settle()
+      expect(document.querySelector('.sched .menu')).toBeNull()
+    }
+    await press('schedule.runNow')
+    await press('schedule.pause')
+    await tell(sched({ file: '/s/a.jsonl', paused: 'user' }))
+    expect(chip()!.textContent).toContain('schedule.paused')
+    await press('schedule.resume')
+    await press('schedule.cancel')
+    expect(asked).toEqual(['RunScheduleNow x1', 'PauseSchedule x1', 'ResumeSchedule x1', 'CancelSchedule x1'])
+
+    const close = () => items()[0].querySelectorAll<HTMLElement>('.x')[1].click()
+    await tell(sched({ file: '/s/a.jsonl' }))
+    close()
+    await settle()
+    expect(document.querySelector('.note')?.textContent).toContain('closeTab.schedule')
+    ;[...document.querySelectorAll<HTMLElement>('dialog button, .buttons button')].find((b) => b.textContent === 'closeTab.stay')!.click()
+    await settle()
+    // Paused, or gone, it closes at once.
+    await tell()
+    expect(chip()).toBeNull()
+    close()
+    await settle()
+    expect(names()).toHaveLength(1)
+  })
+
+  test('in the conversation, only the message shows, marked; read again too', async () => {
+    go.overrides.Messages = async () => [{ role: 'user', content: [{ type: 'text', text: text(true) }], timestamp: 1 }]
+    await show(false)
+    const user = document.querySelector('.user')!
+    expect(user.querySelector('.scheduled')?.textContent).toBe('message.scheduled')
+    expect(user.textContent).toContain('Look at the deploy')
+    expect(user.textContent).not.toContain('pipa sent this')
   })
 })

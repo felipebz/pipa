@@ -34,6 +34,26 @@ async function tabOf(id = 'tab-1') {
 const sent = () => vi.mocked(call).mock.calls.filter(([, c]) => c === 'prompt').map(([id, , p]) => `${id} ${(p as any).message}`)
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
+test('a scheduled message waits for what is under way, an edit too, but not for jobs in the background', async () => {
+  const tab = await tabOf()
+  expect(tab.takesScheduled).toBe(true)
+  tab.jobs.report = { rows: [], running: 1 } as never
+  tab.draft.write('typed')
+  expect(tab.takesScheduled).toBe(true)
+  for (const [set, unset] of [
+    [() => (tab.draft.edit = { session: 's' } as never), () => (tab.draft.edit = null)],
+    [() => (tab.jobs.waiting = true), () => (tab.jobs.waiting = false)],
+    [() => (tab.moving = 'moving'), () => (tab.moving = '')],
+    [() => (tab.reloadWanted = { kind: 'credentials' }), () => (tab.reloadWanted = null)],
+    [() => (tab.closed = 'gone'), () => (tab.closed = null)],
+  ]) {
+    set()
+    expect(tab.takesScheduled).toBe(false)
+    unset()
+    expect(tab.takesScheduled).toBe(true)
+  }
+})
+
 describe('what keeps a tab from sleeping, on this side', () => {
   const job = { rows: [], running: 1 } as never
   const cases: [string, (t: TabState) => void][] = [

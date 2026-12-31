@@ -73,6 +73,7 @@ func (s *OmpService) DeleteSessions(files []string, permanent bool) error {
 		err := agent.DeleteSession(f, remove)
 		if err == nil {
 			s.state.setSessionApproval(f, "")
+			s.dropSchedule(f)
 		}
 		errs = append(errs, err)
 	}

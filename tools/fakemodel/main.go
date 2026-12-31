@@ -28,6 +28,9 @@
 //     suggests a conversation, when it is offered
 //   - "notify <message>" (at the start): a call of pipa's tool that notifies the
 //     user, when it is offered; "notify <message> ;; <cmd>": then a `bash` call
+//   - "schedule <JSON>" (at the start): a call of pipa's tool that schedules a
+//     message, with those arguments, when it is offered. The message pipa sends
+//     later is read as a prompt of its own, so any of these works in it
 //   - "ask" (at the start): an `ask` call with a question
 //   - "ask form" (at the start): an `ask` call with an HTML form of three radios
 //     named `append`, a name that is also a document property
@@ -111,14 +114,15 @@ type reply struct {
 }
 
 var (
-	delay     = flag.Duration("delay", 25*time.Millisecond, "pause between streamed chunks")
-	runRe     = regexp.MustCompile(`^run (\S[^\n]*(?:\n[\s\S]*)?)`)
-	writeRe   = regexp.MustCompile(`^write (\S+)`)
-	editRe    = regexp.MustCompile(`^edit (\S+)`)
-	readRe    = regexp.MustCompile(`^read (\S+)`)
-	grepRe    = regexp.MustCompile(`^(grep|glob) (\S+)`)
-	evalRe    = regexp.MustCompile(`^eval (py|js) (.+)`)
-	suggestRe = regexp.MustCompile(`^suggest (.+?) :: ([\s\S]+)`)
+	delay      = flag.Duration("delay", 25*time.Millisecond, "pause between streamed chunks")
+	runRe      = regexp.MustCompile(`^run (\S[^\n]*(?:\n[\s\S]*)?)`)
+	writeRe    = regexp.MustCompile(`^write (\S+)`)
+	editRe     = regexp.MustCompile(`^edit (\S+)`)
+	readRe     = regexp.MustCompile(`^read (\S+)`)
+	grepRe     = regexp.MustCompile(`^(grep|glob) (\S+)`)
+	evalRe     = regexp.MustCompile(`^eval (py|js) (.+)`)
+	scheduleRe = regexp.MustCompile(`^schedule (\{[\s\S]+\})`)
+	suggestRe  = regexp.MustCompile(`^suggest (.+?) :: ([\s\S]+)`)
 	// "subagents run <cmd>": one subagent that runs <cmd>.
 	subRunRe = regexp.MustCompile(`(?i)\bsubagents? run (\S[^\n]*)`)
 )
@@ -141,8 +145,19 @@ func contentText(raw json.RawMessage) string {
 
 // userText is the last text part of a user message: omp puts a
 // <system-reminder> part before the first message of a session, and image
-// parts after the text.
+// parts after the text. Of a message pipa sent at the time scheduled, it is what
+// the user had scheduled.
 func userText(raw json.RawMessage) string {
+	text := lastText(raw)
+	if rest, ok := strings.CutPrefix(text, "## Scheduled Run\n\n"); ok {
+		if _, prompt, ok := strings.Cut(rest, "\n\n### Request\n\n"); ok {
+			return prompt
+		}
+	}
+	return text
+}
+
+func lastText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
@@ -729,6 +744,12 @@ func script(req chatRequest) reply {
 	case evalRe.MatchString(text) && offered["eval"]:
 		m := evalRe.FindStringSubmatch(text)
 		return reply{tool: "eval", args: map[string]any{"language": m[1], "code": m[2], "title": "Run a snippet"}}
+	case scheduleRe.MatchString(text) && offered["pipa_schedule"]:
+		var args map[string]any
+		if err := json.Unmarshal([]byte(scheduleRe.FindStringSubmatch(text)[1]), &args); err != nil {
+			return reply{text: err.Error()}
+		}
+		return reply{tool: "pipa_schedule", args: args}
 	case suggestRe.MatchString(text) && offered["pipa_suggest_conversation"]:
 		m := suggestRe.FindStringSubmatch(text)
 		return reply{tool: "pipa_suggest_conversation", args: map[string]any{"title": m[1], "prompt": m[2]}}

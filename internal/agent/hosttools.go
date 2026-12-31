@@ -18,7 +18,7 @@ var hostToolsWait = time.Second
 // JSON schema. What it shows is made of the call in the conversation: one made
 // by the code of an eval is not there, and is refused for the agent to make it
 // itself.
-func ownTool(name, label, description, properties, required string, answer func(args json.RawMessage) (string, error)) omprpc.HostTool {
+func ownTool(name, label, description, properties, required string, answer func(args json.RawMessage) (omprpc.HostToolResultPayload, error)) omprpc.HostTool {
 	return omprpc.HostTool{
 		Definition: omprpc.HostToolDefinition{
 			Name:        name,
@@ -37,11 +37,7 @@ func ownTool(name, label, description, properties, required string, answer func(
 			if strings.HasPrefix(call.ToolCallID, "js-"+name+"-") {
 				return omprpc.HostToolResultPayload{}, errors.New("nothing was shown: a call from eval is not in the conversation. Call " + name + " directly, as a tool call of its own")
 			}
-			text, err := answer(args)
-			if err != nil {
-				return omprpc.HostToolResultPayload{}, err
-			}
-			return omprpc.TextResult(text), nil
+			return answer(args)
 		},
 	}
 }
@@ -54,6 +50,9 @@ func (t *Tab) ownTools() []omprpc.HostTool {
 	}
 	if t.opts.Notify != nil && t.opts.Notify() {
 		tools = append(tools, notifyTool)
+	}
+	if t.opts.Schedule != nil && t.opts.Schedule() && t.opts.SetSchedule != nil {
+		tools = append(tools, t.scheduleTool())
 	}
 	return tools
 }
@@ -87,12 +86,34 @@ func (t *Tab) offerTools(p *process, tools <-chan []omprpc.HostTool) {
 		if len(list) == 0 {
 			return
 		}
-		if _, err := p.client.SetCustomTools(t.ctx, list); err != nil {
+		names, err := p.client.SetCustomTools(t.ctx, list)
+		if err != nil {
 			t.rec.mark("host-tools-refused", map[string]any{"error": err.Error()})
+			return
 		}
+		t.mu.Lock()
+		p.tools, p.offered = names, list
+		t.mu.Unlock()
 	}()
 	select {
 	case <-done:
 	case <-time.After(hostToolsWait):
+	}
+}
+
+// offerAgain gives p the tools it has once more, after a move in the
+// conversation: omp goes back to the tools it had told the model of at that
+// point, and one that came later would wait for hours (seen with omp 19.9.1).
+func (t *Tab) offerAgain(ctx context.Context, p *process) {
+	t.mu.Lock()
+	list := p.offered
+	t.mu.Unlock()
+	if len(list) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, hostToolsWait)
+	defer cancel()
+	if _, err := p.client.SetCustomTools(ctx, list); err != nil {
+		t.rec.mark("host-tools-refused", map[string]any{"error": err.Error()})
 	}
 }

@@ -26,6 +26,9 @@
 <Row id="set-suggest" label={t('settings.suggest')} description={t('settings.suggestHint')}>
   <input id="set-suggest" type="checkbox" checked={prefs.suggestConversations} onchange={(e) => setPrefs({ suggestConversations: e.currentTarget.checked })} />
 </Row>
+<Row id="set-schedule" label={t('settings.schedule')} description={t('settings.scheduleHint')}>
+  <input id="set-schedule" type="checkbox" checked={prefs.scheduleMessages} onchange={(e) => setPrefs({ scheduleMessages: e.currentTarget.checked })} />
+</Row>
 <Row id="set-ui-size" label={t('settings.uiSize')} description={t('settings.uiSizeHint')}>
   <select id="set-ui-size" class="select" value={prefs.uiScale} onchange={(e) => setPrefs({ uiScale: Number(e.currentTarget.value) })}>
     {#each SCALES as s (s)}<option value={s}>{s}%</option>{/each}

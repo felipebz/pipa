@@ -32,6 +32,9 @@ export type WorkspaceDeps = {
   refreshLists: () => void
 }
 
+/** How long a tab that sleeps has to wake for what is scheduled in it. */
+const WAKE_WAIT_MS = 120_000
+
 type HostSession = NonNullable<HostSessions['sessions']>[number]
 const titleOf = (s: HostSession) => s.title || s.preview
 
@@ -72,6 +75,12 @@ export class Workspace {
   wakeGone = $state<Record<string, boolean>>({})
   /** the reopened tabs whose omp before may go on there, by tab id: they open all the same only if told to */
   wakeUnsure = $state<Record<string, boolean>>({})
+  /** the reopened tabs whose omp starts behind the tab on show, for what is scheduled in them, by tab id */
+  private behind = $state<Record<string, boolean>>({})
+  /** those starts, by the conversation's file: another omp on it meanwhile would split it */
+  private readonly behindOn = new Map<string, Promise<unknown>>()
+  /** the id each reopened tab got as it started */
+  private readonly became = new Map<string, string>()
   /** the open that failed for want of a model to start omp with: it runs again once an account is logged in */
   failedOpen = $state<{ cwd: string; file: string; profile: string; approval: string; to: string } | null>(null)
   /** the tabs closed in this run, the last one last, for Ctrl+Shift+T */
@@ -94,7 +103,7 @@ export class Workspace {
     // machine waits for the user to connect.
     $effect(() => {
       const tab = this.active
-      if (tab?.dormant && !tab.host && !this.opening && !this.wakeFailed[tab.id]) untrack(() => void this.wake(tab))
+      if (tab?.dormant && !tab.host && !this.opening && !this.wakeFailed[tab.id] && !this.behind[tab.id]) untrack(() => void this.wake(tab))
     })
     new Sleeper({ tabs: () => this.tabs, active: () => this.active, after: () => prefs.sleepAfter, sleep: (id) => svc.SleepTab(id) })
     $effect(() => {
@@ -103,8 +112,10 @@ export class Workspace {
     })
   }
 
+  /** The tab of an id, or the one a reopened tab of that id became as it started. */
   find(id: string): TabState | undefined {
-    return this.tabs.find((t) => t.id === id)
+    const now = this.became.get(id) ?? id
+    return this.tabs.find((t) => t.id === now)
   }
 
   /**
@@ -113,7 +124,7 @@ export class Workspace {
    */
   resting(tab: TabState): 'asleep' | 'notConnected' | null {
     if (tab.sleeping) return 'asleep'
-    if (!tab.dormant || this.wakeFailed[tab.id] || this.opening?.wakes === tab.id) return null
+    if (!tab.dormant || this.wakeFailed[tab.id] || this.starts(tab)) return null
     return tab.host ? 'notConnected' : 'asleep'
   }
 
@@ -223,10 +234,65 @@ export class Workspace {
     this.endOpen()
   }
 
-  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. to: in this folder, as its own is gone. */
+  /** What the window waits for, over the tab on show. */
+  get shownOpening(): Opening | null {
+    if (this.opening) return this.opening.tab ? null : this.opening
+    const tab = this.active
+    return tab?.dormant && this.behind[tab.id] ? { cwd: tab.cwd, file: tab.localSession, title: tab.title, host: '' } : null
+  }
+
+  /** Whether the omp of a tab that rests is being started. */
+  starts(tab: TabState): boolean {
+    return tab.waking || !!this.behind[tab.id] || this.opening?.wakes === tab.id
+  }
+
+  /**
+   * Starts the omp of a tab of this machine that rests without showing the tab,
+   * nor keeping the user from opening others. Gives why it did not start, '' when
+   * it did or the tab is gone.
+   */
+  async wakeBehind(tab: TabState): Promise<string> {
+    if (tab.asleep) {
+      const file = tab.localSession
+      const up = await Promise.race([tab.ready(), new Promise<false>((r) => setTimeout(() => r(false), WAKE_WAIT_MS))])
+      if (!up) return this.find(tab.id) ? tab.closed || t('notify.stopped') : ''
+      await tab.checkSplit(file)
+      return ''
+    }
+    if (!tab.dormant || tab.host || this.starts(tab)) return ''
+    this.retryWake(tab)
+    this.behind = { ...this.behind, [tab.id]: true }
+    const { cwd, session = '' } = tab.dormant
+    try {
+      const starting = this.start(tab)
+      this.behindOn.set(session, starting)
+      const woken = await starting
+      if (!woken) return this.wakeFailed[tab.id] ?? ''
+      await woken.checkSplit(session, cwd)
+      return ''
+    } finally {
+      this.behindOn.delete(session)
+      const { [tab.id]: _, ...rest } = this.behind
+      this.behind = rest
+    }
+  }
+
+  /** Starts the omp of a reopened tab, over the tab on show, while no other opens. */
   private async wake(tab: TabState, anyway = false, to = '') {
     const s = tab.dormant!
     this.startOpening({ cwd: to || s.cwd, file: s.session ?? '', title: tab.title, host: tab.host, wakes: tab.id })
+    try {
+      // The tab closed as it started behind, and reopened.
+      await this.behindOn.get(s.session ?? '')
+      await this.start(tab, anyway, to)
+    } finally {
+      this.endOpening()
+    }
+  }
+
+  /** Starts the omp of a reopened tab, with what it had: its session, profile and own approval mode. to: in this folder, as its own is gone. Gives the tab it is then, if it is one. */
+  private async start(tab: TabState, anyway = false, to = ''): Promise<TabState | undefined> {
+    const s = tab.dormant!
     try {
       const r = to
         ? await svc.ContinueSession(to, s.session ?? '', s.profile, s.approval ?? '')
@@ -235,12 +301,17 @@ export class Workspace {
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
       woken.suggested = tab.suggested
+      woken.attention = tab.attention
+      woken.told = tab.told
       const i = this.tabs.findIndex((x) => x.id === tab.id)
       if (i < 0) {
-        // Closed while it started.
-        void svc.CloseTab(r.id)
+        // Closed while it started. Until its omp ends, it has the conversation.
+        await svc.CloseTab(r.id)
         return
       }
+      // Said before it shows: what waits for the tab to be free waits for this too.
+      woken.loading = !!s.session
+      this.became.set(tab.id, woken.id)
       this.tabs[i] = woken
       if (this.activeId === tab.id) this.activeId = woken.id
       void woken.checkSplit(s.session ?? '', s.cwd)
@@ -251,6 +322,7 @@ export class Workspace {
         woken.noteMoveLost(r.moveLost)
         woken.notePlanLost(r.planLost)
       } else void woken.refresh()
+      return woken
     } catch (e) {
       const raw = errorText(e)
       this.wakeUnsure = { ...this.wakeUnsure, [tab.id]: unsure(raw) }
@@ -258,7 +330,6 @@ export class Workspace {
       this.wakeGone = { ...this.wakeGone, [tab.id]: !!to || (!tab.host && folderGone(raw)) }
       this.wakeFailed = { ...this.wakeFailed, [tab.id]: tab.host ? hostErrorText(raw, tab.host, s.cwd) : folderErrorText(raw, to || s.cwd) }
     } finally {
-      this.endOpening()
       this.d.refreshLists()
     }
   }
@@ -346,6 +417,7 @@ export class Workspace {
     this.d.report('')
     let stranded = false
     try {
+      if (!host) await this.behindOn.get(sessionFile)
       const r = to ? await svc.ContinueSession(to, sessionFile, profile, approval) : await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
       const shown = this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
       void this.find(r.id)?.checkSplit(sessionFile, cwd)
@@ -452,6 +524,8 @@ export class Workspace {
   /** Closes a tab, the commands it left running first; `remember` keeps it for Ctrl+Shift+T, with its draft. */
   async close(id: string, remember = true) {
     await this.find(id)?.endCommands()
+    // It may have started meanwhile.
+    id = this.find(id)?.id ?? id
     const i = this.tabs.findIndex((t) => t.id === id)
     if (i < 0) return
     if (remember) {

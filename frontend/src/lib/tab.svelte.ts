@@ -5,6 +5,7 @@ import { t, tn } from './i18n.svelte'
 import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, takenOver, type ToolRun, type Transcript, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 import type { Suggestion } from './suggestions'
+import { scheduleOf } from './schedules.svelte'
 import { contentText, truncate } from './format'
 import { mentionText } from './promptMentions'
 import { Subagents } from './subagents.svelte'
@@ -249,6 +250,8 @@ export class TabState {
   private readonly awaited: (() => void)[] = []
   /** the copy the tab was found to be on as it opened or woke, until dismissed */
   private split = $state.raw<SplitCopy | null>(null)
+  /** its note was dismissed */
+  private splitHidden = $state(false)
   /** what extensions put on screen since omp woke, by key */
   private readonly shown = new Set<string>()
   /** what was going on when the connection to the host was lost */
@@ -364,7 +367,9 @@ export class TabState {
   /** omp has to start again once the tab is free, and why; null when it need not */
   reloadWanted = $state.raw<ReloadReason | null>(null)
   /** why omp is starting again at the tab's request: the restart note says so */
-  private reloading: ReloadReason | null = null
+  private reloading = $state.raw<ReloadReason | null>(null)
+  /** the moves to or from a worktree under way, which no frame tells of until they are done */
+  held = $state(0)
   private cancelTodoHide = () => {}
   /** what changed in the tab's git repository, and what of it is the agent's */
   changes: ChangeTracker
@@ -520,11 +525,16 @@ export class TabState {
 
   /** The copy the tab is on in place of a conversation another omp has open; null for none, or once dismissed. */
   get splitCopy(): SplitCopy | null {
+    return this.splitHidden ? null : this.copyOf
+  }
+
+  /** The same, whether or not its note was dismissed. */
+  get copyOf(): SplitCopy | null {
     return this.split && this.split.session === this.state?.sessionId ? this.split : null
   }
 
   dismissSplit() {
-    this.split = null
+    this.splitHidden = true
   }
 
   /** Looks at whether the conversation just opened is a copy of the file asked for, in use elsewhere. Nothing waits for it, and an omp that cannot say changes nothing. */
@@ -532,7 +542,10 @@ export class TabState {
     if (!asked || !this.localSession || samePath(asked, this.localSession)) return
     try {
       const found = await svc.SessionSplit(this.id, asked)
-      if (found?.of) this.split = { ...found, asked, cwd }
+      if (found?.of) {
+        this.split = { ...found, asked, cwd }
+        this.splitHidden = false
+      } else await svc.FollowSchedule(this.id, asked)
     } catch {
       /* not known: nothing to say */
     }
@@ -736,7 +749,7 @@ export class TabState {
   }
 
   /** Waits for a tab that sleeps to have its omp, and what it reads of the conversation; false when it has none. */
-  private async ready(): Promise<boolean> {
+  async ready(): Promise<boolean> {
     void this.wake()
     await new Promise<void>((go) => this.awaited.push(go))
     return !this.closed
@@ -1461,8 +1474,49 @@ export class TabState {
     this.toasts = this.toasts.filter((t) => t.id !== id)
   }
 
+  /** Nothing goes on here that a message pipa sends by itself would cut into, or be taken for a part of. */
+  get takesScheduled(): boolean {
+    const queued = this.queue.steering.length + this.queue.followUp.length > 0
+    return !this.host && this.idle && !queued && !this.loop && this.goal?.goal.status !== 'active' && !this.jobs.waiting && !this.draft.edit && !this.reloadWanted && !this.reloading && !this.held && !this.startingOver
+  }
+
+  /** what hears how the scheduled message under way ends */
+  private scheduledEnd: ((how: 'done' | 'failed') => void) | null = null
+
+  /**
+   * Has the Go side send a scheduled message here; ended hears how its turn
+   * went. The composer, and where the conversation is scrolled to, stay as they
+   * are. error: why it was refused.
+   */
+  async runScheduled(id: string, ended: (how: 'done' | 'failed') => void): Promise<{ sent: boolean; error: string }> {
+    this.busy = true
+    this.tracker.sentScheduled()
+    this.scheduledEnd = ended
+    void this.approval.load()
+    let error = ''
+    try {
+      if (await svc.RunSchedule(this.id, id)) return { sent: true, error }
+    } catch (e) {
+      error = errorText(e)
+      addNote(this.transcript, 'error', error)
+    }
+    this.scheduledEnd = null
+    this.busy = false
+    void this.refresh()
+    return { sent: false, error }
+  }
+
+  private hearScheduled() {
+    const how = this.tracker.takeScheduledEnd()
+    if (!how) return
+    const ended = this.scheduledEnd
+    this.scheduledEnd = null
+    if (how !== 'stopped') ended?.(how)
+  }
+
   handle(frame: any) {
     const ev = this.tracker.frame(frame)
+    this.hearScheduled()
     // Side questions never touch the conversation.
     const btw = btwFrame(this.btw, frame)
     if (btw) {
@@ -1726,7 +1780,11 @@ export class TabState {
         if (this.worktreeMoved === onMoved) this.worktreeMoved = null
         resolve(error)
       }
-      this.outputs.during(line, take, () => moved || said.length > 0).then(
+      const run = this.outputs.during(line, take, () => moved || said.length > 0)
+      this.held++
+      const free = () => void this.held--
+      run.then(free, free)
+      run.then(
         async () => {
           // With messages queued omp goes on with them first, and says that it moved only after that reply:
           // the session is in another file by then. What it said of the move shows until the divider comes.
@@ -2018,11 +2076,14 @@ export class TabState {
     const change = this.approval.takeChange()
     const reload = this.reloading
     this.reloading = null
+    // It is read below: nothing goes out before.
+    this.loading = true
     this.restarting = null
     this.mcp.started()
     this.plugins.started()
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
+    this.hearScheduled()
     this.lostReply = this.unread = false
     const file = this.localSession
     this.state = state ?? {}
@@ -2155,6 +2216,7 @@ export class TabState {
     this.stopped()
     const ev = this.tracker.stopped(reason)
     if (ev) this.onAttention(ev)
+    this.hearScheduled()
     let note = reason
     if (!this.host && !folder) note = reason ? t('app.processExitedReason', { reason }) : t('app.processExited')
     addNote(this.transcript, 'error', note)
@@ -2206,10 +2268,12 @@ export class TabState {
     if (this.asleep && !(await this.ready())) return
     if (this.startingOver) return
     this.startingOver = true
+    const left = scheduleOf(this)
     try {
       const r = (await call(this.id, 'new_session')) as { cancelled?: boolean } | null
       if (r && !r.cancelled) {
         this.retryNote = null
+        if (left && !left.paused) this.toast('info', t('schedule.left'))
         this.transcript = newTranscript()
         this.subagents.clear()
         this.draft.endEdit()

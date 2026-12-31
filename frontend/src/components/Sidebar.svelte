@@ -17,6 +17,7 @@
   import { showProfiles, type Profile } from '../lib/profiles'
   import { progress } from '../lib/todos'
   import FolderMenu from './FolderMenu.svelte'
+  import { scheduleOf, scheduleState } from '../lib/schedules.svelte'
   import Icon from './Icon.svelte'
   import { sessionMenu } from '../lib/sessionMenu.svelte'
   import { focusOnMount, selectOnMount } from '../lib/focus'
@@ -294,6 +295,11 @@
           {#if t.told}
             {const label = $derived(tr('sidebar.told', { text: t.told.text }))}
             <span class="told" role="img" title={label} aria-label={label}><Icon name="bell" size={12} /></span>
+          {/if}
+          {const sched = $derived(scheduleOf(t))}
+          {#if sched}
+            {const label = $derived(tr('sidebar.schedule', { when: scheduleState(sched) }))}
+            <span class="sched" role="img" title={label} aria-label={label}><Icon name="clock" size={12} /></span>
           {/if}
           {#if rest}<span class="asleep" role="img" title={tr(`sidebar.${rest}`)} aria-label={tr(`sidebar.${rest}`)}><Icon name="moon" size={12} /></span>{/if}
           {#if t.jobs.running}
@@ -707,6 +713,7 @@
   }
   .jobs-left,
   .told,
+  .sched,
   .asleep {
     display: inline-flex;
     flex: none;

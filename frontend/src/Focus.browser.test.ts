@@ -59,6 +59,7 @@ vi.mock('./lib/bridge', () => {
     onSSHQuestion: off,
     onHostSessions: off,
     onGateway: off,
+    onSchedules: () => () => {},
     onFilesDropped: off,
     onOmpUpdate: off,
     errorText: String,

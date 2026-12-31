@@ -3,6 +3,7 @@
 // per event; route decides where each one shows, given the window's focus.
 
 import { NOTIFY } from './notices'
+import { scheduledOf } from './transcript'
 
 export type AttentionKind = 'done' | 'waiting' | 'error' | 'message'
 
@@ -14,6 +15,8 @@ export interface AttentionEvent {
   approval?: boolean
   /** error: omp stopped for good */
   stopped?: boolean
+  /** error: a scheduled message is paused for it, or was not sent */
+  schedule?: 'held' | 'failures' | 'unsent'
   /** done: the turn ended a goal, completed or out of budget */
   goal?: 'complete' | 'budget-limited'
 }
@@ -31,6 +34,9 @@ export const defaultNotifySettings: NotifySettings = { enabled: true, done: true
 /** extension UI methods that wait for an answer; the others (notify, setStatus…) just inform. */
 const asking: Record<string, true> = { select: true, confirm: true, input: true, editor: true, form: true }
 
+/** How the turn of a scheduled message ended; stopped: by the user, which counts for nothing. */
+export type ScheduledEnd = 'done' | 'failed' | 'stopped'
+
 export class AttentionTracker {
   /** the current turn already gave its event, or ended without one (aborted) */
   private turnDone = false
@@ -46,10 +52,22 @@ export class AttentionTracker {
   private goesOn = false
   /** what each call under way of the agent's tool to notify says */
   private readonly telling = new Map<string, string>()
+  /** the turn answers a scheduled message, and nothing of the user's since */
+  private scheduled = false
+  /** and its end says nothing: the agent was told to notify what is worth it, and did not */
+  private quiet = false
+  private outcome: ScheduledEnd | null = null
 
   /** The user sent a prompt: what ends it is a new event. */
   sent() {
     this.turnDone = false
+  }
+
+  /** pipa sends a scheduled message: it may fail before it is in the conversation. */
+  sentScheduled() {
+    this.sent()
+    this.scheduled = true
+    this.quiet = false
   }
 
   /** omp runs again in the tab (restart, reopen): a later stop is a new event. */
@@ -57,10 +75,39 @@ export class AttentionTracker {
     this.closed = false
     this.looping = false
     this.telling.clear()
+    // What ran was cut short.
+    this.endScheduled('failed')
+  }
+
+  /** How a scheduled message ended, once. */
+  takeScheduledEnd(): ScheduledEnd | null {
+    const end = this.outcome
+    this.outcome = null
+    return end
+  }
+
+  private endScheduled(how: ScheduledEnd) {
+    if (this.scheduled) this.outcome = how
+    this.scheduled = this.quiet = false
+  }
+
+  /** The turn's event, but for the end of a scheduled one that is to be quiet. */
+  private ended(e: AttentionEvent): AttentionEvent | null {
+    const quiet = this.quiet && e.kind === 'done'
+    this.endScheduled(e.kind === 'error' ? 'failed' : 'done')
+    return quiet ? null : e
   }
 
   frame(f: any): AttentionEvent | null {
     switch (f.type) {
+      case 'message_start':
+        // A message of the user's in the middle, or a request of theirs from /btw, makes the turn one of theirs.
+        if (f.message?.role === 'user' ? f.message.attribution !== 'agent' : f.message?.role === 'custom' && f.message.attribution === 'user') {
+          const s = scheduledOf(f.message)
+          this.scheduled = !!s
+          this.quiet = !!s?.notifies
+        }
+        return null
       case 'agent_start':
         this.turnDone = false
         this.goesOn = false
@@ -78,7 +125,9 @@ export class AttentionTracker {
         const message = this.telling.get(f.toolCallId)
         this.telling.delete(f.toolCallId)
         // Refused, by pipa or by the user's config, it shows nowhere.
-        return message && !f.isError ? { kind: 'message', detail: message } : null
+        if (!message || f.isError) return null
+        this.quiet = false
+        return { kind: 'message', detail: message }
       }
       case 'loop_updated':
         this.looping = f.loop?.state === 'running'
@@ -87,7 +136,7 @@ export class AttentionTracker {
         if (!this.goesOn || this.turnDone) return null
         this.goesOn = false
         this.turnDone = true
-        return { kind: 'done', detail: '' }
+        return this.ended({ kind: 'done', detail: '' })
       case 'agent_end': {
         // Older runtimes omit yielded: their terminal ends are yields.
         const yielded = f.yielded ?? f.isTerminal !== false
@@ -101,22 +150,22 @@ export class AttentionTracker {
           return null
         }
         this.turnDone = true
-        if (last?.stopReason === 'aborted') return null
-        if (last?.stopReason === 'error') return { kind: 'error', detail: last.errorMessage ?? '' }
+        if (last?.stopReason === 'aborted') return this.aborted()
+        if (last?.stopReason === 'error') return this.ended({ kind: 'error', detail: last.errorMessage ?? '' })
         const goal = this.goalNews
         this.goalNews = undefined
-        return goal ? { kind: 'done', detail: '', goal } : { kind: 'done', detail: '' }
+        return this.ended(goal ? { kind: 'done', detail: '', goal } : { kind: 'done', detail: '' })
       }
       case 'prompt_result':
         if (f.status === 'aborted') {
           this.turnDone = true
-          return null
+          return this.aborted()
         }
         // Not settled: the agent resumes on its own, and that run's end is the event.
         if (this.turnDone || (f.status === 'completed' && f.sessionSettled === false)) return null
         this.turnDone = true
-        if (f.status === 'error') return { kind: 'error', detail: f.error?.message ?? '' }
-        return { kind: 'done', detail: '' }
+        if (f.status === 'error') return this.ended({ kind: 'error', detail: f.error?.message ?? '' })
+        return this.ended({ kind: 'done', detail: '' })
       case 'extension_ui_request': {
         if (!asking[f.method] || !f.id || this.asked.has(f.id)) return null
         this.asked.add(f.id)
@@ -128,8 +177,14 @@ export class AttentionTracker {
     return null
   }
 
+  private aborted(): null {
+    this.endScheduled('stopped')
+    return null
+  }
+
   /** omp stopped for good (restarts exhausted). */
   stopped(reason: string): AttentionEvent | null {
+    this.endScheduled('failed')
     if (this.closed) return null
     this.closed = true
     return { kind: 'error', detail: reason, stopped: true }

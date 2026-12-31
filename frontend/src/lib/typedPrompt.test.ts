@@ -5,7 +5,7 @@ import type { ChangedFile } from './changes'
 import { searchText } from './search'
 import { TabState } from './tab.svelte'
 import { fromHistory } from './transcript'
-import { typedPrompt } from './typedPrompt'
+import { scheduledPrompt, typedPrompt } from './typedPrompt'
 
 vi.mock('./bridge', () => ({ call: vi.fn(async () => null), svc: {}, errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)) }))
 vi.mock('./i18n.svelte', () => ({ t: (key: string) => key, tn: (key: string) => key, has: () => false, i18n: { locale: 'en' } }))
@@ -94,5 +94,31 @@ describe('asking for a commit from the changes panel', () => {
     await tab.commit()
     expect(tab.transcript.messages.at(-1)).toMatchObject({ role: 'command', command: '/commit', content: 'needs the setting' })
     await vi.waitFor(() => expect(tab.canCommit).toBe(true))
+  })
+})
+
+// What pipa sends is made in Go (ScheduledPrompt), whose test has the same texts.
+describe('a message pipa sent at the time scheduled', () => {
+  const sent = (prompt: string, about = '') => `## Scheduled Run\n\npipa sent this at the time the user had scheduled for it.${about}\n\n### Request\n\n${prompt}`
+
+  test('reads back as the user scheduled it, a heading like its own included', () => {
+    for (const prompt of ['Look at the deploy', '/commit', 'Two\n\n### Request\n\nheadings', '# Title\n\ntext\n']) {
+      expect(typedPrompt(sent(prompt))).toBe(prompt)
+      expect(scheduledPrompt(sent(prompt))?.notifies).toBe(false)
+    }
+    // Named by the user, the tool is not what pipa told the agent.
+    expect(scheduledPrompt(sent('Call `pipa_notify`'))?.notifies).toBe(false)
+    expect(scheduledPrompt(sent('Look', ' Call `pipa_notify` only if it is worth it.'))).toEqual({ prompt: 'Look', notifies: true })
+  })
+
+  test('is marked in the history, and any other is not', () => {
+    const t = fromHistory([
+      { role: 'user', content: sent('Look'), timestamp: 1 },
+      { role: 'user', content: '## Scheduled Run\n\nWrite about it', timestamp: 2 },
+    ])
+    expect(t.messages.map((m) => [m.content, !!m.scheduled])).toEqual([
+      ['Look', true],
+      ['## Scheduled Run\n\nWrite about it', false],
+    ])
   })
 })
