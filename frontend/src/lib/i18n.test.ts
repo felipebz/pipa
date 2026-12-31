@@ -49,7 +49,7 @@ test.each(Object.keys(sources))('%s has no untranslated text', (file) => {
   expect(literalStrings(sources[file])).toEqual([])
 })
 
-test("the empty composer's hint names the keys: / commands, @ files, ^ models", async () => {
+test("the empty composer's hint names the keys: / commands, @ mentions, ^ models", async () => {
   const { default: en } = await import('./locales/en')
   const { default: pt } = await import('./locales/pt-BR')
   for (const l of [en, pt]) for (const k of ['/ ', '@ ', '^ ']) expect(l['composer.placeholder']).toContain(k)

@@ -1,5 +1,5 @@
 <script lang="ts" generics="T">
-  // A list of suggestions over the composer (/ commands, @ files, ^ models): the
+  // A list of suggestions over the composer (/ commands, @ mentions, ^ models): the
   // composer moves the choice with its keys; the chosen row stays in view.
   import type { Snippet } from 'svelte'
 
