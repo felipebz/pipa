@@ -450,6 +450,15 @@ export function fromHistory(messages: any[]): Transcript {
   return t
 }
 
+/** Takes out the messages of a transcript read from disk that are not older than one about to come live. */
+export function cutFrom(t: Transcript, live: any) {
+  if (live?.timestamp === undefined) return
+  const at = t.messages.findIndex((m) => m.timestamp !== undefined && m.timestamp >= live.timestamp)
+  if (at < 0) return
+  t.messages.splice(at)
+  for (const [key, i] of Object.entries(t.index)) if (i >= at) delete t.index[key]
+}
+
 /**
  * Adds to a reloaded conversation the end of the one on screen before, which
  * omp does not give back: get_messages leaves out a reply cut short, and an omp

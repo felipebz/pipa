@@ -729,6 +729,7 @@ const ptBR: Record<Key, string> = {
   'subagents.completed': 'concluído',
   'subagents.failed': 'falhou',
   'subagents.aborted': 'cancelado',
+  'subagents.noStatus': 'O omp não disse como terminou',
   'subagents.runningCount': '{n} rodando',
   'subagents.contextTokens': '{n} de contexto',
   'subagents.contextOf': '{n} / {max} de contexto',

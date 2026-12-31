@@ -17,21 +17,12 @@ import (
 // whose subagents it no longer knows. A missing transcript gives no messages.
 // sessionFile must lie in the sessions folder of one of the profiles.
 func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
-	dir, ok := strings.CutSuffix(sessionFile, ".jsonl")
-	if !ok || !filepath.IsAbs(sessionFile) {
-		return nil, fmt.Errorf("not a session file: %s", sessionFile)
+	folder, err := subagentFolderOf(sessionFile)
+	if err != nil {
+		return nil, err
 	}
-	prof, ok := ProfileOf(sessionFile)
-	if !ok {
-		return nil, fmt.Errorf("not in the sessions of any omp profile: %s", sessionFile)
-	}
-	// An id names a file directly inside dir: no separators, no "." or "..".
-	if id == "" || id[0] == '.' || !filepath.IsLocal(id) || strings.ContainsAny(id, `/\:`) {
-		return nil, fmt.Errorf("invalid subagent id: %q", id)
-	}
-	// Against the sessions folder, not dir: dir may be a link out of it.
-	file := filepath.Join(dir, id+".jsonl")
-	if err := checkInside(filepath.Join(prof.AgentDir, "sessions"), file); err != nil {
+	file, err := folder.file(id)
+	if err != nil {
 		return nil, err
 	}
 	f, err := os.Open(file)
@@ -57,6 +48,36 @@ func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 		msgs = append(msgs, withoutField(rec.Message, "details", "trace", "history"))
 	}
 	return msgs, sc.Err()
+}
+
+// subagentFolder is where omp keeps the transcripts of a session's subagents.
+type subagentFolder struct {
+	dir string
+	// sessions is the profile's folder of sessions, which dir is in.
+	sessions string
+}
+
+func subagentFolderOf(sessionFile string) (subagentFolder, error) {
+	dir, ok := strings.CutSuffix(sessionFile, ".jsonl")
+	if !ok || !filepath.IsAbs(sessionFile) {
+		return subagentFolder{}, fmt.Errorf("not a session file: %s", sessionFile)
+	}
+	prof, ok := ProfileOf(sessionFile)
+	if !ok {
+		return subagentFolder{}, fmt.Errorf("not in the sessions of any omp profile: %s", sessionFile)
+	}
+	return subagentFolder{dir: dir, sessions: filepath.Join(prof.AgentDir, "sessions")}, nil
+}
+
+// file is the transcript of subagent id.
+func (f subagentFolder) file(id string) (string, error) {
+	// An id names a file directly inside dir: no separators, no "." or "..".
+	if id == "" || id[0] == '.' || !filepath.IsLocal(id) || strings.ContainsAny(id, `/\:`) {
+		return "", fmt.Errorf("invalid subagent id: %q", id)
+	}
+	// Against the sessions folder, not dir: dir may be a link out of it.
+	file := filepath.Join(f.dir, id+".jsonl")
+	return file, checkInside(f.sessions, file)
 }
 
 // checkInside fails when file, after resolving symlinks, is not inside dir.

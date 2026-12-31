@@ -78,7 +78,7 @@
   <header>
     {#if current}
       <button class="btn ghost back" onclick={() => (selected = null)} title={t('subagents.all')} aria-label={t('subagents.all')}>‹</button>
-      <StatusDot state={runState(current.status)} />
+      <StatusDot state={runState(current.status)} label={current.status ? undefined : t('subagents.noStatus')} />
       <span class="ttl ellipsis">{current.id}</span>
       <span class="faint small">{statusLabel(current.status)}</span>
     {:else}
@@ -92,7 +92,7 @@
   {#if current}
     <div class="detail">
       <div class="meta">
-        <span class="chip mono">{current.agent || 'task'}</span>
+        {#if current.agent}<span class="chip mono">{current.agent}</span>{/if}
         {#if info?.model}
           <span class={['chip mono model ellipsis', { fallback: info.fallback }]} title={info.fallback ? t('subagents.fallback', { asked: info.askedModel ?? '' }) : info.model}>{info.model}</span>
         {/if}
@@ -161,7 +161,7 @@
       {#each list as s (s.id)}
         <button class="item" onclick={() => (selected = s.id)}>
           <div class="row1">
-            <StatusDot state={runState(s.status)} />
+            <StatusDot state={runState(s.status)} label={s.status ? undefined : t('subagents.noStatus')} />
             <span class="name ellipsis">{s.id}</span>
             <span class="faint small">{s.agent}</span>
             <span class="spacer"></span>

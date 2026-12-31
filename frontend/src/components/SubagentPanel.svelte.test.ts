@@ -31,7 +31,7 @@ afterEach(() => {
 })
 
 /** The subagents of a tab whose omp answers nothing. */
-const subagentsOf = (id: string) => new Subagents({ id, call, toast: vi.fn(), looping: () => false, sessionFile: () => '', transcriptOf: async () => [], remote: false })
+const subagentsOf = (id: string) => new Subagents({ id, call, toast: vi.fn(), looping: () => false, sessionFile: () => '', transcriptOf: async () => [], saved: async () => [], remote: false })
 
 function panel(sub: Partial<Subagent>, taskArgs: unknown) {
   const s = { id: 'Fixer', agent: 'implementer', index: 0, status: 'completed', transcript: newTranscript(), startedAt: 0, parentToolCallId: 'call_task', ...sub } as Subagent
@@ -83,6 +83,13 @@ test('without progress, what the task call asked for, and isolation', () => {
   const ui = panel({}, { context: 'c', tasks: [{ name: 'Other', task: 'x' }, { name: 'Fixer', task: 'Do **it**', model: 'p/m', effort: 'med', isolated: true }] })
   expect(ui.meta().slice(1, 4)).toEqual(['p/m', 'subagents.thinking {"level":"med"}', 'subagents.isolated'])
   expect(ui.task()).toBe('Do it')
+})
+
+test('one whose end nobody told says so, and what is not known is left out', () => {
+  const ui = panel({ agent: '', status: '', progress: {} }, undefined)
+  expect(ui.meta().join('')).not.toContain('task')
+  const dot = document.querySelector('header .sd')!
+  expect([dot.classList.contains('idle'), dot.getAttribute('aria-label')]).toEqual([true, 'subagents.noStatus'])
 })
 
 describe('a subagent of a workpool', () => {

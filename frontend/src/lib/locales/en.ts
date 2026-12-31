@@ -743,6 +743,7 @@ const en = {
   'subagents.completed': 'completed',
   'subagents.failed': 'failed',
   'subagents.aborted': 'cancelled',
+  'subagents.noStatus': 'omp did not say how it ended',
   'subagents.runningCount': '{n} running',
   'subagents.contextTokens': '{n} ctx',
   'subagents.contextOf': '{n} / {max} ctx',

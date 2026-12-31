@@ -18,6 +18,9 @@
       case 'cancelled':
       case 'interrupted':
         return 'stopped'
+      // Nobody said.
+      case '':
+        return 'idle'
       default:
         return 'queued'
     }

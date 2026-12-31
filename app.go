@@ -697,6 +697,16 @@ func (s *OmpService) SubagentTranscript(id, sessionFile, sub string) (json.RawMe
 	return json.Marshal(msgs)
 }
 
+// SavedSubagents says what the transcripts of the saved session in
+// sessionFile, the one tab id has open, tell of its subagents ids and of the
+// workers of its workpools named pools.
+func (s *OmpService) SavedSubagents(id, sessionFile string, ids, pools []string) ([]agent.SavedSubagent, error) {
+	if _, err := s.localTab(id); err != nil {
+		return nil, err
+	}
+	return agent.SavedSubagents(sessionFile, ids, pools)
+}
+
 // Respond answers an extension UI request.
 func (s *OmpService) Respond(id string, response map[string]any) error {
 	tab, err := s.tab(id)

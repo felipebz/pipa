@@ -294,7 +294,7 @@ var (
 	// These act on this machine for a tab: a host's is refused.
 	localOnly = []string{
 		"OpenPath", "OpenLink", "OpenInEditor", "ExistingFiles", "ReadText", "ReadImage", "ShowInFolder",
-		"SubagentTranscript", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
+		"SubagentTranscript", "SavedSubagents", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
 		"Changes", "GitRefs", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
 		"RunSchedule", "FollowSchedule", "ContinueTab", "SleepTab", "WakeTab", "SessionSplit", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",

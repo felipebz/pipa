@@ -1,10 +1,10 @@
-import type { call as bridgeCall } from './bridge'
+import type { call as bridgeCall, SavedSubagent } from './bridge'
 import { errorText } from './bridge'
 import { now } from './clock.svelte'
 import { duration } from './format'
 import { has, t } from './i18n.svelte'
-import { addNote, applyEvent, fromHistory, newTranscript } from './transcript'
-import { subagentsFromHistory } from './subagents'
+import { addNote, applyEvent, cutFrom, fromHistory, newTranscript } from './transcript'
+import { assignmentOf, readSubagentHistory, savedWorker, toldWorkers, type HistorySubagent, type SubagentHistory } from './subagents'
 import type { Subagent } from './tab.svelte'
 
 /** What the subagents read from their tab. */
@@ -18,6 +18,8 @@ export type SubagentsDeps = {
   sessionFile: () => string
   /** a saved subagent's messages, read from the session folder */
   transcriptOf: (sessionFile: string, id: string) => Promise<unknown>
+  /** what the session folder tells of these subagents, and of the workers of these workpools */
+  saved: (sessionFile: string, ids: string[], pools: string[]) => Promise<SavedSubagent[] | null>
   /** their omp runs on another machine: their events do not come, only how they are doing */
   remote: boolean
 }
@@ -58,6 +60,12 @@ export class Subagents {
   steers = $state<Record<string, Steer>>({})
   /** the reads of a transcript asked for: one that answers after a later one is dropped */
   private reads = 0
+  /** the conversations read: what is asked of the disk for one is dropped once another took its place */
+  private loads = 0
+  /** the live events of those whose transcript is being read from disk, which come after it */
+  private readonly reading = new Map<string, unknown[]>()
+  /** those whose transcript came from disk, with nothing live after it yet */
+  private readonly fromDisk = new Set<string>()
 
   constructor(private readonly d: SubagentsDeps) {}
 
@@ -88,8 +96,11 @@ export class Subagents {
 
   /** Forgets them all: a reload, a restart or a new session. */
   clear() {
+    this.loads++
     this.byId = {}
     this.steers = {}
+    this.reading.clear()
+    this.fromDisk.clear()
   }
 
   /** The omp that ran them is gone, and the next one has them in the conversation only. */
@@ -144,22 +155,56 @@ export class Subagents {
   /**
    * Reads the ones omp knows (get_subagents), then those the history `msgs`
    * names that it does not: a reopened conversation's, without live events.
+   * What only the session folder tells of them comes later, on its own.
    */
   async load(msgs: unknown[]) {
+    const load = ++this.loads
     const list = (await this.d.call(this.d.id, 'get_subagents')) as any
     for (const s of list?.subagents ?? list ?? []) this.upsert(s)
-    for (const h of subagentsFromHistory(msgs)) {
-      if (this.byId[h.id]) continue
-      const { durationMs, cost, model, thinking, startedAt, ...rest } = h
-      this.byId[h.id] = {
-        ...rest,
-        fromHistory: true,
-        transcript: newTranscript(),
-        startedAt,
-        endedAt: durationMs != null ? startedAt + durationMs : undefined,
-        // The fields the live progress has for them.
-        progress: { durationMs, cost, resolvedModel: model, resolvedThinkingLevel: thinking },
-      }
+    const history = readSubagentHistory(msgs)
+    for (const h of history.agents) this.addPast(h)
+    if (this.d.remote) for (const h of toldWorkers(history)) this.addPast(h)
+    else if (load === this.loads) void this.loadSaved(history, load)
+  }
+
+  /** One of the history, unless it is here already. */
+  private addPast({ durationMs, cost, model, thinking, startedAt, ...rest }: HistorySubagent) {
+    if (this.byId[rest.id]) return
+    this.byId[rest.id] = {
+      ...rest,
+      fromHistory: true,
+      transcript: newTranscript(),
+      startedAt,
+      endedAt: durationMs != null ? startedAt + durationMs : undefined,
+      // The fields the live progress has for them.
+      progress: { durationMs, cost, resolvedModel: model, resolvedThinkingLevel: thinking },
+    }
+  }
+
+  /** Completes with their transcripts the ones an `eval` started, and adds the workers of its workpools. */
+  private async loadSaved(history: SubagentHistory, load: number) {
+    const file = this.d.sessionFile()
+    if (!file || (!history.evals.size && !history.pools.size)) return
+    let list: SavedSubagent[] | null
+    try {
+      list = await this.d.saved(file, [...history.evals], [...history.pools.keys()])
+    } catch {
+      return // The folder cannot be read: what the history tells stays.
+    }
+    if (load !== this.loads) return
+    for (const saved of list ?? []) {
+      const worker = savedWorker(saved, history)
+      if (worker) this.addPast(worker)
+      const s = this.byId[saved.id]
+      if (!s || !(worker || history.evals.has(saved.id))) continue
+      s.agent ||= saved.agent
+      s.assignment ??= assignmentOf(saved.task)
+      // Woken meanwhile, it runs anew: when, and with what, is omp's to say.
+      if (worker || !s.fromHistory || isRunning(s)) continue
+      s.task = saved.task
+      s.progress = { ...s.progress, resolvedModel: s.progress?.resolvedModel ?? (saved.model || undefined) }
+      s.startedAt = saved.startedAt
+      s.endedAt = s.progress.durationMs != null ? s.startedAt + s.progress.durationMs : undefined
     }
   }
 
@@ -180,7 +225,8 @@ export class Subagents {
       transcript: newTranscript(),
       startedAt: Date.now(),
     }
-    s.agent = p.agent ?? s.agent
+    // omp gives one that a message woke its own id for its agent.
+    if (p.agent && !((s.agent || s.fromHistory) && p.agent === p.id)) s.agent = p.agent
     s.index = p.index ?? s.index
     if (p.status) s.status = p.status
     s.description = p.description ?? s.description
@@ -214,8 +260,38 @@ export class Subagents {
   event(p: any): Subagent {
     if (!this.byId[p.id]) this.upsert({ id: p.id, agent: '', status: 'running' })
     const s = this.byId[p.id]
-    applyEvent(s.transcript, p.event, true)
+    const early = this.reading.get(p.id)
+    if (early) early.push(p.event)
+    // Its conversation up to now is on disk only: the panel may not have opened it yet.
+    else if (p.event?.type === 'message_start' && s.fromHistory && !this.d.remote && !s.transcript.messages.length) void this.readSaved(s, [p.event])
+    else this.apply(s, p.event)
     return s
+  }
+
+  private apply(s: Subagent, event: any) {
+    // omp may have saved the first live messages before the transcript was read.
+    if (event?.type === 'message_start' && this.fromDisk.delete(s.id)) cutFrom(s.transcript, event.message)
+    applyEvent(s.transcript, event, true)
+  }
+
+  /** Reads from the session folder the transcript of one of a reopened conversation; the live events that come meanwhile go after it. */
+  private async readSaved(s: Subagent, live: unknown[] = []) {
+    if (this.reading.has(s.id)) return
+    this.reading.set(s.id, live)
+    let messages: any[] | null = null
+    try {
+      messages = (await this.d.transcriptOf(this.d.sessionFile(), s.id)) as any[]
+    } catch {
+      /* not available */
+    }
+    // Another conversation took this one's place.
+    if (this.reading.get(s.id) !== live) return
+    this.reading.delete(s.id)
+    if (messages?.length) {
+      s.transcript = fromHistory(messages)
+      this.fromDisk.add(s.id)
+    }
+    for (const event of live) this.apply(s, event)
   }
 
   /**
@@ -227,12 +303,10 @@ export class Subagents {
   async loadTranscript(id: string) {
     const s = this.byId[id]
     if (!s || (!this.d.remote && s.transcript.messages.length > 0)) return
+    if (s.fromHistory && !this.d.remote) return this.readSaved(s)
     const mine = ++this.reads
     try {
-      const messages =
-        s.fromHistory && !this.d.remote
-          ? ((await this.d.transcriptOf(this.d.sessionFile(), id)) as any[])
-          : ((await this.d.call(this.d.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
+      const messages = ((await this.d.call(this.d.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
       if (messages?.length && (!this.d.remote || mine === this.reads)) s.transcript = fromHistory(messages)
     } catch {
       /* not available */

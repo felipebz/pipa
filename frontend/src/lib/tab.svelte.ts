@@ -489,6 +489,7 @@ export class TabState {
       looping: () => this.looping,
       sessionFile: () => this.state?.sessionFile ?? '',
       transcriptOf: (file, sub) => svc.SubagentTranscript(id, file, sub),
+      saved: (file, ids, pools) => svc.SavedSubagents(id, file, ids, pools),
       remote: !!host,
     })
     this.changes = new ChangeTracker({
