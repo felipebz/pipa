@@ -12,8 +12,9 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () 
 
 import SubagentPanel from './SubagentPanel.svelte'
 import { call } from '../lib/bridge'
-import { newTranscript } from '../lib/transcript'
+import { fromHistory, newTranscript } from '../lib/transcript'
 import type { Subagent, TabState } from '../lib/tab.svelte'
+import { ASSIGNED, workpoolText } from '../lib/__fixtures__/workpool'
 import { Subagents } from '../lib/subagents.svelte'
 
 /** The tab as the panel reads it: a field it starts reading fails the check here. */
@@ -82,6 +83,49 @@ test('without progress, what the task call asked for, and isolation', () => {
   const ui = panel({}, { context: 'c', tasks: [{ name: 'Other', task: 'x' }, { name: 'Fixer', task: 'Do **it**', model: 'p/m', effort: 'med', isolated: true }] })
   expect(ui.meta().slice(1, 4)).toEqual(['p/m', 'subagents.thinking {"level":"med"}', 'subagents.isolated'])
   expect(ui.task()).toBe('Do it')
+})
+
+describe('a subagent of a workpool', () => {
+  const user = (text: string) => ({ role: 'user', attribution: 'agent', content: [{ type: 'text', text }], timestamp: 1 })
+  const first = workpoolText('Fixer-b1', 'Check the links')
+  const second = workpoolText('Fixer-b2', 'Check the tests', 'Check the docs')
+  const batch = (el: Element) => ({
+    label: el.querySelector(':scope > .label')!.textContent,
+    items: [...el.querySelectorAll(':scope > .item')].map((e) => [e.querySelector('.n')?.textContent, e.querySelector('.md')!.textContent!.trim()]),
+  })
+  const FIRST = { label: 'subagents.batch {"pool":"review","batch":"b1"}', items: [[undefined, 'Check the links']] }
+  const SECOND = { label: 'subagents.batch {"pool":"review","batch":"b2"}', items: [['1', 'Check the tests'], ['2', 'Check the docs']] }
+  const task = () => [...document.querySelectorAll('.assignment .workpool')].map(batch)
+  const talk = () => [...document.querySelectorAll('.transcript .workpool')].map(batch)
+  const open = (sub: Partial<Subagent>, ...messages: string[]) => panel({ ...sub, transcript: fromHistory(messages.map(user)) }, undefined)
+
+  test('its task is the items of the first batch, with the instructions of omp folded after them', () => {
+    open({ assignment: first, task: ASSIGNED + first }, ASSIGNED + first)
+    expect([task(), talk()]).toEqual([[FIRST], []])
+    const rules = document.querySelector<HTMLDetailsElement>('.assignment .workpool > :last-child')!
+    expect([rules.className.split(' ')[0], rules.open]).toEqual(['rules', false])
+    expect(rules.textContent).toContain('You are a worker')
+  })
+
+  test('a later batch is in its conversation, once, also when omp only told of that one', () => {
+    open({ assignment: first, task: second }, ASSIGNED + first, second)
+    expect([task(), talk()]).toEqual([[FIRST], [SECOND]])
+    unmount(app!)
+    open({ task: second }, ASSIGNED + first, second)
+    expect([task(), talk()]).toEqual([[FIRST], [SECOND]])
+  })
+
+  test('a conversation that starts at a later batch shows it', () => {
+    open({ assignment: first, task: second }, second)
+    expect([task(), talk()]).toEqual([[FIRST], [SECOND]])
+  })
+
+  test('a batch in a form not known shows as any task', () => {
+    const odd = first.replace('\n</workpool>', '')
+    open({ assignment: odd }, ASSIGNED + odd)
+    expect(task()).toEqual([])
+    expect(document.querySelector('.assignment .task-body')!.textContent).toContain('You are a worker')
+  })
 })
 
 describe('an instruction for a subagent', () => {

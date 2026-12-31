@@ -1,3 +1,4 @@
+import { ASSIGNED, workpoolText } from './__fixtures__/workpool'
 import { describe, expect, test } from 'vitest'
 import { history } from './__fixtures__/recordings'
 import { activity, subagentRun, subagentsFromHistory } from './subagents'
@@ -90,4 +91,11 @@ test('what a subagent is at: its own words, the call that runs, then the newest 
   // Ended, what it was about to do says nothing.
   expect(activity({ status: 'completed', progress: { ...recent, stage: 'checking the tests', lastIntent: 'run them' } })).toBe('edit b.go')
   expect(activity({ status: 'started', task: 'Do it' })).toBe('Do it')
+})
+
+test("what a subagent of a workpool is at, when only its task says: the first item of the batch it has now", () => {
+  const first = workpoolText('review-1-b1', 'Check the links', 'Check the paths')
+  expect(activity({ status: 'started', assignment: first, task: ASSIGNED + first })).toBe('Check the links')
+  expect(activity({ status: 'started', assignment: first, task: workpoolText('review-1-b2', 'Check the tests') })).toBe('Check the tests')
+  expect(activity({ status: 'started', assignment: first, progress: { stage: 'reading' } })).toBe('reading')
 })

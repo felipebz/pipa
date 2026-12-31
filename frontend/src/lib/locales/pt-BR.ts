@@ -703,6 +703,8 @@ const ptBR: Record<Key, string> = {
   'subagents.waiting.one': 'Aguardando {n} subagente',
   'subagents.waiting.other': 'Aguardando {n} subagentes',
   'subagents.task': 'Tarefa',
+  'subagents.batch': 'Pool {pool} · lote {batch}',
+  'subagents.batchRules': 'Instruções do omp',
   'subagents.waitingEvents': 'Aguardando eventos…',
   'subagents.noTranscript': 'Sem transcrição disponível.',
   'subagents.onHost': 'Executando em outra máquina: isto vai até o momento em que foi aberto, e o restante aparece quando terminar.',

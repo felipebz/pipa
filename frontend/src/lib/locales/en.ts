@@ -717,6 +717,8 @@ const en = {
   'subagents.waiting.one': 'Waiting for {n} subagent',
   'subagents.waiting.other': 'Waiting for {n} subagents',
   'subagents.task': 'Task',
+  'subagents.batch': 'Pool {pool} · batch {batch}',
+  'subagents.batchRules': "omp's instructions",
   'subagents.waitingEvents': 'Waiting for events…',
   'subagents.noTranscript': 'No transcript available.',
   'subagents.onHost': 'Running on another machine: this is up to when it was opened, and the rest shows when it ends.',

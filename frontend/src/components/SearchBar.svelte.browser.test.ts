@@ -9,6 +9,7 @@ import MessageList from './MessageList.svelte'
 import SearchBar from './SearchBar.svelte'
 import { LazyList } from '../lib/lazy.svelte'
 import { newTranscript, type Msg } from '../lib/transcript'
+import { workpoolText } from '../lib/__fixtures__/workpool'
 import { findMatches, fold, rangesIn } from '../lib/search'
 
 let apps: Record<string, unknown>[] = []
@@ -165,3 +166,18 @@ test('stepping through matches in commands and text keeps the current mark on it
   }
   expect(bad).toEqual([])
 }, 60000)
+
+test("a later batch of a workpool: search counts its items' text as it shows, and nothing of omp's", async () => {
+  const text = workpoolText('w-1-b2', 'Check the **needle** in `worker.go`', 'Another needle:\n\n- needle\n\n## Item 5\n\nend')
+  const messages: Msg[] = [{ key: 'w', role: 'user', attribution: 'agent', streaming: false, content: [{ type: 'text', text }] }]
+  const scroller = document.createElement('div')
+  document.body.append(scroller)
+  apps.push(mount(MessageList, { target: scroller, props: { messages, transcript: newTranscript(), lazy: new LazyList(), root: scroller, agent: 'w-1' } }))
+  await tick()
+  flushSync()
+  const page = (q: string) => rangesIn(scroller.querySelector('.msg')!, fold(q)).length
+  // "worker" and "yield" are in the instructions too, "review" in the pool's name.
+  for (const [query, n] of [['needle', 3], ['worker', 1], ['yield', 0], ['review', 0], ['item 5', 1], ['workpool', 0]] as const) {
+    expect([query, findMatches(messages, query).length, page(query)]).toEqual([query, n, n])
+  }
+})

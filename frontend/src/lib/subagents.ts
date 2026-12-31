@@ -12,6 +12,8 @@
 //   <task-result status="cancelled"> envelope in the message text
 //   (prompts/tools/task-summary.md, task/result-summary.ts) tells them apart.
 
+import { readWorkpool } from './workpool'
+
 export interface HistorySubagent {
   id: string
   agent: string
@@ -164,5 +166,7 @@ export function activity(s: { status: string; progress?: unknown; description?: 
   const last = recs(p.recentTools)[0]
   // A line of words: a reply being written is Markdown, whose newest line may be a rule, a fence or a lone "|".
   const said = Array.isArray(p.recentOutput) ? p.recentOutput.map(str).find((l) => l && /\p{L}{2}/u.test(l) && !l.startsWith('```')) : undefined
-  return (last && call(last.tool, last.args)) || said || s.description || s.assignment || s.task || ''
+  // omp sends a later batch of a workpool as the task alone: the assignment is still the first one's.
+  const work = readWorkpool(s.task ?? '') ?? readWorkpool(s.assignment ?? '')
+  return (last && call(last.tool, last.args)) || said || s.description || work?.items[0] || s.assignment || s.task || ''
 }

@@ -24,6 +24,7 @@
   import Markdown from './Markdown.svelte'
   import ToolCard from './ToolCard.svelte'
   import ShellCard from './ShellCard.svelte'
+  import WorkpoolBatch from './WorkpoolBatch.svelte'
   import Tail from './Tail.svelte'
   import ImageViewer from './ImageViewer.svelte'
   import { dataUrl } from '../lib/images'
@@ -39,6 +40,7 @@
   import { cardJobs, resultOf } from '../lib/jobs'
   import { shownBlocks } from '../lib/lazy.svelte'
   import { jobStatus } from '../lib/jobs.svelte'
+  import { readWorkpool } from '../lib/workpool'
 
   let {
     msg,
@@ -47,6 +49,7 @@
     onOpenSubagent,
     tab,
     onFork,
+    agent,
   }: {
     msg: Msg
     transcript: Transcript
@@ -56,6 +59,8 @@
     tab?: TabState
     /** a fork's session file, to open in a new tab */
     onFork?: (file: string, planLost: string) => void
+    /** the id of the subagent whose transcript this is */
+    agent?: string
   } = $props()
 
   const blocks = $derived(Array.isArray(msg.content) ? msg.content : [{ type: 'text', text: String(msg.content ?? '') }])
@@ -224,10 +229,15 @@
   {@render turnActions(false)}
   {#if viewing}<ImageViewer src={viewing} onClose={() => (viewing = null)} />{/if}
 {:else if msg.role === 'user' && msg.attribution === 'agent'}
-  <details class="sys">
-    <summary>{t('message.internal')}</summary>
-    <div class="sys-body selectable">{userText}</div>
-  </details>
+  {const work = $derived(readWorkpool(userText))}
+  {#if work}
+    <div class="work selectable"><WorkpoolBatch {work} {agent} /></div>
+  {:else}
+    <details class="sys">
+      <summary>{t('message.internal')}</summary>
+      <div class="sys-body selectable">{userText}</div>
+    </details>
+  {/if}
 {:else if msg.role === 'user'}
   {#if userText || images.length}
     <div class="user">
@@ -830,6 +840,14 @@
     color: var(--text-faint);
     padding: 2px 0;
     font: var(--fs-sm)/1.6 var(--mono);
+  }
+  /* A later batch of a workpool: a card as that of the subagent's task. */
+  .work {
+    margin: 14px 0;
+    padding: 6px 12px 8px;
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
   }
   .sys {
     margin: 6px 0;

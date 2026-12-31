@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Subagent, TabState } from '../lib/tab.svelte'
+  import type { Msg } from '../lib/transcript'
+  import { firstWorkpool, readWorkpool } from '../lib/workpool'
   import { t } from '../lib/i18n.svelte'
-  import { money, tokens } from '../lib/format'
+  import { contentText, money, tokens } from '../lib/format'
   import MessageList from './MessageList.svelte'
   import SearchBar from './SearchBar.svelte'
   import { LazyList } from '../lib/lazy.svelte'
@@ -13,6 +15,7 @@
   import { activity, subagentRun } from '../lib/subagents'
   import { elapsed, isRunning, statusLabel } from '../lib/subagents.svelte'
   import Markdown from './Markdown.svelte'
+  import WorkpoolBatch from './WorkpoolBatch.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
   import { thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
 
@@ -24,6 +27,8 @@
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
   setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))
+
+  const fromOmp = (m: Msg | undefined) => m?.role === 'user' && m.attribution === 'agent'
 
   const list = $derived(tab.subagents.list)
   const current = $derived<Subagent | undefined>(selected ? tab.subagents.byId[selected] : undefined)
@@ -42,6 +47,17 @@
   const info = $derived(current ? subagentRun(current.progress, spawn, current.transcript) : null)
   // The assignment as the parent wrote it; omp's `task` wraps it in its template.
   const taskText = $derived(current ? (current.assignment ?? spawn?.text ?? current.task ?? '') : '')
+  const messages = $derived(current ? current.transcript.messages.filter((m) => m.role !== 'toolResult') : [])
+  // omp's own message that starts the transcript has the task again.
+  const opening = $derived(fromOmp(messages[0]) ? messages[0] : undefined)
+  const openingWork = $derived(opening ? firstWorkpool(contentText(opening.content)) : null)
+  // The first batch of a workpool: the later ones are messages of the transcript, and the last
+  // of them is all that omp says of the task when nothing came of the first.
+  const work = $derived.by(() => {
+    const told = readWorkpool(taskText)
+    const later = told && messages.some((m, i) => i > 0 && fromOmp(m) && readWorkpool(contentText(m.content))?.batch === told.batch)
+    return later ? openingWork : told
+  })
 
   $effect(() => {
     if (selected) void tab.subagents.loadTranscript(selected)
@@ -51,9 +67,7 @@
   const pin = new Pin()
   const lazy = new LazyList()
   let panel = $state<HTMLElement>()
-  const shown = $derived(
-    current ? current.transcript.messages.filter((m, i) => m.role !== 'toolResult' && !(m.role === 'user' && m.attribution === 'agent' && i === 0)) : [],
-  )
+  const shown = $derived(opening && !(work && openingWork && work.batch !== openingWork.batch) ? messages.slice(1) : messages)
   $effect(() => {
     void selected
     pin.pinned = true
@@ -97,13 +111,13 @@
       {#if taskText}
         <details class="assignment" open>
           <summary>{t('subagents.task')}</summary>
-          <div class="task-body"><Markdown text={taskText} /></div>
+          <div class="task-body">{#if work}<WorkpoolBatch {work} agent={current.id} />{:else}<Markdown text={taskText} />{/if}</div>
         </details>
       {/if}
       <div class="tbox">
         <div class="transcript" bind:this={scroller} {@attach follow(pin)}>
           <div>
-            <MessageList messages={shown} transcript={current.transcript} {lazy} root={scroller} />
+            <MessageList messages={shown} transcript={current.transcript} {lazy} root={scroller} agent={current.id} />
             {#if current.transcript.messages.length === 0}
               <div class="faint small pad">{isRunning(current) && !tab.host ? t('subagents.waitingEvents') : t('subagents.noTranscript')}</div>
             {/if}

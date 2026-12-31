@@ -19,6 +19,7 @@
     onOpenSubagent,
     tab,
     onFork,
+    agent,
   }: {
     messages: Msg[]
     transcript: Transcript
@@ -30,6 +31,8 @@
     onOpenSubagent?: (id: string) => void
     tab?: TabState
     onFork?: (file: string, planLost: string) => void
+    /** the id of the subagent whose transcript this is */
+    agent?: string
   } = $props()
 
   /** messages at the end that render at once, before the observers report */
@@ -55,7 +58,7 @@
   <!-- The list is told of each message once: its key is the block's, and never changes. -->
   <div class={['msg', { under: underCard(msg, messages[i - 1]) }]} {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto calc({roomFor(msg)}px * var(--ui-scale))">
     {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed(msg.key)}
-      <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} />
+      <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} {agent} />
     {:else}
       <div class="far selectable">{plainText(msg, transcript.tools)}</div>
     {/if}
