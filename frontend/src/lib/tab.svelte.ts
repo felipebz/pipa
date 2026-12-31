@@ -30,7 +30,8 @@ import { AdvisorState } from './advisor.svelte'
 import { DirsState } from './dirs.svelte'
 import { parseDirs } from './dirs'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
-import { GUIDED_GOAL, guidedGoalCommand, typedPrompt } from './guidedGoal'
+import { GUIDED_GOAL, guidedGoalCommand } from './guidedGoal'
+import { COMMIT, typedPrompt } from './typedPrompt'
 import { loopCommand, loopFrom, type LoopForm, type LoopState } from './loop'
 import { goalLine, modesOf } from './context'
 import { btwFrame, runningTopic, topicsFrom, withTopic, type BtwTopic } from './btw'
@@ -1232,6 +1233,21 @@ export class TabState {
   async setPlanMode(on: boolean) {
     if (this.planBlock || this.planMode === on) return
     await this.switchMode(on ? '/plan on' : '/plan off', () => this.planMode === on, t('plan.failed'))
+  }
+
+  /** omp has the command that asks the agent to commit its own changes, and there are some in the repository it works on. */
+  get commitOffered(): boolean {
+    return this.changes.agentChanged && !!modesOf(this.commands, 'commit')
+  }
+
+  /** A commit can be asked for now: not during a reply, nor while a message is edited, which has the conversation at an earlier point. */
+  get canCommit(): boolean {
+    return !this.branchBlock && !this.draft.edit
+  }
+
+  /** Asks the agent to commit what it changed, as /commit typed: what omp refuses shows under the command. */
+  async commit() {
+    if (this.commitOffered && this.canCommit) await this.send(COMMIT)
   }
 
   /** omp has loop mode: one without it would take /loop as a prompt. */

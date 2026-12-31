@@ -10,7 +10,7 @@
   import { gitHits, rememberCommits, type GitHit } from '../lib/gitRefs.svelte'
   import { addressName, withNames } from '../lib/promptMentions'
   import { chatsFor, insertMention, mentionAt, spaced, withoutPrefix, type TitledKind } from '../lib/mentions'
-  import { typedPrompt } from '../lib/guidedGoal'
+  import { typedPrompt } from '../lib/typedPrompt'
   import { argumentHint, codeParts, completion, findCommand, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import { keywordRanges, type MagicKeyword } from '../lib/magicKeywords'
   import { keywordsOn } from '../lib/magicSettings.svelte'

@@ -16,8 +16,8 @@ const CREATE = '`op: "create"`'
 /** The idea, up to the last closing tag: it may hold one itself. */
 const IDEA = /<rough-goal>\n([\s\S]*)\n<\/rough-goal>/
 
-/** What the user typed for a prompt omp recorded: the command and the idea for an interview's instructions, any other as it is. */
-export function typedPrompt(text: string): string {
-  if (!text.startsWith(OPENING) || !text.includes(CREATE)) return text
+/** The /guided-goal a prompt of omp's was made of, with its idea; null for any other text. */
+export function guidedGoalPrompt(text: string): string | null {
+  if (!text.startsWith(OPENING) || !text.includes(CREATE)) return null
   return guidedGoalCommand(IDEA.exec(text)?.[1])
 }

@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { recording } from './__fixtures__/recordings'
 import { call } from './bridge'
 import { contentText } from './format'
-import { guidedGoalCommand, typedPrompt } from './guidedGoal'
+import { guidedGoalCommand } from './guidedGoal'
 import { searchText } from './search'
 import { TabState } from './tab.svelte'
 import { fromHistory } from './transcript'
+import { typedPrompt } from './typedPrompt'
 
 vi.mock('./bridge', () => ({ call: vi.fn(async () => null), svc: {}, errorText: (e: unknown) => (e instanceof Error ? e.message : String(e)) }))
 vi.mock('./i18n.svelte', () => ({

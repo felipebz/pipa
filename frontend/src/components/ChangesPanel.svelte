@@ -8,7 +8,7 @@
   import { firstChange, highlightDiff, newLineAt, type DiffLine } from '../lib/tools'
   import { openFile } from '../lib/open'
   import { langForPath } from '../lib/markdown'
-  import { fit, shed } from '../lib/fit'
+  import { shed } from '../lib/fit'
   import { shortPath } from '../lib/paths'
   import { keepPlace } from '../lib/place'
   import { layer } from '../lib/layers'
@@ -251,7 +251,17 @@
   const stage = $derived(!current?.staged ? null : current.unstaged ? t('changes.partlyStaged') : t('changes.staged'))
 
   // Too narrow for the headers' labels: their buttons show icons, with the label as their name and in their hint.
-  let sideTight = $state(false)
+  // The list's header gives way in steps: the copy button first, whose label is the long one, then Commit.
+  let sideN = $state(0)
+  const copyOffered = $derived(repo && toCopy.length > 0)
+  const sideSteps = $derived(Number(copyOffered) + Number(tab.commitOffered))
+  const copyTight = $derived(sideN >= 1)
+  const sideTight = $derived(sideSteps > 0 && sideN >= sideSteps)
+  /** Starts over when a button comes or goes: the widths measured with the others no longer hold. */
+  const shedSide = (steps: number) => {
+    sideN = 0
+    return shed({ max: () => steps, set: (n) => (sideN = n) })
+  }
   // The open file's header gives way in steps: first its notes (stage, origin) go to a line of
   // their own under the name, then the buttons show icons. Counted per file, as the header is.
   let shedding = $state({ path: '', n: 0 })
@@ -277,16 +287,21 @@
 
 <aside class={['panel', { wide: !!current }]} tabindex="-1">
   <div class="side" style:width="{listWidth}px">
-    <header {@attach fit((v) => (sideTight = v))}>
-      <span class="ttl">{t('changes.title')}</span>
+    <header class={{ tight: sideTight }} {@attach (node) => shedSide(sideSteps)(node)}>
+      <span class="ttl ellipsis">{t('changes.title')}</span>
       {#if tab.changes.count}<span class="faint small">{tab.changes.count}</span>{/if}
       <span class="spacer"></span>
-      {#if repo && toCopy.length}
-        <button class={['btn ghost small', { icon: sideTight }]} onclick={() => copyPatch(toCopy, 'list')} title={hint(sideTight, listLabel, t(apart.size ? 'changes.copyOwnHint' : 'changes.copyAllHint'))} aria-label={listLabel}>
-          {#if sideTight}<Icon name={copied === 'list' ? 'check' : 'copy'} size={14} />{:else}{listLabel}{/if}
+      {#if tab.commitOffered}
+        <button class={['btn ghost small', { icon: sideTight }]} disabled={!tab.canCommit} onclick={() => void tab.commit()} title={hint(sideTight, t('changes.commit'), t('changes.commitHint'))} aria-label={t('changes.commit')}>
+          {#if sideTight}<Icon name="commit" size={14} />{:else}{t('changes.commit')}{/if}
         </button>
       {/if}
-      <button class="btn ghost" onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
+      {#if copyOffered}
+        <button class={['btn ghost small', { icon: copyTight }]} onclick={() => copyPatch(toCopy, 'list')} title={hint(copyTight, listLabel, t(apart.size ? 'changes.copyOwnHint' : 'changes.copyAllHint'))} aria-label={listLabel}>
+          {#if copyTight}<Icon name={copied === 'list' ? 'check' : 'copy'} size={14} />{:else}{listLabel}{/if}
+        </button>
+      {/if}
+      <button class={['btn ghost', { icon: sideTight }]} onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
     </header>
     {#snippet untrustedNote(repoDir: string, commands: string[])}
       <div class="note untrusted small" role="status">
@@ -561,6 +576,14 @@
   header > .ttl,
   .head-row > .btn {
     flex: none;
+  }
+  /* the list's, with icons for labels: in the narrowest list at a large interface size, the title gives way last */
+  header.tight {
+    gap: 2px;
+  }
+  header.tight > .ttl {
+    flex: 0 1 auto;
+    min-width: 0;
   }
   /* the open file's header: its row, and under it the notes when the row has no room for them */
   .view > header {

@@ -103,6 +103,13 @@ export class ChangeTracker {
     return this.touchedOnly ? files.filter((f) => this.touched.has(f.path) || this.toolWritten.has(f.path)) : files
   }
 
+  /** The repository of the tab's own folder has a file a tool call names, or that changed while a tool ran: whether listed or not. */
+  get agentChanged(): boolean {
+    const s = this.status
+    if (!s?.repo || s.nested) return false
+    return s.files.some((f) => !f.repo && !f.nested && (this.touched.has(f.path) || this.toolWritten.has(f.path)))
+  }
+
   /** With the filter on, the files it leaves out that changed during a reply, outside any tool. */
   get during(): ChangedFile[] {
     if (!this.touchedOnly) return []

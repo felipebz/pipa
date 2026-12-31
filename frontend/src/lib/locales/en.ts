@@ -1417,6 +1417,8 @@ const en = {
   'changes.staged': 'staged',
   'changes.partlyStaged': 'partly staged',
   'changes.revert': 'Revert',
+  'changes.commit': 'Commit',
+  'changes.commitHint': 'Asks the agent to commit only what it changed',
   'changes.copyFilePatch': 'Copy file patch',
   'changes.copyListed.one': 'Copy patch of {n} file',
   'changes.copyListed.other': 'Copy patch of {n} files',

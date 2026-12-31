@@ -33,7 +33,7 @@ const FILES = [OPEN, ...Array.from({ length: 11 }, (_, i) => `internal/service/h
 
 /** The panel with every file listed and OPEN open; `changes` sets where it came from. */
 const openTab = (changes: Partial<ChangesPanelTab['changes']>) =>
-  changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files: FILES }, shown: FILES, ...changes }, changesFile: OPEN })
+  changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files: FILES }, shown: FILES, ...changes }, changesFile: OPEN, commitOffered: true })
 /** The widths of its two parts in this window, until the user drags them. */
 const widths = () => ({ listWidth: SIZES.changes.usual(innerWidth), diffWidth: SIZES.diff.usual(innerWidth) })
 
@@ -129,6 +129,72 @@ describe.each([100, 125])('a narrow panel at %i percent', (scale) => {
       for (const b of boxes) expect(b.r.left >= hr.left - 0.5 && b.r.right <= hr.right + 0.5, `${b.name} inside its header`).toBe(true)
       for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(cross(boxes[i].r, boxes[j].r), `${boxes[i].name} × ${boxes[j].name}`).toBe(false)
     })
+  })
+})
+
+// The list's header gives way in two steps: the copy button's long label first, Commit's only when that is not enough.
+describe.each(['en', 'pt-BR'] as Locale[])("in %s, the list's header", (locale) => {
+  const COPY = /patch/i
+  const button = (name: RegExp) => [...document.querySelectorAll<HTMLButtonElement>('.side > header .btn')].find((b) => name.test(b.getAttribute('aria-label')!))!
+  const icons = () => ({ copy: !!button(COPY).querySelector('svg'), commit: !!button(/^Commit$/).querySelector('svg') })
+  const open = async (listWidth: number, scale = 100) => {
+    setLocale(locale)
+    document.documentElement.style.setProperty('--ui-scale', String(scale / 100))
+    await page.viewport(1440, 900)
+    const tab = $state(openTab({}))
+    const props = $state({ tab: tab as unknown as TabState, listWidth, diffWidth: 400, onClose: () => {} })
+    app = mount(ChangesPanel, { target: document.body, props })
+    await rest()
+    return { tab, props }
+  }
+  const rest = async () => {
+    await settle()
+    await new Promise((r) => setTimeout(r, 50))
+    await settle()
+  }
+  const inside = () => {
+    const header = document.querySelector('.side > header')!
+    const hr = header.getBoundingClientRect()
+    const boxes = parts(header)
+    expect(boxes.at(-1)!.r.width, 'the ✕ shows').toBeGreaterThan(4)
+    for (const b of boxes) expect(b.r.left >= hr.left - 0.5 && b.r.right <= hr.right + 0.5, `${b.name} inside the header`).toBe(true)
+    for (let i = 1; i < boxes.length; i++) expect(cross(boxes[i - 1].r, boxes[i].r), `${boxes[i - 1].name} × ${boxes[i].name}`).toBe(false)
+  }
+
+  test('keeps Commit written at the usual width of a 1440 px window, and gives it up only when narrower', async () => {
+    const { props } = await open(SIZES.changes.usual(1440))
+    expect(icons()).toEqual({ copy: true, commit: false })
+    inside()
+    props.listWidth = SIZES.changes.min
+    await rest()
+    expect(icons()).toEqual({ copy: true, commit: true })
+    inside()
+    props.listWidth = SIZES.changes.usual(1440)
+    await rest()
+    expect(icons()).toEqual({ copy: true, commit: false })
+    props.listWidth = SIZES.changes.max
+    await rest()
+    expect(icons()).toEqual({ copy: false, commit: false })
+    inside()
+  })
+
+  test('holds every button in the narrowest list at 125 percent', async () => {
+    await open(SIZES.changes.min, 125)
+    expect(icons()).toEqual({ copy: true, commit: true })
+    inside()
+  })
+
+  test('gives the copy button its label back when Commit goes and leaves the room', async () => {
+    const { tab, props } = await open(SIZES.changes.max)
+    // The widest list in which the two labels do not fit together.
+    while (!icons().copy) {
+      props.listWidth -= 4
+      await rest()
+    }
+    tab.commitOffered = false
+    await rest()
+    expect(button(COPY).querySelector('svg')).toBeNull()
+    inside()
   })
 })
 

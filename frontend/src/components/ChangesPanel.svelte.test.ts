@@ -557,3 +557,22 @@ describe('reverting what was shown', () => {
     expect(document.querySelector('.confirm-text')?.textContent?.trim().split(' ')[0]).toBe(text)
   })
 })
+
+test('the commit button shows when a commit can be asked for, is off while it cannot, and asks for one', async () => {
+  const files = [file('a.go')]
+  const changes = { status: { repo: true, root: '/w', prefix: '', files }, shown: files }
+  const button = () => document.querySelector<HTMLButtonElement>('.side header button[aria-label="changes.commit"]')
+  app = mountPanel(changesTab({ changes }))
+  flushSync()
+  expect(button()).toBeNull()
+  unmount(app)
+  app = mountPanel(changesTab({ changes, commitOffered: true, canCommit: false }))
+  flushSync()
+  expect(button()!.disabled).toBe(true)
+  unmount(app)
+  const tab = changesTab({ changes, commitOffered: true })
+  app = mountPanel(tab)
+  flushSync()
+  button()!.click()
+  expect(tab.commit).toHaveBeenCalledOnce()
+})

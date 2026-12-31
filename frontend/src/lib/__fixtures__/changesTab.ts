@@ -11,13 +11,13 @@ export type PanelChanges = Writable<ChangeTracker, 'status' | 'shown' | 'during'
   Pick<ChangeTracker, 'read' | 'revert' | 'trust' | 'count'>
 
 /** The tab as the changes panel reads it: a field it starts reading fails the check here. */
-export type ChangesPanelTab = Writable<TabState, 'id' | 'cwd' | 'transcript' | 'working' | 'blocked' | 'toast' | 'changesFile'> & {
+export type ChangesPanelTab = Writable<TabState, 'id' | 'cwd' | 'transcript' | 'working' | 'blocked' | 'toast' | 'changesFile' | 'commitOffered' | 'canCommit' | 'commit'> & {
   subagents: Pick<Subagents, 'byId'>
   changes: PanelChanges
 }
 
 /** A tab with nothing changed, nothing marked and nobody at work; `over` sets what a test needs. */
-export function changesTab(over: { changes?: Partial<PanelChanges>; changesFile?: string } = {}): ChangesPanelTab {
+export function changesTab(over: { changes?: Partial<PanelChanges>; changesFile?: string; commitOffered?: boolean; canCommit?: boolean } = {}): ChangesPanelTab {
   return {
     id: 'tab-1',
     cwd: '/w',
@@ -27,6 +27,9 @@ export function changesTab(over: { changes?: Partial<PanelChanges>; changesFile?
     blocked: false,
     toast: vi.fn(),
     changesFile: over.changesFile ?? null,
+    commitOffered: over.commitOffered ?? false,
+    canCommit: over.canCommit ?? true,
+    commit: vi.fn(async () => {}),
     changes: {
       status: null,
       shown: [],

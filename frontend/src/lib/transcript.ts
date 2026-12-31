@@ -3,7 +3,7 @@
 
 import { registeredMentions, type Mention } from './modelMentions'
 import { noticeKeyword } from './magicKeywords'
-import { typedPrompt } from './guidedGoal'
+import { typedPrompt } from './typedPrompt'
 import { advisorNotes, type AdvisorNote } from './advisor'
 import { finishedJobs, type FinishedJob } from './jobs'
 import type { GoalMark } from './goal'
@@ -175,7 +175,7 @@ function promptContent(content: any): any {
   return blocks
 }
 
-/** The /guided-goal typed in omp's terminal, which records its instructions as a hidden message of its own; undefined for any other. */
+/** A command typed in omp's terminal, which may record the prompt it makes of it as a hidden message of its own; undefined for any other. */
 function hiddenCommand(m: any): string | undefined {
   if (m?.role !== 'developer') return undefined
   const text = typeof m.content === 'string' ? m.content : m.content?.[0]?.text

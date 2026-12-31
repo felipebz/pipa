@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { applyEvent, fromHistory, keepTail, newTranscript, settle, type Msg, type ToolRun, type Transcript } from './transcript'
 import { frames, history, names, recording, type Line } from './__fixtures__/recordings'
-import { typedPrompt } from './guidedGoal'
+import { typedPrompt } from './typedPrompt'
 
 // What tools/fakemodel streams.
 const MARKDOWN =

@@ -1398,6 +1398,8 @@ const ptBR: Record<Key, string> = {
   'changes.staged': 'no stage',
   'changes.partlyStaged': 'parte no stage',
   'changes.revert': 'Reverter',
+  'changes.commit': 'Commit',
+  'changes.commitHint': 'Pede ao agente para commitar só o que ele alterou',
   'changes.copyFilePatch': 'Copiar patch do arquivo',
   'changes.copyListed.one': 'Copiar patch de {n} arquivo',
   'changes.copyListed.other': 'Copiar patch de {n} arquivos',
