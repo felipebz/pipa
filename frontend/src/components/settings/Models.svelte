@@ -8,13 +8,13 @@
   import { focusOnMount } from '../../lib/focus'
   import { layer } from '../../lib/layers'
   import { within } from '../../lib/within'
-  import { findModels, isRoleName, joinRole, roleNames, roleText, selectorOf, sharing, splitRole, switchRoles, withLevels, type HeldRole, type ModelRow } from '../../lib/modelRoles'
+  import { findModels, isRoleName, joinRole, roleNames, roleText, selectorOf, sharing, splitRole, switchRoles, withLevels, type HeldRole, type ModelRow, type RoleChoice } from '../../lib/modelRoles'
   import type { ModelInfo, ModelRoles } from '../../../bindings/github.com/felipebz/pipa/internal/agent'
-  import ModelList from '../ModelList.svelte'
+  import ModelChoice from './ModelChoice.svelte'
+  import AgentModels from './AgentModels.svelte'
   import type { SectionProps } from './sections'
-  import Caret from '../Caret.svelte'
 
-  let { profile, tabId = '', onSection }: SectionProps = $props()
+  let { profile, tabId = '', preset = '', onSection }: SectionProps = $props()
 
   /** omp reads a changed configuration a moment later: what it shows is asked again after it, a few times while it is behind. */
   const REREAD_MS = 1500
@@ -107,6 +107,18 @@
     const first = [...rows.filter((r) => r.current), ...rows.filter((r) => r.roles && !r.current)]
     return query.trim() ? { rows, recent: 0 } : { rows: [...first, ...rows.filter((r) => !r.roles)], recent: first.length }
   })
+
+  /** The chat roles that have a model, for a subagent to follow, each with its model where that is known. */
+  const choices = $derived(
+    names.flatMap((role): RoleChoice[] => {
+      const value = roleText(project[role]) ? project[role] : values[role]
+      const omps = current ? held[role]?.model : undefined
+      if ((!roleText(value) && !omps) || kindOf(role) !== CHAT) return []
+      // A preset's roles are used over the configured ones: only omp says those.
+      const model = roles?.preset || preset ? undefined : splitRole(value, models)?.model
+      return [{ role, model: model ?? (omps && { selector: selectorOf(omps), name: omps.name || omps.id }) }]
+    }),
+  )
 
   const see = (more: string[]) => (seen = [...new Set([...seen, ...more])])
 
@@ -221,11 +233,6 @@
     stopAdding()
     void tick().then(() => addButton?.focus())
   }
-
-  /** The whole line, not the list alone: the role's name says whose model is being chosen. */
-  function reveal(el: HTMLElement) {
-    el.closest('[data-role]')?.scrollIntoView?.({ block: 'nearest' })
-  }
 </script>
 
 <p class="faint intro">{t('roles.intro')}</p>
@@ -236,7 +243,7 @@
   {#if roles.preset}<p class="small warn preset" role="note">{t('roles.preset', { name: roles.preset })}</p>{/if}
   {#each lines as l (l.role)}
     {const off = $derived(busy || (asking !== null && !l.asked))}
-    <div class="role" data-role={l.role}>
+    <div class="role" data-role={l.role} data-line>
       <div class="head">
         <span class="name">{l.role}</span>
         {#if l.role === 'default'}<span class="faint small">{t('roles.default')}</span>{/if}
@@ -251,37 +258,29 @@
         <!-- Not one model of the catalog: a list to fall back on, another role, a model that is gone. It is edited as text. -->
         <div class="raw mono small">{l.text}</div>
       {:else}
-        <div class="controls">
-          <button class="model" disabled={off} aria-label={t('roles.model', { role: l.role })} aria-expanded={picking === l.role} onclick={() => openList(l.role)}>
-            <span class="which">
-              {#if l.asked}
-                <span>{l.asked.model.name}</span>
-                <span class="faint mono small">{l.asked.model.selector}</span>
-              {:else if l.now}
-                <span>{l.now.model.name}</span>
-                <span class="faint mono small">{l.now.model.selector}</span>
-              {:else}
-                <span class="faint">{t(l.auto ? 'roles.auto' : l.none ? 'roles.none' : 'roles.unset')}</span>
-                {#if l.alone}<span class="faint mono small">{selectorOf(l.alone)}</span>{/if}
-              {/if}
-            </span>
-            <span class="faint"><Caret to={picking === l.role ? 'up' : 'down'} /></span>
-          </button>
-          {#if l.now && !l.asked}
-            {const now = $derived(l.now)}
-            <select class="select" aria-label={t('roles.level', { role: l.role })} disabled={off || !l.levels.length} value={now.level} onchange={(e) => void save(l.role, { [l.role]: joinRole(now.model.selector, e.currentTarget.value) })}>
-              <option value="">{t('roles.modelDefault')}</option>
-              {#each l.levels as level (level)}<option value={level}>{level}</option>{/each}
-            </select>
-          {/if}
-        </div>
-      {/if}
-      {#if picking === l.role}
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="backdrop" onclick={() => (picking = null)}></div>
-        <div class="picker" {@attach layer(() => (picking = null))} {@attach reveal}>
-          <ModelList rows={list.rows} bind:query recent={list.recent} placeholder={t('roles.search')} onPick={(row) => pick(l.role, row)} />
-        </div>
+        {const now = $derived(l.now)}
+        <ModelChoice
+          label={t('roles.model', { role: l.role })}
+          levelLabel={t('roles.level', { role: l.role })}
+          levelDefault={t('roles.modelDefault')}
+          model={l.asked?.model ?? now?.model}
+          level={now?.level}
+          levels={now && !l.asked ? l.levels : undefined}
+          disabled={off}
+          open={picking === l.role}
+          bind:query
+          rows={list.rows}
+          recent={list.recent}
+          placeholder={t('roles.search')}
+          onToggle={() => openList(l.role)}
+          onPick={(row) => pick(l.role, row)}
+          onLevel={(level) => now && void save(l.role, { [l.role]: joinRole(now.model.selector, level) })}
+        >
+          {#snippet other()}
+            <span class="faint">{t(l.auto ? 'roles.auto' : l.none ? 'roles.none' : 'roles.unset')}</span>
+            {#if l.alone}<span class="faint mono small">{selectorOf(l.alone)}</span>{/if}
+          {/snippet}
+        </ModelChoice>
       {/if}
       {#if l.asked}
         {const a = $derived(l.asked)}
@@ -308,6 +307,7 @@
   {/if}
   {#if !tabId}<p class="faint small">{t('roles.noTab')}</p>{/if}
 {/if}
+{#if !loading}<AgentModels {profile} {tabId} {models} roles={choices} preset={!!(preset || roles?.preset)} {onSection} />{/if}
 
 <style>
   .intro {
@@ -347,43 +347,7 @@
   .small {
     font-size: var(--fs-xs);
   }
-  /* The model takes what the level leaves; both have the same height, and the list opens under them, from edge to edge. */
-  .controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 160px;
-    gap: 8px;
-  }
-  .model {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-width: 0;
-    padding: 4px 8px;
-    text-align: left;
-    border: 1px solid var(--field-border);
-    border-radius: var(--radius);
-    background: var(--field-bg);
-    color: var(--field-fg);
-  }
-  .model:hover:not(:disabled) {
-    background: var(--hover-bg);
-  }
-  .model:disabled {
-    background: var(--disabled-bg);
-    color: var(--disabled-fg);
-    cursor: default;
-  }
-  .model:disabled .faint {
-    color: inherit;
-  }
   .raw {
-    overflow-wrap: anywhere;
-  }
-  .which {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
     overflow-wrap: anywhere;
   }
   .select {
@@ -435,21 +399,5 @@
     margin: 0;
     color: var(--err);
     white-space: pre-wrap;
-  }
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-  }
-  /* In the row, not over it: the dialog's scroll would cut a floating one. */
-  .picker {
-    position: relative;
-    z-index: 41;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-elev2);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
-    overflow: hidden;
-    --model-list-height: 230px;
   }
 </style>

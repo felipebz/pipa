@@ -17,6 +17,8 @@ export interface SectionProps {
   profile: string
   /** the tab on show, for the project's settings; "" when none can read them */
   tabId?: string
+  /** the model preset the tab on show is on, "" for none */
+  preset?: string
   /** shows a provider's usage in the tab on show; absent when no tab can */
   onUsage?: (provider: { id: string; name: string }) => void
   /** the omp executable changed: the app checks it again */

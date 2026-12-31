@@ -86,7 +86,7 @@ func TestMain(m *testing.M) {
 // "-copy"; navigate_tree writes the entry to navigate-n; the prompts it gets are added to prompts-n, and while
 // the file hold-plan is there /plan on waits. /move <dir> moves the session's
 // file there and says so, with a session-move if it is not in dir already, or refuses with PIPA_FAKE_NO_MOVE. The folder it starts in goes to cwd-n. With PIPA_RENAME it does as
-// rename.ts, into the file renamed, and with PIPA_FAMILY as family.ts, saying PIPA_FAKE_FAMILY; PIPA_FAKE_OWNED says another omp has it.
+// rename.ts, into the file renamed, and with PIPA_FAMILY as family.ts, saying PIPA_FAKE_FAMILY, and with PIPA_AGENTS as agents.ts, saying PIPA_FAKE_AGENTS; PIPA_FAKE_OWNED says another omp has it.
 //
 // As omp config, it keeps tools.approvalMode per profile (OMP_PROFILE) in
 // config-<profile>.yml and logs each run to config-calls; see fakeConfig.
@@ -140,6 +140,19 @@ func fakeOmp(plan, dir string) int {
 		cwd, _ := os.Getwd()
 		_ = os.WriteFile(filepath.Join(dir, "family"), []byte(fmt.Sprintf("%s %s %v", os.Getenv("OMP_PROFILE"), r.Cwd, cwd == r.Cwd)), 0o644)
 		fmt.Printf("{\"type\":\"ready\"}\n\n%s %s\n", r.Mark, os.Getenv("PIPA_FAKE_FAMILY"))
+		if plan == "nomodel" {
+			return 1
+		}
+		return 0
+	}
+	if mark := os.Getenv("PIPA_AGENTS"); mark != "" {
+		if plan == "dead" {
+			fmt.Fprintln(os.Stderr, "fake omp: cannot start")
+			return 2
+		}
+		cwd, _ := os.Getwd()
+		_ = os.WriteFile(filepath.Join(dir, "agents"), []byte(os.Getenv("OMP_PROFILE")+" "+cwd), 0o644)
+		fmt.Printf("{\"type\":\"ready\"}\n\n%s %s\n", mark, os.Getenv("PIPA_FAKE_AGENTS"))
 		if plan == "nomodel" {
 			return 1
 		}
@@ -552,6 +565,10 @@ func fakeConfig(dir string, args []string) int {
 		return 0
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && slices.Equal(args, []string{"list", "--json", "--scope", "project"}) {
+		if agents := os.Getenv("PIPA_FAKE_PROJECT_AGENTS"); agents != "" {
+			fmt.Printf(`{"task.agentModelOverrides": {"value": %s, "type": "record", "description": ""}}`+"\n", agents)
+			return 0
+		}
 		roles := os.Getenv("PIPA_FAKE_PROJECT_ROLES")
 		if roles == "" {
 			fmt.Println("{}")
@@ -568,8 +585,8 @@ func fakeConfig(dir string, args []string) int {
 		args = append([]string{args[0]}, args[2:]...)
 		key = args[1]
 	}
-	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && key == "modelRoles" {
-		return fakeModelRoles(dir, profile, args)
+	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == modelRolesKey || key == agentModelsKey) {
+		return fakeRecord(dir, profile, key, args)
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && (key == "update.auto" || key == hideThinkingKey || key == thinkingTitlesKey) {
 		return fakeBoolSetting(dir, profile, key, args)

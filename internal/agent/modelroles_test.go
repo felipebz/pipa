@@ -10,25 +10,25 @@ import (
 	"testing"
 )
 
-// fakeModelRoles is omp config for modelRoles, a record read and written
-// whole as JSON, kept per profile in dir/modelRoles-<profile>; omp's default
-// is empty.
-func fakeModelRoles(dir, profile string, args []string) int {
-	file := filepath.Join(dir, "modelRoles-"+profile)
+// fakeRecord is omp config for a record of models (modelRoles), read and
+// written whole as JSON, kept per profile in dir/<key>-<profile>; omp's
+// default is empty.
+func fakeRecord(dir, profile, key string, args []string) int {
+	file := filepath.Join(dir, key+"-"+profile)
 	switch args[0] {
 	case "get":
 		value := "{}"
 		if b, err := os.ReadFile(file); err == nil {
 			value = string(b)
 		}
-		fmt.Printf(`{"key":"modelRoles","value":%s,"type":"record","description":""}`+"\n", value)
+		fmt.Printf(`{"key":%q,"value":%s,"type":"record","description":""}`+"\n", key, value)
 	case "set":
 		if len(args) < 3 || !strings.HasPrefix(args[2], "{") {
 			fmt.Fprintln(os.Stderr, "Error: Invalid record value")
 			return 1
 		}
 		_ = os.WriteFile(file, []byte(args[2]), 0o644)
-		fmt.Println("✓ Set modelRoles = " + args[2])
+		fmt.Println("✓ Set " + key + " = " + args[2])
 	}
 	return 0
 }

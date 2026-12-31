@@ -13,6 +13,7 @@
     section: initial = SECTIONS[0].id,
     profile = '',
     tabId = '',
+    preset = '',
     onUsage,
     onOmpChanged,
     onConfigWritten,
@@ -22,6 +23,7 @@
     section?: string
     profile?: string
     tabId?: string
+    preset?: string
     onUsage?: (provider: { id: string; name: string }) => void
     onOmpChanged?: () => void
     onConfigWritten?: () => void
@@ -47,7 +49,7 @@
     </nav>
     <section class="content" aria-labelledby="settings-section">
       <h2 id="settings-section">{t(section.label)}</h2>
-      <section.component {info} {profile} {tabId} {onUsage} {onOmpChanged} {onConfigWritten} onSection={(id) => (current = id)} />
+      <section.component {info} {profile} {tabId} {preset} {onUsage} {onOmpChanged} {onConfigWritten} onSection={(id) => (current = id)} />
     </section>
     <button class="x" onclick={onClose} aria-label={t('settings.close')} title={t('settings.close')}>✕</button>
   </div>

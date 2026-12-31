@@ -22,6 +22,8 @@ const go = vi.hoisted(() => {
       model('b', 'paint-2', 'Paint 2', null, 'image'),
       model('b', 'voice', 'Voice', null, 'tts'),
     ]),
+    AgentModels: vi.fn(async () => ({ profile: {}, project: {} })),
+    ListAgents: vi.fn(async () => []),
     SetModelRoles: vi.fn(async (_tab: string, _profile: string, roles: Record<string, string>) => {
       if (state.refuse) throw new Error(state.refuse)
       for (const [role, value] of Object.entries(roles)) {

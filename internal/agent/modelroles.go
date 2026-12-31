@@ -66,13 +66,18 @@ func ReadModelRoles(ctx context.Context, opts Options, dir string) (ModelRoles, 
 
 // projectRoles reads the modelRoles the settings of the folder's project set.
 func projectRoles(ctx context.Context, opts Options, dir string) ([]roleValue, error) {
+	return projectRecord(ctx, opts, dir, modelRolesKey)
+}
+
+// projectRecord reads a record of models the settings of the folder's project set.
+func projectRecord(ctx context.Context, opts Options, dir, key string) ([]roleValue, error) {
 	entries, err := configList(ctx, opts, dir, "--scope", "project")
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range entries {
-		if e.ID == modelRolesKey {
-			return parseRoles(e.Value)
+		if e.ID == key {
+			return parseRecord(key, e.Value)
 		}
 	}
 	return nil, nil
@@ -114,9 +119,9 @@ func configList(ctx context.Context, opts Options, dir string, args ...string) (
 	return parseConfigList(out)
 }
 
-// rolesMu keeps a write of the roles from starting between another's read and
-// its write, which would drop what the other set.
-var rolesMu sync.Mutex
+// recordMu keeps a write of a record of models from starting between another's
+// read and its write, which would drop what the other set.
+var recordMu sync.Mutex
 
 // SetModelRoles gives roles of the profile their models, "" taking the role out
 // so omp chooses again. omp has no command that sets one role
@@ -131,9 +136,15 @@ func SetModelRoles(ctx context.Context, opts Options, models map[string]string) 
 			return fmt.Errorf("not a model: %q", model)
 		}
 	}
-	rolesMu.Lock()
-	defer rolesMu.Unlock()
-	roles, err := profileRoles(ctx, opts)
+	return setRecord(ctx, opts, modelRolesKey, models)
+}
+
+// setRecord gives names of a record of the profile their models, "" taking the
+// name out, and leaves the other entries as they are.
+func setRecord(ctx context.Context, opts Options, key string, models map[string]string) error {
+	recordMu.Lock()
+	defer recordMu.Unlock()
+	roles, err := profileRecord(ctx, opts, key)
 	if err != nil {
 		return err
 	}
@@ -159,12 +170,17 @@ func SetModelRoles(ctx context.Context, opts Options, models map[string]string) 
 	if err != nil {
 		return err
 	}
-	return SetConfig(ctx, opts, modelRolesKey, record)
+	return SetConfig(ctx, opts, key, record)
 }
 
 // profileRoles reads the profile's modelRoles, away from any project folder.
 func profileRoles(ctx context.Context, opts Options) ([]roleValue, error) {
-	out, err := runCLI(ctx, opts.Executable, os.TempDir(), configEnv(opts), configTimeout, "config", "get", modelRolesKey, "--json")
+	return profileRecord(ctx, opts, modelRolesKey)
+}
+
+// profileRecord reads a record of models of the profile, away from any project folder.
+func profileRecord(ctx context.Context, opts Options, key string) ([]roleValue, error) {
+	out, err := runCLI(ctx, opts.Executable, os.TempDir(), configEnv(opts), configTimeout, "config", "get", key, "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -174,23 +190,23 @@ func profileRoles(ctx context.Context, opts Options) ([]roleValue, error) {
 	if err := json.Unmarshal(out, &got); err != nil {
 		return nil, fmt.Errorf("omp config get: %w", err)
 	}
-	return parseRoles(got.Value)
+	return parseRecord(key, got.Value)
 }
 
-// roleValue is an entry of modelRoles. The record is kept as a list, in the
+// roleValue is an entry of modelRoles, or of the subagents' models. The record is kept as a list, in the
 // order it was written, so that writing it back does not shuffle config.yml.
 type roleValue struct {
 	role  string
 	value json.RawMessage
 }
 
-func parseRoles(record json.RawMessage) ([]roleValue, error) {
+func parseRecord(key string, record json.RawMessage) ([]roleValue, error) {
 	if len(record) == 0 || string(record) == "null" {
 		return nil, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(record))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return nil, errors.New("modelRoles is not a record")
+		return nil, errors.New(key + " is not a record")
 	}
 	var roles []roleValue
 	for dec.More() {

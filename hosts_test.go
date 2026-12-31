@@ -286,6 +286,7 @@ var (
 		"Changes", "GitRefs", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
 		"ContinueTab", "SleepTab", "WakeTab", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
+		"AgentModels", "SetAgentModels", "ListAgents",
 	}
 	// These go through the tab's omp, or keep nothing but pipa's own state.
 	anyTab = []string{
@@ -351,7 +352,7 @@ func TestEveryMethodIsSafeOnAHost(t *testing.T) {
 		}
 		for _, id := range []string{"tab-gone", ""} {
 			// "" is the settings, which belong to no tab.
-			if id == "" && (name == "ModelRoles" || name == "SetModelRoles") {
+			if id == "" && slices.Contains([]string{"ModelRoles", "SetModelRoles", "AgentModels", "SetAgentModels", "ListAgents"}, name) {
 				continue
 			}
 			if err := call(name, id); err == nil || !strings.HasSuffix(err.Error(), "is not open") {

@@ -81,6 +81,18 @@ export function switchRoles(values: RoleValues, roles: string[], model: RoleMode
   return { values: next, lost }
 }
 
+/** A role something else may follow, with the model it has, when known. */
+export interface RoleChoice {
+  role: string
+  model?: Pick<RoleModel, 'selector' | 'name'>
+}
+
+/** The role a value names ("@smol"), and the level after it; null when it is not one. */
+export function followed(value: unknown): { role: string; level: string } | null {
+  const m = typeof value === 'string' ? /^@([a-zA-Z][\w-]*)(?::(\w+))?$/.exec(value) : null
+  return m && { role: m[1], level: m[2] ?? '' }
+}
+
 /** The roles to list, the default first: those set, and those omp showed. */
 export function roleNames(...sets: Iterable<string>[]): string[] {
   const names = new Set(sets.flatMap((s) => [...s]))

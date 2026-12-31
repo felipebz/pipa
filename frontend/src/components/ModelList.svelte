@@ -95,7 +95,7 @@
         <!-- The model has its line: the roles never push it into the ellipsis. -->
         <div class="line">
           <span class="nm">{row.role ? `@${row.role}` : row.name || row.id}</span>
-          <span class="prov faint mono">{row.provider}/{row.id}</span>
+          {#if row.id}<span class="prov faint mono">{row.provider}/{row.id}</span>{/if}
         </div>
         {#if roles.length || row.overContext}
           <div class="line roles">

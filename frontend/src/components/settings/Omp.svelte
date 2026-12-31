@@ -209,8 +209,8 @@
                 <span id={field} class="faint">{summary(e)}</span>
                 {#if !editing[e.id]}<button class="btn" disabled={off} onclick={() => edit(e)}>{t('omp.edit')}</button>{/if}
               </div>
-              <!-- The roles have a screen of their own; the record stays here for what that one only shows. -->
-              {#if e.id === 'modelRoles' && onSection}<button class="link faint to-models" onclick={() => onSection('models')}>{t('omp.editInModels')}</button>{/if}
+              <!-- The roles and the subagents' models have a screen of their own; the record stays here for what that one only shows. -->
+              {#if (e.id === 'modelRoles' || e.id === 'task.agentModelOverrides') && onSection}<button class="link faint to-models" onclick={() => onSection('models')}>{t('omp.editInModels')}</button>{/if}
             {:else}
               <input
                 id={field}

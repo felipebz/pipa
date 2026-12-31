@@ -887,6 +887,7 @@
         section={settingsDialog.section}
         profile={here?.profile ?? lentProfile(active?.accounts ?? '') ?? ''}
         tabId={here && !here.dormant ? here.id : ''}
+        preset={here?.presets.active ?? ''}
         onUsage={active && !active.dormant && active.usage.available() ? showUsage : undefined}
         onOmpChanged={() => void retryOmp()}
         onConfigWritten={() => workspace.readApproval(here?.profile ?? '')}
