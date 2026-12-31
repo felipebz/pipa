@@ -930,3 +930,81 @@ test('a queued message shows the title, and taken back is a chip again, sent as 
   await settle()
   expect(omp.prompts).toEqual(['go on as in session://c1, please'])
 })
+
+const REFS = { repo: true, uncommitted: 2, staged: 0, base: 'main', branches: ['feature/x', 'main'], commits: [{ sha: 'abc1234', title: 'Fix the parser' }] }
+
+test('in a repository Git is a third tab, read once as the list opens and not at each key', async () => {
+  let read = 0
+  omp.svc.GitRefs = async () => (read++, REFS)
+  omp.svc.MentionCandidates = async () => FILES
+  among(CONVS)
+  const ta = await show()
+  expect(read).toBe(0)
+  await lookFor(ta, 'see @')
+  expect(kinds().map((k) => k.textContent)).toEqual(['composer.tabFiles', 'composer.tabChats', 'composer.tabGit'])
+  key(ta, 'Tab', { shiftKey: true })
+  expect(texts()).toEqual(['git.uncommitted composer.draftFiles 2', 'git.since {"base":"main"}', 'feature/x', 'main', 'abc1234 Fix the parser'])
+  for (const text of ['see @t', 'see @the', 'see @the parser']) await lookFor(ta, text)
+  expect([kind(), texts(), read]).toEqual(['composer.tabGit 1', ['abc1234 Fix the parser'], 1])
+  key(ta, 'Enter')
+  await settle()
+  expect(ta.value).toBe('see abc1234 Fix the parser ')
+  await lookFor(ta, ta.value + 'on @git:feat')
+  expect([kind(), read]).toEqual(['composer.tabGit 1', 2])
+  key(ta, 'Enter')
+  await settle()
+  await lookFor(ta, ta.value + 'with @git:unc')
+  key(ta, 'Enter')
+  await settle()
+  expect(ta.value).toBe('see abc1234 Fix the parser on feature/x with git.uncommitted ')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['see git://commit/abc1234 on git://branch/feature/x with git://diff'])
+})
+
+test('Git is no tab outside a repository, where @git: is a path', async () => {
+  const asked: string[] = []
+  omp.svc.GitRefs = async () => ({ repo: false })
+  omp.svc.MentionCandidates = async (_id, q) => (asked.push(q), FILES)
+  among(CONVS)
+  const ta = await show()
+  await lookFor(ta, 'see @')
+  expect(kinds()).toHaveLength(2)
+  await lookFor(ta, 'see @git:x')
+  expect([asked.at(-1), kind()]).toEqual(['git:x', 'composer.tabFiles'])
+})
+
+test('the files do not wait for git; its tab says it is reading until it comes', async () => {
+  let come = (_: unknown) => {}
+  omp.svc.GitRefs = () => new Promise((r) => (come = r))
+  omp.svc.MentionCandidates = async () => FILES
+  among(CONVS)
+  tab.changes.inRepo = true
+  const ta = await show()
+  await lookFor(ta, 'see @')
+  expect(texts()).toHaveLength(50)
+  key(ta, 'Tab', { shiftKey: true })
+  expect([texts(), none()]).toEqual([[], 'composer.readingGit'])
+  come(REFS)
+  await settle()
+  expect(texts()).toHaveLength(5)
+  // Leaving @git: for the conversations takes the prefix out, spaces and all.
+  await lookFor(ta, 'see @git:the parser')
+  key(ta, 'Tab', { shiftKey: true })
+  await settle()
+  expect([ta.value, kind()]).toEqual(['see @the parser', 'composer.tabChats 0'])
+})
+
+test('a queued message that mentions git shows it by name, and taken back is a chip again', async () => {
+  among([])
+  const ta = await show()
+  tab.queue = { steering: [], followUp: ['read git://branch/feature/x, now'] }
+  await settle()
+  expect(document.querySelector('.qchip')!.textContent).toContain('read feature/x, now')
+  tab.draft.restore(['read git://branch/feature/x, now (git://diff)'], [], false)
+  await settle()
+  expect(ta.value).toBe('read feature/x, now (git.uncommitted)')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['read git://branch/feature/x, now (git://diff)'])
+})

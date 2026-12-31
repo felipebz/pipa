@@ -3,10 +3,13 @@
   import type { TabState } from '../lib/tab.svelte'
   import { REFUSED } from '../lib/lent'
   import { t, tn } from '../lib/i18n.svelte'
-  import { call, errorText, svc, type SessionSummary } from '../lib/bridge'
+  import { call, errorText, svc, type GitRefs, type SessionSummary } from '../lib/bridge'
   import { draftFrom, insertChip, leads, rebase, serialize, snapSelection, type Chip, type ChipOption } from '../lib/chips'
-  import { chipTitle, conversationAddress, conversationName, fullTitle, isConversation, withNames } from '../lib/conversations.svelte'
-  import { asPath, chatsFor, chatsOnly, insertMention, mentionAt, soughtFor, spaced } from '../lib/mentions'
+  import { isAddress } from '../lib/addresses'
+  import { chipTitle, conversationAddress, fullTitle } from '../lib/conversations.svelte'
+  import { gitHits, rememberCommits, type GitHit } from '../lib/gitRefs.svelte'
+  import { addressName, withNames } from '../lib/promptMentions'
+  import { chatsFor, insertMention, mentionAt, spaced, withoutPrefix, type TitledKind } from '../lib/mentions'
   import { typedPrompt } from '../lib/guidedGoal'
   import { argumentHint, codeParts, completion, findCommand, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import { keywordRanges, type MagicKeyword } from '../lib/magicKeywords'
@@ -110,9 +113,9 @@
     }
   }
 
-  /** What a token omp gave back mentions: a model it has, or a conversation, which goes by its address even when it is gone. */
+  /** What a token omp gave back mentions: a model it has, or an address, even one of what is gone. */
   async function lookup(token: string): Promise<ChipOption | null> {
-    if (!token.startsWith('^')) return tab.takesAddresses && isConversation(token) ? { token, name: conversationName(token, tab.mentionLabel(token)) } : null
+    if (!token.startsWith('^')) return tab.takesAddresses && isAddress(token) ? { token, name: addressName(token, tab.mentionLabel(token)) } : null
     const m = await lookupModel(token.slice(1))
     return m && { token: `^${m.selector}`, name: m.name }
   }
@@ -231,20 +234,25 @@
   // ^ mentions: the models matching what follows the ^.
   let caret = $state(0)
   /** root: the folder added to the conversation it is in; none for the tab's own */
-  type FileHit = { path: string; dir: boolean; root?: string; chat?: undefined }
-  type Hit = FileHit | { chat: SessionSummary }
+  type FileHit = { path: string; dir: boolean; root?: string; chat?: undefined; git?: undefined }
+  type Hit = FileHit | { chat: SessionSummary; git?: undefined } | { git: GitHit; chat?: undefined }
   /** The tabs of the @ list, in order: another kind of mention is one more here, and its hits. */
   const MENTION_TABS = [
     { id: 'files', name: 'composer.tabFiles', none: 'composer.noFiles' },
     { id: 'chats', name: 'composer.tabChats', none: 'composer.noChats' },
+    { id: 'git', name: 'composer.tabGit', none: 'composer.noGit' },
   ] as const
   type MentionTab = (typeof MENTION_TABS)[number]['id']
   /** total: how many match, for a tab that says it */
   type Found = Record<MentionTab, { list: Hit[]; total?: number }>
-  const NOTHING: Found = { files: { list: [] }, chats: { list: [] } }
+  const NOTHING: Found = { files: { list: [] }, chats: { list: [] }, git: { list: [] } }
   let hits = $state.raw(NOTHING)
   /** the tab chosen, until the list closes */
   let picked = $state<MentionTab>('files')
+  /** what the repository has to mention, as read when the @ list last opened; null until then, or when it could not be read */
+  let refs = $state.raw<GitRefs | null>(null)
+  let refsRead = $state(false)
+  const inRepo = $derived(refsRead ? !!refs?.repo : tab.changes.inRepo)
   let options = $state<ModelOption[]>([])
   let msel = $state(0)
   /** the @ or ^ whose popup Esc closed; it stays closed while the caret is in that mention */
@@ -253,12 +261,19 @@
   // Neither means anything to a shell, where user@host and HEAD^ are its own.
   /** apart from the rest of the state, which changes all the time and would start the list over */
   const addresses = $derived(tab.takesAddresses)
+  const tabs = $derived(MENTION_TABS.filter((x) => x.id !== 'git' || inRepo))
+  const titled = $derived(addresses ? (['chats', 'git'] as TitledKind[]).filter((k) => k !== 'git' || inRepo) : [])
   // Nor in a chip, whose name may have them, or from before one.
   const typed = <T extends { start: number }>(token: T | null) => (token && placed.some((c) => token.start < c.end && c.start < caret) ? null : token)
   const modelToken = $derived(tab.blocked || shell ? null : typed(modelTokenAt(text, caret)))
-  const mention = $derived(tab.blocked || tab.host || shell || modelToken ? null : typed(mentionAt(text, caret, addresses, picked === 'chats')))
+  const mention = $derived(tab.blocked || tab.host || shell || modelToken ? null : typed(mentionAt(text, caret, titled, picked !== 'files')))
   const mentionOpen = $derived(!!mention && dismissed !== mention.start && MENTION_TABS.some((x) => hits[x.id].list.length > 0 && !(x.id === 'files' && spaced(mention))))
-  const mentionTab = $derived(addresses && mention && chatsOnly(mention) ? 'chats' : picked)
+  /** the mention last looked for, as looked: an answer came for it, with something or not */
+  let answered = $state('')
+  const lookOf = (m: NonNullable<typeof mention>) => JSON.stringify([m.start, m.query, m.quote, m.kind])
+  /** the @ list is on its way: its tabs change already */
+  const mentionPending = $derived(addresses && !!mention && dismissed !== mention.start && answered !== lookOf(mention))
+  const mentionTab = $derived(mention?.kind ?? (tabs.some((x) => x.id === picked) ? picked : 'files'))
   const shownHits = $derived(hits[mentionTab].list)
   const modelOpen = $derived(!!modelToken && dismissed !== modelToken.start && options.length > 0)
   const popStart = $derived(modelOpen ? modelToken!.start : mentionOpen ? mention!.start : null)
@@ -314,18 +329,20 @@
     if (!m || dismissed === m.start) {
       if (!m && !modelToken) dismissed = null
       hits = NOTHING
+      answered = ''
       return
     }
     const n = ++searches
     // All kinds show at once: a tab is empty only when nothing was found for it.
     const show = (files: FileHit[]) => {
       if (n !== searches) return
+      answered = lookOf(m)
       const chats = untrack(() => chatHits(m))
-      hits = { files: { list: files }, chats: { list: chats.list.map((chat) => ({ chat })), total: chats.total } }
+      hits = { files: { list: files }, chats: { list: chats.list.map((chat) => ({ chat })), total: chats.total }, git: untrack(() => gitFound(m.query)) }
       msel = 0
     }
     const timer = setTimeout(() => {
-      svc.MentionCandidates(tab.id, addresses ? soughtFor(m) : m.query).then(
+      svc.MentionCandidates(tab.id, m.query).then(
         (r) => show(r ?? []),
         () => show([]),
       )
@@ -334,14 +351,44 @@
   })
 
   $effect(() => {
-    if (!mentionOpen) picked = 'files'
+    if (!mentionOpen && !mentionPending) picked = 'files'
   })
 
-  /** Shows another tab of the @ list. Leaving the conversations makes the text one a path can have: no prefix, spaces in quotes. */
+  // The repository is read once as a mention starts, not at each key, and apart from the files.
+  const mentioning = $derived(addresses && !!mention && dismissed !== mention.start)
+  $effect(() => {
+    void tab.cwd
+    refs = null
+    refsRead = false
+  })
+  $effect(() => {
+    void tab.cwd
+    if (!mentioning) return
+    let over = false
+    const done = (r: GitRefs | null) => {
+      if (over) return
+      if (r?.repo) rememberCommits(r)
+      refs = r
+      refsRead = true
+      untrack(() => {
+        // The files' answer brings git's rows too, when it is still to come.
+        if (mention && hits !== NOTHING) hits = { ...hits, git: gitFound(mention.query) }
+      })
+    }
+    svc.GitRefs(tab.id).then(done, () => done(null))
+    return () => (over = true)
+  })
+  const gitFound = (query: string): Found['git'] => {
+    if (!refs?.repo) return { list: [] }
+    const r = gitHits(refs, query)
+    return { list: r.list.map((git) => ({ git })), total: r.total }
+  }
+
+  /** Shows another tab of the @ list. The text loses the prefix of the one left, and for the files has its spaces in quotes. */
   function showTab(to: MentionTab) {
     if (!mention || to === mentionTab) return
-    if (chatsOnly(mention) || spaced(mention)) {
-      const r = asPath(text, mention, caret)
+    if (mention.kind || (to === 'files' && spaced(mention))) {
+      const r = withoutPrefix(text, mention, caret, to === 'files')
       setDraft(r.text, rebase(chips, text, r.text, r.caret))
       placeCaret(r.caret)
     }
@@ -350,8 +397,8 @@
   }
 
   function nextTab(by: number) {
-    const at = MENTION_TABS.findIndex((x) => x.id === mentionTab)
-    showTab(MENTION_TABS[(at + by + MENTION_TABS.length) % MENTION_TABS.length].id)
+    const at = tabs.findIndex((x) => x.id === mentionTab)
+    showTab(tabs[(at + by + tabs.length) % tabs.length].id)
   }
 
   // The popup sits over the @ or ^, kept inside the box.
@@ -385,6 +432,10 @@
     if (!mention) return
     if (hit.chat) {
       chooseChip(mention, { token: conversationAddress(hit.chat), name: chipTitle(hit.chat) })
+      return
+    }
+    if (hit.git) {
+      chooseChip(mention, { token: hit.git.url, name: addressName(hit.git.url) })
       return
     }
     const r = insertMention(text, mention, mentionPath(hit), hit.dir)
@@ -648,7 +699,7 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (mentionOpen && addresses && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if ((mentionPending || (mentionOpen && addresses)) && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       nextTab(e.shiftKey ? -1 : 1)
       e.preventDefault()
       return
@@ -806,8 +857,8 @@
     {#snippet mentionTabs()}
       <div class="kinds" role="tablist" aria-label={t('composer.mentions')}>
         <!-- The focus stays in the text: its Tab goes through them. -->
-        {#each MENTION_TABS as x (x.id)}
-          {const total = $derived(mention && soughtFor(mention) ? hits[x.id].total : undefined)}
+        {#each tabs as x (x.id)}
+          {const total = $derived(mention?.query ? hits[x.id].total : undefined)}
           <button role="tab" tabindex="-1" aria-selected={x.id === mentionTab} onmousedown={(e) => e.preventDefault()} onclick={() => showTab(x.id)}
             >{t(x.name)}{#if total != null}<span class="faint">{` ${total}`}</span>{/if}</button
           >
@@ -816,12 +867,17 @@
       </div>
     {/snippet}
     {#if mentionOpen}
-      <Suggestions items={shownHits} selected={msel} key={(h) => (h.chat ? conversationAddress(h.chat) : mentionPath(h))} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox header={addresses ? mentionTabs : undefined} none={t(MENTION_TABS.find((x) => x.id === mentionTab)!.none)}>
+      <Suggestions items={shownHits} selected={msel} key={(h) => (h.chat ? conversationAddress(h.chat) : h.git ? h.git.url : mentionPath(h))} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox header={addresses ? mentionTabs : undefined} none={t(mentionTab === 'git' && !refsRead ? 'composer.readingGit' : MENTION_TABS.find((x) => x.id === mentionTab)!.none)}>
         {#snippet row(h)}
           {#if h.chat}
             <span class="faint ico"><Icon name="chat" size={13} /></span>
             <span class="ellipsis" title={fullTitle(h.chat)}>{fullTitle(h.chat)}</span>
             <span class="when faint">{relTime(h.chat.modified)}</span>
+          {:else if h.git}
+            <span class="faint ico"><Icon name={h.git.kind} size={13} /></span>
+            {#if h.git.sha}<span class="faint mono">{h.git.sha}</span>{/if}
+            <span class={['ellipsis', { mono: h.git.kind === 'branch' }]} title={h.git.name}>{h.git.name}</span>
+            {#if h.git.count}<span class="when faint">{tn('composer.draftFiles', h.git.count)}</span>{/if}
           {:else}
             {const cut = $derived(h.path.lastIndexOf('/'))}
             <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>

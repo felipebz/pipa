@@ -15,7 +15,8 @@ import { trimEntries } from './__fixtures__/entries'
 import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
 import { contentText } from './format'
 import { draftFrom, serialize } from './chips'
-import { mentionParts, mentionText, resolveSelector, type PickerRow } from './modelMentions'
+import { resolveSelector, type PickerRow } from './modelMentions'
+import { mentionParts, mentionText } from './promptMentions'
 import type { ChangeList, ChangedFile } from './changes'
 
 // The recording being replayed answers every bridge call.

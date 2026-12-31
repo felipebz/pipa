@@ -16,11 +16,12 @@ var mentionTag = regexp.MustCompile(`<(?:MDL|model)(?:\s+id="[1-9]\d*")?\s+agent
 // TOKEN_TRAILING_PUNCTUATION).
 const tokenTrailing = ".,;:!?)]}\"'`"
 
-// sessionScheme starts the address of a conversation a prompt mentions,
-// session://<id>. omp also reads one next to these, besides white space
-// (its MENTION_URL_RE).
+// sessionScheme and gitScheme start the address of a conversation, or of
+// something of the git repository, a prompt mentions. omp also reads one next
+// to these, besides white space (its MENTION_URL_RE).
 const (
 	sessionScheme = "session://"
+	gitScheme     = "git://"
 	addressOpens  = "\"'`(<="
 	addressCloses = "()<>"
 )
@@ -30,13 +31,12 @@ const (
 const maxMentions = 64
 
 // MentionNames is a prompt's text with its mentions as their names, as pipa
-// shows them: each ^ token and conversation address omp registered (the
-// segments of the message's richText, in order; a conversation's label is its
-// title cut short) and each model mention tag. Past maxMentions
+// shows them: each ^ token and address omp registered (the
+// segments of the message's richText, in order; an address's label is omp's) and each model mention tag. Past maxMentions
 // segments the rest stay as typed: each one not in the text costs a scan of
 // it.
 func MentionNames(text string, richText json.RawMessage) string {
-	if strings.Contains(text, "^") && bytes.Contains(richText, []byte(`"model"`)) || strings.Contains(text, sessionScheme) {
+	if strings.Contains(text, "^") && bytes.Contains(richText, []byte(`"model"`)) || hasAddress(text) {
 		var segs []json.RawMessage
 		if json.Unmarshal(richText, &segs) == nil {
 			var b strings.Builder
@@ -50,7 +50,7 @@ func MentionNames(text string, richText json.RawMessage) string {
 				switch {
 				case s.Type == "model" && s.Selector != "":
 					token, name = "^"+s.Selector, s.Name
-				case s.Type == "mention" && strings.HasPrefix(s.URL, sessionScheme) && s.Label != "":
+				case s.Type == "mention" && isAddress(s.URL) && s.Label != "":
 					token, name = s.URL, s.Label
 				default:
 					continue
@@ -83,7 +83,7 @@ func MentionNames(text string, richText json.RawMessage) string {
 // address, next to what omp lets it be next to as well.
 func tokenAt(text string, from int, token string) int {
 	opens, closes := "", tokenTrailing
-	if strings.HasPrefix(token, sessionScheme) {
+	if isAddress(token) {
 		opens, closes = addressOpens, tokenTrailing+addressCloses
 	}
 	for i := from; ; {
@@ -106,7 +106,7 @@ func isSpace(c byte) bool {
 // lineMentionNames is MentionNames for a prompt read from its session line,
 // whose richText is decoded only when the text has a token.
 func lineMentionNames(line []byte, text string) string {
-	typed := strings.Contains(text, "^") || strings.Contains(text, sessionScheme)
+	typed := strings.Contains(text, "^") || hasAddress(text)
 	if !typed && !strings.Contains(text, "<") {
 		return text
 	}
@@ -119,4 +119,12 @@ func lineMentionNames(line []byte, text string) string {
 		_ = json.Unmarshal(line, &rec)
 	}
 	return MentionNames(text, rec.Message.RichText)
+}
+
+func hasAddress(text string) bool {
+	return strings.Contains(text, sessionScheme) || strings.Contains(text, gitScheme)
+}
+
+func isAddress(token string) bool {
+	return strings.HasPrefix(token, sessionScheme) || strings.HasPrefix(token, gitScheme)
 }

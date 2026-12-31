@@ -1,7 +1,7 @@
 // Conversations mentioned in messages, in a real browser: the chip opens the
 // conversation, and what is copied has its address. Selections and the
 // clipboard need a page that is laid out.
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { mount, unmount } from 'svelte'
 import '@fontsource/ibm-plex-sans/latin-400.css'
@@ -174,4 +174,70 @@ test('the tabs stay over a long list, and the row chosen is never under them', a
   await userEvent.click(document.querySelectorAll('[role="tab"]')[1])
   expect(rows()).toHaveLength(1)
   expect([document.activeElement, ta.value]).toEqual([ta, 'see @a'])
+})
+
+test("git's mentions are chips that open nothing, copied as their addresses", async () => {
+  go.overrides.Messages = async () => [
+    { role: 'user', timestamp: 1, content: 'read git://diff/main and git://commit/abc1234', richText: ['read ', { type: 'mention', url: 'git://diff/main', category: 'vcs', label: 'vs main' }, ' and ', { type: 'mention', url: 'git://commit/abc1234', category: 'vcs', label: 'abc1234' }] },
+  ]
+  unmount(app!)
+  document.body.innerHTML = ''
+  app = mount(App, { target: document.body })
+  await until(() => expect(chips().map((c) => c.textContent)).toEqual(['Changes since main', 'abc1234']))
+  expect(chips().map((c) => c.getAttribute('role'))).toEqual([null, null])
+  expect(copy([...document.querySelector('.prompt')!.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent)!, 0, chips()[1].firstChild!, 7)).toBe('read git://diff/main and git://commit/abc1234')
+})
+
+describe('Tab before the @ list is there', () => {
+  let answer = (_: unknown[]) => {}
+  const ta = () => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+  const tabShown = () => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent
+  beforeEach(() => {
+    go.overrides.MentionCandidates = () => new Promise((r) => (answer = r))
+    go.overrides.GitRefs = async () => ({ repo: true, uncommitted: 1, staged: 0, base: '', branches: ['main'], commits: [] })
+    ta().focus()
+  })
+  /** The answer of the search under way, once it is asked. */
+  const found = async (files: unknown[]) => {
+    await new Promise((r) => setTimeout(r, 100))
+    answer(files)
+    await settle()
+  }
+
+  test('changes the tab, and what is typed next goes on in the text: the list opens there', async () => {
+    await userEvent.keyboard('see @{Tab}')
+    expect(document.querySelector('.slash')).toBeNull()
+    await userEvent.keyboard('the parser')
+    await found([])
+    expect([document.activeElement, ta().value, tabShown()]).toEqual([ta(), 'see @the parser', 'Conversations 1'])
+  })
+
+  test('twice goes on to Git, and Shift+Tab goes the other way', async () => {
+    await userEvent.keyboard('@{Tab}{Tab}')
+    await found([{ path: 'a.ts', dir: false }])
+    expect([document.activeElement, ta().value, tabShown()]).toEqual([ta(), '@', 'Git'])
+    await userEvent.keyboard('{Escape}{Backspace}@{Shift>}{Tab}{/Shift}')
+    await found([{ path: 'a.ts', dir: false }])
+    expect([document.activeElement, tabShown()]).toEqual([ta(), 'Git'])
+  })
+
+  test('moves the focus once nothing was found, whatever the tab chosen meanwhile', async () => {
+    await userEvent.keyboard('@nothing{Tab}')
+    expect(document.activeElement).toBe(ta())
+    await found([])
+    expect(document.querySelector('.slash')).toBeNull()
+    await userEvent.keyboard('{Tab}')
+    expect(document.activeElement).not.toBe(ta())
+    expect(ta().value).toBe('@nothing')
+  })
+
+  test('moves the focus after Esc closed the list', async () => {
+    await userEvent.keyboard('@')
+    await found([{ path: 'a.ts', dir: false }])
+    expect(tabShown()).toBe('Files')
+    await userEvent.keyboard('{Escape}')
+    expect(document.querySelector('.slash')).toBeNull()
+    await userEvent.keyboard('{Tab}')
+    expect(document.activeElement).not.toBe(ta())
+  })
 })

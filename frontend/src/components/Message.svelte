@@ -14,7 +14,9 @@
   import { i18n, t, tn } from '../lib/i18n.svelte'
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, duration, stamp, tokenRate, tokens } from '../lib/format'
-  import { mentionParts } from '../lib/modelMentions'
+  import { mentionParts } from '../lib/promptMentions'
+  import { isConversation, isGit } from '../lib/addresses'
+  import { gitName } from '../lib/gitRefs.svelte'
   import { conversationOf, conversationOpener, fullTitle, type ConversationOpener } from '../lib/conversations.svelte'
   import { MAGIC_KEYWORDS, keywordParts } from '../lib/magicKeywords'
   import { promptParts } from '../lib/prompt'
@@ -168,7 +170,7 @@
   }
 </script>
 
-{#snippet chat(url: string, name: string)}{const s = $derived(conversationOf(url))}{const what = $derived(s ? fullTitle(s) : name)}{#if openConversation && !tab?.host}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('message.openConversation', { title: what })} onclick={() => openConversation(url)} onkeydown={(e) => e.key === 'Enter' && openConversation(url)}>{name}</span>{:else}<span class="mdl" data-address={url} title={what}>{name}</span>{/if}{/snippet}
+{#snippet chat(url: string, name: string)}{const s = $derived(conversationOf(url))}{const what = $derived(isGit(url) ? gitName(url, name) : s ? fullTitle(s) : name)}{#if openConversation && !tab?.host && isConversation(url)}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('message.openConversation', { title: what })} onclick={() => openConversation(url)} onkeydown={(e) => e.key === 'Enter' && openConversation(url)}>{name}</span>{:else}<span class="mdl" data-address={url} title={what}>{name}</span>{/if}{/snippet}
 
 {#if msg.mark}
   <div class="mark" role="separator" title={markHint(msg.mark)}><span>{markText(msg.mark, home())}</span></div>

@@ -283,7 +283,7 @@ var (
 	localOnly = []string{
 		"OpenPath", "OpenLink", "OpenInEditor", "ExistingFiles", "ReadText", "ReadImage", "ShowInFolder",
 		"SubagentTranscript", "SessionTitle", "ExportTab", "IndexDirs", "MentionCandidates",
-		"Changes", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
+		"Changes", "GitRefs", "Worktree", "RemoveWorktree", "FileDiff", "CopyPatch", "RevertFile", "TrustRepo",
 		"McpPairs", "SetMcpPairs", "McpOAuth", "SetMcpOAuth", "Plugins",
 		"ContinueTab", "SleepTab", "WakeTab", "SetProfileApprovalMode", "ModelRoles", "SetModelRoles", "OmpConfig",
 	}

@@ -4,7 +4,7 @@
 // Highlight API, which leaves the page's DOM alone.
 import type { Msg, ToolRun } from './transcript'
 import { contentText } from './format'
-import { mentionText } from './modelMentions'
+import { mentionText } from './promptMentions'
 import { promptText } from './prompt'
 import { markdownText } from './markdown'
 import { cardText } from './tools'

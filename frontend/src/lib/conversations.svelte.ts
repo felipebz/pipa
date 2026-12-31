@@ -3,13 +3,9 @@
 // title cut short, or with the start of its id when it has none.
 import type { SessionSummary } from './bridge'
 
-/** An address of a conversation in a text, after what omp lets it follow and without the punctuation that ends it. One with a path is not a mention. */
-export const ADDRESS = /(?<=^|[\s"'`(<=])session:\/\/[^\s"'`()<>/]*[^\s"'`()<>/.,;:!?\]}](?=[.,;:!?\]}]*(?:[\s"'`()<>]|$))/g
-
 /** The id an address of a conversation has; a `?detail=…` after it is for omp. */
 const idOf = (url: string) => /^session:\/\/([^/?#]+)/.exec(url)?.[1] ?? ''
 
-export const isConversation = (url: string) => !!idOf(url)
 export const conversationAddress = (s: SessionSummary) => `session://${s.id}`
 
 let known = $state.raw<SessionSummary[]>([])
@@ -25,11 +21,9 @@ export const conversations = () => known
 /** The whole title the list has for the conversation: its own, or its first message. */
 export const fullTitle = (s: SessionSummary) => (s.title || s.preview).replace(/\s+/g, ' ').trim()
 
-/** The title a chip has room for. */
-export function chipTitle(s: SessionSummary): string {
-  const title = fullTitle(s)
-  return title.length > 48 ? title.slice(0, 48) + '…' : title
-}
+/** As much of a title as a chip has room for. */
+export const cut = (title: string) => (title.length > 48 ? title.slice(0, 48) + '…' : title)
+export const chipTitle = (s: SessionSummary) => cut(fullTitle(s))
 
 /** The conversation of the list an address is of. */
 export const conversationOf = (url: string) => byId.get(idOf(url))
@@ -39,9 +33,6 @@ export function conversationName(url: string, label?: string): string {
   const s = conversationOf(url)
   return (s && chipTitle(s)) || label || idOf(url).slice(0, 8)
 }
-
-/** A text omp keeps with the addresses as names, to show it. */
-export const withNames = (text: string) => text.replace(ADDRESS, (url) => conversationName(url))
 
 /** The id in a session file's name, `<timestamp>_<id>.jsonl`. */
 const fileId = (file: string) => /_([^_/\\]+)\.jsonl$/.exec(file)?.[1] ?? ''

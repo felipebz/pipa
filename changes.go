@@ -410,6 +410,31 @@ func (s *OmpService) repo(id, dir string) (*changes.Repo, error) {
 	return s.openRepo(context.Background(), root)
 }
 
+// GitRefs is what of the repository the tab's folder is in a prompt can
+// mention; Repo is false when it is in none.
+type GitRefs struct {
+	Repo bool `json:"repo"`
+	changes.Refs
+}
+
+// GitRefs reads the repository of the tab's folder for the @ list.
+func (s *OmpService) GitRefs(id string) (GitRefs, error) {
+	t, err := s.localTab(id)
+	if err != nil {
+		return GitRefs{}, err
+	}
+	ctx := context.Background()
+	r, err := s.openRepo(ctx, t.Cwd())
+	if errors.Is(err, changes.ErrNotRepo) {
+		return GitRefs{}, nil
+	}
+	if err != nil {
+		return GitRefs{}, err
+	}
+	refs, err := r.Refs(ctx)
+	return GitRefs{Repo: true, Refs: refs}, err
+}
+
 // openRepo opens the repository dir is in, letting git run the commands its
 // config names when the user trusted them there.
 func (s *OmpService) openRepo(ctx context.Context, dir string) (*changes.Repo, error) {

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SessionSummary } from './bridge'
 import { setConversations } from './conversations.svelte'
 import { mention } from './files'
-import { chatsFor, insertMention, mentionAt, asPath } from './mentions'
+import { chatsFor, insertMention, mentionAt, withoutPrefix } from './mentions'
 
 /** Text with | marking the caret. */
 function at(marked: string) {
@@ -76,9 +76,10 @@ describe('insertMention', () => {
 
 describe('conversations offered for a mention', () => {
   const conv = (id: string, more = {}) => ({ id, file: `/s/w/2026_${id}.jsonl`, cwd: '/w', title: '', preview: '', profile: '', modified: '2026-01-01T00:00:00Z', ...more }) as unknown as SessionSummary
+  const KINDS = ['chats', 'git'] as const
   const place = { cwd: '/w', bucket: '/s/w', profile: '' }
   const own = { id: 'own', file: '/s/w/2026_own.jsonl' }
-  const ids = (typed: string, from = own) => chatsFor(mentionAt(typed, typed.length, true)!, place, from).list.map((s) => s.id)
+  const ids = (typed: string, from = own) => chatsFor(mentionAt(typed, typed.length, KINDS)!, place, from).list.map((s) => s.id)
   beforeEach(() =>
     setConversations([
       conv('own', { title: 'Parser, this one' }),
@@ -110,29 +111,31 @@ describe('conversations offered for a mention', () => {
 
   it('twenty at most, and how many there are', () => {
     setConversations(Array.from({ length: 30 }, (_, i) => conv(`n${i}`, { title: 'Parser' })))
-    const r = chatsFor(mentionAt('@pars', 5, true)!, place, own)
+    const r = chatsFor(mentionAt('@pars', 5, KINDS)!, place, own)
     expect([r.list.length, r.total]).toEqual([20, 30])
   })
 
   it('goes over spaces where titles are looked for', () => {
     expect(mentionAt('see @the parser', 15)).toBeNull()
-    expect(mentionAt('see @the parser', 15, true, true)).toEqual({ start: 4, end: 15, query: 'the parser', quote: '' })
+    expect(mentionAt('see @the parser', 15, KINDS, true)).toEqual({ start: 4, end: 15, query: 'the parser', quote: '' })
     expect(ids('@chat:the parser')).toEqual(['a'])
   })
 
   it('the prefix goes and leaves one mention, in quotes when it has spaces', () => {
-    const out = (text: string, caret: number) => {
-      const r = asPath(text, mentionAt(text, caret, true)!, caret)
+    const out = (text: string, caret: number, path = true) => {
+      const r = withoutPrefix(text, mentionAt(text, caret, KINDS)!, caret, path)
       return r.text.slice(0, r.caret) + '|' + r.text.slice(r.caret)
     }
     expect(out('see @chat: now', 10)).toBe('see @| now')
     expect(out('see @chat:parser now', 13)).toBe('see @par|ser now')
     expect(out('see @chat:the parser', 20)).toBe('see @"the parser|"')
+    expect(out('see @chat:the parser', 20, false)).toBe('see @the parser|')
+    expect(out('see @git:the parser', 19)).toBe('see @"the parser|"')
   })
 
   it('@chat: is a path like any other where conversations are not offered', () => {
     expect(mentionAt('@chat:a b', 9)).toBeNull()
-    expect(mentionAt('@chat:a b', 9, true)).toEqual({ start: 0, end: 9, query: 'chat:a b', quote: '' })
-    expect(mentionAt('@src/a b', 8, true)).toBeNull()
+    expect(mentionAt('@chat:a b', 9, KINDS)).toEqual({ start: 0, end: 9, query: 'a b', quote: '', kind: 'chats' })
+    expect(mentionAt('@src/a b', 8, KINDS)).toBeNull()
   })
 })

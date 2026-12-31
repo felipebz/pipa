@@ -26,9 +26,9 @@ func TestMentionNames(t *testing.T) {
 		{"^p/ab ^p/a", json.RawMessage(`[{"type":"model","selector":"p/a","name":"A"}]`), "^p/ab A"},
 		{`ask <MDL id="1" agent="m1" name="GPT &amp; Co"/> and <model agent="m2" name="Claude"/>`, nil, "ask GPT & Co and Claude"},
 		{`<MDL agent="x" name="no"/>`, nil, `<MDL agent="x" name="no"/>`},
-		// Conversations, next to what omp lets an address be next to; other addresses stay.
+		// Addresses, next to what omp lets one be next to.
 		{"see session://a1, (session://b2) and git://diff not session://a1b", json.RawMessage(`["see ",{"type":"mention","url":"session://a1","category":"chat","label":"The parser"},", (",{"type":"mention","url":"session://b2","category":"chat","label":"b2"},") and ",{"type":"mention","url":"git://diff","category":"vcs","label":"uncommitted"}]`),
-			"see The parser, (b2) and git://diff not session://a1b"},
+			"see The parser, (b2) and uncommitted not session://a1b"},
 		{"see session://a1", nil, "see session://a1"},
 	} {
 		if got := MentionNames(c.text, c.rich); got != c.want {

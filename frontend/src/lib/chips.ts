@@ -1,7 +1,7 @@
-// Chips in the composer's text: a mention of a model (^) or of a conversation
-// (@) shows as a name in the text and is sent as the token omp reads,
+// Chips in the composer's text: a mention of a model (^) or of an
+// address (@) shows as a name in the text and is sent as the token omp reads,
 // `^provider/id` or an address such as `session://<id>`.
-import { ADDRESS } from './conversations.svelte'
+import { CLOSES, OPENS, addressesIn } from './addresses'
 
 /** A chip in the composer's text: the name at [start, end), sent as its token. */
 export interface Chip {
@@ -18,15 +18,12 @@ export interface ChipOption {
 
 /** Prose punctuation a token may end with (omp's TOKEN_TRAILING_PUNCTUATION). */
 export const TRAILING = '.,;:!?)]}"\'`'
-/** What an address may follow besides white space, and what ends one besides it (omp's MENTION_URL_RE). */
-export const OPENS = '"\'`(<='
-export const CLOSES = '"\'`()<>'
 
 /** The tokens of a text that may be mentions: where each starts, and its text. */
 function tokens(text: string): { start: number; token: string }[] {
   const out: { start: number; token: string }[] = []
   for (const m of text.matchAll(/(^|\s)(\^[^\s^]+)(?=\s|$)/g)) out.push({ start: m.index + m[1].length, token: m[2] })
-  for (const m of text.matchAll(ADDRESS)) out.push({ start: m.index, token: m[0] })
+  for (const { start, url } of addressesIn(text)) out.push({ start, token: url })
   return out.sort((a, b) => a.start - b.start)
 }
 
