@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.10.0](https://github.com/felipebz/pipa/compare/v0.9.0...v0.10.0) (2026-12-31)
+
+
+### Features
+
+* mention another conversation with @ in the composer ([af5895a](https://github.com/felipebz/pipa/commit/af5895aaf946bb904c2256396769eb3370f68133))
+* mention git changes, branches and commits with @ in the composer ([69f1acc](https://github.com/felipebz/pipa/commit/69f1acc3b446bfcf1a30490a2bfde69d3722e553))
+* neutral grey palette, with a quieter sidebar, prompt and composer ([8b648cd](https://github.com/felipebz/pipa/commit/8b648cd54083dcd61fc3c1e1d6be05c91db20ba2))
+* the context meter shows where omp compacts on its own ([3e6f25f](https://github.com/felipebz/pipa/commit/3e6f25fc9e90fb64702239835a418ee486801214))
+* the conversation shows the files a command changed ([acd2291](https://github.com/felipebz/pipa/commit/acd2291fe7a5f63ad8c62c784f43e42c8523007f))
+* the eval card shows the media files it made ([93ecd33](https://github.com/felipebz/pipa/commit/93ecd339091b09b17fe0d8c2f6f8f2f92a1fd09f))
+* the Subagents panel shows the items of a workpool instead of omp's template ([cf250c1](https://github.com/felipebz/pipa/commit/cf250c16f94a78c93879b40df30605e3f629a971))
+* tool cards with an icon per tool, closer together, open in a panel ([4c3bb60](https://github.com/felipebz/pipa/commit/4c3bb60ea99d08f13acae8e9939fd4fce4ec5f66))
+
+
+### Bug Fixes
+
+* an address with much punctuation no longer freezes the window ([a04b658](https://github.com/felipebz/pipa/commit/a04b6584f9fd6cda1ae0d2c5ed8bb80e38f91649))
+* the composer's hint says @ is for mentions, not only files ([2572665](https://github.com/felipebz/pipa/commit/25726650ee31e49222dacd53cf25c4b9537ebe90))
+
 ## [0.9.0](https://github.com/felipebz/pipa/compare/v0.8.0...v0.9.0) (2026-12-30)
 
 
