@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { frames } from './__fixtures__/recordings'
-import { AttentionTracker, defaultNotifySettings, route, type AttentionEvent } from './attention'
+import { AttentionTracker, defaultNotifySettings, route, toldAfter, type AttentionEvent, type Told } from './attention'
 
 /** The events a recording gives, in order. */
 function events(name: string): AttentionEvent[] {
@@ -108,7 +108,65 @@ describe('AttentionTracker', () => {
   })
 })
 
+describe('what the agent tells', () => {
+  const told = (id: string, message: string, isError = false) => [
+    { type: 'tool_execution_start', toolCallId: id, toolName: 'pipa_notify', args: { message } },
+    { type: 'tool_execution_end', toolCallId: id, toolName: 'pipa_notify', result: { content: [] }, isError },
+  ]
+  const end = (more: object = {}) => ({ type: 'agent_end', yielded: true, messages: [{ role: 'assistant', stopReason: 'stop' }], ...more })
+  const start = { type: 'agent_start' }
+  const settled = { type: 'session_settled' }
+  const goal = (status: string) => {
+    const g = { id: 'g1', objective: 'Ship it', status }
+    return { type: 'goal_updated', goal: g, state: { enabled: status === 'active', goal: g } }
+  }
+  const loop = (state: string | null) => ({ type: 'loop_updated', loop: state && { state } })
+  /** After each frame that gave an event: what is told, and if its work ended. */
+  function follow(frames: object[]) {
+    const tr = new AttentionTracker()
+    let now: Told | null = null
+    return frames.flatMap((f) => {
+      const e = tr.frame(f)
+      if (!e) return []
+      now = toldAfter(now, e)
+      return [`${e.kind}: ${now ? now.text + (now.ended ? ' (ended)' : '') : '-'}`]
+    })
+  }
+
+  it('is an event once the call went well, and none when it was refused', () => {
+    expect(follow([start, ...told('c1', ' Deploy failed ')])).toEqual(['message: Deploy failed'])
+    expect(follow([start, ...told('c1', 'Deploy failed', true)])).toEqual([])
+  })
+
+  it('stays through the end of its reply, and not through that of the next', () => {
+    expect(follow([start, ...told('c1', 'A'), end(), settled, start, end()])).toEqual(['message: A', 'done: A (ended)', 'done: -'])
+  })
+
+  it('stays through the turns a goal, a loop and subagents go on with', () => {
+    expect(follow([goal('active'), start, ...told('c1', 'A'), end(), start, end(), start, goal('complete'), end()])).toEqual(['message: A', 'done: A (ended)'])
+    expect(follow([start, loop('running'), ...told('c1', 'A'), end(), start, end(), loop(null), settled])).toEqual(['message: A', 'done: A (ended)'])
+    expect(follow([start, ...told('c1', 'A'), end({ awaitingAsyncWork: true }), { type: 'prompt_result', status: 'completed', sessionSettled: false }, start, end()])).toEqual(['message: A', 'done: A (ended)'])
+  })
+
+  it('gives way to an error, a wait and a later message', () => {
+    expect(follow([start, ...told('c1', 'A'), end({ messages: [{ role: 'assistant', stopReason: 'error', errorMessage: '429' }] })])).toEqual(['message: A', 'error: -'])
+    const ask = { type: 'extension_ui_request', method: 'select', id: 'r1', title: 'Allow tool: bash', approval: {} }
+    expect(follow([start, ...told('c1', 'A'), ask, end()])).toEqual(['message: A', 'waiting: -', 'done: -'])
+    expect(follow([start, ...told('c1', 'A'), ...told('c2', 'B'), end()])).toEqual(['message: A', 'message: B', 'done: B (ended)'])
+  })
+})
+
 describe('route', () => {
+  it('sends what the agent tells as the end of a reply, without the taskbar', () => {
+    const e: AttentionEvent = { kind: 'message', detail: 'A' }
+    const s = defaultNotifySettings
+    expect(route(e, true, true, s)).toEqual({ mark: false, system: false, taskbar: false })
+    expect(route(e, true, false, s)).toEqual({ mark: true, system: false, taskbar: false })
+    expect(route(e, false, true, s)).toEqual({ mark: true, system: true, taskbar: false })
+    expect(route(e, false, true, { ...s, message: false })).toEqual({ mark: true, system: false, taskbar: false })
+    expect(route(e, false, true, { ...s, enabled: false })).toEqual({ mark: true, system: false, taskbar: false })
+  })
+
   const done: AttentionEvent = { kind: 'done', detail: '' }
   const waiting: AttentionEvent = { kind: 'waiting', detail: 'bash', approval: true }
   const s = defaultNotifySettings

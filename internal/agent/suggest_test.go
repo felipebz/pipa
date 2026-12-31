@@ -15,7 +15,7 @@ import (
 func startSuggesting(t *testing.T, plan string, on func() bool) (*Tab, *testSink, string) {
 	t.Helper()
 	opts, dir := fakeOptions(t, "PIPA_FAKE_OMP="+plan)
-	opts.ID, opts.Cwd, opts.ConfigOverlay, opts.Suggest = "tab-1", dir, "/overlay.yml", on
+	opts.ID, opts.Cwd, opts.ConfigOverlay, opts.Suggest, opts.Notify = "tab-1", dir, "/overlay.yml", on, on
 	sink := newTestSink()
 	tab, err := Start(context.Background(), opts, sink)
 	if err != nil {
@@ -76,17 +76,20 @@ func TestAnOmpThatDoesNotTakeTheToolStillOpens(t *testing.T) {
 	}
 }
 
-func TestSuggestAnswersTheAgent(t *testing.T) {
+func TestPipasToolsAnswerTheAgent(t *testing.T) {
 	tab, _, dir := startSuggesting(t, "ok", func() bool { return true })
 	for _, c := range []struct {
-		name, call, args, says string
-		failed                 bool
+		name, tool, call, args, says string
+		failed                       bool
 	}{
-		{"direct", "call_1", `{"title":"Fix the parser","prompt":"In a.go, ..."}`, "shown to the user", false},
-		{"eval", "js-" + SuggestTool + "-9495d0c1", `{"title":"Fix the parser","prompt":"In a.go, ..."}`, "directly", true},
-		{"empty", "call_2", `{"title":"Fix the parser","prompt":"  "}`, "needs a title and a prompt", true},
+		{"direct", SuggestTool, "call_1", `{"title":"Fix the parser","prompt":"In a.go, ..."}`, "shown to the user", false},
+		{"eval", SuggestTool, "js-" + SuggestTool + "-9495d0c1", `{"title":"Fix the parser","prompt":"In a.go, ..."}`, "directly", true},
+		{"empty", SuggestTool, "call_2", `{"title":"Fix the parser","prompt":"  "}`, "needs a title and a prompt", true},
+		{"told", NotifyTool, "call_3", `{"message":"The deploy failed"}`, "may not have seen it", false},
+		{"told-eval", NotifyTool, "js-" + NotifyTool + "-9495d0c1", `{"message":"The deploy failed"}`, "directly", true},
+		{"told-empty", NotifyTool, "call_4", `{"message":" \n "}`, "the message is empty", true},
 	} {
-		frame := fmt.Sprintf(`{"type":"host_tool_call","id":%q,"toolCallId":%q,"toolName":%q,"arguments":%s}`, c.name, c.call, SuggestTool, c.args)
+		frame := fmt.Sprintf(`{"type":"host_tool_call","id":%q,"toolCallId":%q,"toolName":%q,"arguments":%s}`, c.name, c.call, c.tool, c.args)
 		if _, err := tab.Call(context.Background(), "emit", map[string]any{"message": frame}); err != nil {
 			t.Fatal(err)
 		}

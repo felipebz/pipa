@@ -42,7 +42,7 @@ type PreferencesChange struct {
 	SuggestConversations *bool `json:"suggestConversations,omitempty"`
 }
 
-var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
+var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true, Message: true}
 
 func (s *OmpService) Preferences() Preferences {
 	s.state.mu.Lock()
@@ -58,7 +58,7 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 		s.state.ReopenTabs = c.ReopenTabs
 	}
 	if c.Notify != nil {
-		s.state.Notify = c.Notify
+		s.state.Notify = (*savedNotify)(c.Notify)
 	}
 	if c.Editor != nil {
 		s.state.Editor = c.Editor
@@ -87,7 +87,7 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 func (p *persisted) preferences() Preferences {
 	out := Preferences{ReopenTabs: p.ReopenTabs == nil || *p.ReopenTabs, Notify: defaultNotifySettings, Editor: EditorChoice{Preset: "auto"}, UIScale: 100, CodeScale: 100, CheckUpdates: p.CheckUpdates == nil || *p.CheckUpdates}
 	if p.Notify != nil {
-		out.Notify = *p.Notify
+		out.Notify = NotifySettings(*p.Notify)
 	}
 	if p.Editor != nil {
 		out.Editor = *p.Editor

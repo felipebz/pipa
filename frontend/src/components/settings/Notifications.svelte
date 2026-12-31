@@ -8,7 +8,7 @@
   // Every section takes the same props; this one needs none of them.
   let {}: SectionProps = $props()
 
-  const kinds: AttentionKind[] = ['done', 'waiting', 'error']
+  const kinds: AttentionKind[] = ['done', 'waiting', 'error', 'message']
 
   function set(key: 'enabled' | AttentionKind, on: boolean) {
     void setPrefs({ notify: { ...prefs.notify, [key]: on } })
@@ -19,7 +19,9 @@
   <input id="set-notify" type="checkbox" checked={prefs.notify.enabled} onchange={(e) => set('enabled', e.currentTarget.checked)} />
 </Row>
 {#each kinds as k (k)}
-  <Row id={`set-notify-${k}`} label={t(`notify.on.${k}`)} off={!prefs.notify.enabled}>
-    <input id={`set-notify-${k}`} type="checkbox" disabled={!prefs.notify.enabled} checked={prefs.notify[k]} onchange={(e) => set(k, e.currentTarget.checked)} />
+  <!-- The agent's messages: their setting also takes its tool, so it is there with the notifications off. -->
+  {const off = $derived(!prefs.notify.enabled && k !== 'message')}
+  <Row id={`set-notify-${k}`} label={t(`notify.on.${k}`)} description={k === 'message' ? t('notify.messageHint') : undefined} {off}>
+    <input id={`set-notify-${k}`} type="checkbox" disabled={off} checked={prefs.notify[k]} onchange={(e) => set(k, e.currentTarget.checked)} />
   </Row>
 {/each}

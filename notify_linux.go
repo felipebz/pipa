@@ -4,6 +4,8 @@ package main
 
 import (
 	"log"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/godbus/dbus/v5"
@@ -57,6 +59,10 @@ func (n *linuxNotifier) notify(tab, title, body string) error {
 	if n.conn == nil {
 		return nil
 	}
+	server := n.conn.Object(notifyName, notifyPath)
+	// Asked each time: another server may have taken over since.
+	var caps []string
+	_ = server.Call(notifyName+".GetCapabilities", 0).Store(&caps)
 	n.mu.Lock()
 	replaces := n.ids[tab]
 	n.mu.Unlock()
@@ -67,8 +73,8 @@ func (n *linuxNotifier) notify(tab, title, body string) error {
 	// "default" is the click on the notification itself; servers show no button for it.
 	actions := []string{"default", ""}
 	var id uint32
-	err := n.conn.Object(notifyName, notifyPath).
-		Call(notifyName+".Notify", 0, "pipa", replaces, "pipa", title, body, actions, hints, int32(-1)).
+	err := server.
+		Call(notifyName+".Notify", 0, "pipa", replaces, "pipa", title, plainBody(body, caps), actions, hints, int32(-1)).
 		Store(&id)
 	if err != nil {
 		return err
@@ -79,6 +85,17 @@ func (n *linuxNotifier) notify(tab, title, body string) error {
 	n.tabs[id] = tab
 	n.mu.Unlock()
 	return nil
+}
+
+var markup = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
+// plainBody is a notification's body for a server with caps to show as it is:
+// one that takes markup would make bold, links and images of the agent's text.
+func plainBody(body string, caps []string) string {
+	if slices.Contains(caps, "body-markup") {
+		return markup.Replace(body)
+	}
+	return body
 }
 
 func (n *linuxNotifier) withdraw(tab string) {

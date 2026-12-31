@@ -26,6 +26,8 @@
 //   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
 //   - "suggest <title> :: <prompt>" (at the start): a call of pipa's tool that
 //     suggests a conversation, when it is offered
+//   - "notify <message>" (at the start): a call of pipa's tool that notifies the
+//     user, when it is offered; "notify <message> ;; <cmd>": then a `bash` call
 //   - "ask" (at the start): an `ask` call with a question
 //   - "ask form" (at the start): an `ask` call with an HTML form of three radios
 //     named `append`, a name that is also a document property
@@ -360,6 +362,37 @@ func runsReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	return reply{text: "All commands ran."}, true
 }
 
+// notifyReply answers "notify <message> ;; <cmd>": the notice, the command if
+// there is one, and the close; ok is false for another message.
+func notifyReply(req chatRequest, offered map[string]bool) (reply, bool) {
+	user := -1
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			user = i
+			break
+		}
+	}
+	if user < 0 || !offered["pipa_notify"] {
+		return reply{}, false
+	}
+	rest, ok := strings.CutPrefix(strings.TrimSpace(userText(req.Messages[user].Content)), "notify ")
+	if !ok {
+		return reply{}, false
+	}
+	message, cmd, _ := strings.Cut(rest, ";;")
+	made := 0
+	for _, m := range req.Messages[user+1:] {
+		made += len(m.ToolCalls)
+	}
+	switch {
+	case made == 0:
+		return reply{tool: "pipa_notify", args: map[string]any{"message": strings.TrimSpace(message)}}, true
+	case made == 1 && strings.TrimSpace(cmd) != "" && offered["bash"]:
+		return reply{tool: "bash", args: map[string]any{"command": strings.TrimSpace(cmd)}}, true
+	}
+	return reply{text: "Notified."}, true
+}
+
 // jitterReply answers the README scenario; ok is false outside it.
 func jitterReply(req chatRequest, offered map[string]bool) (reply, bool) {
 	user := -1
@@ -605,6 +638,9 @@ func script(req chatRequest) reply {
 		return rep
 	}
 	if rep, ok := runsReply(req, offered); ok {
+		return rep
+	}
+	if rep, ok := notifyReply(req, offered); ok {
 		return rep
 	}
 	if rep, ok := jitterReply(req, offered); ok {

@@ -38,7 +38,7 @@
   import { SessionFamilies } from './lib/sessionFamily.svelte'
   import { Elsewhere } from './lib/elsewhere.svelte'
   import { Room } from './lib/room.svelte'
-  import { route, type AttentionEvent } from './lib/attention'
+  import { route, toldAfter, type AttentionEvent, type Told } from './lib/attention'
   import { loadPrefs, prefs, stepUiScale } from './lib/prefs.svelte'
   import { truncate } from './lib/format'
   import Sidebar from './components/Sidebar.svelte'
@@ -84,7 +84,10 @@
   import { viewer } from './lib/viewer.svelte'
 
   const workspace = new Workspace({
-    onAttention: (tab, e) => void attend(tab, e),
+    onAttention: (tab, e) => {
+      const next = () => attend(tab, e)
+      attending = attending.then(next, next)
+    },
     leaveChooser: () => (chooser = null),
     report: (error) => {
       globalError = error
@@ -446,18 +449,39 @@
     untrack(() => lookAgain(0))
   })
 
+  /** the events in the order they came: what one shows depends on those before */
+  let attending = Promise.resolve()
+  /** what goes to the system, one call after another: a tab has one notification, the last */
+  let outside: Promise<unknown> = Promise.resolve()
+  function tellSystem(what: () => Promise<unknown>) {
+    outside = outside.then(what).catch(() => {})
+  }
+
   async function attend(tab: TabState, e: AttentionEvent) {
     await refreshFocus()
     const r = route(e, focused, tab.id === workspace.activeId && !choosing, prefs.notify)
     if (!r.mark) return
+    // omp still waits for you: that matters more.
+    if (e.kind === 'message' && tab.attention === 'waiting' && tab.ui.length) return
+    const told = toldAfter(tab.told, e)
+    tab.told = told
     tab.attention = e.kind
-    if (r.system) void svc.Notify(tab.id, tab.label, attentionText(e)).catch(() => {})
+    if (r.system) {
+      const [label, text] = [tab.label, attentionText(e, told)]
+      tellSystem(() => svc.Notify(tab.id, label, text))
+    }
     if (r.taskbar) void svc.RequestAttention()
   }
 
-  function attentionText(e: AttentionEvent): string {
+  function attentionText(e: AttentionEvent, told: Told | null): string {
+    const short = (s: string) => truncate(s.replace(/\s+/g, ' '), 160)
+    if (e.kind === 'message') return short(e.detail)
     const detail = truncate(e.detail, 160)
-    if (e.kind === 'done') return t(e.goal === 'complete' ? 'notify.goalComplete' : e.goal === 'budget-limited' ? 'notify.goalBudget' : 'notify.done')
+    if (e.kind === 'done') {
+      const done = t(e.goal === 'complete' ? 'notify.goalComplete' : e.goal === 'budget-limited' ? 'notify.goalBudget' : 'notify.done')
+      // Over what the agent told, which this notification takes the place of.
+      return told && prefs.notify.message ? `${short(told.text)}\n${done}` : done
+    }
     if (e.kind === 'waiting') {
       if (e.approval) return t('notify.approval', { what: detail })
       return detail ? t('notify.question', { what: detail }) : t('notify.answer')
@@ -484,7 +508,9 @@
   $effect(() => {
     if (active?.attention && focused && !choosing) {
       active.attention = null
-      void svc.Withdraw(active.id)
+      active.told = null
+      const id = active.id
+      tellSystem(() => svc.Withdraw(id))
     }
   })
 

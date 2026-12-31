@@ -1,12 +1,14 @@
 // When a tab needs you: the agent handed the turn back, waits for an answer,
-// or failed. The tracker turns a tab's frames into those events, at most one
+// failed, or tells you something as it works. The tracker turns a tab's frames into those events, at most one
 // per event; route decides where each one shows, given the window's focus.
 
-export type AttentionKind = 'done' | 'waiting' | 'error'
+import { NOTIFY } from './notices'
+
+export type AttentionKind = 'done' | 'waiting' | 'error' | 'message'
 
 export interface AttentionEvent {
   kind: AttentionKind
-  /** done: empty. waiting: the tool to approve (approval) or the question's title. error: the message. */
+  /** done: empty. waiting: the tool to approve (approval) or the question's title. error: the message. message: what the agent says. */
   detail: string
   /** waiting: an approval rather than a question */
   approval?: boolean
@@ -21,9 +23,10 @@ export interface NotifySettings {
   done: boolean
   waiting: boolean
   error: boolean
+  message: boolean
 }
 
-export const defaultNotifySettings: NotifySettings = { enabled: true, done: true, waiting: true, error: true }
+export const defaultNotifySettings: NotifySettings = { enabled: true, done: true, waiting: true, error: true, message: true }
 
 /** extension UI methods that wait for an answer; the others (notify, setStatus…) just inform. */
 const asking: Record<string, true> = { select: true, confirm: true, input: true, editor: true, form: true }
@@ -41,6 +44,8 @@ export class AttentionTracker {
   private looping = false
   /** a turn ended with a goal active or the loop running: omp goes on by itself, and the session settling is the end */
   private goesOn = false
+  /** what each call under way of the agent's tool to notify says */
+  private readonly telling = new Map<string, string>()
 
   /** The user sent a prompt: what ends it is a new event. */
   sent() {
@@ -51,6 +56,7 @@ export class AttentionTracker {
   reopened() {
     this.closed = false
     this.looping = false
+    this.telling.clear()
   }
 
   frame(f: any): AttentionEvent | null {
@@ -64,6 +70,15 @@ export class AttentionTracker {
         if ((g?.status === 'complete' || g?.status === 'budget-limited') && this.goal && this.goal.id === g.id && this.goal.status !== g.status) this.goalNews = g.status
         this.goal = g ? { id: g.id, status: g.status, enabled: f.state ? !!f.state.enabled : g.status === 'active' } : null
         return null
+      }
+      case 'tool_execution_start':
+        if (f.toolName === NOTIFY && typeof f.args?.message === 'string') this.telling.set(f.toolCallId, f.args.message.trim())
+        return null
+      case 'tool_execution_end': {
+        const message = this.telling.get(f.toolCallId)
+        this.telling.delete(f.toolCallId)
+        // Refused, by pipa or by the user's config, it shows nowhere.
+        return message && !f.isError ? { kind: 'message', detail: message } : null
       }
       case 'loop_updated':
         this.looping = f.loop?.state === 'running'
@@ -119,6 +134,23 @@ export class AttentionTracker {
     this.closed = true
     return { kind: 'error', detail: reason, stopped: true }
   }
+}
+
+/** What the agent told you that you have not looked at yet. */
+export interface Told {
+  text: string
+  /** the work it was told in ended: the next end is of something else */
+  ended: boolean
+}
+
+/**
+ * What the agent told, after an event. It stays through the end of the work it
+ * was told in, which the turns of a goal, of a loop and those that subagents
+ * wake are part of; a wait, an error or the end of other work takes its place.
+ */
+export function toldAfter(told: Told | null, e: AttentionEvent): Told | null {
+  if (e.kind === 'message') return { text: e.detail, ended: false }
+  return e.kind === 'done' && told && !told.ended ? { ...told, ended: true } : null
 }
 
 export interface Route {

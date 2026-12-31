@@ -599,6 +599,14 @@ func fakeConfig(dir string, args []string) int {
 		fmt.Println("{\n  \"key\": \"disabledProviders\",\n  \"value\": [\"a\", \"ollama\", {\"path\": \"/x\", \"providers\": [\"z\"]}]\n}")
 		return 0
 	}
+	if key == "tools.approval" {
+		policies := os.Getenv("PIPA_FAKE_POLICIES")
+		if policies == "" {
+			policies = "{}"
+		}
+		fmt.Printf(`{"key":"tools.approval","value":%s,"type":"record"}`+"\n", policies)
+		return 0
+	}
 	if key == "--" && len(args) >= 3 {
 		args = append([]string{args[0]}, args[2:]...)
 		key = args[1]

@@ -5,6 +5,7 @@ import { BATCH, changeCards, changesOmitted } from './fileChanges'
 import { phasesFrom, progress } from './todos'
 import { highlight, highlightLines } from './markdown'
 import { SUGGEST, suggestionOf } from './suggestions'
+import { NOTIFY } from './notices'
 import type { ToolRun } from './transcript'
 import { has, t, tn } from './i18n.svelte'
 
@@ -138,6 +139,8 @@ export function toolSummary(name: string, args: any, run?: Pick<ToolRun, 'status
       return args.query ?? ''
     case SUGGEST:
       return args.title ?? ''
+    case NOTIFY:
+      return typeof args.message === 'string' ? args.message.trim() : ''
     case 'eval': {
       if (typeof args.title === 'string' && args.title) return args.title
       const first = typeof args.code === 'string' ? args.code.split('\n').find((l: string) => l.trim()) : undefined

@@ -10,17 +10,18 @@ import (
 
 // ompOverlay is the omp config overlay pipa passes to every tab with
 // --config: active goals continue between turns in omp's rpc mode, as they
-// do in its TUI, and pipa's own tool, which only shows a card, needs no
+// do in its TUI, and pipa's own tools, which only show something, need no
 // approval. An overlay sits above config.yml, global and project, for
 // the omp processes pipa starts.
 const ompOverlay = "# Written by pipa at each start: edits are lost.\n" +
 	"# pipa passes it to omp with --config, so active goals continue on their own,\n" +
-	"# and its tool that suggests a conversation does not ask for approval.\n" +
+	"# and its own tools, which only show something, do not ask for approval.\n" +
 	"goal:\n" +
 	"  continuationModes: [interactive, rpc]\n" +
 	"tools:\n" +
 	"  approval:\n" +
-	"    " + agent.SuggestTool + ": allow\n"
+	"    " + agent.SuggestTool + ": allow\n" +
+	"    " + agent.NotifyTool + ": allow\n"
 
 // writeOverlay writes the overlay to pipa's config folder and returns its
 // path, or "" when it cannot: tabs then run without it.

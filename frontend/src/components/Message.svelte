@@ -33,6 +33,8 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { suggestionOf } from '../lib/suggestions'
   import SuggestionCard from './SuggestionCard.svelte'
+  import { noticeOf } from '../lib/notices'
+  import NoticeLine from './NoticeLine.svelte'
   import { svc, errorText } from '../lib/bridge'
   import { copyError, copyFrom } from '../lib/clipboard'
   import { markHint, markText } from '../lib/context'
@@ -282,7 +284,8 @@
         <Markdown text={b.text} />
       {:else if b?.type === 'toolCall'}
         {const suggestion = $derived(suggestionOf(transcript.tools[b.id], b))}
-        {#if suggestion}<SuggestionCard {suggestion} />{:else}<ToolCard run={transcript.tools[b.id]} block={b} {subagents} {onOpenSubagent} />{/if}
+        {const notice = $derived(noticeOf(transcript.tools[b.id], b))}
+        {#if suggestion}<SuggestionCard {suggestion} />{:else if notice !== null}<NoticeLine text={notice} />{:else}<ToolCard run={transcript.tools[b.id]} block={b} {subagents} {onOpenSubagent} />{/if}
         <ChangedFiles run={transcript.tools[b.id]} />
       {/if}
     {/each}

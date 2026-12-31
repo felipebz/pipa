@@ -2486,3 +2486,111 @@ describe('a conversation another omp has open', () => {
     })
   })
 })
+
+describe("the agent's messages", () => {
+  let notes: string[]
+  let withdrawn: string[]
+  let bars: number
+  let focused: boolean
+  const notify = { enabled: true, done: true, waiting: true, error: true, message: true }
+  const told = (id: string, message: string) => [
+    { type: 'tool_execution_start', toolCallId: id, toolName: 'pipa_notify', args: { message } },
+    { type: 'tool_execution_end', toolCallId: id, toolName: 'pipa_notify', result: { content: [{ type: 'text', text: 'ok' }] }, isError: false },
+  ]
+  const start = { type: 'agent_start' }
+  const ends = [{ type: 'agent_end', yielded: true, messages: [{ role: 'assistant', stopReason: 'stop' }] }, { type: 'session_settled' }]
+  const asks = { type: 'extension_ui_request', method: 'select', id: 'r1', title: 'Allow tool: bash', options: ['Approve', 'Deny'], approval: {} }
+  const bell = () => document.querySelector('.side .item .told')?.getAttribute('aria-label')
+  async function open(settings: object = notify) {
+    go.overrides.Preferences = async () => ({ reopenTabs: true, notify: settings })
+    go.overrides.RestoreTabs = async () => SAVED
+    go.overrides.StartupFolders = async () => []
+    go.overrides.WindowFocused = async () => focused
+    go.overrides.Notify = async (_tab: string, _title: string, body: string) => void notes.push(body)
+    go.overrides.Withdraw = async (tab: string) => void withdrawn.push(tab)
+    go.overrides.RequestAttention = async () => void bars++
+    app = mount(App, { target: document.body })
+    await settle()
+  }
+  const emit = async (...f: unknown[]) => {
+    go.emit.frames('tab-1', f)
+    await settle()
+  }
+  beforeEach(() => {
+    notes = []
+    withdrawn = []
+    bars = 0
+    focused = false
+  })
+
+  test('the end of the reply keeps the message, all in one batch of frames', async () => {
+    await open()
+    // The first call takes longer: the order holds.
+    let slow = true
+    go.overrides.WindowFocused = async () => {
+      if (slow) await new Promise((r) => setTimeout(r, 5 + Number((slow = false))))
+      return false
+    }
+    go.emit.frames('tab-1', [start, ...told('c1', 'Deploy\nfailed'), ...ends])
+    await new Promise((r) => setTimeout(r, 20))
+    await settle()
+    expect(notes).toEqual(['Deploy failed', 'Deploy failed\nnotify.done'])
+    expect(bell()).toContain('Deploy')
+    expect(bars).toBe(0)
+    // The end of another reply is about that one.
+    await emit(start, ...ends)
+    expect(notes.at(-1)).toBe('notify.done')
+    expect(bell()).toBeUndefined()
+  })
+
+  test('a wait takes its place, and a message does not take that of a wait', async () => {
+    await open()
+    await emit(start, ...told('c1', 'A'), asks)
+    expect(notes).toEqual(['A', 'notify.approval {"what":"bash"}'])
+    expect(bell()).toBeUndefined()
+    await emit(...told('c2', 'B'))
+    expect(notes).toHaveLength(2)
+    expect(bell()).toBeUndefined()
+  })
+
+  test('looking at the tab clears it; looked at already, it shows nowhere else', async () => {
+    await open()
+    await emit(start, ...told('c1', 'A'))
+    expect(bell()).toContain('A')
+    focused = true
+    window.dispatchEvent(new Event('focus'))
+    await settle()
+    expect(bell()).toBeUndefined()
+    expect(withdrawn).toEqual(['tab-1'])
+    await emit(...told('c2', 'B'))
+    expect(notes).toEqual(['A'])
+    expect(bell()).toBeUndefined()
+  })
+
+  test('off, it does not notify, nor does the end tell it', async () => {
+    await open({ ...notify, message: false })
+    await emit(start, ...told('c1', 'A'), ...ends)
+    expect(notes).toEqual(['notify.done'])
+  })
+
+  test('a long one is cut in the notification, and whole in the conversation', async () => {
+    await open()
+    const long = 'x'.repeat(300)
+    await emit({ type: 'message_end', messageId: 'm1', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'c2', name: 'pipa_notify', arguments: { message: long } }], timestamp: 9 } }, ...told('c2', long))
+    expect(notes.at(-1)).toBe('x'.repeat(160) + '…')
+    expect(document.querySelector('.notice .text')?.textContent).toBe(long)
+  })
+
+  test('a conversation read again shows the message and notifies nothing', async () => {
+    go.overrides.Messages = async () => [
+      { role: 'user', content: 'hello', timestamp: 1 },
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'c1', name: 'pipa_notify', arguments: { message: '<b>Deploy</b> failed' } }], stopReason: 'toolUse', timestamp: 2 },
+      { role: 'toolResult', toolCallId: 'c1', toolName: 'pipa_notify', content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: 3 },
+    ]
+    await open()
+    expect(document.querySelector('.notice .text')?.textContent).toBe('<b>Deploy</b> failed')
+    expect(document.querySelector('.notice button')).toBeNull()
+    expect(notes).toEqual([])
+    expect(bell()).toBeUndefined()
+  })
+})

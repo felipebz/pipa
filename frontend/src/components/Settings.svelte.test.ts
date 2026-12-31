@@ -155,6 +155,8 @@ test('each notification setting is saved, and the kinds wait while they are off'
     ['SetPreferences', { notify: { enabled: false, done: true, waiting: false, error: true } }],
   ])
   expect(box('set-notify-done').disabled).toBe(true)
+  // This one also takes a tool from the agent.
+  expect(box('set-notify-message').disabled).toBe(false)
 })
 
 test('hiding the reasoning reads and writes omp’s hideThinkingBlock in the profile of the tab on show', async () => {

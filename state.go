@@ -22,7 +22,7 @@ type persisted struct {
 	// Profiles maps a folder, named as in Recent, to the named profile last used there.
 	Profiles map[string]string `json:"profiles,omitempty"`
 	// Notify is nil until the notification settings are first changed.
-	Notify *NotifySettings `json:"notify,omitempty"`
+	Notify *savedNotify `json:"notify,omitempty"`
 	// Window is nil until the window is first closed.
 	Window *windowSize `json:"window,omitempty"`
 	// ReopenTabs is nil until the option is first changed: on by default.

@@ -11,7 +11,7 @@ import { Subagents } from './subagents.svelte'
 import { fromContent, promptParams, type Attachment, type ImageContent } from './images'
 import { Draft } from './draft.svelte'
 import { SessionTree, type Entry, type Pin } from './branches'
-import { AttentionTracker, type AttentionEvent, type AttentionKind } from './attention'
+import { AttentionTracker, type AttentionEvent, type AttentionKind, type Told } from './attention'
 import { folderError, folderErrorText, folderGone } from './folderError'
 import { hostError, hostErrorText, unsure } from './hostError'
 import { lentError, lentProfile } from './lent'
@@ -330,6 +330,8 @@ export class TabState {
   dirs: DirsState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
   attention = $state<AttentionKind | null>(null)
+  /** what the agent told you, among that */
+  told = $state.raw<Told | null>(null)
   /** called with each event that needs you; the app decides where it shows */
   onAttention: (e: AttentionEvent) => void = () => {}
   private readonly tracker = new AttentionTracker()

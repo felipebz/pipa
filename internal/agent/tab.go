@@ -96,10 +96,12 @@ type Options struct {
 	// user's config. An omp that will not start with it runs without it. It is
 	// a file of this machine: a Host's omp runs without it.
 	ConfigOverlay string
-	// Suggest says, as each omp starts, if the agent gets SuggestTool. One that
-	// runs without ConfigOverlay, which allows it, does not: omp would ask the
-	// user about each call.
+	// Suggest and Notify say, as each omp starts, if the agent gets SuggestTool
+	// and NotifyTool. One that runs without ConfigOverlay, which allows them,
+	// does not: omp would ask the user about each call. Nor does it get one that
+	// the user's config denies.
 	Suggest func() bool
+	Notify  func() bool
 	// Resume is a session file omp opens as it starts (--resume), as its own
 	// resume does: a goal that was running comes back paused, and plan mode on
 	// if it was left on.
@@ -325,6 +327,12 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		return nil, fmt.Errorf("not a session file: %s", resume)
 	}
 	args := t.args(overlay, "--resume", resume, mode)
+	var tools chan []omprpc.HostTool
+	if own := t.ownTools(); overlay != "" && len(own) > 0 {
+		// Beside omp's own start, which takes longer.
+		tools = make(chan []omprpc.HostTool, 1)
+		go func() { tools <- t.notDenied(own) }()
+	}
 	// Extensions' setTitle reaches RPC hosts only when asked for: the tab shows it as its name.
 	env := append(slices.Clip(t.opts.Env), "PI_RPC_EMIT_TITLE=1")
 	cwd := t.Cwd()
@@ -408,8 +416,8 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		t.settleRun(p, true)
 		return nil, err
 	}
-	if overlay != "" && t.opts.Suggest != nil && t.opts.Suggest() {
-		t.offerSuggest(p)
+	if tools != nil {
+		t.offerTools(p, tools)
 	}
 	return p, nil
 }

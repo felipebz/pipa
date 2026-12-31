@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -18,6 +19,22 @@ type NotifySettings struct {
 	Done    bool `json:"done"`
 	Waiting bool `json:"waiting"`
 	Error   bool `json:"error"`
+	// Message is what the agent tells the user. Off, the agent does not get the
+	// tool for it (agent.NotifyTool) either, from the next start of each tab's omp.
+	Message bool `json:"message"`
+}
+
+// savedNotify is NotifySettings as state.json has them.
+type savedNotify NotifySettings
+
+// UnmarshalJSON has Message on in what was saved before there was one.
+func (s *savedNotify) UnmarshalJSON(b []byte) error {
+	v := NotifySettings{Message: true}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*s = savedNotify(v)
+	return nil
 }
 
 // TabActivated asks the UI to show a tab: its notification was clicked.

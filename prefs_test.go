@@ -39,13 +39,29 @@ func TestPreferences(t *testing.T) {
 	if err := json.Unmarshal(b, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.ReopenTabs == nil || *saved.ReopenTabs || saved.Notify == nil || *saved.Notify != quiet {
+	if saved.ReopenTabs == nil || *saved.ReopenTabs || saved.Notify == nil || NotifySettings(*saved.Notify) != quiet {
 		t.Fatalf("saved: %s", b)
 	}
 	s = &OmpService{state: &persisted{path: path}}
 	_ = json.Unmarshal(b, s.state)
 	if got := s.Preferences(); got != (Preferences{Notify: quiet, Editor: EditorChoice{Preset: "auto"}, UIScale: 125, CodeScale: 100, CheckUpdates: true, SleepAfter: 30, SuggestConversations: true}) {
 		t.Fatalf("read back: %+v", got)
+	}
+}
+
+func TestNotificationsSavedBeforeTheAgentsMessages(t *testing.T) {
+	for saved, want := range map[string]NotifySettings{
+		`{}`: defaultNotifySettings,
+		`{"notify":{"enabled":true,"done":false,"waiting":true,"error":true}}`:                 {Enabled: true, Waiting: true, Error: true, Message: true},
+		`{"notify":{"enabled":true,"done":false,"waiting":true,"error":true,"message":false}}`: {Enabled: true, Waiting: true, Error: true},
+	} {
+		s := &OmpService{state: &persisted{}}
+		if err := json.Unmarshal([]byte(saved), s.state); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Preferences().Notify; got != want {
+			t.Errorf("%s: %+v", saved, got)
+		}
 	}
 }
 

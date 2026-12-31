@@ -291,6 +291,10 @@
             {/if}
           </div>
           {const rest = $derived(resting(t))}
+          {#if t.told}
+            {const label = $derived(tr('sidebar.told', { text: t.told.text }))}
+            <span class="told" role="img" title={label} aria-label={label}><Icon name="bell" size={12} /></span>
+          {/if}
           {#if rest}<span class="asleep" role="img" title={tr(`sidebar.${rest}`)} aria-label={tr(`sidebar.${rest}`)}><Icon name="moon" size={12} /></span>{/if}
           {#if t.jobs.running}
             {const label = $derived(tn('jobs.left', t.jobs.running))}
@@ -702,6 +706,7 @@
     opacity: 0;
   }
   .jobs-left,
+  .told,
   .asleep {
     display: inline-flex;
     flex: none;
