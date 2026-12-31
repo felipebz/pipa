@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.11.0](https://github.com/felipebz/pipa/compare/v0.10.0...v0.11.0) (2026-12-31)
+
+
+### Features
+
+* a button clears the conversation filter in the sidebar ([1c36b8f](https://github.com/felipebz/pipa/commit/1c36b8f927b976342ef520b180c3cb8fed1d4679))
+* a commit button in the changes panel, and /commit short in the conversation ([b1bf1cb](https://github.com/felipebz/pipa/commit/b1bf1cb0de3bbc6c74787cdc8cf4189cefbe2cb4))
+* a reopened conversation shows the subagents that eval started ([9a4bbf3](https://github.com/felipebz/pipa/commit/9a4bbf341b03b38c8fd45e9c7f30ba67ceb5ab0e))
+* choose the model of each kind of subagent in the settings ([0fb34f4](https://github.com/felipebz/pipa/commit/0fb34f4ceb37e58860ecae92a6e19d1b62643bfd))
+* say when the open conversation is in use in another omp ([8d2aecb](https://github.com/felipebz/pipa/commit/8d2aecb7e8975f17f77746c525553a6429363954))
+* the agent can notify the user as it works ([4a8c451](https://github.com/felipebz/pipa/commit/4a8c451bc63d20e452b157d6e1c2bb29bda3d5c8))
+* the agent can schedule a message in its conversation ([1f7f6a0](https://github.com/felipebz/pipa/commit/1f7f6a0514c890d3c0e3f87d76b0ffe199cfa0bb))
+* the agent can suggest a conversation, which the user opens or not ([2ed4e16](https://github.com/felipebz/pipa/commit/2ed4e16a997c2618c47ba3f2884a1921fb6ecaa2))
+
+
+### Bug Fixes
+
+* the first message after a tab wakes no longer covers an earlier one ([35b6a75](https://github.com/felipebz/pipa/commit/35b6a75954f5531cb7a97c753de1fc66bd7992f0))
+
 ## [0.10.0](https://github.com/felipebz/pipa/compare/v0.9.0...v0.10.0) (2026-12-31)
 
 
