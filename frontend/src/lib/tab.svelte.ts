@@ -601,6 +601,24 @@ export class TabState {
     return !!this.closed || !!this.restarting
   }
 
+  /**
+   * omp takes an address such as `session://<id>` in a prompt as a mention.
+   * None says so: its state has had these shortcuts since shortly after it does.
+   */
+  get takesAddresses(): boolean {
+    return Array.isArray(this.state?.continueShortcuts)
+  }
+
+  /** omp's label for an address in the messages here, those an edit took off the screen too. */
+  mentionLabel(url: string): string | undefined {
+    for (const t of [this.transcript, this.draft.edit?.before]) {
+      for (const m of t?.messages ?? []) {
+        const found = m.mentions?.find((x) => x.url === url)
+        if (found) return found.name
+      }
+    }
+  }
+
   /** Nothing runs or waits for an answer, background jobs included: omp can start again without losing anything. */
   get free(): boolean {
     return this.idle && !this.jobs.running && !this.jobs.checking

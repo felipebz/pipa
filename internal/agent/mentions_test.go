@@ -26,6 +26,10 @@ func TestMentionNames(t *testing.T) {
 		{"^p/ab ^p/a", json.RawMessage(`[{"type":"model","selector":"p/a","name":"A"}]`), "^p/ab A"},
 		{`ask <MDL id="1" agent="m1" name="GPT &amp; Co"/> and <model agent="m2" name="Claude"/>`, nil, "ask GPT & Co and Claude"},
 		{`<MDL agent="x" name="no"/>`, nil, `<MDL agent="x" name="no"/>`},
+		// Conversations, next to what omp lets an address be next to; other addresses stay.
+		{"see session://a1, (session://b2) and git://diff not session://a1b", json.RawMessage(`["see ",{"type":"mention","url":"session://a1","category":"chat","label":"The parser"},", (",{"type":"mention","url":"session://b2","category":"chat","label":"b2"},") and ",{"type":"mention","url":"git://diff","category":"vcs","label":"uncommitted"}]`),
+			"see The parser, (b2) and git://diff not session://a1b"},
+		{"see session://a1", nil, "see session://a1"},
 	} {
 		if got := MentionNames(c.text, c.rich); got != c.want {
 			t.Errorf("MentionNames(%q) = %q, want %q", c.text, got, c.want)
@@ -33,19 +37,19 @@ func TestMentionNames(t *testing.T) {
 	}
 }
 
-// Past maxModelMentions model segments the rest stay as typed: a message
+// Past maxMentions model segments the rest stay as typed: a message
 // with thousands of selectors the text lacks costs a few scans of it, not one
 // per selector.
-func TestMentionNamesStopsAtMaxModelMentions(t *testing.T) {
+func TestMentionNamesStopsAtMaxMentions(t *testing.T) {
 	var rich, text []string
-	for i := range maxModelMentions + 1 {
+	for i := range maxMentions + 1 {
 		sel := fmt.Sprintf("p/m%d", i)
 		rich = append(rich, fmt.Sprintf(`{"type":"model","selector":%q,"name":"M%d"}`, sel, i))
 		text = append(text, "^"+sel)
 	}
 	got := MentionNames(strings.Join(text, " "), json.RawMessage("["+strings.Join(rich, ",")+"]"))
 	words := strings.Fields(got)
-	if words[0] != "M0" || words[maxModelMentions-1] != fmt.Sprintf("M%d", maxModelMentions-1) || words[maxModelMentions] != text[maxModelMentions] {
+	if words[0] != "M0" || words[maxMentions-1] != fmt.Sprintf("M%d", maxMentions-1) || words[maxMentions] != text[maxMentions] {
 		t.Errorf("got %q", got)
 	}
 }
@@ -86,6 +90,10 @@ func TestSearchFindsMentionsByName(t *testing.T) {
 	found := search(t, sessions, "deep model", SearchOptions{PerSession: 5})
 	if len(found) != 1 || len(found[0].Hits) != 1 || found[0].Hits[0].Text != "ask Fake Deep Model · high to review" {
 		t.Fatalf("results for the name = %+v", found)
+	}
+	writeFile(t, file, `{"type":"message","id":"a","message":{"role":"user","content":[{"type":"text","text":"as in session://0123"}],"richText":["as in ",{"type":"mention","url":"session://0123","category":"chat","label":"The parser"}],"timestamp":5}}`+"\n")
+	if found := search(t, sessions, "the parser", SearchOptions{PerSession: 5}); len(found) != 1 || found[0].Hits[0].Text != "as in The parser" {
+		t.Fatalf("results for a conversation's title = %+v", found)
 	}
 	if found := search(t, sessions, "fake-deep-model", SearchOptions{PerSession: 5}); len(found) != 0 {
 		t.Fatalf("results for the token = %+v", found)

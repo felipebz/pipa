@@ -24,7 +24,7 @@ import { settle } from '../test-settle'
 let own = false
 pageUndo(window, () => own)
 
-const CHIP = { start: 0, end: 10, selector: 'fake/model' }
+const CHIP = { start: 0, end: 10, token: '^fake/model' }
 const DRAFT = '^fake/model check other paths'
 const UNDO = '{Control>}z{/Control}'
 const REDO = '{Control>}{Shift>}z{/Shift}{/Control}'

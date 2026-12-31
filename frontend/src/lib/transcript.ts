@@ -1,7 +1,7 @@
 // Rebuilds the conversation from omp session events. The functions mutate
 // plain objects so they work on Svelte $state proxies and in tests alike.
 
-import { registeredMentions, type ModelMention } from './modelMentions'
+import { registeredMentions, type Mention } from './modelMentions'
 import { noticeKeyword } from './magicKeywords'
 import { typedPrompt } from './guidedGoal'
 import { advisorNotes, type AdvisorNote } from './advisor'
@@ -28,8 +28,8 @@ export interface Msg {
   display?: boolean
   /** fileMention: the files omp read for the @ mentions of the next prompt */
   files?: { path: string; skippedReason?: string }[]
-  /** a prompt's ^ model mentions omp registered, from its richText */
-  mentions?: ModelMention[]
+  /** a prompt's mentions omp registered, from its richText */
+  mentions?: Mention[]
   /** a divider: a change to the model's context (compaction, shake, clear), to the goal or of folder */
   mark?: Mark
   /** a command note: the / command typed that omp ran itself, which the note's output (its content) answers */

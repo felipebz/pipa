@@ -15,6 +15,8 @@ const omp = vi.hoisted(() => ({
   rows: [] as any[],
   leaf: '',
   session: 's1',
+  /** what its state has besides */
+  state: {} as Record<string, unknown>,
   /** refuses the moves, or the prompts */
   refuse: '' as '' | 'move' | 'prompt' | 'cancel',
   hold: null as Promise<unknown> | null,
@@ -30,7 +32,7 @@ vi.mock('../lib/bridge', () => {
   const text = (c: any) => (typeof c === 'string' ? c : c.filter((b: any) => b.type === 'text').map((b: any) => b.text).join(''))
   return {
     call: async (_tab: string, command: string, params: any) => {
-      if (command === 'get_state') return { sessionId: omp.session, sessionFile: `/s/${omp.session}.jsonl` }
+      if (command === 'get_state') return { sessionId: omp.session, sessionFile: `/s/${omp.session}.jsonl`, ...omp.state }
       if (command === 'navigate_tree') {
         omp.moves.push(params.entryId)
         if (omp.hold) await omp.hold
@@ -54,7 +56,7 @@ vi.mock('../lib/bridge', () => {
     svc: new Proxy({}, {
       get: (_, k: string) => async () => {
         // As omp: a reply cut short at the end is not given back.
-        if (k === 'Messages') return path().filter((r) => r.stopReason !== 'aborted').map((r) => ({ role: r.role, content: r.content, timestamp: r.at }))
+        if (k === 'Messages') return path().filter((r) => r.stopReason !== 'aborted').map((r) => ({ role: r.role, content: r.content, richText: r.richText, timestamp: r.at }))
         if (k === 'Entries') return { entries: omp.rows.map((r) => ({ id: r.id, parentId: r.parentId, type: 'message', role: r.role, msgTime: r.at, time: new Date(r.at).toISOString(), text: text(r.content), images: Array.isArray(r.content) ? r.content.filter((b: any) => b.type === 'image').length : 0 })), leafId: omp.leaf }
         return null
       },
@@ -67,10 +69,12 @@ import Composer from './Composer.svelte'
 import { TabState } from '../lib/tab.svelte'
 import { closedTab, reopenedTab, savedTab } from '../lib/restore'
 import type { Attachment } from '../lib/images'
+import type { SessionSummary } from '../lib/bridge'
+import { setConversations } from '../lib/conversations.svelte'
 
 const row = (id: string, parentId: string | undefined, role: string, content: unknown, at: number, more = {}): Row => ({ id, parentId, role, content, at, ...more })
 const PNG = { type: 'image', mimeType: 'image/png', data: 'b2xk' }
-const CHIP = { start: 0, end: 10, selector: 'fake/model' }
+const CHIP = { start: 0, end: 10, token: '^fake/model' }
 const image = (name: string): Attachment => ({ mimeType: 'image/png', data: btoa(name), name })
 const file = (name: string) => ({ name, size: 3, path: `/w/${name}` })
 
@@ -86,7 +90,7 @@ beforeEach(async () => {
       // Another branch at the second message, whose prompt was never answered.
       row('u3', 'a1', 'user', 'unanswered', 5),
     ],
-    leaf: 'a2', session: 's1', refuse: '', hold: null, prompts: [], moves: [],
+    leaf: 'a2', session: 's1', refuse: '', hold: null, prompts: [], moves: [], state: {},
   })
   tab = await opened()
   await show()
@@ -94,7 +98,7 @@ beforeEach(async () => {
 afterEach(hide)
 
 async function opened() {
-  const t = new TabState('tab-1', '/w', { sessionId: 's1', sessionFile: '/s/s1.jsonl' })
+  const t = new TabState('tab-1', '/w', { sessionId: 's1', sessionFile: '/s/s1.jsonl', ...omp.state })
   await t.loadHistory()
   return t
 }
@@ -465,4 +469,20 @@ test('the first message edited, the conversation is empty but still the one the 
   await edit('u1')
   expect(shown()).toEqual([])
   expect(savedTab(tab).session).toBe('/s/s1.jsonl')
+})
+
+test('an edited message that mentions a conversation comes back with its chip, gone or not, and is sent as it was', async () => {
+  const said = 'as in session://c1, not (session://0199aaaa-gone)'
+  hide()
+  const mention = (url: string, label: string) => ({ type: 'mention', url, category: 'chat', label })
+  omp.rows[0] = { ...omp.rows[0], content: said, richText: ['as in ', mention('session://c1', 'Fix the par…'), ', not (', mention('session://0199aaaa-gone', 'Old one'), ')'] }
+  setConversations([{ id: 'c1', title: 'Fix the parser', preview: '' } as SessionSummary])
+  omp.state = { continueShortcuts: ['.'] }
+  tab = await opened()
+  await show()
+  await edit('u1')
+  expect(field().value).toBe('as in Fix the parser, not (Old one)')
+  await key('Enter')
+  expect(omp.prompts.map((p) => p.message)).toEqual([said])
+  setConversations([])
 })

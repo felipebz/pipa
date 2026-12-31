@@ -5,6 +5,7 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { conversationFiles } from '../lib/open'
   import { approvalWaits, type ApprovalWaits } from '../lib/permission'
+  import { copyAddresses } from '../lib/clipboard'
   import { t, tn } from '../lib/i18n.svelte'
   import MessageList from './MessageList.svelte'
   import SearchBar from './SearchBar.svelte'
@@ -137,6 +138,7 @@
   bind:this={scroller}
   {@attach follow(pin)}
   onkeydown={onKey}
+  oncopy={copyAddresses}
   onscroll={keep}
   tabindex="-1"
 >

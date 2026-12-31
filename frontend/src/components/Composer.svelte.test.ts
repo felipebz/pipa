@@ -32,6 +32,8 @@ vi.mock('../lib/bridge', () => ({
 import Composer from './Composer.svelte'
 import { TabState } from '../lib/tab.svelte'
 import type { Attachment } from '../lib/images'
+import type { SessionSummary } from '../lib/bridge'
+import { setConversations } from '../lib/conversations.svelte'
 
 let app: Record<string, unknown> | null = null
 let tab: TabState
@@ -48,6 +50,7 @@ afterEach(() => {
   if (app) unmount(app)
   app = null
   document.body.innerHTML = ''
+  setConversations([])
 })
 
 async function show() {
@@ -77,7 +80,7 @@ function type(ta: HTMLTextAreaElement, text: string) {
   flushSync()
 }
 
-const CHIP = { start: 0, end: 10, selector: 'fake/model' }
+const CHIP = { start: 0, end: 10, token: '^fake/model' }
 const DRAFT = '^fake/model check other paths'
 
 test('↑ then ↓ gives back the draft as it was: text, chips and cursor', async () => {
@@ -391,7 +394,7 @@ test('omp\'s magic keywords show under the text as typed, with what each does; n
   omp.svc.MagicKeywords = async (profile: string) => (profile === 'keywords' ? { enabled: true, jevify: false } : {})
   tab = new TabState('tab-1', '/work', {}, 'keywords')
   tab.commands = structuredClone(CATALOG) as any
-  tab.draft.saved = { text: '^fake/model', chips: [{ start: 0, end: 11, selector: 'fake/model' }] }
+  tab.draft.saved = { text: '^fake/model', chips: [{ start: 0, end: 11, token: '^fake/model' }] }
   const ta = await show()
   const marks = () => [...document.querySelectorAll('.mirror mark, .mirror .magic')].map((m) => `${m.tagName === 'MARK' ? 'chip' : m.className.replace(/\s*svelte-\w+/, '')}:${m.textContent}`)
   const note = () => [...document.querySelectorAll('.magic-note > span')].map((s) => s.textContent)
@@ -722,4 +725,208 @@ test('a shell command omp refuses comes back to the composer with the text of om
   await settle()
   expect(ta.value).toBe('!ls /tmp')
   expect(tab.toasts.map((t) => t.text)).toEqual(['shell is not available'])
+})
+
+const conv = (id: string, title: string, more = {}) => ({ id, title, preview: '', file: `/s/w/2026_${id}.jsonl`, cwd: '/work', profile: '', modified: new Date().toISOString(), ...more }) as unknown as SessionSummary
+/** A tab whose omp says what one that takes addresses does, among these conversations; another machine's with host. */
+function among(list: SessionSummary[], state: Record<string, unknown> = { continueShortcuts: ['.'] }, host = '') {
+  setConversations(list)
+  tab = new TabState('tab-1', '/work', { sessionId: 'own', sessionFile: '/s/w/2026_own.jsonl', ...state }, '', host)
+}
+const CONVS = [conv('own', 'a plan of its own'), conv('c1', 'Fix a parser'), conv('c2', 'a second one')]
+const suggested = () => [...document.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')]
+const texts = () => suggested().map((r) => r.textContent!.replace(/\s+/g, ' ').trim())
+async function lookFor(ta: HTMLTextAreaElement, text: string) {
+  type(ta, text)
+  await new Promise((r) => setTimeout(r, 80))
+  await settle()
+}
+
+const kinds = () => [...document.querySelectorAll<HTMLElement>('[role="tablist"] [role="tab"]')]
+const kind = () => kinds().find((k) => k.getAttribute('aria-selected') === 'true')?.textContent
+const none = () => document.querySelector('.slash [role="status"]')?.textContent
+const FILES = Array.from({ length: 50 }, (_, i) => ({ path: `src/a${i}.ts`, dir: false }))
+const TITLES = ['Fix a parser time.now', 'a second one time.now']
+
+test('the @ list opens on the files, alone or with text; the conversations are a tab away, with how many match once something is typed', async () => {
+  omp.svc.MentionCandidates = async () => FILES
+  among(CONVS)
+  const ta = await show()
+  await lookFor(ta, 'see @')
+  expect(kinds().map((k) => k.textContent)).toEqual(['composer.tabFiles', 'composer.tabChats'])
+  expect([kind(), texts().length]).toEqual(['composer.tabFiles', 50])
+  key(ta, 'Tab')
+  expect(texts()).toEqual(TITLES)
+  await lookFor(ta, 'see @a')
+  // Typing on keeps the tab; closing the list does not.
+  expect([kind(), texts()]).toEqual(['composer.tabChats 2', TITLES])
+  key(ta, 'Escape')
+  await settle()
+  expect(suggested()).toEqual([])
+  await lookFor(ta, 'see')
+  await lookFor(ta, 'see @a')
+  expect([kind(), texts().length]).toEqual(['composer.tabFiles', 50])
+})
+
+test('Tab, Shift+Tab and a click change the tab, and neither the text nor the focus; Enter chooses', async () => {
+  omp.svc.MentionCandidates = async () => FILES
+  among(CONVS)
+  const ta = await show()
+  ta.focus()
+  await lookFor(ta, 'see @a')
+  const left = () => [ta.value, ta.selectionStart, document.activeElement === ta]
+  key(ta, 'ArrowDown')
+  for (const [go, to] of [
+    [() => key(ta, 'Tab'), 'composer.tabChats 2'],
+    [() => key(ta, 'Tab'), 'composer.tabFiles'],
+    [() => key(ta, 'Tab', { shiftKey: true }), 'composer.tabChats 2'],
+    [() => key(ta, 'Tab', { shiftKey: true }), 'composer.tabFiles'],
+    [() => (kinds()[1].click(), flushSync()), 'composer.tabChats 2'],
+  ] as const) {
+    go()
+    await settle()
+    expect(kind()).toBe(to)
+    expect(suggested()[0].getAttribute('aria-selected')).toBe('true')
+    expect(left()).toEqual(['see @a', 6, true])
+  }
+  key(ta, 'Enter')
+  await settle()
+  expect(ta.value).toBe('see Fix a parser ')
+})
+
+test('a tab with nothing says so while the other has something; with nothing in either the list closes', async () => {
+  let files: unknown[] = []
+  omp.svc.MentionCandidates = async () => files
+  among(CONVS)
+  const ta = await show()
+  await lookFor(ta, 'see @second')
+  expect([kind(), texts(), none()]).toEqual(['composer.tabFiles', [], 'composer.noFiles'])
+  key(ta, 'ArrowDown')
+  key(ta, 'Tab')
+  expect([texts(), none()]).toEqual([[TITLES[1]], undefined])
+  files = FILES
+  await lookFor(ta, 'see @src')
+  expect([kind(), texts(), none()]).toEqual(['composer.tabChats 0', [], 'composer.noChats'])
+  files = []
+  await lookFor(ta, 'see @nothing')
+  expect(document.querySelector('.slash')).toBeNull()
+})
+
+test('on the conversations the text goes on over spaces, until nothing matches; back on the files it goes in quotes', async () => {
+  omp.svc.MentionCandidates = async () => FILES
+  among(CONVS)
+  const ta = await show()
+  await lookFor(ta, 'see @fix a')
+  expect(document.querySelector('.slash')).toBeNull()
+  await lookFor(ta, 'see @fix')
+  key(ta, 'Tab')
+  await lookFor(ta, 'see @fix a p')
+  expect([kind(), texts()]).toEqual(['composer.tabChats 1', [TITLES[0]]])
+  key(ta, 'Tab')
+  await settle()
+  expect([ta.value, ta.selectionStart, kind(), texts().length]).toEqual(['see @"fix a p"', 13, 'composer.tabFiles', 50])
+  // The files cannot match a text with spaces out of quotes: they do not keep the list open.
+  await lookFor(ta, 'see @fix')
+  key(ta, 'Tab')
+  await lookFor(ta, 'see @fix nothing')
+  expect(document.querySelector('.slash')).toBeNull()
+  await lookFor(ta, 'see @fix')
+  key(ta, 'Tab')
+  await lookFor(ta, 'see @src/a.ts or @fix a')
+  key(ta, 'Enter')
+  await settle()
+  expect([ta.value, document.querySelector('.slash')]).toEqual(['see @src/a.ts or Fix a parser ', null])
+})
+
+test('@chat: opens on the conversations; Tab goes to the files and takes the prefix out; the one chosen is a chip, sent as its address', async () => {
+  const asked: string[] = []
+  omp.svc.MentionCandidates = async (_id, q) => (asked.push(q), FILES)
+  among(CONVS)
+  const ta = await show()
+  await lookFor(ta, 'as in @chat:')
+  expect([kind(), texts()]).toEqual(['composer.tabChats', TITLES])
+  await lookFor(ta, 'as in @chat:fix a')
+  expect([kind(), texts()]).toEqual(['composer.tabChats 1', [TITLES[0]]])
+  key(ta, 'Tab')
+  await settle()
+  expect([ta.value, ta.selectionStart, kind(), texts().length]).toEqual(['as in @"fix a"', 13, 'composer.tabFiles', 50])
+  await new Promise((r) => setTimeout(r, 80))
+  await settle()
+  key(ta, 'Tab')
+  expect([ta.value, texts()]).toEqual(['as in @"fix a"', [TITLES[0]]])
+  expect(new Set(asked)).toEqual(new Set(['', 'fix a']))
+  key(ta, 'Enter')
+  await settle()
+  expect(ta.value).toBe('as in Fix a parser ')
+  expect([...document.querySelectorAll('.mirror mark')].map((m) => m.textContent)).toEqual(['Fix a parser'])
+  type(ta, ta.value + 'then')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['as in session://c1 then'])
+})
+
+test('no conversations are offered on another machine, nor by an omp that does not take their addresses', async () => {
+  omp.svc.MentionCandidates = async () => [{ path: 'src/a.ts', dir: false }]
+  among(CONVS, {})
+  let ta = await show()
+  await lookFor(ta, 'see @a')
+  expect([texts(), kinds()]).toEqual([['src/a.ts'], []])
+  key(ta, 'Tab')
+  await settle()
+  expect(ta.value).toBe('see @src/a.ts ')
+  unmount(app!)
+  document.body.innerHTML = ''
+  among(CONVS, undefined, 'server')
+  ta = await show()
+  for (const text of ['see @a', '@chat:']) {
+    await lookFor(ta, text)
+    expect(suggested()).toEqual([])
+  }
+})
+
+test('the state read again does not move the choice in the list', async () => {
+  among(CONVS)
+  const ta = await show()
+  await lookFor(ta, '@chat:')
+  key(ta, 'ArrowDown')
+  tab.state = { ...tab.state, messageCount: 9 }
+  await settle()
+  expect(suggested().map((r) => r.getAttribute('aria-selected'))).toEqual(['false', 'true'])
+})
+
+test("a title that starts or goes on like something else is only a name: no command, no shell, no list", async () => {
+  omp.svc.MentionCandidates = async () => [{ path: 'src/a.ts', dir: false }]
+  for (const title of ['!ls -la', '/compact now', 'mail @ana', 'use ^opus']) {
+    among([conv('c1', title)])
+    const ta = await show()
+    await lookFor(ta, '@chat:')
+    key(ta, 'Enter')
+    await settle()
+    ta.setSelectionRange(title.length, title.length)
+    ta.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', bubbles: true }))
+    await new Promise((r) => setTimeout(r, 80))
+    await settle()
+    expect(document.querySelector('.slash'), title).toBeNull()
+    expect(document.querySelector('.box.shell'), title).toBeNull()
+    key(ta, 'Enter')
+    await settle()
+    expect(omp.prompts.pop(), title).toBe('session://c1')
+    unmount(app!)
+    app = null
+    document.body.innerHTML = ''
+  }
+})
+
+test('a queued message shows the title, and taken back is a chip again, sent as it was', async () => {
+  among(CONVS)
+  const ta = await show()
+  tab.queue = { steering: [], followUp: ['go on as in session://c1, please'] }
+  await settle()
+  expect(document.querySelector('.qchip')!.textContent).toContain('go on as in Fix a parser, please')
+  tab.draft.restore(['go on as in session://c1, please'], [], false)
+  await settle()
+  expect(ta.value).toBe('go on as in Fix a parser, please')
+  key(ta, 'Enter')
+  await settle()
+  expect(omp.prompts).toEqual(['go on as in session://c1, please'])
 })

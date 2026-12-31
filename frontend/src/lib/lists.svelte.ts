@@ -1,4 +1,5 @@
 import { errorText, svc } from './bridge'
+import { setConversations } from './conversations.svelte'
 import { showProfiles, type Profile } from './profiles'
 
 /** The saved conversations, the recent folders and the omp profiles, as last read. */
@@ -18,6 +19,7 @@ export class Lists {
   async refresh() {
     try {
       this.sessions = (await svc.Sessions(200)) ?? []
+      setConversations(this.sessions)
       this.error = ''
     } catch (e) {
       // The list read before stays: a failed read is not an empty list.

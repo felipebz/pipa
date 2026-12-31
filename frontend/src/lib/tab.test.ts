@@ -14,7 +14,8 @@ import { fromContent, type ImageContent } from './images'
 import { trimEntries } from './__fixtures__/entries'
 import { phasesFrom, progress, withContent, withStatus, type TodoPhase } from './todos'
 import { contentText } from './format'
-import { draftFrom, mentionParts, mentionText, resolveSelector, serialize, type PickerRow } from './modelMentions'
+import { draftFrom, serialize } from './chips'
+import { mentionParts, mentionText, resolveSelector, type PickerRow } from './modelMentions'
 import type { ChangeList, ChangedFile } from './changes'
 
 // The recording being replayed answers every bridge call.
@@ -730,7 +731,10 @@ describe('^ model mentions', () => {
         ? l.data.rows
         : [],
     )
-    const d = await draftFrom(editorText, async (s) => resolveSelector(s, rows))
+    const d = await draftFrom(editorText, async (token) => {
+      const m = resolveSelector(token.slice(1), rows)
+      return m && { token: `^${m.selector}`, name: m.name }
+    })
     expect(d.chips.map((c) => d.text.slice(c.start, c.end))).toEqual(['Fake Deep Model · high', 'Fake Text Model'])
     expect(serialize(d.text, d.chips)).toBe(editorText)
   })

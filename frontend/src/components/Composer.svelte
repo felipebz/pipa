@@ -3,32 +3,22 @@
   import type { TabState } from '../lib/tab.svelte'
   import { REFUSED } from '../lib/lent'
   import { t, tn } from '../lib/i18n.svelte'
-  import { call, errorText, svc } from '../lib/bridge'
-  import { insertMention, mentionAt } from '../lib/mentions'
+  import { call, errorText, svc, type SessionSummary } from '../lib/bridge'
+  import { draftFrom, insertChip, leads, rebase, serialize, snapSelection, type Chip, type ChipOption } from '../lib/chips'
+  import { chipTitle, conversationAddress, conversationName, fullTitle, isConversation, withNames } from '../lib/conversations.svelte'
+  import { asPath, chatsFor, chatsOnly, insertMention, mentionAt, soughtFor, spaced } from '../lib/mentions'
   import { typedPrompt } from '../lib/guidedGoal'
   import { argumentHint, codeParts, completion, findCommand, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import { keywordRanges, type MagicKeyword } from '../lib/magicKeywords'
   import { keywordsOn } from '../lib/magicSettings.svelte'
-  import {
-    draftFrom,
-    insertChip,
-    modelOptions,
-    modelTokenAt,
-    rebase,
-    resolveSelector,
-    serialize,
-    snapSelection,
-    type ModelChip,
-    type ModelOption,
-    type PickerRow,
-  } from '../lib/modelMentions'
+  import { modelOptions, modelTokenAt, resolveSelector, type ModelOption, type PickerRow } from '../lib/modelMentions'
   import { caretOffset } from '../lib/caret'
-  import { bytes } from '../lib/format'
+  import { bytes, relTime } from '../lib/format'
   import type { ComposerState } from '../lib/draft.svelte'
   import { FRAME_LIMIT, commandBytes, promptParams, type Attachment } from '../lib/images'
   import { copiedFileUris, transferFiles, withFiles, type FileAttachment } from '../lib/files'
   import { shellInput, shellMode, withExcluded } from '../lib/shellInput'
-  import { shortPath } from '../lib/paths'
+  import { dirname, shortPath } from '../lib/paths'
   import Icon from './Icon.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
   import Suggestions from './Suggestions.svelte'
@@ -61,8 +51,16 @@
   let mirror = $state<HTMLDivElement>()
   /** the text starts with something pasted: a ! there is not a shell command, as in omp */
   let leadPasted = $state(saved.pasted ?? false)
+  // Chips over the names of models (^) and conversations (@) in the text, sent as their tokens.
+  let chips = $state<Chip[]>(saved.chips)
+  /** the text the chips were placed in: they are drawn, and count, only while it is the text */
+  let chipsText = $state(saved.text)
+  const placed = $derived(chipsText === text ? chips : [])
+  /** the text starts with a chip: whatever its name starts with, it is a message */
+  const chipFirst = $derived(leads(placed))
+
   /** the text is a shell command: the box becomes a shell's. With an attachment it is a message, whatever it starts with. */
-  const shell = $derived(tab.draft.images.length || tab.draft.files.length ? null : shellMode(text, leadPasted))
+  const shell = $derived(tab.draft.images.length || tab.draft.files.length || chipFirst ? null : shellMode(text, leadPasted))
 
   /** Shows the command's output to the model, or keeps it from it: one sigil more or less, the caret where it was. */
   function setExcluded(excluded: boolean) {
@@ -73,18 +71,13 @@
     placeCaret(at)
   }
 
-  // ^ model mentions: chips over the model names in the text, sent as their tokens.
-  let chips = $state<ModelChip[]>(saved.chips)
-  /** the text the chips were placed in: they are drawn, and count, only while it is the text */
-  let chipsText = $state(saved.text)
-
   $effect(() => {
     tab.draft.saved = { text, chips, pasted: leadPasted || undefined }
   })
   /** the chips of recent texts, for undo and redo to bring them back */
-  const chipMemo = new Map<string, ModelChip[]>()
+  const chipMemo = new Map<string, Chip[]>()
 
-  function remember(t: string, c: ModelChip[]) {
+  function remember(t: string, c: Chip[]) {
     chipMemo.delete(t)
     chipMemo.set(t, c)
     if (chipMemo.size > 200) chipMemo.delete(chipMemo.keys().next().value!)
@@ -93,7 +86,7 @@
   remember(saved.text, saved.chips)
 
   /** Replaces the draft, and the chips in it. */
-  function setDraft(t: string, c: ModelChip[] = []) {
+  function setDraft(t: string, c: Chip[] = []) {
     text = t
     chips = c
     chipsText = t
@@ -117,14 +110,21 @@
     }
   }
 
+  /** What a token omp gave back mentions: a model it has, or a conversation, which goes by its address even when it is gone. */
+  async function lookup(token: string): Promise<ChipOption | null> {
+    if (!token.startsWith('^')) return tab.takesAddresses && isConversation(token) ? { token, name: conversationName(token, tab.mentionLabel(token)) } : null
+    const m = await lookupModel(token.slice(1))
+    return m && { token: `^${m.selector}`, name: m.name }
+  }
+
   /**
-   * Puts text omp gave back after prefix, its ^ tokens as chips once their
-   * models are known, unless the draft changed meanwhile.
+   * Puts text omp gave back after prefix, its mentions as chips once what they
+   * are of is known, unless the draft changed meanwhile.
    */
-  async function loadDraft(prefix: string, given: string, prefixChips: ModelChip[] = []) {
+  async function loadDraft(prefix: string, given: string, prefixChips: Chip[] = []) {
     setDraft(prefix + given, prefixChips)
-    if (!given.includes('^')) return
-    const d = await draftFrom(given, lookupModel)
+    if (!given.includes('^') && !given.includes('://')) return
+    const d = await draftFrom(given, lookup)
     if (text !== prefix + given || !d.chips.length) return
     const moved = d.chips.map((c) => ({ ...c, start: c.start + prefix.length, end: c.end + prefix.length }))
     setDraft(prefix + d.text, [...prefixChips, ...moved])
@@ -217,7 +217,7 @@
   const btwCommand = $derived<SlashCommand>({ name: 'btw', description: t('btw.commandHint'), input: { hint: t('btw.commandInput') } })
   const newCommand = $derived<SlashCommand>({ name: 'new', description: t('app.newSessionHint') })
   const catalog = $derived<SlashCommand[]>([btwCommand, newCommand, ...tab.commands.filter((c: SlashCommand) => c.name !== 'btw' && c.name !== 'new' && !(tab.accounts && REFUSED.includes(c.name)))])
-  const slashL = $derived(slashList(text, catalog))
+  const slashL = $derived(chipFirst ? null : slashList(text, catalog))
   const slash = $derived<(SlashCommand | SlashSubcommand)[]>(slashL?.items ?? [])
   /** the command's input hint, shown after "/name " while nothing follows */
   const argHint = $derived(slashL?.kind === 'subcommands' ? null : argumentHint(text, catalog))
@@ -227,21 +227,39 @@
     sel = 0
   })
 
-  // @ mentions: the files and folders matching what follows the @ at the caret;
+  // @ mentions: what matches what follows the @ at the caret, each kind in its tab;
   // ^ mentions: the models matching what follows the ^.
   let caret = $state(0)
   /** root: the folder added to the conversation it is in; none for the tab's own */
-  type Hit = { path: string; dir: boolean; root?: string }
-  let hits = $state<Hit[]>([])
+  type FileHit = { path: string; dir: boolean; root?: string; chat?: undefined }
+  type Hit = FileHit | { chat: SessionSummary }
+  /** The tabs of the @ list, in order: another kind of mention is one more here, and its hits. */
+  const MENTION_TABS = [
+    { id: 'files', name: 'composer.tabFiles', none: 'composer.noFiles' },
+    { id: 'chats', name: 'composer.tabChats', none: 'composer.noChats' },
+  ] as const
+  type MentionTab = (typeof MENTION_TABS)[number]['id']
+  /** total: how many match, for a tab that says it */
+  type Found = Record<MentionTab, { list: Hit[]; total?: number }>
+  const NOTHING: Found = { files: { list: [] }, chats: { list: [] } }
+  let hits = $state.raw(NOTHING)
+  /** the tab chosen, until the list closes */
+  let picked = $state<MentionTab>('files')
   let options = $state<ModelOption[]>([])
   let msel = $state(0)
   /** the @ or ^ whose popup Esc closed; it stays closed while the caret is in that mention */
   let dismissed = $state<number | null>(null)
   let popLeft = $state(0)
   // Neither means anything to a shell, where user@host and HEAD^ are its own.
-  const modelToken = $derived(tab.blocked || shell ? null : modelTokenAt(text, caret))
-  const mention = $derived(tab.blocked || tab.host || shell || modelToken ? null : mentionAt(text, caret))
-  const mentionOpen = $derived(!!mention && dismissed !== mention.start && hits.length > 0)
+  /** apart from the rest of the state, which changes all the time and would start the list over */
+  const addresses = $derived(tab.takesAddresses)
+  // Nor in a chip, whose name may have them, or from before one.
+  const typed = <T extends { start: number }>(token: T | null) => (token && placed.some((c) => token.start < c.end && c.start < caret) ? null : token)
+  const modelToken = $derived(tab.blocked || shell ? null : typed(modelTokenAt(text, caret)))
+  const mention = $derived(tab.blocked || tab.host || shell || modelToken ? null : typed(mentionAt(text, caret, addresses, picked === 'chats')))
+  const mentionOpen = $derived(!!mention && dismissed !== mention.start && MENTION_TABS.some((x) => hits[x.id].list.length > 0 && !(x.id === 'files' && spaced(mention))))
+  const mentionTab = $derived(addresses && mention && chatsOnly(mention) ? 'chats' : picked)
+  const shownHits = $derived(hits[mentionTab].list)
   const modelOpen = $derived(!!modelToken && dismissed !== modelToken.start && options.length > 0)
   const popStart = $derived(modelOpen ? modelToken!.start : mentionOpen ? mention!.start : null)
   let searches = 0
@@ -295,22 +313,46 @@
     void tab.cwd // other files, once the conversation moved
     if (!m || dismissed === m.start) {
       if (!m && !modelToken) dismissed = null
-      hits = []
+      hits = NOTHING
       return
     }
     const n = ++searches
+    // All kinds show at once: a tab is empty only when nothing was found for it.
+    const show = (files: FileHit[]) => {
+      if (n !== searches) return
+      const chats = untrack(() => chatHits(m))
+      hits = { files: { list: files }, chats: { list: chats.list.map((chat) => ({ chat })), total: chats.total } }
+      msel = 0
+    }
     const timer = setTimeout(() => {
-      svc.MentionCandidates(tab.id, m.query).then(
-        (r) => {
-          if (n !== searches) return
-          hits = r ?? []
-          msel = 0
-        },
-        () => n === searches && (hits = []),
+      svc.MentionCandidates(tab.id, addresses ? soughtFor(m) : m.query).then(
+        (r) => show(r ?? []),
+        () => show([]),
       )
     }, 60)
     return () => clearTimeout(timer)
   })
+
+  $effect(() => {
+    if (!mentionOpen) picked = 'files'
+  })
+
+  /** Shows another tab of the @ list. Leaving the conversations makes the text one a path can have: no prefix, spaces in quotes. */
+  function showTab(to: MentionTab) {
+    if (!mention || to === mentionTab) return
+    if (chatsOnly(mention) || spaced(mention)) {
+      const r = asPath(text, mention, caret)
+      setDraft(r.text, rebase(chips, text, r.text, r.caret))
+      placeCaret(r.caret)
+    }
+    picked = to
+    msel = 0
+  }
+
+  function nextTab(by: number) {
+    const at = MENTION_TABS.findIndex((x) => x.id === mentionTab)
+    showTab(MENTION_TABS[(at + by + MENTION_TABS.length) % MENTION_TABS.length].id)
+  }
 
   // The popup sits over the @ or ^, kept inside the box.
   $effect(() => {
@@ -329,19 +371,34 @@
     })
   }
 
+  /** The conversations to offer: the list is of this machine, as the tab is. */
+  function chatHits(m: NonNullable<typeof mention>): { list: SessionSummary[]; total: number } {
+    if (!addresses) return { list: [], total: 0 }
+    const file = tab.localSession
+    return chatsFor(m, { cwd: tab.cwd, bucket: dirname(file), profile: tab.profile }, { id: tab.state?.sessionId ?? '', file })
+  }
+
   /** the path a mention has: from the tab's folder, or whole when it is of an added one */
-  const mentionPath = (hit: Hit) => (hit.root ? `${hit.root.replace(/\/$/, '')}/${hit.path}` : hit.path)
+  const mentionPath = (hit: FileHit) => (hit.root ? `${hit.root.replace(/\/$/, '')}/${hit.path}` : hit.path)
 
   function chooseMention(hit: Hit) {
     if (!mention) return
+    if (hit.chat) {
+      chooseChip(mention, { token: conversationAddress(hit.chat), name: chipTitle(hit.chat) })
+      return
+    }
     const r = insertMention(text, mention, mentionPath(hit), hit.dir)
     setDraft(r.text, rebase(chips, text, r.text, r.caret))
     placeCaret(r.caret)
   }
 
   function chooseModel(option: ModelOption) {
-    if (!modelToken) return
-    const r = insertChip(text, chips, modelToken, option)
+    if (modelToken) chooseChip(modelToken, { token: `^${option.selector}`, name: option.name })
+  }
+
+  function chooseChip(at: { start: number; end: number }, option: ChipOption) {
+    picked = 'files'
+    const r = insertChip(text, chips, at, option)
     setDraft(r.text, r.chips)
     placeCaret(r.caret)
   }
@@ -363,13 +420,13 @@
   // omp runs itself sends no prompt; a skill or a prompt file sends its text.
   const prompting = $derived.by(() => {
     if (shell) return false
+    if (chipFirst) return true
     const name = /^\/(\S+)/.exec(text)?.[1]
     const c = name ? findCommand(catalog, name) : undefined
     return !c || c.source === 'skill' || c.source === 'file'
   })
   const magic = $derived.by(() => {
     if (!prompting) return []
-    const placed = chipsText === text ? chips : []
     return keywordRanges(text, keywordsOn(tab.host ? null : tab.profile)).filter((r) => !placed.some((c) => r.from < c.end && r.to > c.start))
   })
   /** each keyword the text has, once */
@@ -377,7 +434,7 @@
 
   // The chips and the keywords are drawn under the text, so the mirror has the textarea's text.
   const mirrorParts = $derived.by(() => {
-    const marks: { start: number; end: number; keyword?: MagicKeyword; sigil?: boolean }[] = chipsText === text ? [...chips] : []
+    const marks: { start: number; end: number; keyword?: MagicKeyword; sigil?: boolean }[] = [...placed]
     for (const r of magic) marks.push({ start: r.from, end: r.to, keyword: r.keyword })
     // The sigil stands where the prompt marker was, marked as one.
     if (shell) marks.push({ start: text.indexOf('!'), end: text.indexOf('!') + (shell === 'excluded' ? 2 : 1), sigil: true })
@@ -510,7 +567,7 @@
    * A message omp refused comes back: into an empty composer as it was, not
    * sent again; when something new was typed meanwhile, on request from a toast.
    */
-  function recover(d: { text: string; chips: ModelChip[] }, images: Attachment[], files: FileAttachment[]) {
+  function recover(d: { text: string; chips: Chip[] }, images: Attachment[], files: FileAttachment[]) {
     if (!text.trim() && !chips.length && !tab.draft.images.length && !tab.draft.files.length) {
       setDraft(d.text, d.chips)
       tab.draft.setAttachments(images, files)
@@ -521,7 +578,7 @@
   }
 
   /** Puts a refused message back after what the composer holds. */
-  function restore(d: { text: string; chips: ModelChip[] }, images: Attachment[], files: FileAttachment[]) {
+  function restore(d: { text: string; chips: Chip[] }, images: Attachment[], files: FileAttachment[]) {
     const prefix = text.trim() ? `${text.trimEnd()}\n\n` : ''
     const moved = d.chips.map((c) => ({ ...c, start: c.start + prefix.length, end: c.end + prefix.length }))
     setDraft(prefix + d.text, [...(prefix ? chips : []), ...moved])
@@ -591,7 +648,18 @@
   }
 
   function key(e: KeyboardEvent) {
-    const count = modelOpen ? options.length : mentionOpen ? hits.length : 0
+    if (mentionOpen && addresses && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      nextTab(e.shiftKey ? -1 : 1)
+      e.preventDefault()
+      return
+    }
+    if ((modelOpen || mentionOpen) && e.key === 'Escape') {
+      dismissed = popStart
+      e.preventDefault()
+      return
+    }
+    // In an empty tab Enter sends, as with no list.
+    const count = modelOpen ? options.length : mentionOpen ? shownHits.length : 0
     if (count) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         msel = (msel + (e.key === 'ArrowDown' ? 1 : count - 1)) % count
@@ -600,12 +668,7 @@
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing)) {
         if (modelOpen) chooseModel(options[msel])
-        else chooseMention(hits[msel])
-        e.preventDefault()
-        return
-      }
-      if (e.key === 'Escape') {
-        dismissed = popStart
+        else chooseMention(shownHits[msel])
         e.preventDefault()
         return
       }
@@ -684,6 +747,8 @@
   $effect(() => {
     if (!waiting) openDuringRequest = false
   })
+  /** a queued message as it was typed, the conversations it mentions by name */
+  const queuedText = (q: string) => (addresses ? withNames(typedPrompt(q)) : typedPrompt(q))
   /** the loop takes the next message as the one it repeats: it has none yet, or is paused */
   const loopNext = $derived(tab.loop && tab.loop.state !== 'running' ? tab.loop.state : null)
   const draftLines = $derived(text ? text.split('\n').length : 0)
@@ -701,11 +766,11 @@
     <div class="queue">
       <!-- omp queues what it made of a command: it shows as typed, and is taken back as omp has it. -->
       {#each tab.queue.steering as q, i (i + q)}
-        <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {typedPrompt(q)}
+        <span class="qchip"><span class="faint">{t('composer.queuedNow')}</span> {queuedText(q)}
           <button onclick={() => tab.removeQueued(q, 'steering')} title={t('composer.removeQueued')} aria-label={t('composer.removeQueued')}>✕</button></span>
       {/each}
       {#each tab.queue.followUp as q, i (i + q)}
-        <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {typedPrompt(q)}
+        <span class="qchip"><span class="faint">{t('composer.queuedLater')}</span> {queuedText(q)}
           {#if tab.busy}
             <button class="now" onclick={() => tab.promoteQueued(q)} title={t('composer.sendNow')} aria-label={t('composer.sendNow')}>↑</button>
           {/if}
@@ -738,16 +803,34 @@
         {/snippet}
       </Suggestions>
     {/if}
+    {#snippet mentionTabs()}
+      <div class="kinds" role="tablist" aria-label={t('composer.mentions')}>
+        <!-- The focus stays in the text: its Tab goes through them. -->
+        {#each MENTION_TABS as x (x.id)}
+          {const total = $derived(mention && soughtFor(mention) ? hits[x.id].total : undefined)}
+          <button role="tab" tabindex="-1" aria-selected={x.id === mentionTab} onmousedown={(e) => e.preventDefault()} onclick={() => showTab(x.id)}
+            >{t(x.name)}{#if total != null}<span class="faint">{` ${total}`}</span>{/if}</button
+          >
+        {/each}
+        <span class="hint faint">{t('composer.tabHint')}</span>
+      </div>
+    {/snippet}
     {#if mentionOpen}
-      <Suggestions items={hits} selected={msel} key={mentionPath} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox>
+      <Suggestions items={shownHits} selected={msel} key={(h) => (h.chat ? conversationAddress(h.chat) : mentionPath(h))} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox header={addresses ? mentionTabs : undefined} none={t(MENTION_TABS.find((x) => x.id === mentionTab)!.none)}>
         {#snippet row(h)}
-          {const cut = $derived(h.path.lastIndexOf('/'))}
-          <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
-          <span class="path mono" title={mentionPath(h)}>{#if cut > 0}<span class="faint ellipsis">{h.path.slice(0, cut)}</span>{/if}<span class={['base ellipsis', { under: cut > 0 }]}>{#if cut >= 0}<span class="faint">/</span>{/if}{h.path.slice(cut + 1)}{h.dir ? '/' : ''}</span></span>
-          {#if h.root}
-            {const from = $derived(shortPath(h.root, home))}
-            {const name = $derived(from.lastIndexOf('/') + 1)}
-            <span class="from faint mono" title={h.root}><span class="ellipsis">{from.slice(0, name)}</span><span class="ellipsis">{from.slice(name)}</span></span>
+          {#if h.chat}
+            <span class="faint ico"><Icon name="chat" size={13} /></span>
+            <span class="ellipsis" title={fullTitle(h.chat)}>{fullTitle(h.chat)}</span>
+            <span class="when faint">{relTime(h.chat.modified)}</span>
+          {:else}
+            {const cut = $derived(h.path.lastIndexOf('/'))}
+            <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
+            <span class="path mono" title={mentionPath(h)}>{#if cut > 0}<span class="faint ellipsis">{h.path.slice(0, cut)}</span>{/if}<span class={['base ellipsis', { under: cut > 0 }]}>{#if cut >= 0}<span class="faint">/</span>{/if}{h.path.slice(cut + 1)}{h.dir ? '/' : ''}</span></span>
+            {#if h.root}
+              {const from = $derived(shortPath(h.root, home))}
+              {const name = $derived(from.lastIndexOf('/') + 1)}
+              <span class="from faint mono" title={h.root}><span class="ellipsis">{from.slice(0, name)}</span><span class="ellipsis">{from.slice(name)}</span></span>
+            {/if}
           {/if}
         {/snippet}
       </Suggestions>
@@ -1101,6 +1184,38 @@
   .from > :first-child {
     flex: 1 1 0;
     max-width: max-content;
+  }
+  /* The tabs of the @ list. */
+  .kinds {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    font-size: var(--fs-xs);
+  }
+  .kinds button {
+    flex: none;
+    padding: 3px 9px;
+    border-radius: var(--radius);
+    color: var(--text-dim);
+  }
+  .kinds button:hover {
+    color: var(--text);
+  }
+  .kinds button[aria-selected='true'] {
+    background: var(--sel-bg);
+    color: var(--sel-fg);
+  }
+  .kinds .hint {
+    margin-left: auto;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  /* How long ago a suggested conversation changed. */
+  .when {
+    flex: none;
+    margin-left: auto;
+    font-size: var(--fs-xs);
   }
   /* The command's input hint after "/name ", drawn where the argument goes. */
   .arg-hint {

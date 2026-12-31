@@ -15,6 +15,8 @@
     label,
     listbox = false,
     rowClass = '',
+    header,
+    none = '',
   }: {
     items: T[]
     /** the index of the chosen row; the composer changes it */
@@ -34,6 +36,10 @@
     listbox?: boolean
     /** another class for each row */
     rowClass?: string
+    /** what stays over the rows while they scroll */
+    header?: Snippet
+    /** what a list without rows says */
+    none?: string
   } = $props()
 
   let list = $state<HTMLDivElement>()
@@ -44,7 +50,10 @@
   })
 </script>
 
-<div class={['slash', { mention }]} bind:this={list} style:left={left != null ? `${left}px` : undefined} role={listbox ? 'listbox' : undefined} aria-label={label}>
+<div class={['slash', { mention }]} style:left={left != null ? `${left}px` : undefined}>
+  {#if header}<div class="head">{@render header()}</div>{/if}
+  {#if !items.length}<div class="none faint" role="status">{none}</div>{/if}
+  <div class={['rows', { empty: !items.length }]} bind:this={list} role={listbox ? 'listbox' : undefined} aria-label={label}>
   {#each items as item, i (key(item))}
     {#if listbox}
       <button class={['srow', rowClass, { sel: i === selected }]} role="option" aria-selected={i === selected} onmouseenter={() => onHover(i)} onmousedown={(e) => e.preventDefault()} onclick={() => onPick(item)}>
@@ -56,6 +65,7 @@
       </button>
     {/if}
   {/each}
+  </div>
 </div>
 
 <style>
@@ -67,12 +77,28 @@
     background: var(--bg-elev2);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 4px;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     z-index: 30;
     max-height: 320px;
+    display: flex;
+    flex-direction: column;
+  }
+  .head {
+    flex: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .rows {
+    min-height: 0;
+    padding: 4px;
     overflow-y: auto;
     overflow-x: hidden;
+  }
+  .rows.empty {
+    display: none;
+  }
+  .none {
+    padding: 9px 12px;
+    font-size: var(--fs-sm);
   }
   .srow {
     display: flex;

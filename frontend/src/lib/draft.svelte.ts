@@ -3,7 +3,7 @@ import { t } from './i18n.svelte'
 import { bytes } from './format'
 import { fromBase64, prepareImage, type Attachment } from './images'
 import { MAX_INLINE_BYTES, readTextFile, type FileAttachment } from './files'
-import type { ModelChip } from './modelMentions'
+import type { Chip } from './chips'
 import type { Transcript } from './transcript'
 
 /** What a refused file's reason says. Binary and too large come only from a file without its path, which goes inside the message. */
@@ -13,8 +13,8 @@ const REFUSALS: Record<string, 'composer.file.binary' | 'composer.file.network' 
   tooLarge: 'composer.file.tooLargeInline',
 }
 
-/** The composer's text and its ^ model chips; pasted: it starts with something pasted, where a ! is no shell command. */
-export type DraftText = { text: string; chips: ModelChip[]; pasted?: boolean }
+/** The composer's text and its chips; pasted: it starts with something pasted, where a ! is no shell command. */
+export type DraftText = { text: string; chips: Chip[]; pasted?: boolean }
 
 export type Selection = { start: number; end: number; dir: 'forward' | 'backward' | 'none' }
 
@@ -23,7 +23,7 @@ export type ComposerState = DraftText & {
   selection: Selection | null
   /** the sent message ↑ shows in the draft's place, and the draft it parked */
   walk: { at: DraftText; parked: ComposerState } | null
-  /** the text is as omp has it: its ^ models are still to be found */
+  /** the text is as omp has it: its mentions are still to be found */
   fromOmp?: boolean
 }
 
@@ -57,7 +57,7 @@ export type DraftDeps = {
 
 /** What the next message holds before it is sent: its text, images and files. */
 export class Draft {
-  /** the composer's unsent text and its ^ model chips, kept while another tab shows */
+  /** the composer's unsent text and its chips, kept while another tab shows */
   saved: DraftText = { text: '', chips: [] }
   /** messages sent from this tab's composer, newest first, for ↑ to bring back */
   sent: DraftText[] = []

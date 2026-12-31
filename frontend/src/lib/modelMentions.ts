@@ -2,8 +2,11 @@
 // autocomplete/model-mention.ts). A `^provider/id` or `^provider/id:level`
 // token, after whitespace and before whitespace or prose punctuation, tags a
 // model for a subagent; omp resolves it in the prompt's text and keeps an
-// unknown one as text. In the composer an accepted mention is a chip showing
-// the model's name, sent as its token.
+// unknown one as text. In the composer an accepted mention is a chip
+// (lib/chips.ts) showing the model's name, sent as its token. A sent prompt's
+// mentions, of models and of conversations, are read here too.
+import { CLOSES, OPENS, TRAILING } from './chips'
+import { conversationName, isConversation } from './conversations.svelte'
 
 /** A row of omp's model picker (get_model_picker), as mentions use it. */
 export interface PickerRow {
@@ -22,22 +25,16 @@ export interface ModelOption {
   name: string
 }
 
-/** A chip in the composer's text: the model's name at [start, end), sent as `^selector`. */
-export interface ModelChip {
-  start: number
-  end: number
-  selector: string
-}
-
-/** A model mention omp registered in a prompt (richText), or one in a mention tag. */
-export interface ModelMention {
+/** A mention omp registered in a prompt (richText), or a model's in a mention tag. */
+export interface Mention {
+  /** the model's name, or omp's label for the conversation: its title cut short, or the start of its id */
   name: string
+  /** a conversation's address, `session://<id>`; none for a model */
+  url?: string
   selector?: string
   agent?: string
 }
 
-/** Prose punctuation a token may end with (TOKEN_TRAILING_PUNCTUATION). */
-const TRAILING = '.,;:!?)]}"\'`'
 const MAX_OPTIONS = 20
 const LEVEL_MODELS = 3
 
@@ -119,147 +116,51 @@ export function resolveSelector(selector: string, rows: PickerRow[]): ModelOptio
   return level ? { selector: `${base}:${level}`, name: `${displayName(r)} · ${level}` } : null
 }
 
-/** The ^ tokens of a text: where each starts, and its text without the ^. */
-function tokens(text: string): { start: number; token: string }[] {
-  const out: { start: number; token: string }[] = []
-  for (const m of text.matchAll(/(^|\s)\^([^\s^]+)(?=\s|$)/g)) out.push({ start: m.index + m[1].length, token: m[2] })
-  return out
-}
-
-/**
- * Text with the ^ tokens that tag a model as chips, for a draft omp gave back
- * (an edited prompt, a queued one). A token keeps the punctuation after it out
- * of its chip; one naming no model stays text.
- */
-export async function draftFrom(
-  text: string,
-  lookup: (selector: string) => Promise<ModelOption | null>,
-): Promise<{ text: string; chips: ModelChip[] }> {
-  let out = ''
-  let from = 0
-  const chips: ModelChip[] = []
-  for (const { start, token } of tokens(text)) {
-    let found: ModelOption | null = null
-    let end = token.length
-    for (;;) {
-      found = await lookup(token.slice(0, end))
-      if (found || end === 0 || !TRAILING.includes(token[end - 1])) break
-      end--
-    }
-    if (!found) continue
-    out += text.slice(from, start)
-    chips.push({ start: out.length, end: out.length + found.name.length, selector: found.selector })
-    out += found.name
-    from = start + 1 + end
-  }
-  return { text: out + text.slice(from), chips }
-}
-
-/** Text and caret after accepting option for the token: its chip and a space. */
-export function insertChip(
-  text: string,
-  chips: ModelChip[],
-  token: { start: number; end: number },
-  option: ModelOption,
-): { text: string; chips: ModelChip[]; caret: number } {
-  const after = text.slice(token.end)
-  const space = /^\s/.test(after) ? '' : ' '
-  const delta = option.name.length + space.length - (token.end - token.start)
-  const chip = { start: token.start, end: token.start + option.name.length, selector: option.selector }
-  const moved = chips.map((c) => (c.start >= token.end ? { ...c, start: c.start + delta, end: c.end + delta } : c))
-  return {
-    text: text.slice(0, token.start) + option.name + space + after,
-    chips: [...moved, chip].sort((a, b) => a.start - b.start),
-    caret: chip.end + space.length,
-  }
-}
-
-/**
- * The chips after the text changed from before to after with the caret at the
- * end of the change: the ones before and after it stay, the ones it touched go.
- */
-export function rebase(chips: ModelChip[], before: string, after: string, caret: number): ModelChip[] {
-  if (!chips.length) return chips
-  let tail = after.length - caret
-  if (tail < 0 || tail > before.length || before.slice(before.length - tail) !== after.slice(caret)) {
-    tail = 0
-    while (tail < before.length && tail < after.length && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++
-  }
-  const limit = Math.min(before.length, after.length) - tail
-  let head = 0
-  while (head < limit && before[head] === after[head]) head++
-  const oldEnd = before.length - tail
-  const delta = after.length - before.length
-  return chips.flatMap((c) => {
-    if (c.end <= head) return [c]
-    if (c.start >= oldEnd) return [{ ...c, start: c.start + delta, end: c.end + delta }]
-    return []
-  })
-}
-
-/** A selection with no chip cut: a caret inside one goes to its nearer edge, a range grows over the ones it cuts. */
-export function snapSelection(chips: ModelChip[], start: number, end: number): [number, number] {
-  for (const c of chips) {
-    if (start === end) {
-      if (c.start < start && start < c.end) return start - c.start <= c.end - start ? [c.start, c.start] : [c.end, c.end]
-      continue
-    }
-    if (c.start < start && start < c.end) start = c.start
-    if (c.start < end && end < c.end) end = c.end
-  }
-  return [start, end]
-}
-
-/**
- * The text sent for a draft: each chip as its token, with a space before it
- * and after it unless prose punctuation ends it, as omp reads tokens.
- */
-export function serialize(text: string, chips: ModelChip[]): string {
-  let out = ''
-  let from = 0
-  for (const c of chips) {
-    out += text.slice(from, c.start)
-    if (out && !/\s$/.test(out)) out += ' '
-    out += `^${c.selector}`
-    const rest = text.slice(c.end)
-    const word = /^\S*/.exec(rest)![0]
-    if (word && ![...word].every((ch) => TRAILING.includes(ch))) out += ' '
-    from = c.end
-  }
-  return out + text.slice(from)
-}
-
-/** The model mentions omp registered in a message (its richText), in order. */
-export function registeredMentions(richText: unknown): ModelMention[] | undefined {
+/** The mentions of models and conversations omp registered in a message (its richText), in order. */
+export function registeredMentions(richText: unknown): Mention[] | undefined {
   if (!Array.isArray(richText)) return undefined
-  const out: ModelMention[] = []
-  for (const s of richText as { type?: unknown; selector?: unknown; name?: unknown; agent?: unknown }[]) {
+  const out: Mention[] = []
+  for (const s of richText as Record<string, unknown>[]) {
     if (s?.type === 'model' && typeof s.selector === 'string' && typeof s.name === 'string') {
       out.push({ selector: s.selector, name: s.name, agent: typeof s.agent === 'string' ? s.agent : undefined })
+    } else if (s?.type === 'mention' && typeof s.url === 'string' && isConversation(s.url) && typeof s.label === 'string') {
+      out.push({ url: s.url, name: s.label })
     }
   }
   return out.length ? out : undefined
+}
+
+/** What a mention shows: the model's name, or the title pipa knows for the conversation, else omp's label. */
+const shownName = (m: Mention) => (m.url ? conversationName(m.url, m.name) : m.name)
+
+/** Whether the token at [start, end) stands on its own there, as omp reads it. */
+function standsAlone(text: string, start: number, end: number, address: boolean): boolean {
+  const before = text[start - 1]
+  const after = text[end]
+  return (
+    (before === undefined || /\s/.test(before) || (address && OPENS.includes(before))) &&
+    (after === undefined || /\s/.test(after) || TRAILING.includes(after) || (address && CLOSES.includes(after)))
+  )
 }
 
 /** omp's MODEL_MENTION_TAG_RE: a mention as the model reads it, `<MDL id="1" agent="m1" name="…"/>` or the older `<model agent=… name=…/>`. */
 const TAG = /<(?:MDL|model)(?:\s+id="[1-9]\d*")?\s+agent="(m\d+)"\s+name="([^"]*)"\/>/g
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&quot;': '"', '&apos;': "'", '&lt;': '<', '&gt;': '>' }
 
-export type MentionPart = { text: string; mention?: undefined } | { text: string; mention: ModelMention }
+export type MentionPart = { text: string; mention?: undefined } | { text: string; mention: Mention }
 
 /**
- * A prompt's text in parts, its model mentions apart: each ^ token omp
+ * A prompt's text in parts, its mentions apart: each ^ token and address omp
  * registered (mentions, in order) and each mention tag.
  */
-export function mentionParts(text: string, mentions: ModelMention[] | undefined): MentionPart[] {
-  const found: { start: number; end: number; mention: ModelMention }[] = []
+export function mentionParts(text: string, mentions: Mention[] | undefined): MentionPart[] {
+  const found: { start: number; end: number; mention: Mention }[] = []
   if (mentions?.length) {
     let from = 0
     for (const m of mentions) {
-      const token = `^${m.selector}`
+      const token = m.url ?? `^${m.selector}`
       for (let i = text.indexOf(token, from); i >= 0; i = text.indexOf(token, i + 1)) {
-        const next = text[i + token.length]
-        if ((i === 0 || /\s/.test(text[i - 1])) && (next === undefined || /\s/.test(next) || TRAILING.includes(next))) {
+        if (standsAlone(text, i, i + token.length, !!m.url)) {
           found.push({ start: i, end: i + token.length, mention: m })
           from = i + token.length
           break
@@ -280,15 +181,15 @@ export function mentionParts(text: string, mentions: ModelMention[] | undefined)
   for (const f of found) {
     if (f.start < at) continue
     if (f.start > at) parts.push({ text: text.slice(at, f.start) })
-    parts.push({ text: f.mention.name, mention: f.mention })
+    parts.push({ text: shownName(f.mention), mention: f.mention })
     at = f.end
   }
   if (at < text.length) parts.push({ text: text.slice(at) })
   return parts
 }
 
-/** A prompt's text with its model mentions as their names. */
-export function mentionText(text: string, mentions: ModelMention[] | undefined): string {
+/** A prompt's text with its mentions as their names. */
+export function mentionText(text: string, mentions: Mention[] | undefined): string {
   if (!mentions?.length && !text.includes('<')) return text
   return mentionParts(text, mentions)
     .map((p) => p.text)

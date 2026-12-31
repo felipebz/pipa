@@ -68,6 +68,7 @@
   import Settings from './components/Settings.svelte'
   import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
   import { accounts } from './lib/accounts.svelte'
+  import { conversationOpener, findConversation, type ConversationOpener } from './lib/conversations.svelte'
   import Icon from './components/Icon.svelte'
   import ConversationHeader from './components/ConversationHeader.svelte'
   import { layer, layerOpen, openModal } from './lib/layers'
@@ -123,6 +124,7 @@
   let sshQuestions = $state<SSHQuestion[]>([])
   let info = $state<Partial<AppInfo>>({})
   setContext<HomeFolder>(homeFolder, () => info.home ?? '')
+  setContext<ConversationOpener>(conversationOpener, (url) => void openMentioned(url))
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)
@@ -292,6 +294,20 @@
     if (!tab) return
     workspace.activeId = tab.id
     tab.find = { query, role: hit.role, timestamp: hit.timestamp, seq: ++findSeq }
+  }
+
+  /** Opens the conversation a message mentions, or shows the tab it is in. Every saved one is looked at: the list has the latest only. */
+  async function openMentioned(url: string) {
+    const from = active
+    try {
+      const s = findConversation((await svc.Sessions(0)) ?? [], url)
+      const tab = s && workspace.tabs.find((t) => samePath(t.localSession, s.file))
+      if (tab) workspace.activeId = tab.id
+      else if (s) await workspace.open(s.cwd, s.file, s.profile)
+      else from?.toast('error', t('message.conversationGone'))
+    } catch (e) {
+      from?.toast('error', errorText(e))
+    }
   }
 
   /** The active tab is a new conversation with nothing in it: no message, draft, image, work or question. */

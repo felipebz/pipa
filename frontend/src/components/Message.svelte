@@ -15,6 +15,7 @@
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import { contentText, duration, stamp, tokenRate, tokens } from '../lib/format'
   import { mentionParts } from '../lib/modelMentions'
+  import { conversationOf, conversationOpener, fullTitle, type ConversationOpener } from '../lib/conversations.svelte'
   import { MAGIC_KEYWORDS, keywordParts } from '../lib/magicKeywords'
   import { promptParts } from '../lib/prompt'
   import { highlight } from '../lib/markdown'
@@ -64,7 +65,7 @@
   const replyText = $derived(contentText(msg.content))
   /** its speed; not one cut short, whose tokens may be counted in part */
   const rate = $derived(msg.streaming || msg.stopReason === 'aborted' || msg.stopReason === 'error' ? '' : tokenRate(msg.usage?.output, msg.duration))
-  // Fenced and inline code show as code; the rest as typed, with model mentions
+  // Fenced and inline code show as code; the rest as typed, with mentions
   // as chips. The template keeps a prompt's parts on one line: the prompt keeps
   // its white space, so any between tags would show.
   const promptSegments = $derived(userText ? promptParts(userText) : [])
@@ -76,6 +77,7 @@
   let viewing = $state<string | null>(null)
 
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
+  const openConversation = getContext<ConversationOpener | undefined>(conversationOpener)
   const homeOf = getContext<HomeFolder | undefined>(homeFolder)
   /** none for a conversation on another machine: this one's is not its */
   const home = () => (conversation?.tab().host ? '' : (homeOf?.() ?? ''))
@@ -166,6 +168,8 @@
   }
 </script>
 
+{#snippet chat(url: string, name: string)}{const s = $derived(conversationOf(url))}{const what = $derived(s ? fullTitle(s) : name)}{#if openConversation && !tab?.host}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('message.openConversation', { title: what })} onclick={() => openConversation(url)} onkeydown={(e) => e.key === 'Enter' && openConversation(url)}>{name}</span>{:else}<span class="mdl" data-address={url} title={what}>{name}</span>{/if}{/snippet}
+
 {#if msg.mark}
   <div class="mark" role="separator" title={markHint(msg.mark)}><span>{markText(msg.mark, home())}</span></div>
 {:else if msg.role === 'custom' && msg.customType === CONTINUATION}
@@ -220,7 +224,7 @@
   {#if userText || images.length}
     <div class="user">
       <div class="prompt selectable">
-        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class={['shots', { below: !!userText }]}>
+        {#each promptSegments as s, i (i)}{#if s.kind === 'code'}<div class="code"><div class="code-head"><span>{s.lang || t('message.plainText')}</span><button class="copy" onclick={(e) => copyCode(e, s.text)}>{t('message.copy')}</button></div><pre><code class="hljs">{@html highlight(s.text, s.lang)}</code></pre></div>{:else if s.kind === 'inline'}<code class="inline">{s.text}</code>{:else}{#each mentionParts(s.text, msg.mentions) as p, j (j)}{#if p.mention?.url}{@render chat(p.mention.url, p.text)}{:else if p.mention}<span class="mdl" title={[p.mention.selector, p.mention.agent].filter(Boolean).join(' · ')}>{p.text}</span>{:else if applied.length}{#each keywordParts(p.text, applied) as w, k (k)}{#if w.keyword}<span class="magic kw-{w.keyword.id}" title={t('magic.applied', { word: w.keyword.word, what: t(w.keyword.hint) })}>{w.text}</span>{:else}{w.text}{/if}{/each}{:else}{p.text}{/if}{/each}{/if}{/each}{#if images.length}<div class={['shots', { below: !!userText }]}>
             {#each images as img, i (i)}
               <button class="shot" onclick={() => (viewing = dataUrl(img))}><img alt={t('message.attachment')} src={dataUrl(img)} /></button>
             {/each}
@@ -547,6 +551,12 @@
     padding: 0 4px;
     border-radius: 3px;
     background: var(--match-bg);
+  }
+  .mdl.chat {
+    cursor: pointer;
+  }
+  .mdl.chat:hover {
+    text-decoration: underline;
   }
   /* A magic keyword omp applied: in its color too, as text the composer cannot color. */
   .prompt .magic {
