@@ -119,6 +119,12 @@ export class Draft {
     this.place({ text, chips: [], pasted: text.trimStart().startsWith('!') || undefined, fromOmp: true, selection: null, walk: null, images, files: [], slot: Symbol() })
   }
 
+  /** Puts a text pipa has in the composer, as it is, for the user to look over; after what is typed there already. */
+  write(text: string) {
+    if (!blank(this.content())) this.restored = text
+    else this.place({ text, chips: [], pasted: text.startsWith('!') || undefined, selection: null, walk: null, images: [], files: [], slot: Symbol() })
+  }
+
   /** Ends the edit, sent or given up: the draft is back in the composer. Gives what it takes to go on with it, null when there was none. */
   endEdit(): { edit: Edit; message: Content } | null {
     const edit = this.edit

@@ -70,6 +70,7 @@
   import { settingsDialog, openSettings, closeSettings } from './lib/settings.svelte'
   import { accounts } from './lib/accounts.svelte'
   import { conversationOpener, findConversation, type ConversationOpener } from './lib/conversations.svelte'
+  import { sameSuggestion, suggestionOpener, type SuggestionOpener } from './lib/suggestions'
   import Icon from './components/Icon.svelte'
   import ConversationHeader from './components/ConversationHeader.svelte'
   import { layer, layerOpen, openModal } from './lib/layers'
@@ -126,6 +127,21 @@
   let info = $state<Partial<AppInfo>>({})
   setContext<HomeFolder>(homeFolder, () => info.home ?? '')
   setContext<ConversationOpener>(conversationOpener, (url) => void openMentioned(url))
+  setContext<SuggestionOpener>(suggestionOpener, {
+    get busy() {
+      return !!workspace.opening
+    },
+    worktreeOffered: (from) => !!workspace.find(from)?.worktreeOffered,
+    tabOf: (s) => workspace.tabs.find((t) => sameSuggestion(t.suggested, s))?.id,
+    open: (s, id, inWorktree) => {
+      const from = workspace.find(id)
+      if (!from) return
+      if (inWorktree) worktree.start('new', from, s)
+      else void workspace.openSuggested(from, s)
+    },
+    show: showTab,
+    here: (s, id) => workspace.find(id)?.draft.write(s.prompt),
+  })
   let globalError = $state('')
   /** the conversation tree of the active tab is open */
   let treeOpen = $state(false)

@@ -24,6 +24,8 @@
 //   - "read <path>" (at the start): a `read` call, which for an image file returns the image
 //   - "grep <pattern>" / "glob <pattern>" (at the start): a search in the project
 //   - "eval <py|js> <code>" (at the start): an `eval` call running <code>
+//   - "suggest <title> :: <prompt>" (at the start): a call of pipa's tool that
+//     suggests a conversation, when it is offered
 //   - "ask" (at the start): an `ask` call with a question
 //   - "ask form" (at the start): an `ask` call with an HTML form of three radios
 //     named `append`, a name that is also a document property
@@ -107,13 +109,14 @@ type reply struct {
 }
 
 var (
-	delay   = flag.Duration("delay", 25*time.Millisecond, "pause between streamed chunks")
-	runRe   = regexp.MustCompile(`^run (\S[^\n]*(?:\n[\s\S]*)?)`)
-	writeRe = regexp.MustCompile(`^write (\S+)`)
-	editRe  = regexp.MustCompile(`^edit (\S+)`)
-	readRe  = regexp.MustCompile(`^read (\S+)`)
-	grepRe  = regexp.MustCompile(`^(grep|glob) (\S+)`)
-	evalRe  = regexp.MustCompile(`^eval (py|js) (.+)`)
+	delay     = flag.Duration("delay", 25*time.Millisecond, "pause between streamed chunks")
+	runRe     = regexp.MustCompile(`^run (\S[^\n]*(?:\n[\s\S]*)?)`)
+	writeRe   = regexp.MustCompile(`^write (\S+)`)
+	editRe    = regexp.MustCompile(`^edit (\S+)`)
+	readRe    = regexp.MustCompile(`^read (\S+)`)
+	grepRe    = regexp.MustCompile(`^(grep|glob) (\S+)`)
+	evalRe    = regexp.MustCompile(`^eval (py|js) (.+)`)
+	suggestRe = regexp.MustCompile(`^suggest (.+?) :: ([\s\S]+)`)
 	// "subagents run <cmd>": one subagent that runs <cmd>.
 	subRunRe = regexp.MustCompile(`(?i)\bsubagents? run (\S[^\n]*)`)
 )
@@ -690,6 +693,9 @@ func script(req chatRequest) reply {
 	case evalRe.MatchString(text) && offered["eval"]:
 		m := evalRe.FindStringSubmatch(text)
 		return reply{tool: "eval", args: map[string]any{"language": m[1], "code": m[2], "title": "Run a snippet"}}
+	case suggestRe.MatchString(text) && offered["pipa_suggest_conversation"]:
+		m := suggestRe.FindStringSubmatch(text)
+		return reply{tool: "pipa_suggest_conversation", args: map[string]any{"title": m[1], "prompt": m[2]}}
 	case grepRe.MatchString(text) && offered[grepRe.FindStringSubmatch(text)[1]]:
 		m := grepRe.FindStringSubmatch(text)
 		return reply{tool: m[1], args: map[string]any{"pattern": m[2]}}

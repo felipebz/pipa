@@ -4,6 +4,7 @@ import type { RestoredTabs, SavedTab, SavedTabs } from './bridge'
 import { approvalMode } from './approval'
 import type { Attachment } from './images'
 import type { FileAttachment } from './files'
+import type { Suggestion } from './suggestions'
 import type { DraftText, Edit } from './draft.svelte'
 import { TabState, type SidePanel } from './tab.svelte'
 
@@ -49,15 +50,17 @@ export interface ClosedTab {
   attachments: Attachment[]
   files: FileAttachment[]
   edit: Edit | null
+  suggested: Suggestion | null
 }
 
 export function closedTab(tab: TabState): ClosedTab {
-  return { saved: savedTab(tab), draft: tab.draft.saved, attachments: [...tab.draft.images], files: [...tab.draft.files], edit: tab.draft.edit }
+  return { saved: savedTab(tab), draft: tab.draft.saved, attachments: [...tab.draft.images], files: [...tab.draft.files], edit: tab.draft.edit, suggested: tab.suggested }
 }
 
 /** A closed tab back, not started yet, its draft in the composer. */
 export function reopenedTab(c: ClosedTab, id: string): TabState {
   const tab = dormantTab(c.saved, id)
+  tab.suggested = c.suggested
   tab.draft.copyFrom({ saved: c.draft, images: c.attachments, files: c.files, edit: c.edit })
   return tab
 }

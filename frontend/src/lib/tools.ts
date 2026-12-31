@@ -4,6 +4,7 @@ import { basename } from './paths'
 import { BATCH, changeCards, changesOmitted } from './fileChanges'
 import { phasesFrom, progress } from './todos'
 import { highlight, highlightLines } from './markdown'
+import { SUGGEST, suggestionOf } from './suggestions'
 import type { ToolRun } from './transcript'
 import { has, t, tn } from './i18n.svelte'
 
@@ -135,6 +136,8 @@ export function toolSummary(name: string, args: any, run?: Pick<ToolRun, 'status
     }
     case 'web_search':
       return args.query ?? ''
+    case SUGGEST:
+      return args.title ?? ''
     case 'eval': {
       if (typeof args.title === 'string' && args.title) return args.title
       const first = typeof args.code === 'string' ? args.code.split('\n').find((l: string) => l.trim()) : undefined
@@ -185,6 +188,8 @@ export function cardText(run: ToolRun | undefined, block?: any, cwd?: string): s
   const name = run?.name ?? block?.name ?? 'tool'
   const args = parseArgs(run, block)
   if (name === BATCH) return `${tn('tool.changed', args.changes.length)} ${changesText(args.changes)}`
+  const suggestion = suggestionOf(run, block)
+  if (suggestion) return `${toolLabel(name)} ${suggestion.title} ${suggestion.prompt}`
   const omitted = changesOmitted(run)
   return [
     toolLabel(name),

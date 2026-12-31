@@ -4,6 +4,7 @@ import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
 import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
+import type { Suggestion } from './suggestions'
 import { contentText, truncate } from './format'
 import { mentionText } from './promptMentions'
 import { Subagents } from './subagents.svelte'
@@ -230,6 +231,8 @@ export class TabState {
   /** counts the catalogs received, so a read that an update overtook is dropped */
   private commandsSeq = 0
   closed = $state<string | null>(null)
+  /** what the agent of another tab suggested that this one was opened for */
+  suggested = $state.raw<Suggestion | null>(null)
   /** omp is stopped because the tab's folder does not exist any more */
   folderGone = $state(false)
   /** omp stopped and a restart is under way; reason is empty for a manual one */
@@ -1655,6 +1658,12 @@ export class TabState {
     if (!this.moveUnsaid || !text.startsWith('Moved to ') || !text.includes(this.moveUnsaid) || text.trim().includes('\n')) return false
     this.moveUnsaid = ''
     return true
+  }
+
+  /** The tab was opened for a suggestion: its prompt waits in the composer. */
+  takeSuggestion(s: Suggestion) {
+    this.suggested = s
+    this.draft.write(s.prompt)
   }
 
   /** omp can take the conversation to a worktree: it has /wt, and the tab's own folder is in a git repository. */

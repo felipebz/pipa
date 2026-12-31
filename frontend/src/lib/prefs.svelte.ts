@@ -22,6 +22,8 @@ export interface Preferences {
   checkUpdates: boolean
   /** minutes nothing goes on in a tab that does not show before its omp ends; 0 for never */
   sleepAfter: number
+  /** the agent has the tool that suggests a conversation, from the next start of each tab's omp */
+  suggestConversations: boolean
 }
 
 /** The sizes Settings offers, and the steps Ctrl+= and Ctrl+- go through. */
@@ -30,7 +32,7 @@ export const SCALES = [90, 100, 110, 125]
 /** The times Settings offers for sleepAfter. */
 export const SLEEP_TIMES = [0, 15, 30, 60, 120]
 
-export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100, checkUpdates: true, sleepAfter: 30 })
+export const prefs = $state<Preferences>({ reopenTabs: true, notify: { ...defaultNotifySettings }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100, checkUpdates: true, sleepAfter: 30, suggestConversations: true })
 
 export async function loadPrefs() {
   Object.assign(prefs, await svc.Preferences())

@@ -23,6 +23,9 @@
     {#each SLEEP_TIMES as m (m)}<option value={m}>{!m ? t('settings.sleepNever') : m < 60 ? t('settings.sleepMinutes', { n: m }) : t('settings.sleepHours', { n: m / 60 })}</option>{/each}
   </select>
 </Row>
+<Row id="set-suggest" label={t('settings.suggest')} description={t('settings.suggestHint')}>
+  <input id="set-suggest" type="checkbox" checked={prefs.suggestConversations} onchange={(e) => setPrefs({ suggestConversations: e.currentTarget.checked })} />
+</Row>
 <Row id="set-ui-size" label={t('settings.uiSize')} description={t('settings.uiSizeHint')}>
   <select id="set-ui-size" class="select" value={prefs.uiScale} onchange={(e) => setPrefs({ uiScale: Number(e.currentTarget.value) })}>
     {#each SCALES as s (s)}<option value={s}>{s}%</option>{/each}

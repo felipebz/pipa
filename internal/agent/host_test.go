@@ -36,7 +36,10 @@ func startOnHost(t *testing.T, opts Options, env ...string) (*Tab, *testSink, st
 // and no config of pipa's goes there. Its folder is the path the host gives.
 func TestHostTabDoesNotLookAtThisDisk(t *testing.T) {
 	const session = "/nowhere/here/a.jsonl"
-	tab, _, dir := startOnHost(t, Options{Cwd: "~", Resume: session, ConfigOverlay: "/this/machine/overlay.yml"})
+	tab, _, dir := startOnHost(t, Options{Cwd: "~", Resume: session, ConfigOverlay: "/this/machine/overlay.yml", Suggest: func() bool { return true }})
+	if offered(dir, 1) {
+		t.Error("a tool whose approval is in the overlay was offered without it")
+	}
 	args, err := os.ReadFile(filepath.Join(dir, "profile-1"))
 	if err != nil {
 		t.Fatal(err)

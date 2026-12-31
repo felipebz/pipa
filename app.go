@@ -279,7 +279,7 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	// omp resumes the session as it starts, as `omp --resume` does: a goal it
 	// was working on comes back paused, where switching a running process to
 	// it would go on with it at once.
-	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Resume: sessionFile, Relocate: r.relocate, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
+	tab, err := agent.Start(ctx, agent.Options{ID: id, Host: host, Cwd: cwd, Executable: exe, ExtraArgs: strings.Fields(os.Getenv("PIPA_OMP_ARGS")), Profile: profile, RecordDir: os.Getenv("PIPA_RECORD"), ConfigOverlay: s.overlay, Suggest: func() bool { return s.Preferences().SuggestConversations }, Resume: sessionFile, Relocate: r.relocate, ApprovalMode: approval, Ask: s.askSSH(host), Runs: runLog{s.state, host}, Left: s.leftRuns(host, sessionFile), Anyway: r.anyway, Choose: choose, Gateway: lend}, eventSink{s, host})
 	if err != nil {
 		cancel()
 		if lend != nil {

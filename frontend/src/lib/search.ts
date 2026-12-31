@@ -166,7 +166,7 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
 
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .diagram, .step-mark, .remote-img, .inline-img-failed, .uactions, .meta, .mark, .adv-head, .adv-meta, .btw .from, .sys:not(.job) > summary, .job-facts, .job .sys-body, .tool .sum .vis, .tool .wait, .tool .count, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .thinking, .typing, .workpool .label, .workpool .rules'
+  '.code-head, .diagram, .step-mark, .remote-img, .inline-img-failed, .uactions, .meta, .mark, .adv-head, .adv-meta, .btw .from, .sys:not(.job) > summary, .job-facts, .job .sys-body, .tool .sum .vis, .tool .wait, .tool .count, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .suggestion .acts, .thinking, .typing, .workpool .label, .workpool .rules'
 
 /**
  * A text node's data folded as fold does, with where each folded character

@@ -2,6 +2,7 @@ import { changeCards, changesOmitted } from './fileChanges'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { startsTurn, type Msg, type ToolRun } from './transcript'
 import { cardText } from './tools'
+import { SUGGEST } from './suggestions'
 
 /** What brings a message far from the view into it: Ctrl+F, or going to a pinned one. */
 type Revealer = 'search' | 'jump'
@@ -142,7 +143,7 @@ export function estimateHeight(msg: Msg, hideThinking = false, tools: Record<str
       h += (String(b.text).match(/```mermaid/g)?.length ?? 0) * 260
       h += (String(b.text).match(/!\[[^\]]*\]\(/g)?.length ?? 0) * 200
     } else if (b?.type === 'toolCall') {
-      h += b.name === 'edit' ? 420 : b.name === 'task' ? 120 : 32
+      h += b.name === 'edit' ? 420 : b.name === 'task' ? 120 : b.name === SUGGEST ? 64 : 32
       h += changeCards(tools[b.id]).length * 32 + (changesOmitted(tools[b.id]) ? 26 : 0)
     } else if (b?.type === 'image') {
       h += 220

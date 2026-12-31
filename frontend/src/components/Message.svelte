@@ -31,6 +31,8 @@
   import { dataUrl } from '../lib/images'
   import { getContext, untrack } from 'svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
+  import { suggestionOf } from '../lib/suggestions'
+  import SuggestionCard from './SuggestionCard.svelte'
   import { svc, errorText } from '../lib/bridge'
   import { copyError, copyFrom } from '../lib/clipboard'
   import { markHint, markText } from '../lib/context'
@@ -279,7 +281,8 @@
       {:else if b?.type === 'text' && b.text}
         <Markdown text={b.text} />
       {:else if b?.type === 'toolCall'}
-        <ToolCard run={transcript.tools[b.id]} block={b} {subagents} {onOpenSubagent} />
+        {const suggestion = $derived(suggestionOf(transcript.tools[b.id], b))}
+        {#if suggestion}<SuggestionCard {suggestion} />{:else}<ToolCard run={transcript.tools[b.id]} block={b} {subagents} {onOpenSubagent} />{/if}
         <ChangedFiles run={transcript.tools[b.id]} />
       {/if}
     {/each}

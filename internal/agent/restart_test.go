@@ -264,12 +264,19 @@ func fakeOmp(plan, dir string) int {
 			logins.answer(send, cmd.ID, cmd.Value, cmd.Cancelled)
 			continue
 		}
+		if cmd.Type == "host_tool_result" {
+			_ = os.WriteFile(filepath.Join(dir, "tool-result-"+cmd.ID), in.Bytes(), 0o644)
+			continue
+		}
+		if cmd.Type == "set_host_tools" && mode == "mutetools" {
+			continue
+		}
 		if cmd.Type == "login" {
 			logins.start(send, cmd.ID, cmd.ProviderID)
 			continue
 		}
 		data := "{}"
-		if cmd.Type == "fork" && mode == "forkbusy" || cmd.Type == "switch_session" && mode == "noswitch" {
+		if cmd.Type == "fork" && mode == "forkbusy" || cmd.Type == "switch_session" && mode == "noswitch" || cmd.Type == "set_host_tools" && mode == "notools" {
 			send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":false,"error":"refused"}`, cmd.ID, cmd.Type))
 			continue
 		}
@@ -379,7 +386,7 @@ func fakeOmp(plan, dir string) int {
 				continue
 			}
 			data = fmt.Sprintf(`{"held":[%s],"unknown":[]}`, b)
-		case "set_event_filter", "set_subagent_subscription", "abort", "set_model":
+		case "set_event_filter", "set_subagent_subscription", "abort", "set_model", "set_host_tools":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", cmd.Type, n)), in.Bytes(), 0o644)
 		case "set_session_name":
 			name = strings.TrimSpace(cmd.Name)

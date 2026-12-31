@@ -4,6 +4,7 @@ import { focusComposer } from './focus'
 import { t } from './i18n.svelte'
 import type { Lists } from './lists.svelte'
 import { samePath } from './paths'
+import type { Suggestion } from './suggestions'
 import type { TabState } from './tab.svelte'
 import { addNote } from './transcript'
 import type { Workspace } from './workspace.svelte'
@@ -14,6 +15,8 @@ export type WorktreeAsk = {
   kind: 'new' | 'move'
   /** moving: a copy of the conversation goes, and the tab's stays */
   copy: boolean
+  /** a new one: what the agent suggested it for */
+  suggestion: Suggestion | null
   /** the tab on show when it was asked */
   from: TabState
   /** the conversation opened for this, a new one or the copy: with the first try, and the next ones use it */
@@ -43,8 +46,8 @@ export class WorktreeFlow {
     private readonly lists: Pick<Lists, 'canTrash' | 'deleteSession'>,
   ) {}
 
-  start(kind: WorktreeAsk['kind'], from: TabState) {
-    this.ask = { kind, copy: false, from, tab: null, made: null, running: false, sent: false, error: '' }
+  start(kind: WorktreeAsk['kind'], from: TabState, suggestion: Suggestion | null = null) {
+    this.ask = { kind, copy: false, suggestion, from, tab: null, made: null, running: false, sent: false, error: '' }
   }
 
   /** Runs /wt with what was typed; the dialog closes once the conversation is in the worktree. */
@@ -61,6 +64,7 @@ export class WorktreeFlow {
     a.sent = true
     const error = await tab.toWorktree(branch)
     a.running = a.sent = false
+    if (error === null && a.suggestion) tab.takeSuggestion(a.suggestion)
     if (this.ask === a) {
       if (error !== null) {
         a.error = error
@@ -91,7 +95,7 @@ export class WorktreeFlow {
       // Cancelled meanwhile: the copy goes without being opened.
       if (this.ask === a) a.tab = (await this.workspace.openCopy(a.from, copy)) ?? null
       if (a.tab) a.made.turns = turns(a.tab)
-    } else a.tab = (await this.workspace.open(a.from.cwd, '', a.from.profile)) ?? null
+    } else a.tab = (await this.workspace.open(a.from.cwd, '', a.from.profile, a.suggestion ? (a.from.approval.info.own ?? '') : '')) ?? null
     if (a.tab) return true
     // omp did not start: the window says why, with the way out it has for that.
     if (this.ask === a) this.ask = null

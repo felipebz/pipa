@@ -10,6 +10,7 @@ import type { Stranded } from './elsewhere.svelte'
 import { TabState, reloadFreeTabs, type SessionCopy } from './tab.svelte'
 import { closedTab, dormantTab, dormantTabs, reopenedTab, snapshot, type ClosedTab } from './restore'
 import type { AttentionEvent } from './attention'
+import type { Suggestion } from './suggestions'
 import { prefs } from './prefs.svelte'
 import { Sleeper } from './sleep.svelte'
 
@@ -233,6 +234,7 @@ export class Workspace {
       const woken = this.adopt(r)
       woken.side = tab.side
       woken.draft.copyFrom(tab.draft)
+      woken.suggested = tab.suggested
       const i = this.tabs.findIndex((x) => x.id === tab.id)
       if (i < 0) {
         // Closed while it started.
@@ -370,6 +372,12 @@ export class Workspace {
   /** Opens a copy of a tab's conversation beside it, in the tool approval mode chosen in that tab. */
   openCopy(of: TabState, copy: SessionCopy) {
     return this.open(of.cwd, copy.file, of.profile, of.approval.info.own ?? '', of.host, of.accounts, copy.planLost)
+  }
+
+  /** Opens a conversation the agent of a tab suggested, as that tab is, with the prompt in the composer: the user sends it. */
+  async openSuggested(from: TabState, s: Suggestion) {
+    const tab = await this.open(from.cwd, '', from.profile, from.approval.info.own ?? '')
+    tab?.takeSuggestion(s)
   }
 
   /** Shows the tab of r, just opened, with what a conversation has of before; it takes the place of prev in the same folder. */

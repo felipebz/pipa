@@ -96,6 +96,10 @@ type Options struct {
 	// user's config. An omp that will not start with it runs without it. It is
 	// a file of this machine: a Host's omp runs without it.
 	ConfigOverlay string
+	// Suggest says, as each omp starts, if the agent gets SuggestTool. One that
+	// runs without ConfigOverlay, which allows it, does not: omp would ask the
+	// user about each call.
+	Suggest func() bool
 	// Resume is a session file omp opens as it starts (--resume), as its own
 	// resume does: a goal that was running comes back paused, and plan mode on
 	// if it was left on.
@@ -403,6 +407,9 @@ func (t *Tab) start(ctx context.Context, overlay, resume, mode string, h hostSta
 		p.stop()
 		t.settleRun(p, true)
 		return nil, err
+	}
+	if overlay != "" && t.opts.Suggest != nil && t.opts.Suggest() {
+		t.offerSuggest(p)
 	}
 	return p, nil
 }

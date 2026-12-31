@@ -135,6 +135,14 @@ test('reopening tabs is saved by the Go side', async () => {
   expect(box('set-reopen').checked).toBe(false)
 })
 
+test("the agent's suggestions of conversations are on until turned off", async () => {
+  expect(box('set-suggest').checked).toBe(true)
+  toggle(box('set-suggest'))
+  await settle()
+  expect(go.calls).toEqual([['SetPreferences', { suggestConversations: false }]])
+  expect(box('set-suggest').checked).toBe(false)
+})
+
 test('each notification setting is saved, and the kinds wait while they are off', async () => {
   section('Notifications').click()
   await settle()

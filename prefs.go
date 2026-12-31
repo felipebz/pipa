@@ -24,6 +24,9 @@ type Preferences struct {
 	// SleepAfter is how many minutes nothing goes on in a tab that does not show
 	// before its omp ends, to give its memory back; 0 for never.
 	SleepAfter int `json:"sleepAfter"`
+	// SuggestConversations gives the agent the tool that suggests a conversation
+	// (agent.SuggestTool), from the next start of each tab's omp.
+	SuggestConversations bool `json:"suggestConversations"`
 }
 
 // PreferencesChange sets the preferences it names and leaves the others.
@@ -35,6 +38,8 @@ type PreferencesChange struct {
 	CodeScale    *int            `json:"codeScale,omitempty"`
 	CheckUpdates *bool           `json:"checkUpdates,omitempty"`
 	SleepAfter   *int            `json:"sleepAfter,omitempty"`
+
+	SuggestConversations *bool `json:"suggestConversations,omitempty"`
 }
 
 var defaultNotifySettings = NotifySettings{Enabled: true, Done: true, Waiting: true, Error: true}
@@ -71,6 +76,9 @@ func (s *OmpService) SetPreferences(c PreferencesChange) Preferences {
 		after := sleepAfter(c.SleepAfter)
 		s.state.SleepAfter = &after
 	}
+	if c.SuggestConversations != nil {
+		s.state.SuggestConversations = c.SuggestConversations
+	}
 	s.state.save()
 	return s.state.preferences()
 }
@@ -87,6 +95,7 @@ func (p *persisted) preferences() Preferences {
 	out.UIScale = scale(p.UIScale)
 	out.CodeScale = scale(p.CodeScale)
 	out.SleepAfter = sleepAfter(p.SleepAfter)
+	out.SuggestConversations = p.SuggestConversations == nil || *p.SuggestConversations
 	return out
 }
 

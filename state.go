@@ -37,6 +37,8 @@ type persisted struct {
 	CheckUpdates *bool `json:"checkUpdates,omitempty"`
 	// SleepAfter is in minutes, nil until first changed: 30.
 	SleepAfter *int `json:"sleepAfter,omitempty"`
+	// SuggestConversations is nil until the option is first changed: on by default.
+	SuggestConversations *bool `json:"suggestConversations,omitempty"`
 	// OmpPath is the omp executable located in pipa, "" to look for one.
 	OmpPath string `json:"ompPath,omitempty"`
 	// UIScale and CodeScale are percents, 0 until first changed: 100.
