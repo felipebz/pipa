@@ -79,6 +79,26 @@ func (s *OmpService) DeleteSessions(files []string, permanent bool) error {
 	return errors.Join(errs...)
 }
 
+// SessionSplit says whether tab id, asked to open the conversation of the file
+// asked, is on a copy of it because another omp has it open.
+func (s *OmpService) SessionSplit(id, asked string) (agent.Split, error) {
+	tab, err := s.localTab(id)
+	if err != nil {
+		return agent.Split{}, err
+	}
+	return tab.SplitFrom(context.Background(), asked)
+}
+
+// DiscardCopy moves to the trash the copy of a conversation omp made as
+// SessionSplit says, once its tab is closed, if nothing was sent in it. It
+// stays where the system has no trash for it.
+func (s *OmpService) DiscardCopy(file, asked string) error {
+	if !agent.UnusedCopy(file, asked) || !trash.Available(file) {
+		return nil
+	}
+	return s.DeleteSessions([]string{file}, false)
+}
+
 // tabWithSession is the tab that has this machine's session file open. A tab
 // on another machine may have one of the same name there: it is not that one.
 func (s *OmpService) tabWithSession(file string) *agent.Tab {

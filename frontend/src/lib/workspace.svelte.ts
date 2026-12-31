@@ -1,4 +1,5 @@
 import { untrack } from 'svelte'
+import { appToasts } from './appToasts.svelte'
 import { errorText, svc, type DroppedTab, type HostSessions, type TabInfo } from './bridge'
 import { t } from './i18n.svelte'
 import { basename, samePath } from './paths'
@@ -240,6 +241,7 @@ export class Workspace {
       }
       this.tabs[i] = woken
       if (this.activeId === tab.id) this.activeId = woken.id
+      void woken.checkSplit(s.session ?? '', s.cwd)
       if (s.session) {
         await woken.keepEdit()
         await woken.loadHistory()
@@ -343,7 +345,9 @@ export class Workspace {
     let stranded = false
     try {
       const r = to ? await svc.ContinueSession(to, sessionFile, profile, approval) : await svc.OpenTab(cwd, sessionFile, profile, approval, host, accounts, false)
-      const tab = await this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
+      const shown = this.show(r, !!sessionFile, replace ? prev : undefined, planLost)
+      void this.find(r.id)?.checkSplit(sessionFile, cwd)
+      const tab = await shown
       this.failedOpen = null
       return tab
     } catch (e) {
@@ -452,6 +456,76 @@ export class Workspace {
     void svc.Withdraw(id)
     await svc.CloseTab(id)
     this.d.refreshLists()
+  }
+
+  /** The other tab here that has the conversation a tab went on in a copy of. */
+  holder(tab: TabState): TabState | undefined {
+    const of = tab.splitCopy?.of
+    return of ? this.tabs.find((t) => t !== tab && !t.host && !t.dormant && !t.asleep && !t.closed && t.state?.sessionId === of) : undefined
+  }
+
+  /** Whether another omp still has the conversation; no when that is not known, as opening it again tells. */
+  async stillHeld(tab: TabState): Promise<boolean> {
+    const s = tab.splitCopy
+    if (!s) return false
+    return !!(await svc.SessionSplit(tab.id, s.asked).catch(() => null))?.of
+  }
+
+  /**
+   * Opens the conversation asked for again, in the place of the tab on a copy
+   * of it and with its draft. The copy goes first, if nothing was sent in it:
+   * omp would open it again, as it has all that the other has.
+   */
+  async openOriginal(tab: TabState) {
+    await this.free()
+    const s = tab.splitCopy
+    if (!s || !this.find(tab.id)) return
+    const copy = tab.localSession
+    this.startOpening({ cwd: s.cwd, file: s.asked, title: tab.title, host: '' })
+    try {
+      await tab.endCommands()
+      tab.jobs.stop()
+      void svc.Withdraw(tab.id)
+      await svc.CloseTab(tab.id)
+      await this.discardCopy(copy, s.asked)
+      const i = this.tabs.findIndex((t) => t.id === tab.id)
+      if (i < 0) return
+      const c = closedTab(tab)
+      // The message edited is in both: the edit goes on in the other.
+      const back = reopenedTab({ ...c, saved: { ...c.saved, cwd: s.cwd, session: s.asked, title: tab.title }, edit: c.edit && { ...c.edit, session: s.of } }, `closed-${++this.reopened}`)
+      this.tabs[i] = back
+      // On show, it starts once the opening ends.
+      if (this.activeId === tab.id) this.activeId = back.id
+    } catch (e) {
+      tab.toast('error', errorText(e))
+    } finally {
+      this.endOpening()
+    }
+  }
+
+  /** Shows the tab that has the conversation, and closes the one on a copy of it, whose draft goes along unless both have one. */
+  async goToHolder(tab: TabState) {
+    const to = this.holder(tab)
+    const s = tab.splitCopy
+    if (!to || !s) return
+    const { draft } = tab
+    const stays = draft.keeps || !!draft.edit || (!draft.empty && !to.draft.empty)
+    if (!stays && !draft.empty) to.draft.copyFrom(draft)
+    this.activeId = to.id
+    if (stays) return
+    const copy = tab.localSession
+    await this.close(tab.id, false)
+    await this.discardCopy(copy, s.asked)
+  }
+
+  /** The Go side has the last word on whether anything was sent in it. */
+  private async discardCopy(file: string, asked: string) {
+    try {
+      await svc.DiscardCopy(file, asked)
+    } catch (e) {
+      // Of the window: the tab on the copy is gone, and the other may be starting.
+      appToasts.push('error', t('worktree.copyKept', { error: errorText(e) }))
+    }
   }
 
   /** Ctrl+Shift+T: the last tab closed in this run, with its draft; its omp starts as it shows. */

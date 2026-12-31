@@ -93,6 +93,8 @@ type OmpService struct {
 	entryLogs map[string]*entryLog
 	// nested holds the repositories found under each tab's folder (changes.go).
 	nested nestedRepos
+	// ending holds the tabs being closed, each until its omp has ended.
+	ending map[*agent.Tab]chan struct{}
 	nextID atomic.Uint64
 	state  *persisted
 	// tabsFile keeps the open tabs for the next start (tabs.go).
@@ -259,6 +261,9 @@ func (s *OmpService) openTab(r tabRequest) (TabInfo, error) {
 	s.mu.Lock()
 	s.cancelOpen = cancel
 	s.mu.Unlock()
+	if host == "" && sessionFile != "" {
+		s.waitEnding(ctx, sessionFile)
+	}
 	var lend *agent.Gateway
 	var choose func(context.Context, agent.HostSessions) (agent.HostPick, error)
 	if r.choose {
@@ -370,12 +375,44 @@ func (s *OmpService) CloseTab(id string) {
 	delete(s.tabs, id)
 	delete(s.indexes, id)
 	delete(s.entryLogs, id)
+	ended := make(chan struct{})
+	if tab != nil {
+		if s.ending == nil {
+			s.ending = map[*agent.Tab]chan struct{}{}
+		}
+		s.ending[tab] = ended
+	}
 	s.mu.Unlock()
 	s.nested.forget(id)
 	if tab != nil {
 		tab.Close()
+		s.mu.Lock()
+		delete(s.ending, tab)
+		s.mu.Unlock()
+		close(ended)
 	}
 	s.endLease(id)
+}
+
+// waitEnding waits for the tabs being closed on conversations kept with file:
+// their omp still has its own, and another opening it, or the one it is a copy
+// of, would go on in a copy.
+func (s *OmpService) waitEnding(ctx context.Context, file string) {
+	var wait []chan struct{}
+	s.mu.Lock()
+	for tab, ended := range s.ending {
+		if tab.Host == "" && filepath.Dir(tab.SessionFile()) == filepath.Dir(file) {
+			wait = append(wait, ended)
+		}
+	}
+	s.mu.Unlock()
+	for _, ended := range wait {
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // IndexDirs lists the folders added to a tab's conversation for @ mentions,

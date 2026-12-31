@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/felipebz/pipa/internal/agent"
 	"github.com/felipebz/pipa/internal/fileindex"
 )
 
@@ -57,4 +61,44 @@ func TestIndexDirs(t *testing.T) {
 	if len(s.indexes) != 0 {
 		t.Errorf("a closed tab has %d listings", len(s.indexes))
 	}
+}
+
+// A conversation opened again right after its tab closed waits for the omp of
+// that tab to end, or the new one would find it in use.
+func TestOpenWaitsForTheTabBeingClosed(t *testing.T) {
+	dir := t.TempDir()
+	file := session(t, dir, "a.jsonl")
+	s := hostService(t, file)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tab, err := agent.Start(context.Background(), agent.Options{ID: "t", Cwd: dir, Executable: exe}, eventSink{s: s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tab.Call(context.Background(), "get_state", nil); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	s.ending = map[*agent.Tab]chan struct{}{tab: ended}
+	defer tab.Close()
+	waited := func(ctx context.Context, file string) <-chan struct{} {
+		done := make(chan struct{})
+		go func() { s.waitEnding(ctx, file); close(done) }()
+		return done
+	}
+	// Another folder's conversation does not wait, nor does one given up.
+	<-waited(context.Background(), filepath.Join(t.TempDir(), "b.jsonl"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	<-waited(ctx, file)
+	done := waited(context.Background(), file)
+	select {
+	case <-done:
+		t.Fatal("it did not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(ended)
+	<-done
 }

@@ -44,6 +44,7 @@
   import Sidebar from './components/Sidebar.svelte'
   import Chat from './components/Chat.svelte'
   import Composer from './components/Composer.svelte'
+  import SplitNote from './components/SplitNote.svelte'
   import Dialogs from './components/Dialogs.svelte'
   import SubagentPanel from './components/SubagentPanel.svelte'
   import ChangesPanel from './components/ChangesPanel.svelte'
@@ -135,8 +136,8 @@
   }
   /** the user tried to close the window while these tabs were working */
   let closing = $state<TabState[] | null>(null)
-  /** the tab asked about before it closes: it holds something closing would lose */
-  let closingTab = $state<TabState | null>(null)
+  /** the tab asked about before it closes: it holds something closing would lose. close: what closes it; back: Ctrl+Shift+T brings it back */
+  let closingTab = $state.raw<{ tab: TabState; close: () => Promise<void>; back: boolean } | null>(null)
   /** the window has the focus: events of the tab on show need no mark */
   let focused = $state(true)
 
@@ -374,8 +375,21 @@
     const tab = workspace.find(id)
     if (!tab) return
     await tab.jobs.check()
-    if (tab.closeRisks.length) closingTab = tab
-    else void workspace.close(id)
+    const close = () => workspace.close(id)
+    if (tab.closeRisks.length) closingTab = { tab, close, back: true }
+    else void close()
+  }
+
+  /** Leaves a tab on a copy, whose draft goes along: only what else would be lost is asked about. */
+  async function leaveCopy(tab: TabState, close: () => Promise<void>) {
+    await tab.jobs.check()
+    if (tab.closeRisks.some((r) => r !== 'draft')) closingTab = { tab, close, back: false }
+    else await close()
+  }
+
+  async function retryOriginal(tab: TabState) {
+    if (await workspace.stillHeld(tab)) tab.toast('warning', t('split.still'))
+    else await leaveCopy(tab, () => workspace.openOriginal(tab))
   }
 
   /** What Ctrl+Shift+T brings back of a tab closed now, for its warning: its text, images and files; "" for nothing. */
@@ -734,6 +748,14 @@
             <Chat tab={active} onOpenSubagent={openSubagent} onFork={(file, planLost) => workspace.openCopy(active, { file, planLost })} />
           {/key}
           <Dialogs tab={active} />
+          {#if active.splitCopy}
+            <SplitNote
+              inTab={!!workspace.holder(active)}
+              onRetry={() => retryOriginal(active)}
+              onGo={() => void leaveCopy(active, () => workspace.goToHolder(active))}
+              onDismiss={() => active.dismissSplit()}
+            />
+          {/if}
           {#if active.mcp.open}<McpDialog tab={active} home={info.home ?? ''} />{/if}
           {#if active.plugins.open}<PluginsDialog tab={active} home={info.home ?? ''} />{/if}
           {#if active.restarting}
@@ -865,18 +887,18 @@
       />
     {/if}
     {#if closingTab}
-      {const tab = $derived(closingTab)}
+      {const tab = $derived(closingTab.tab)}
       <ConfirmClose
         title={t('closeTab.title', { tab: tab.title })}
         text={tab.closeRisks.some((r) => r !== 'draft') ? t('closeTab.losing') : ''}
         items={tab.closeRisks.filter((r) => r !== 'draft').map((r) => riskText(tab, r))}
-        note={recoverable(tab)}
+        note={closingTab.back ? recoverable(tab) : ''}
         confirm={t('close.quit')}
         stay={t('closeTab.stay')}
         onConfirm={() => {
-          const id = tab.id
+          const { close } = closingTab!
           closingTab = null
-          void workspace.close(id)
+          void close()
         }}
         onCancel={() => (closingTab = null)}
       />

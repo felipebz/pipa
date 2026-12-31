@@ -2281,3 +2281,208 @@ test('a tab on another machine comes back there, and is saved as it was', async 
   const tabs = vi.mocked(go.overrides.SaveTabs).mock.lastCall![0].tabs
   expect(tabs[0]).toMatchObject({ host: 'box', cwd: '/srv/app', session: '/there/a.jsonl' })
 })
+
+describe('a conversation another omp has open', () => {
+  /** the ids omp says are in use */
+  let held: string[] = []
+  let calls: unknown[][] = []
+  /** the file omp opens for the one asked, when it is another */
+  let goesTo: Record<string, string> = {}
+  let split: (id: string, asked: string) => Promise<unknown>
+  const note = () => document.querySelector<HTMLElement>('.split')
+  const press = (name: string) => [...note()!.querySelectorAll('button')].find((b) => b.textContent === name || b.title === name)!.click()
+  const draft = () => document.querySelector<HTMLTextAreaElement>('textarea[data-composer]')!
+  const write = (text: string) => {
+    draft().value = text
+    draft().dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const id = (file: string) => file.replace('/s/', '').replace('.jsonl', '')
+  const at = (...files: string[]) => ({ tabs: files.map((f) => ({ cwd: '/a', profile: '', session: f, title: f })), active: 0, dropped: [] })
+
+  beforeEach(() => {
+    held = ['a']
+    calls = []
+    goesTo = { '/s/a.jsonl': '/s/copy.jsonl' }
+    split = async (_, asked) => (held.includes(id(asked)) ? { of: id(asked), session: 'copy' } : { of: '', session: '' })
+    go.overrides.StartupFolders = async () => []
+    go.overrides.RestoreTabs = async () => at('/s/a.jsonl')
+    go.overrides.OpenTab = async (cwd: string, asked: string, profile: string, approval: string) => {
+      started.push([cwd, asked, profile, approval])
+      const tab = `tab-${started.length}`
+      const file = goesTo[asked] ?? asked
+      go.states[tab] = { sessionFile: file, sessionId: id(file) }
+      return { id: tab, cwd, profile, state: go.states[tab] }
+    }
+    go.overrides.SessionSplit = async (...a) => (calls.push(['split', ...a]), split(a[0], a[1]))
+    go.overrides.CloseTab = async (tab: string) => void calls.push(['close', tab])
+    go.overrides.DiscardCopy = async (...a) => void calls.push(['discard', ...a])
+  })
+  const show = async () => {
+    app = mount(App, { target: document.body })
+    await settle()
+  }
+
+  test('says so until dismissed', async () => {
+    await show()
+    expect(calls).toEqual([['split', 'tab-1', '/s/a.jsonl']])
+    expect(note()?.textContent).toContain('split.elsewhere')
+    press('app.dismiss')
+    await settle()
+    expect(note()).toBeNull()
+    // The copy goes on.
+    expect(calls).toHaveLength(1)
+    expect(sidebarTabs()).toHaveLength(1)
+  })
+
+  test('the conversation asked for: omp is not even asked', async () => {
+    goesTo = {}
+    await show()
+    expect(calls).toEqual([])
+    expect(note()).toBeNull()
+  })
+
+  test('not in use, an omp that cannot say, one that never answers: the conversation opens with no word of it', async () => {
+    for (const answer of [async () => ({ of: '', session: '' }), async () => Promise.reject('Unknown command'), () => new Promise(() => {})]) {
+      split = answer
+      await show()
+      expect(document.querySelector('.user')?.textContent).toContain('hello')
+      expect(draft().disabled).toBe(false)
+      expect(note()).toBeNull()
+      expect(document.querySelector('.toast.error')).toBeNull()
+      unmount(app!)
+      app = null
+      document.body.innerHTML = ''
+    }
+  })
+
+  test('goes away when the tab goes on to another conversation', async () => {
+    await show()
+    go.states['tab-1'] = { sessionFile: '/s/new.jsonl', sessionId: 'new' }
+    go.emit.frames('tab-1', [{ type: 'agent_end', messages: [] }])
+    await settle()
+    expect(note()).toBeNull()
+  })
+
+  test('found as a tab wakes in a copy, not as it wakes on its own file', async () => {
+    goesTo = {}
+    go.overrides.RestoreTabs = async () => at('/s/a.jsonl', '/s/b.jsonl')
+    await show()
+    const items = () => [...document.querySelectorAll<HTMLElement>('.side .tabs .item')]
+    items()[1].click()
+    await settle()
+    go.emit.slept('tab-1')
+    items()[0].click()
+    await settle()
+    go.emit.woke('tab-1', go.states['tab-1'], false, false, '')
+    await settle()
+    expect(note()).toBeNull()
+    expect(calls).toEqual([])
+    items()[1].click()
+    go.emit.slept('tab-1')
+    items()[0].click()
+    await settle()
+    go.states['tab-1'] = { sessionFile: '/s/copy.jsonl', sessionId: 'copy' }
+    go.emit.woke('tab-1', go.states['tab-1'], true, false, '')
+    await settle()
+    expect(calls).toEqual([['split', 'tab-1', '/s/a.jsonl']])
+    expect(note()).not.toBeNull()
+  })
+
+  test('try again, still in use: it says so, and the tab stays as it is', async () => {
+    await show()
+    press('split.retry')
+    await settle()
+    expect(document.querySelector('.toast.warning')?.textContent).toContain('split.still')
+    expect(note()).not.toBeNull()
+    expect(calls.map((c) => c[0])).toEqual(['split', 'split'])
+  })
+
+  test('try again: the copy ends and is discarded before the conversation opens in its place, with the draft', async () => {
+    go.overrides.RestoreTabs = async () => at('/s/a.jsonl', '/s/b.jsonl')
+    await show()
+    write('half a thought')
+    await settle()
+    held = []
+    goesTo = {}
+    calls = []
+    const open = go.overrides.OpenTab
+    go.overrides.OpenTab = async (...a) => (calls.push(['open', a[1]]), open(...a))
+    press('split.retry')
+    await settle()
+    expect(calls).toEqual([['split', 'tab-1', '/s/a.jsonl'], ['close', 'tab-1'], ['discard', '/s/copy.jsonl', '/s/a.jsonl'], ['open', '/s/a.jsonl']])
+    expect(note()).toBeNull()
+    expect(document.querySelector('[role=alertdialog], .confirm-close')).toBeNull()
+    expect(draft().value).toBe('half a thought')
+    expect(document.querySelectorAll('.side .tabs .item')).toHaveLength(2)
+    expect(document.querySelectorAll('.side .tabs .item')[0].className).toContain('active')
+  })
+
+  test('a copy that could not be discarded is told, and the conversation opens', async () => {
+    await show()
+    held = []
+    goesTo = {}
+    go.overrides.DiscardCopy = async () => Promise.reject('no trash')
+    press('split.retry')
+    await settle()
+    expect(started).toHaveLength(2)
+    expect(document.querySelector('.toast.error')?.textContent).toContain('worktree.copyKept')
+  })
+
+  test('a reply under way in the copy: it asks before it closes', async () => {
+    await show()
+    go.emit.frames('tab-1', [{ type: 'agent_start' }])
+    held = []
+    calls = []
+    press('split.retry')
+    await settle()
+    expect(document.body.textContent).toContain('closeTab.reply')
+    expect(calls.map((c) => c[0])).toEqual(['split'])
+  })
+
+  describe('in another tab here', () => {
+    beforeEach(async () => {
+      // b is a copy of a that its own tab has; a is asked for, and omp makes a copy of b.
+      go.overrides.RestoreTabs = async () => at('/s/b.jsonl', '/s/a.jsonl')
+      split = async () => ({ of: 'b', session: 'copy' })
+      await show()
+      document.querySelectorAll<HTMLElement>('.side .tabs .item')[1].click()
+      await settle()
+      calls = []
+    })
+
+    test('it offers to go there, and the copy closes with its draft taken along', async () => {
+      expect(note()?.textContent).toContain('split.inTab')
+      expect(note()?.textContent).not.toContain('split.retry')
+      write('half a thought')
+      await settle()
+      press('split.go')
+      await settle()
+      expect(calls).toEqual([['close', 'tab-2'], ['discard', '/s/copy.jsonl', '/s/a.jsonl']])
+      expect(sidebarTabs()).toHaveLength(1)
+      expect(draft().value).toBe('half a thought')
+    })
+
+    test('with a draft in both, the copy stays open with its own', async () => {
+      document.querySelectorAll<HTMLElement>('.side .tabs .item')[0].click()
+      await settle()
+      write('there')
+      await settle()
+      document.querySelectorAll<HTMLElement>('.side .tabs .item')[1].click()
+      await settle()
+      write('here')
+      await settle()
+      press('split.go')
+      await settle()
+      expect(calls).toEqual([])
+      expect(draft().value).toBe('there')
+      expect(document.querySelectorAll('.side .tabs .item')).toHaveLength(2)
+    })
+
+    test('that tab closed, it offers to try again', async () => {
+      go.overrides.CloseTab = async () => {}
+      document.querySelectorAll<HTMLElement>('.side .tabs .item')[0].querySelectorAll<HTMLElement>('.x')[1].click()
+      await settle()
+      expect(note()?.textContent).toContain('split.retry')
+    })
+  })
+})

@@ -14,6 +14,7 @@ import { AttentionTracker, type AttentionEvent, type AttentionKind } from './att
 import { folderError, folderErrorText, folderGone } from './folderError'
 import { hostError, hostErrorText, unsure } from './hostError'
 import { lentError, lentProfile } from './lent'
+import { samePath } from './paths'
 import { closed, phasesFrom, snapshot, todoFrame, type TodoPhase } from './todos'
 import { headline } from './markdown'
 import { ChangeTracker } from './changes.svelte'
@@ -193,6 +194,9 @@ const CONFIG_SAVE_MS = 300
 /** A copy of a conversation: its file, and why plan mode, on in the one copied, is off in it. */
 export type SessionCopy = { file: string; planLost: string }
 
+/** The tab went on in a copy, session, of the conversation asked for: another omp has open the one with the id of. cwd: the folder it was asked for in. */
+export type SplitCopy = { of: string; session: string; asked: string; cwd: string }
+
 export class TabState {
   id: string
   /** the folder omp works in: /wt and /move take the conversation to another (goTo) */
@@ -239,6 +243,8 @@ export class TabState {
   waking = $state(false)
   /** called once omp serves the tab again, or will not */
   private readonly awaited: (() => void)[] = []
+  /** the copy the tab was found to be on as it opened or woke, until dismissed */
+  private split = $state.raw<SplitCopy | null>(null)
   /** what extensions put on screen since omp woke, by key */
   private readonly shown = new Set<string>()
   /** what was going on when the connection to the host was lost */
@@ -506,6 +512,26 @@ export class TabState {
     return this.host ? '' : (this.state?.sessionFile ?? this.dormant?.session ?? '')
   }
 
+  /** The copy the tab is on in place of a conversation another omp has open; null for none, or once dismissed. */
+  get splitCopy(): SplitCopy | null {
+    return this.split && this.split.session === this.state?.sessionId ? this.split : null
+  }
+
+  dismissSplit() {
+    this.split = null
+  }
+
+  /** Looks at whether the conversation just opened is a copy of the file asked for, in use elsewhere. Nothing waits for it, and an omp that cannot say changes nothing. */
+  async checkSplit(asked: string, cwd = this.cwd) {
+    if (!asked || !this.localSession || samePath(asked, this.localSession)) return
+    try {
+      const found = await svc.SessionSplit(this.id, asked)
+      if (found?.of) this.split = { ...found, asked, cwd }
+    } catch {
+      /* not known: nothing to say */
+    }
+  }
+
   /** What the tab shows as its name: the title an extension set, else the conversation's. */
   get label(): string {
     return this.extensionTitle || this.title
@@ -671,7 +697,9 @@ export class TabState {
    */
   async onWoke(state: unknown, changed: boolean, newSession: boolean, planLost = '') {
     this.restarting = null
+    const asked = this.localSession
     this.state = state ?? {}
+    void this.checkSplit(asked)
     await this.keepEdit(newSession)
     this.loop = loopFrom(this.state.loop)
     this.mcp.started()
@@ -1966,7 +1994,9 @@ export class TabState {
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
     this.lostReply = this.unread = false
+    const file = this.localSession
     this.state = state ?? {}
+    void this.checkSplit(file)
     this.loop = loopFrom(this.state.loop)
     this.subagents.clear()
     void this.approval.load()

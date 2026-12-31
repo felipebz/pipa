@@ -69,7 +69,8 @@ func TestMain(m *testing.M) {
 //
 // With PIPA_LIST it lists what the file PIPA_FAKE_LIST holds as list.ts does
 // (ends with status 9 without one, and with 1 after it with PIPA_FAKE_NO_MODEL), and "session lease" tells of the ids in the
-// file "held". --fork opens a copy of the session.
+// file "held", as get_session_lease does, which it does not know without that file.
+// It goes on in the session the file "went-on-in" names instead of the one asked for. --fork opens a copy of the session.
 //
 // Once its input closes it exits at once; with PIPA_FAKE_LAST_ENTRY it takes a
 // moment and writes a last entry to the session first, as omp does, and with
@@ -215,6 +216,9 @@ func fakeOmp(plan, dir string) int {
 		b, _ := os.ReadFile(os.Args[i+1])
 		session = strings.TrimSuffix(os.Args[i+1], ".jsonl") + "-copy.jsonl"
 		_ = os.WriteFile(session, b, 0o644)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "went-on-in")); err == nil {
+		session = string(b)
 	}
 	leaf, written := lastEntry(session), 0
 	write := func(rest string) {
@@ -368,6 +372,13 @@ func fakeOmp(plan, dir string) int {
 			if goalActive(session) {
 				_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("goal-turn-%d", n)), nil, 0o644)
 			}
+		case "get_session_lease":
+			b, err := os.ReadFile(filepath.Join(dir, "held"))
+			if err != nil {
+				send(fmt.Sprintf(`{"type":"response","id":%q,"command":%q,"success":false,"error":"Unknown command"}`, cmd.ID, cmd.Type))
+				continue
+			}
+			data = fmt.Sprintf(`{"held":[%s],"unknown":[]}`, b)
 		case "set_event_filter", "set_subagent_subscription", "abort", "set_model":
 			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%s-%d", cmd.Type, n)), in.Bytes(), 0o644)
 		case "set_session_name":
