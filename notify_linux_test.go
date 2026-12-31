@@ -19,7 +19,8 @@ type notifyServer struct {
 
 func (s *notifyServer) GetCapabilities() ([]string, *dbus.Error) { return s.caps, nil }
 
-func (s *notifyServer) Notify(_ string, _ uint32, _, _, body string, _ []string, _ map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) {
+// Its parameters are those of the desktop notifications specification.
+func (s *notifyServer) Notify(_ string, _ uint32, _, _, body string, _ []string, _ map[string]dbus.Variant, _ int32) (uint32, *dbus.Error) { // NOSONAR
 	s.bodies <- body
 	return 1, nil
 }

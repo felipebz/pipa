@@ -593,16 +593,7 @@ func fakeConfig(dir string, args []string) int {
 		return 0
 	}
 	if os.Getenv("PIPA_FAKE_OLD_OMP") == "" && slices.Equal(args, []string{"list", "--json", "--scope", "project"}) {
-		if agents := os.Getenv("PIPA_FAKE_PROJECT_AGENTS"); agents != "" {
-			fmt.Printf(`{"task.agentModelOverrides": {"value": %s, "type": "record", "description": ""}}`+"\n", agents)
-			return 0
-		}
-		roles := os.Getenv("PIPA_FAKE_PROJECT_ROLES")
-		if roles == "" {
-			fmt.Println("{}")
-			return 0
-		}
-		fmt.Printf(`{"modelRoles": {"value": %s, "type": "record", "description": ""}}`+"\n", roles)
+		fakeProjectConfig()
 		return 0
 	}
 	if key == "disabledProviders" {
@@ -631,6 +622,26 @@ func fakeConfig(dir string, args []string) int {
 		fmt.Fprintln(os.Stderr, "Error: Unknown setting: "+key)
 		return 1
 	}
+	return fakeApprovalMode(dir, profile, args)
+}
+
+// fakeProjectConfig is the project's own: the models of the kinds of subagent
+// in PIPA_FAKE_PROJECT_AGENTS, else those of the roles in PIPA_FAKE_PROJECT_ROLES.
+func fakeProjectConfig() {
+	if agents := os.Getenv("PIPA_FAKE_PROJECT_AGENTS"); agents != "" {
+		fmt.Printf(`{"task.agentModelOverrides": {"value": %s, "type": "record", "description": ""}}`+"\n", agents)
+		return
+	}
+	roles := os.Getenv("PIPA_FAKE_PROJECT_ROLES")
+	if roles == "" {
+		fmt.Println("{}")
+		return
+	}
+	fmt.Printf(`{"modelRoles": {"value": %s, "type": "record", "description": ""}}`+"\n", roles)
+}
+
+// fakeApprovalMode answers config get and set of tools.approvalMode.
+func fakeApprovalMode(dir, profile string, args []string) int {
 	file := filepath.Join(dir, "config-"+profile+".yml")
 	switch args[0] {
 	case "get":

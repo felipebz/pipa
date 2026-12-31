@@ -33,45 +33,70 @@ func TestMain(m *testing.M) {
 		return
 	}
 	if session := os.Getenv("PIPA_FAKE_OMP"); session != "" {
-		if len(os.Args) > 1 && os.Args[1] == "config" {
-			fmt.Println(`{"value":"write"}`)
-			os.Exit(0)
-		}
-		fmt.Println(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
-		for in := bufio.NewScanner(os.Stdin); in.Scan(); {
-			var cmd struct{ ID, Type, Message string }
-			if json.Unmarshal(in.Bytes(), &cmd) == nil {
-				if log := os.Getenv("PIPA_FAKE_PROMPTS"); log != "" && cmd.Type == "prompt" {
-					f, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-					fmt.Fprintf(f, "%q\n", cmd.Message)
-					f.Close()
-					if strings.Contains(cmd.Message, "die now") {
-						os.Exit(1)
-					}
-					if strings.Contains(cmd.Message, "refuse") {
-						fmt.Printf(`{"type":"response","id":%q,"command":"prompt","success":false,"error":"refused"}`+"\n", cmd.ID)
-						continue
-					}
-				}
-				if why := os.Getenv("PIPA_FAKE_NO_MOVE"); why != "" && strings.HasPrefix(cmd.Message, "/move ") {
-					fmt.Printf(`{"type":"command_output","text":%q}`+"\n", why)
-				} else if to, ok := strings.CutPrefix(cmd.Message, "/move "); ok {
-					file := filepath.Join(to, filepath.Base(session))
-					_ = os.Rename(session, file)
-					session = file
-					// As omp does: on Windows a folder a process works in cannot be deleted.
-					_ = os.Chdir(to)
-					if filepath.Base(file) != "empty.jsonl" {
-						fmt.Printf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":"/","cwd":%q}}}`+"\n", to)
-					}
-					fmt.Printf(`{"type":"command_output","text":%q}`+"\n", "Moved to "+to+".")
-				}
-				fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"sessionId":"s1","messageCount":1,"entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
-			}
-		}
+		fakeOmp(session)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+type fakeCommand struct{ ID, Type, Message string }
+
+func fakeOmp(session string) {
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		fmt.Println(`{"value":"write"}`)
+		return
+	}
+	fmt.Println(`{"type":"ready","protocolVersion":1,"supportedProtocolVersions":[1]}`)
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		var cmd fakeCommand
+		if json.Unmarshal(in.Bytes(), &cmd) != nil || !fakePrompt(cmd) {
+			continue
+		}
+		session = fakeMove(session, cmd.Message)
+		fmt.Printf(`{"type":"response","id":%q,"command":%q,"success":true,"data":{"sessionFile":%q,"sessionId":"s1","messageCount":1,"entries":[{"type":"message","id":"e1","message":{"role":"user","content":"hi"}}],"leafId":"e1"}}`+"\n", cmd.ID, cmd.Type, session)
+	}
+}
+
+// fakePrompt adds a prompt to the file PIPA_FAKE_PROMPTS names, when it is set.
+// One with "die now" ends this omp, and one with "refuse" is refused: false,
+// for it is answered already.
+func fakePrompt(cmd fakeCommand) bool {
+	log := os.Getenv("PIPA_FAKE_PROMPTS")
+	if log == "" || cmd.Type != "prompt" {
+		return true
+	}
+	f, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	fmt.Fprintf(f, "%q\n", cmd.Message)
+	f.Close()
+	if strings.Contains(cmd.Message, "die now") {
+		os.Exit(1)
+	}
+	if strings.Contains(cmd.Message, "refuse") {
+		fmt.Printf(`{"type":"response","id":%q,"command":"prompt","success":false,"error":"refused"}`+"\n", cmd.ID)
+		return false
+	}
+	return true
+}
+
+// fakeMove does a /move, and returns where the session is after message.
+func fakeMove(session, message string) string {
+	to, ok := strings.CutPrefix(message, "/move ")
+	if !ok {
+		return session
+	}
+	if why := os.Getenv("PIPA_FAKE_NO_MOVE"); why != "" {
+		fmt.Printf(`{"type":"command_output","text":%q}`+"\n", why)
+		return session
+	}
+	file := filepath.Join(to, filepath.Base(session))
+	_ = os.Rename(session, file)
+	// As omp does: on Windows a folder a process works in cannot be deleted.
+	_ = os.Chdir(to)
+	if filepath.Base(file) != "empty.jsonl" {
+		fmt.Printf(`{"type":"message_start","message":{"role":"custom","customType":"session-move","content":"moved","display":true,"timestamp":1,"details":{"fromCwd":"/","cwd":%q}}}`+"\n", to)
+	}
+	fmt.Printf(`{"type":"command_output","text":%q}`+"\n", "Moved to "+to+".")
+	return file
 }
 
 // fakeHere is the omp of this machine, with an account of provider "a": its

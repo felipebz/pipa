@@ -118,6 +118,11 @@ export class Workspace {
     return this.tabs.find((t) => t.id === now)
   }
 
+  private isOpen(id: string): boolean {
+    const now = this.became.get(id) ?? id
+    return this.tabs.some((t) => t.id === now)
+  }
+
   /**
    * Why a tab has no omp until it shows, or until the user connects it, for the
    * sidebar's mark; null for one that has it, starts it or failed to.
@@ -255,7 +260,7 @@ export class Workspace {
     if (tab.asleep) {
       const file = tab.localSession
       const up = await Promise.race([tab.ready(), new Promise<false>((r) => setTimeout(() => r(false), WAKE_WAIT_MS))])
-      if (!up) return this.find(tab.id) ? tab.closed || t('notify.stopped') : ''
+      if (!up) return this.isOpen(tab.id) ? tab.closed || t('notify.stopped') : ''
       await tab.checkSplit(file)
       return ''
     }
@@ -344,7 +349,7 @@ export class Workspace {
     const to = await this.d.elsewhere({ dir: tab.cwd, file: tab.localSession })
     if (!to) return
     await this.free()
-    if (!this.find(tab.id)) return
+    if (!this.isOpen(tab.id)) return
     if (tab.dormant) await this.wake(tab, false, to)
     else if (tab.closed) await tab.continueIn(to)
   }
@@ -352,7 +357,7 @@ export class Workspace {
   /** Connects a reopened tab to its machine: the user asked. anyway: even if the omp before may go on there. */
   async connect(tab: TabState, anyway = false) {
     await this.free()
-    if (!tab.dormant || !this.find(tab.id)) return
+    if (!tab.dormant || !this.isOpen(tab.id)) return
     this.retryWake(tab)
     await this.wake(tab, anyway)
   }
@@ -364,7 +369,7 @@ export class Workspace {
     await this.free()
     let opening = false
     try {
-      if (!tab.closed || !this.find(tab.id)) return
+      if (!tab.closed || !this.isOpen(tab.id)) return
       this.startOpening({ cwd: tab.cwd, file: '', title: tab.title, host: tab.host, tab: tab.id })
       opening = true
       await svc.ReconnectTab(tab.id, tab.accounts, anyway)
@@ -561,7 +566,7 @@ export class Workspace {
   async openOriginal(tab: TabState) {
     await this.free()
     const s = tab.splitCopy
-    if (!s || !this.find(tab.id)) return
+    if (!s || !this.isOpen(tab.id)) return
     const copy = tab.localSession
     this.startOpening({ cwd: s.cwd, file: s.asked, title: tab.title, host: '' })
     try {

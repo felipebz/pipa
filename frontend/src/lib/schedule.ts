@@ -18,7 +18,7 @@ export function callWhen(args: any, next?: string): string {
   const at = typeof args?.at === 'string' ? args.at.trim().padStart(5, '0') : ''
   const rule = ruleText(every, args?.daily === true ? at : '')
   if (args?.daily === true) return rule
-  const ms = next ? Date.parse(next) : NaN
-  const first = !isNaN(ms) ? t('schedule.at', { time: stamp(ms) }) : typeof args?.in_minutes === 'number' ? tn('schedule.in', args.in_minutes) : at ? t('schedule.at', { time: at }) : ''
+  const ms = next ? Date.parse(next) : Number.NaN
+  const first = !Number.isNaN(ms) ? t('schedule.at', { time: stamp(ms) }) : typeof args?.in_minutes === 'number' ? tn('schedule.in', args.in_minutes) : at ? t('schedule.at', { time: at }) : ''
   return rule && first ? t('schedule.from', { rule, first }) : rule || first
 }

@@ -1783,7 +1783,9 @@ export class TabState {
       }
       const run = this.outputs.during(line, take, () => moved || said.length > 0)
       this.held++
-      const free = () => void this.held--
+      const free = () => {
+        this.held--
+      }
       run.then(free, free)
       run.then(
         async () => {

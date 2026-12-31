@@ -38,7 +38,7 @@ export class Scheduler {
     $effect(() => {
       const due = schedules.list.filter((s) => s.due)
       untrack(() => {
-        for (const id of [...this.seen]) if (!due.some((s) => s.id === id)) this.seen.delete(id)
+        for (const id of this.seen) if (!due.some((s) => s.id === id)) this.seen.delete(id)
       })
       if (!d.ready()) return
       for (const s of due) {
@@ -89,7 +89,12 @@ export class Scheduler {
 
   /** Tells the Go side how it went, and the user what they have to know of it. */
   private async end(s: ScheduleInfo, tab: TabState, how: 'done' | 'failed' | 'unsent' | 'held', error = '') {
-    const paused = await svc.EndSchedule(s.id, how).catch((e) => ((error ||= errorText(e)), ''))
+    let paused = ''
+    try {
+      paused = await svc.EndSchedule(s.id, how)
+    } catch (e) {
+      error ||= errorText(e)
+    }
     if (how === 'done' || (!paused && !error)) return
     // The tab may be another object since it woke.
     const now = this.d.tabs().find((x) => samePath(x.localSession, s.file)) ?? tab
