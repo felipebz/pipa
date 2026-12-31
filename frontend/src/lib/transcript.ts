@@ -151,15 +151,28 @@ export interface ToolRun {
 export interface Transcript {
   messages: Msg[]
   tools: Record<string, ToolRun>
-  /** messageId (or synthetic key) -> index in messages */
+  /** key -> index in messages */
   index: Record<string, number>
   /** key of the message a full-snapshot stream (subagents) is updating */
   current: string | null
   seq: number
+  /** how many times another omp took over what shows: each one counts its messageIds from the start */
+  takeovers: number
 }
 
 export function newTranscript(): Transcript {
-  return { messages: [], tools: {}, index: {}, current: null, seq: 0 }
+  return { messages: [], tools: {}, index: {}, current: null, seq: 0, takeovers: 0 }
+}
+
+/** Another omp goes on with the conversation as it shows: its messages are none of those here, which keep their keys. */
+export function takenOver(t: Transcript) {
+  t.takeovers++
+  t.current = null
+}
+
+/** The key of a message by the id omp gave it, which is unique only within one omp. */
+function liveKey(t: Transcript, messageId: string | undefined): string | undefined {
+  return messageId && t.takeovers ? `${messageId}/${t.takeovers}` : messageId
 }
 
 function cloneContent(content: any): any {
@@ -335,14 +348,14 @@ function applyDelta(msg: Msg, ev: any) {
 export function applyEvent(t: Transcript, ev: any, full = false): boolean {
   switch (ev?.type) {
     case 'message_start': {
-      const key = ev.messageId ?? `s${++t.seq}`
+      const key = liveKey(t, ev.messageId) ?? `s${++t.seq}`
       t.current = key
       upsert(t, key, ev.message, ev.message?.role === 'assistant')
       if (ev.message?.role === 'toolResult') applyToolResultMessage(t, ev.message)
       return true
     }
     case 'message_update': {
-      const key = ev.messageId ?? t.current
+      const key = liveKey(t, ev.messageId) ?? t.current
       if (!key) return true
       const i = t.index[key]
       if (i == null) {
@@ -359,7 +372,7 @@ export function applyEvent(t: Transcript, ev: any, full = false): boolean {
       return true
     }
     case 'message_end': {
-      const key = ev.messageId ?? t.current ?? `s${++t.seq}`
+      const key = liveKey(t, ev.messageId) ?? t.current ?? `s${++t.seq}`
       upsert(t, key, ev.message, false)
       noteToolCalls(t, ev.message)
       if (ev.message?.role === 'toolResult') applyToolResultMessage(t, ev.message, true)

@@ -12,7 +12,11 @@ import 'highlight.js/styles/github-dark.css'
 const go = vi.hoisted(() => {
   const overrides: Record<string, (...args: never[]) => Promise<unknown>> = {}
   const svc = new Proxy(overrides, { get: (o, k: string) => (o[k] ??= async () => null) })
-  const emit = { frames: (_tab: string, _frames: unknown[]) => {} }
+  const emit = {
+    frames: (_tab: string, _frames: unknown[]) => {},
+    slept: (_tab: string) => {},
+    woke: (_tab: string, _state: unknown, _changed: boolean, _newSession: boolean, _planLost: string) => {},
+  }
   /** the commands sent to omp */
   const calls: { command: string; params?: { message?: string; streamingBehavior?: string } }[] = []
   return { overrides, svc, emit, calls }
@@ -31,8 +35,8 @@ vi.mock('./lib/bridge', () => {
       return () => {}
     },
     onClosed: off,
-    onSlept: () => () => {},
-    onWoke: () => () => {},
+    onSlept: (fn: typeof go.emit.slept) => ((go.emit.slept = fn), () => {}),
+    onWoke: (fn: typeof go.emit.woke) => ((go.emit.woke = fn), () => {}),
     onRestarting: off,
     onRestarted: off,
     onCloseRequested: off,
@@ -126,6 +130,37 @@ test('a message sent with the conversation scrolled up shows at its end, and the
     { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'On it. '.repeat(200) }], stopReason: 'stop', timestamp: 1001 } },
   ])
   await settle()
+  await atEnd()
+})
+
+test('a tab that slept and woke twice, whose omp counts its messages from the start each time: every turn shows, in order', async () => {
+  const shown = () => [...document.querySelectorAll<HTMLElement>('.scroller .msg')].map((m) => m.textContent!.match(/(?:ask|half|answer) \d/)?.[0]).filter(Boolean)
+  const done = (n: number) => Array.from({ length: n }, (_, i) => [`ask ${i + 1}`, `answer ${i + 1}`]).flat()
+  for (const n of [1, 2, 3]) {
+    if (n > 1) {
+      go.emit.slept('tab-1')
+      await settle()
+      go.emit.woke('tab-1', { sessionFile: '/s/a.jsonl' }, false, false, '')
+      await settle()
+      expect(shown()).toEqual(done(n - 1))
+    }
+    const user = { role: 'user', content: `ask ${n}`, timestamp: 1000 + n * 10 }
+    const reply = { role: 'assistant', content: [] as unknown[], timestamp: 1001 + n * 10 }
+    go.emit.frames('tab-1', [
+      { type: 'agent_start' },
+      { type: 'message_start', messageId: 'msg-1', message: user },
+      { type: 'message_end', messageId: 'msg-1', message: user },
+      { type: 'message_start', messageId: 'msg-2', message: reply },
+      { type: 'message_update', messageId: 'msg-2', message: { role: 'assistant' }, assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `half ${n}` } },
+    ])
+    await expect.poll(shown).toEqual([...done(n - 1), `ask ${n}`, `half ${n}`])
+    go.emit.frames('tab-1', [
+      { type: 'message_end', messageId: 'msg-2', message: { ...reply, content: [{ type: 'text', text: `answer ${n}` }], stopReason: 'stop' } },
+      { type: 'agent_end', messages: [] },
+      { type: 'session_settled' },
+    ])
+    await expect.poll(shown).toEqual(done(n))
+  }
   await atEnd()
 })
 

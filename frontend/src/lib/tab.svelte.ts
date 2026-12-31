@@ -2,7 +2,7 @@ import { addJobChanges } from './fileChanges'
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, type ToolRun, type Transcript, type Msg } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, takenOver, type ToolRun, type Transcript, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 import type { Suggestion } from './suggestions'
 import { contentText, truncate } from './format'
@@ -700,6 +700,7 @@ export class TabState {
    * is read again; newSession: its file is gone.
    */
   async onWoke(state: unknown, changed: boolean, newSession: boolean, planLost = '') {
+    takenOver(this.transcript)
     this.restarting = null
     const asked = this.localSession
     this.state = state ?? {}
@@ -2003,6 +2004,8 @@ export class TabState {
    * moveLost: why the file stayed where it was as the tab went on in another folder.
    */
   async onRestarted(state: unknown, newSession: boolean, planLost = '', moveLost = '') {
+    // It is read again below, but stays when that fails.
+    takenOver(this.transcript)
     const dropped = this.dropped
     this.dropped = null
     this.closed = null

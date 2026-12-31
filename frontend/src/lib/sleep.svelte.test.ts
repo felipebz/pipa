@@ -262,4 +262,87 @@ describe('asleep and back', () => {
     expect(tab.widgets.map((w) => w.key)).toEqual(['kept'])
     expect(tab.statuses).toEqual({})
   })
+
+  describe('each omp counts its messages from the start', () => {
+    /** A turn as omp sends it; before the reply ends, what shows is checked. */
+    function turn(tab: TabState, n: number, during = () => {}) {
+      const user = { role: 'user', content: `ask ${n}`, timestamp: n * 10 }
+      const reply = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }], timestamp: n * 10 + 1 })
+      tab.handle({ type: 'message_start', messageId: 'msg-1', message: user })
+      tab.handle({ type: 'message_end', messageId: 'msg-1', message: user })
+      tab.handle({ type: 'message_start', messageId: 'msg-2', message: { ...reply(''), content: [] } })
+      tab.handle({ type: 'message_update', messageId: 'msg-2', message: { role: 'assistant' }, assistantMessageEvent: { type: 'text_start', contentIndex: 0, block: { type: 'text', text: '' } } })
+      tab.handle({ type: 'message_update', messageId: 'msg-2', message: { role: 'assistant' }, assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `half ${n}` } })
+      during()
+      tab.handle({ type: 'message_end', messageId: 'msg-2', message: reply(`answer ${n}`) })
+    }
+    const turns = (to: number) => Array.from({ length: to }, (_, i) => [`user: ask ${i + 1}`, `assistant: answer ${i + 1}`]).flat()
+
+    test('slept and woke twice: every turn stays, in order, and the reply streams into its own message', async () => {
+      const tab = await tabOf()
+      turn(tab, 1)
+      for (const n of [2, 3]) {
+        const keys = tab.transcript.messages.map((m) => m.key)
+        tab.onSlept()
+        await tab.onWoke({ ...STATE }, false, false)
+        turn(tab, n, () => {
+          expect(text(tab)).toEqual(['user: hello', ...turns(n - 1), `user: ask ${n}`, `assistant: half ${n}`])
+          expect(tab.transcript.messages.map((m) => m.streaming).lastIndexOf(false)).toBe(tab.transcript.messages.length - 2)
+        })
+        expect(tab.transcript.messages.slice(0, keys.length).map((m) => m.key)).toEqual(keys)
+      }
+      expect(text(tab)).toEqual(['user: hello', ...turns(3)])
+      expect(new Set(tab.transcript.messages.map((m) => m.key)).size).toBe(7)
+      expect(svc.Messages).toHaveBeenCalledTimes(1)
+    })
+
+    test('a frame of the new omp that comes while the tab still wakes', async () => {
+      const tab = await tabOf()
+      turn(tab, 1)
+      tab.onSlept()
+      const woke = tab.onWoke({ ...STATE }, false, false)
+      turn(tab, 2)
+      await woke
+      expect(text(tab)).toEqual(['user: hello', ...turns(2)])
+    })
+
+    test('started again: the conversation is read again; when that fails, what stays is not written over', async () => {
+      const tab = await tabOf()
+      turn(tab, 1)
+      tab.onRestarting(1, 3, 'omp exited')
+      file = [...file, { role: 'user', content: 'ask 1', timestamp: 10 }, { role: 'assistant', content: [{ type: 'text', text: 'answer 1' }], timestamp: 11 }]
+      await tab.onRestarted({ ...STATE }, false)
+      expect(svc.Messages).toHaveBeenCalledTimes(2)
+      turn(tab, 2)
+      expect(text(tab).filter((m) => !m.startsWith('info'))).toEqual(['user: hello', ...turns(2)])
+
+      vi.mocked(svc.Messages).mockRejectedValue(new Error('no answer'))
+      tab.onRestarting(1, 3, 'omp exited')
+      await tab.onRestarted({ ...STATE }, false)
+      turn(tab, 3)
+      expect(text(tab).filter((m) => !m.startsWith('info'))).toEqual(['user: hello', ...turns(3)])
+    })
+
+    test('a subagent of before that gets another message goes on after what it had', async () => {
+      const tab = await tabOf()
+      const life = (status: string) => tab.handle({ type: 'subagent_lifecycle', payload: { id: 'Scout', agent: 'task', status } })
+      // omp gives a subagent's messages no id.
+      const says = (t: string, timestamp: number) => {
+        for (const type of ['message_start', 'message_end']) tab.handle({ type: 'subagent_event', payload: { id: 'Scout', event: { type, message: { role: 'assistant', content: [{ type: 'text', text: t }], timestamp } } } })
+      }
+      life('started')
+      says('first', 1)
+      life('completed')
+      for (const [i, t] of ['second', 'third'].entries()) {
+        tab.onSlept()
+        await tab.onWoke({ ...STATE }, false, false)
+        life('started')
+        says(t, i + 2)
+        life('completed')
+      }
+      const { messages } = tab.subagents.byId.Scout.transcript
+      expect(messages.map((m) => m.content[0].text)).toEqual(['first', 'second', 'third'])
+      expect(new Set(messages.map((m) => m.key)).size).toBe(3)
+    })
+  })
 })
