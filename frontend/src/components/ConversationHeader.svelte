@@ -292,7 +292,6 @@
     gap: 6px;
     height: 44px;
     padding: 0 10px 0 20px;
-    border-bottom: 1px solid var(--border-soft);
     flex: none;
   }
   .titles {

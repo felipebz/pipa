@@ -67,7 +67,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    background: transparent;
+    background: color-mix(in srgb, var(--bg) 60%, transparent);
     color: inherit;
     justify-content: center;
     align-items: center;
@@ -77,9 +77,9 @@
   .modal[open] {
     display: flex;
   }
-  /* ::backdrop inherits no custom properties in WebKit: the page's --bg, 60%. */
+  /* The dialog, as large as the window, is the veil: ::backdrop inherits no custom properties in WebKit. */
   .modal::backdrop {
-    background: rgba(18, 18, 18, 0.6);
+    background: none;
   }
   .top {
     align-items: flex-start;

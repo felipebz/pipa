@@ -25,7 +25,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-const SURFACES = ['--bg', '--bg-elev', '--bg-elev2', '--hover-bg', '--sel-bg']
+const SURFACES = ['--bg-side', '--bg', '--bg-elev', '--bg-elev2', '--hover-bg', '--sel-bg']
 const TEXT = 4.5
 const INDICATOR = 3
 
@@ -34,7 +34,7 @@ const PAIRS: [string, string, number][] = [
   // Text, in every weight, on every surface it shows on.
   ...['--text', '--text-dim', '--text-faint'].flatMap((fg) => SURFACES.map((bg): [string, string, number] => [fg, bg, TEXT])),
   // Status words (errors, warnings, done, running) on the panels.
-  ...['--err', '--warn', '--ok', '--running', '--needs-you'].flatMap((fg) => ['--bg', '--bg-elev', '--bg-elev2'].map((bg): [string, string, number] => [fg, bg, TEXT])),
+  ...['--err', '--warn', '--ok', '--running', '--needs-you'].flatMap((fg) => ['--bg-side', '--bg', '--bg-elev', '--bg-elev2'].map((bg): [string, string, number] => [fg, bg, TEXT])),
   // The state pairs.
   ['--hover-fg', '--hover-bg', TEXT],
   ['--sel-fg', '--sel-bg', TEXT],
@@ -45,7 +45,7 @@ const PAIRS: [string, string, number][] = [
   // What tells a control apart: its focus ring, the selected mark, a field's edge, a state's mark.
   ...SURFACES.map((bg): [string, string, number] => ['--focus-ring', bg, INDICATOR]),
   ...SURFACES.map((bg): [string, string, number] => ['--sel-mark', bg, INDICATOR]),
-  ...['--bg', '--bg-elev', '--bg-elev2', '--field-bg'].map((bg): [string, string, number] => ['--field-border', bg, INDICATOR]),
+  ...['--bg-side', '--bg', '--bg-elev', '--bg-elev2', '--field-bg'].map((bg): [string, string, number] => ['--field-border', bg, INDICATOR]),
   ...['--running', '--needs-you', '--err', '--ok'].flatMap((fg) => SURFACES.map((bg): [string, string, number] => [fg, bg, INDICATOR])),
 ]
 

@@ -475,8 +475,9 @@
   .side {
     flex: 1;
     min-width: 0;
-    background: var(--bg-elev);
-    border-right: 1px solid var(--border-soft);
+    background: var(--bg-side);
+    /* Unseen, the tones tell the two apart: it keeps the strip that resizes off the scrollbar. */
+    border-right: 1px solid transparent;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -505,8 +506,6 @@
     padding: 14px 16px 6px;
     font-size: var(--fs-xs);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     color: var(--text-faint);
     flex: none;
   }
@@ -522,8 +521,6 @@
     border: 1px solid var(--border-soft);
     border-radius: var(--radius);
     overflow: hidden;
-    text-transform: none;
-    letter-spacing: 0;
     font-weight: 500;
   }
   .seg button {
@@ -597,7 +594,6 @@
     background: var(--row-bg);
   }
   /* A short mark by the row's left edge, its own shape: it does not follow the row's rounded corners. */
-  .item.active::before,
   .item.opening::before {
     content: '';
     position: absolute;
@@ -607,9 +603,6 @@
     width: 3px;
     height: 16px;
     border-radius: 2px;
-    background: var(--sel-mark);
-  }
-  .item.opening::before {
     background: var(--accent-2);
   }
   /* Shown over the end of the row instead of keeping room for it. */
@@ -823,8 +816,6 @@
     padding: 12px 8px 4px;
     font-size: var(--fs-xs);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     color: var(--text-faint);
   }
   .result {

@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
 import { highlight, highlightLines, inlineImage, langForPath, markdownHtml, svgDataUrl, svgSource, themedSvg } from './markdown'
 import { highlightDiff, parseDiff, parseNumbered } from './tools'

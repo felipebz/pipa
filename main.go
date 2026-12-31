@@ -88,7 +88,7 @@ func main() {
 		Height:           defaultHeight,
 		MinWidth:         720,
 		MinHeight:        480,
-		BackgroundColour: application.NewRGB(18, 18, 18),
+		BackgroundColour: application.NewRGB(29, 29, 30),
 		URL:              "/",
 		// Files dropped on elements with data-file-drop-target come here. Off,
 		// WebKitGTK would only give the page the file URIs and then navigate

@@ -158,7 +158,7 @@
     flex: 1;
     min-width: 0;
     border-left: 1px solid var(--border-soft);
-    background: var(--bg-elev);
+    background: var(--bg-side);
     display: flex;
     flex-direction: column;
     min-height: 0;

@@ -55,19 +55,21 @@
 
 :root {
   /* Surfaces, darkest first. */
-  --bg-code: #0e0e0e; /* code blocks, shell commands */
-  --bg: #121212;
-  --bg-elev: #181818;
-  --bg-elev2: #1f1f1f;
-  --bg-hover: #272727;
-  --bg-active: #303030;
-  /* Dividers: decorative, kept subtle. A control's edge is --field-border. */
-  --border: #2d2d2d;
-  --border-soft: #232323;
+  --bg-code: #141415; /* code blocks, shell commands */
+  --bg-side: #171718; /* the sidebar and the panels docked beside the conversation */
+  --bg: #1d1d1e;
+  --bg-elev: #222224; /* what floats or stands out, with the next one */
+  --bg-elev2: #272729;
+  --bg-hover: #303033;
+  --bg-active: #353538;
+  /* Dividers: decorative, kept subtle. A control's edge is --field-border, but for the composer's: --border. */
+  --border: #3a3a3d;
+  --border-soft: #2a2a2c;
   /* Text: each at least 4.5:1 on every surface above (style.test.ts checks). */
-  --text: #e8e8e8;
-  --text-dim: #a8a8a8;
-  --text-faint: #9a9a9a;
+  --text: #e9e9ea;
+  --text-strong: #f5f5f6; /* bold in a reply */
+  --text-dim: #b4b4b7;
+  --text-faint: #a5a5a8;
   /* The kite and its tail. Orange is for what is selected and the main action, nothing else. */
   --accent: #ff7a3d;
   --accent-deep: #e0612a;
@@ -89,10 +91,10 @@
   --sel-mark: var(--accent);
   --focus-ring: var(--accent);
   --disabled-bg: var(--bg-elev2);
-  --disabled-fg: #7a7a7a;
+  --disabled-fg: #87878b;
   --field-bg: var(--bg-elev);
   --field-fg: var(--text);
-  --field-border: #6b6b6b;
+  --field-border: #7a7a7e;
   --primary-bg: var(--accent);
   --primary-fg: var(--accent-ink);
   /* Roles: teal moves (running), amber waits on you (a decision). */
@@ -216,13 +218,13 @@ select {
   height: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #3a3a3a;
+  background: var(--border);
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4a4a4a;
+  background: var(--field-border);
   background-clip: padding-box;
   border: 3px solid transparent;
 }
@@ -425,7 +427,7 @@ kbd {
 }
 .md strong {
   font-weight: 600;
-  color: #f4f4f4;
+  color: var(--text-strong);
 }
 .md a {
   color: var(--accent-2);

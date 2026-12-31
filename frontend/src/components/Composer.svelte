@@ -1018,9 +1018,10 @@
   }
   .box {
     position: relative;
-    background: var(--bg-elev);
-    border: 1px solid var(--field-border);
+    background: var(--bg-elev2);
+    border: 1px solid var(--border);
     border-radius: var(--radius);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
     transition: border-color 0.15s;
   }
   .box:focus-within {
@@ -1065,7 +1066,7 @@
     align-items: center;
     gap: 8px;
     padding: 6px 6px 6px 12px;
-    border-bottom: 1px solid var(--border-soft);
+    border-bottom: 1px solid var(--border);
     font-size: var(--fs-sm);
     color: var(--text-dim);
   }

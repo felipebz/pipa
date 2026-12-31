@@ -278,6 +278,7 @@
   .meter:hover,
   .meter.on {
     background: var(--hover-bg);
+    color: var(--text);
   }
   .gauge {
     position: relative;
@@ -291,7 +292,7 @@
     width: 2px;
     margin-left: -1px;
     background: var(--text);
-    box-shadow: 0 0 0 1px var(--bg-elev);
+    box-shadow: 0 0 0 1px var(--bg-elev2);
   }
   .track {
     display: block;

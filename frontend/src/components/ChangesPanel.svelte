@@ -526,7 +526,7 @@
     flex: none;
     display: flex;
     border-left: 1px solid var(--border-soft);
-    background: var(--bg-elev);
+    background: var(--bg-side);
     min-height: 0;
   }
   .side {

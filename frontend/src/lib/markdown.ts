@@ -132,10 +132,24 @@ export function svgDataUrl(source: string): string {
 
 // The colours omp tells the model to draw with (var(--fg), --c1…--c6, …),
 // set to pipa's theme. An SVG loaded as an image sees none of the page's CSS.
-const svgTheme =
-  ':root{--fg:#e8e8e8;--muted:#a8a8a8;--border:#2d2d2d;--surface:#1f1f1f;--accent:#ff7a3d;' +
-  '--success:#7fd18b;--warning:#e8b84f;--error:#ef6b5b;' +
-  '--c1:#5fb0f0;--c2:#7fd18b;--c3:#f2a65a;--c4:#c792ea;--c5:#3fb8a9;--c6:#ef6b5b;color:var(--fg)}'
+const svgTokens = {
+  '--fg': '--text',
+  '--muted': '--text-dim',
+  '--border': '--border',
+  '--surface': '--bg-elev2',
+  '--accent': '--accent',
+  '--success': '--ok',
+  '--warning': '--warn',
+  '--error': '--err',
+  '--c2': '--ok',
+  '--c5': '--accent-2',
+  '--c6': '--err',
+}
+function svgTheme(): string {
+  const css = getComputedStyle(document.documentElement)
+  const tokens = Object.entries(svgTokens).map(([name, token]) => `${name}:${css.getPropertyValue(token).trim()};`)
+  return `:root{${tokens.join('')}--c1:#5fb0f0;--c3:#f2a65a;--c4:#c792ea;color:var(--fg)}`
+}
 
 /**
  * The SVG with the theme colours defined, when it draws with them (var(--…)
@@ -146,7 +160,7 @@ export function themedSvg(source: string): string | undefined {
   const open = /<svg\b[^>]*>/i.exec(source)
   if (!open) return undefined
   const at = open.index + open[0].length
-  return `${source.slice(0, at)}<style>${svgTheme}</style>${source.slice(at)}`
+  return `${source.slice(0, at)}<style>${svgTheme()}</style>${source.slice(at)}`
 }
 
 /** An image a reply shows with <img src="...">, as omp lets the model write it. */

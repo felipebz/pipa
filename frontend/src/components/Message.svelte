@@ -562,24 +562,22 @@
   }
   /* A magic keyword omp applied: in its color too, as text the composer cannot color. */
   .prompt .magic {
-    color: var(--kw);
+    /* lightened, to read on the bubble */
+    color: color-mix(in srgb, var(--kw) 70%, var(--text));
     text-shadow: 0 0 8px color-mix(in srgb, var(--kw) 40%, transparent);
   }
   .prompt {
     max-width: 78%;
-    padding: 9px 14px;
+    padding: 10px 16px;
     line-height: 1.6;
-    background: var(--bg-elev2);
-    border: 1px solid var(--border-soft);
-    border-right: 2px solid var(--text-faint);
+    background: var(--bg-active);
     border-radius: var(--radius);
     color: var(--text);
     white-space: pre-wrap;
     word-break: break-word;
   }
-  /* From /btw: the panel's tone, a label on top, the text as Markdown. */
+  /* From /btw: a label on top in the panel's tone, the text as Markdown. */
   .prompt.btw {
-    border-right-color: var(--accent-2);
     white-space: normal;
   }
   .from {
