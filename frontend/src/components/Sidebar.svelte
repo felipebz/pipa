@@ -183,6 +183,11 @@
 
   // The filter is the workspace's, not the sidebar's: hiding the sidebar (Ctrl+B) keeps it.
   let filter = $state(keptFilter)
+  let filterInput = $state<HTMLInputElement>()
+  function clearFilter() {
+    filter = ''
+    filterInput?.focus()
+  }
   $effect(() => {
     keptFilter = filter
   })
@@ -329,7 +334,12 @@
   </div>
   {#if byFolder}<div class="scope faint ellipsis" title={folder}>{shortPath(folder, home)}</div>{/if}
   <div class="filters">
-    <input class="filter" placeholder={tr('sidebar.filter')} bind:value={filter} />
+    <div class="field">
+      <input class="filter" placeholder={tr('sidebar.filter')} bind:value={filter} bind:this={filterInput} />
+      {#if filter}
+        <button class="clear" onclick={clearFilter} title={tr('sidebar.clearFilter')} aria-label={tr('sidebar.clearFilter')}>✕</button>
+      {/if}
+    </div>
     {#if multi}
       <select
         class={['pf', { on: byProfile }]}
@@ -662,10 +672,35 @@
     margin: 2px 16px 6px;
     flex: none;
   }
+  .field {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
   .filters .filter {
     margin: 0;
     flex: 1;
     min-width: 0;
+  }
+  /* The text ends before the button. */
+  .field:has(.clear) .filter {
+    padding-right: calc(26px * var(--ui-scale));
+  }
+  .clear {
+    position: absolute;
+    inset: 3px 3px 3px auto;
+    width: calc(22px * var(--ui-scale));
+    display: grid;
+    place-items: center;
+    border-radius: var(--radius);
+    color: var(--text-faint);
+    font-size: var(--fs-sm);
+  }
+  .clear:hover,
+  .clear:focus-visible {
+    background: var(--hover-bg);
+    color: var(--hover-fg);
   }
   .pf {
     flex: none;

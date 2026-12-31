@@ -491,6 +491,7 @@ const ptBR: Record<Key, string> = {
   'sidebar.all': 'Todas',
   'sidebar.openFolderToFilter': 'Abra uma pasta para filtrar',
   'sidebar.filter': 'Filtrar ou buscar…',
+  'sidebar.clearFilter': 'Limpar',
   'sidebar.inMessages': 'Nas mensagens',
   'sidebar.noHits': 'Nenhuma mensagem encontrada.',
   'sidebar.moreHits': 'e outras ocorrências',

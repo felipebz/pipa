@@ -504,6 +504,7 @@ const en = {
   'sidebar.all': 'All',
   'sidebar.openFolderToFilter': 'Open a folder to filter',
   'sidebar.filter': 'Filter or search…',
+  'sidebar.clearFilter': 'Clear',
   'sidebar.inMessages': 'In messages',
   'sidebar.noHits': 'No message matches.',
   'sidebar.moreHits': 'and more matches',

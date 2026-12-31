@@ -166,6 +166,29 @@ test('closing another tab brings the active one back into view, the focus stayin
   expect(document.activeElement).toBe(filter())
 })
 
+test.each([100, 125])('the ✕ in the filter clears it and leaves the focus there, at %i percent', async (scale) => {
+  await open(1, 0, 720, 480, scale)
+  const clear = () => document.querySelector<HTMLButtonElement>('.side .field .clear')
+  const saved = () => document.querySelectorAll('.side .scroll .item').length
+  const all = saved()
+  const before = filter().getBoundingClientRect()
+  expect(clear()).toBeNull()
+  await userEvent.fill(filter(), 'conversation 12')
+  await settle()
+  expect(saved()).toBe(1)
+  const box = filter().getBoundingClientRect()
+  const x = clear()!.getBoundingClientRect()
+  expect([box.width, box.height]).toEqual([before.width, before.height])
+  expect(x.top >= box.top && x.bottom <= box.bottom && x.right <= box.right, 'inside the field').toBe(true)
+  expect(box.right - parseFloat(getComputedStyle(filter()).paddingRight), 'the text ends before it').toBeLessThanOrEqual(x.left)
+  await userEvent.click(clear()!)
+  await settle()
+  expect(filter().value).toBe('')
+  expect(saved()).toBe(all)
+  expect(clear()).toBeNull()
+  expect(document.activeElement).toBe(filter())
+})
+
 test('the focus ring of the tabs at the ends of the list is not cut off', async () => {
   await open(12, 0)
   for (const i of [0, 11]) {
