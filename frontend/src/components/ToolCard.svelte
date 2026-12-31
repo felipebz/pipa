@@ -2,6 +2,20 @@
   // Cards the user opened or closed, by tool call: a reply far from the view
   // shows as text and its cards come back as they were left.
   const toggled = new Map<string, boolean>()
+  /** What a call that ended well shows before its name; the tools not here, those of MCP servers among them, a wrench. */
+  const ICONS = new Map<string, IconName>([
+    ['bash', 'terminal'],
+    ['read', 'file'],
+    ['write', 'file'],
+    ['edit', 'edit'],
+    ['eval', 'code'],
+    ['find', 'search'],
+    ['grep', 'search'],
+    ['glob', 'search'],
+    ['web_search', 'search'],
+    ['ask', 'chat'],
+    ['task', 'branch'],
+  ])
 </script>
 
 <script lang="ts">
@@ -18,6 +32,7 @@
   import { duration, tokens } from '../lib/format'
   import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
   import { t, tn } from '../lib/i18n.svelte'
+  import Icon, { type IconName } from './Icon.svelte'
   import Kite from './Kite.svelte'
   import StatusDot, { runState } from './StatusDot.svelte'
   import { isRunning } from '../lib/subagents.svelte'
@@ -183,7 +198,7 @@
       {:else if mark === 'stopped'}
         <StatusDot state="stopped" label={name === 'ask' ? summary : t('subagents.aborted')} />
       {:else}
-        <span class="ico ok">✓</span>
+        <span class="ico done" role="img" aria-label={t('phase.done')}><Icon name={ICONS.get(name) ?? 'tool'} size={14} /></span>
       {/if}
     </span>
     <span class="name">{toolLabel(name)}</span>
@@ -249,15 +264,17 @@
   {#if open}
     <div class="body selectable">
       {#if name === 'task'}
-        <div class="tasks">
-          {#each taskRows as { task, sub, label }, i (i)}
-            <button class="task-row" onclick={() => sub && onOpenSubagent?.(sub.id)} disabled={!sub}>
-              <StatusDot state={runState(sub?.status)} />
-              <span class="tname">{label}</span>
-              <span class="dim ellipsis">{task.task ?? task.assignment ?? ''}</span>
-            </button>
-          {/each}
-        </div>
+        {#if taskRows.length}
+          <div class="tasks">
+            {#each taskRows as { task, sub, label }, i (i)}
+              <button class="task-row" onclick={() => sub && onOpenSubagent?.(sub.id)} disabled={!sub}>
+                <StatusDot state={runState(sub?.status)} />
+                <span class="tname">{label}</span>
+                <span class="dim ellipsis">{task.task ?? task.assignment ?? ''}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
         <!-- The task result is written for the model (job ids, proc:// tips); keep it one click away. -->
         {#if output}
           <details class="raw" open={status === 'error'}>
@@ -265,7 +282,7 @@
             <pre class={['out mono', { 'err-out': status === 'error' }]}>{output}</pre>
           </details>
         {/if}
-      {:else if diffLines}
+      {:else if diffLines?.length}
         <DiffView lines={diffLines} {lang} {onLine} />
         {#if !diff && status === 'error' && output}<pre class="out mono err-out">{output}</pre>{/if}
       {:else if numbered}
@@ -419,16 +436,18 @@
 </div>
 
 <style>
-  /* One line in the log; the body hangs below it on a thread. */
+  /* One line in the log; the body is a panel below it, in the column of the text. */
   .tool {
-    margin: 2px 0 2px -6px;
+    margin-left: -6px;
+    /* not a margin: those of two cards would be one */
+    padding-block: 1px;
   }
   .head {
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 26px;
+    height: calc(30px * var(--ui-scale));
     padding: 0 6px;
     border-radius: var(--radius);
     text-align: left;
@@ -438,6 +457,10 @@
   }
   .head:hover {
     background: var(--bg-elev);
+  }
+  /* Inside: the box of its message, which cuts what is past it, ends where the header does. */
+  .head:focus-visible {
+    outline-offset: -1.5px;
   }
   .file-link {
     max-width: 100%;
@@ -456,7 +479,10 @@
     font: inherit;
     cursor: pointer;
   }
-  .tool.error .name {
+  .head .name {
+    font: 500 var(--fs-md) var(--font);
+  }
+  .tool.error > .head .name {
     color: var(--err);
   }
   .st {
@@ -467,8 +493,9 @@
   .ico {
     font-size: var(--fs-xs);
   }
-  .ico.ok {
-    color: var(--ok);
+  .ico.done {
+    display: flex;
+    color: var(--text-faint);
   }
   .ico.err {
     color: var(--err);
@@ -510,15 +537,21 @@
     transform: rotate(90deg);
   }
   .body {
-    margin: 2px 0 8px 13px;
-    border-left: 1px solid var(--border);
+    margin: 2px 0 8px 6px;
+    background: var(--bg-code);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
     max-height: 420px;
     overflow: auto;
+  }
+  /* Nothing to show yet: no panel. */
+  .body:not(:has(*)) {
+    display: none;
   }
   .raw summary {
     cursor: pointer;
     list-style: none;
-    padding: 2px 12px 4px;
+    padding: 4px 12px 6px;
     font: var(--fs-xs) var(--mono);
     color: var(--text-faint);
   }
@@ -538,6 +571,10 @@
   }
   pre.cmd {
     color: var(--text);
+  }
+  /* over the output, when there is one */
+  pre.cmd:not(:last-child),
+  .steps:not(:last-child) {
     border-bottom: 1px solid var(--border-soft);
   }
   /* the arguments the header does not show: flags that are on, then name and value */
@@ -545,7 +582,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px;
-    margin: 2px 0 6px 10px;
+    margin: 8px 12px 6px;
   }
   .flag {
     padding: 0 6px;
@@ -558,8 +595,8 @@
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 2px 12px;
-    margin: 0 0 6px;
-    padding: 4px 10px;
+    margin: 0;
+    padding: 8px 12px;
     font-size: var(--fs-sm);
   }
   .args dt {
@@ -643,7 +680,6 @@
     padding: 6px 0 6px 10px;
     font-size: var(--fs-sm);
     line-height: 1.55;
-    border-bottom: 1px solid var(--border-soft);
   }
   .step {
     display: flex;
@@ -683,6 +719,9 @@
     font-size: var(--fs-xs);
     color: var(--text-faint);
   }
+  .out-head:last-child {
+    padding-bottom: 6px;
+  }
   .more {
     margin-left: auto;
     color: var(--accent-2);
@@ -720,7 +759,7 @@
     padding: 6px 12px 8px;
     font-size: var(--fs-sm);
   }
-  .ask {
+  .find > .ask {
     padding-bottom: 6px;
     margin-bottom: 4px;
     border-bottom: 1px solid var(--border-soft);
@@ -856,7 +895,7 @@
     padding: 8px 0 2px;
   }
   .later {
-    margin: 6px 0;
+    margin: 8px 12px;
     font-size: var(--fs-xs);
     color: var(--text-faint);
   }

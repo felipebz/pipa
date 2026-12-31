@@ -102,16 +102,30 @@ export function plainText(msg: Msg, tools: Record<string, ToolRun> = {}): string
   return out.join('\n\n')
 }
 
+/** The blocks of a reply that show: its text, its tools, and its thinking unless that is hidden. */
+export function shownBlocks(content: any, hideThinking: boolean): any[] {
+  if (!Array.isArray(content)) return []
+  return content.filter((b) => b?.type === 'toolCall' || (b?.type === 'text' && b.text) || (b?.type === 'thinking' && b.thinking && !hideThinking))
+}
+
 /**
  * A guess of a message's rendered height in pixels, for the space it takes
  * before it is first laid out (contain-intrinsic-size): close enough that
  * the scrollbar of a long conversation does not jump much as it renders.
  * Rows of about 95 characters at prose line height, code a bit tighter;
  * cards by what they open with: an edit its diff, a task its subagents.
+ * Next to a card a reply has no margin, and a card has 10 pixels to the text
+ * in its reply (Message.svelte). At the interface's own size: what sets it scales it.
  */
-export function estimateHeight(msg: Msg): number {
+export function estimateHeight(msg: Msg, hideThinking = false): number {
   if (!Array.isArray(msg.content)) return 60
   let h = startsTurn(msg) ? 48 : 16
+  if (msg.role === 'assistant') {
+    const types = shownBlocks(msg.content, hideThinking).map((b) => b.type)
+    h = (types[0] === 'toolCall' ? 0 : 10) + (types.at(-1) === 'toolCall' ? 0 : 12)
+    h += types.filter((type) => type === 'thinking').length * 30
+    h += types.filter((type, i) => i > 0 && [type, types[i - 1]].sort().join() === 'text,toolCall').length * 10
+  }
   for (const b of msg.content) {
     if (b?.type === 'text' && b.text) {
       let code = false
@@ -126,7 +140,7 @@ export function estimateHeight(msg: Msg): number {
       h += (String(b.text).match(/```mermaid/g)?.length ?? 0) * 260
       h += (String(b.text).match(/!\[[^\]]*\]\(/g)?.length ?? 0) * 200
     } else if (b?.type === 'toolCall') {
-      h += b.name === 'edit' ? 420 : b.name === 'task' ? 120 : 40
+      h += b.name === 'edit' ? 420 : b.name === 'task' ? 120 : 32
     } else if (b?.type === 'image') {
       h += 220
     }

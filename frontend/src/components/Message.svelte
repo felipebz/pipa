@@ -37,6 +37,7 @@
   import { isBtwInject, startsTurn } from '../lib/transcript'
   import { thinkingHidden, thinkingProfile, type ThinkingProfile } from '../lib/thinking.svelte'
   import { cardJobs, resultOf } from '../lib/jobs'
+  import { shownBlocks } from '../lib/lazy.svelte'
   import { jobStatus } from '../lib/jobs.svelte'
 
   let {
@@ -113,6 +114,11 @@
     toggledThinking().set(thinkingKey(i), open)
   }
   const liveBlock = (i: number) => msg.streaming && i === blocks.length - 1
+  /** its last row: how a reply that ended did, with its actions */
+  const ended = $derived(!msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && (replyText || msg.stopReason === 'aborted'))
+  // Calls in a row, most often each a message of its own, stand together: no margin on the side a card is on.
+  const seen = $derived(msg.role === 'assistant' ? blocks.filter((b, i) => shownBlocks([b], hideThinking && !liveBlock(i)).length) : [])
+  const joins = $derived({ 'tool-first': seen[0]?.type === 'toolCall', 'tool-last': seen.at(-1)?.type === 'toolCall' && !waiting && !ended })
   /** the last line of a thinking, for its folded summary */
   function lastLine(text: string): string {
     const lines = text.trimEnd().split('\n')
@@ -237,7 +243,7 @@
     {#if viewing}<ImageViewer src={viewing} onClose={() => (viewing = null)} />{/if}
   {/if}
 {:else if msg.role === 'assistant'}
-  <div class="assistant">
+  <div class={['assistant', joins]}>
     {#each blocks as b, i (i)}
       {#if b?.type === 'thinking' && b.thinking && hideThinking}
         {#if liveBlock(i)}
@@ -268,7 +274,7 @@
     {#if waiting}
       <div class="typing"><Tail /></div>
     {/if}
-    {#if !msg.streaming && msg.stopReason && msg.stopReason !== 'toolUse' && (replyText || msg.stopReason === 'aborted')}
+    {#if ended}
       <div class="meta">
         <!-- A stopped reply says so all along; the rest of the row shows on hover or focus. -->
         {#if msg.stopReason === 'aborted'}<span class="warn">{t('message.aborted')}</span>{/if}
@@ -629,7 +635,17 @@
     border-radius: var(--radius);
   }
   .assistant {
-    margin: 6px 0 12px;
+    margin: 10px 0 12px;
+  }
+  .assistant.tool-first {
+    margin-top: 0;
+  }
+  .assistant.tool-last {
+    margin-bottom: 0;
+  }
+  .assistant > :global(.md + .tool),
+  .assistant > :global(.tool + .md) {
+    margin-top: 10px;
   }
   .thinking {
     margin: 4px 0 8px;

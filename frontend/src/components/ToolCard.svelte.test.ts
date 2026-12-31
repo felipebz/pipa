@@ -67,7 +67,7 @@ async function taskCard(subagents: Subagent[], status: 'done' | 'error' = 'done'
 /** The mark before the tool's name: the kite, a sign, or the name of a shape. */
 const mark = () => {
   const st = document.querySelector('.head .st')!
-  return st.querySelector('.kite') ? 'kite' : st.textContent!.trim() || st.querySelector('[title]')!.getAttribute('title')
+  return st.querySelector('.kite') ? 'kite' : st.textContent!.trim() || st.querySelector('[role=img]')!.getAttribute('aria-label')
 }
 
 test("a task's card flies the kite while any subagent it started runs, and ticks once they all ended", async () => {
@@ -76,7 +76,7 @@ test("a task's card flies the kite while any subagent it started runs, and ticks
   expect(mark()).toBe('kite')
   subs[1].status = 'completed'
   flushSync()
-  expect(mark()).toBe('✓')
+  expect(mark()).toBe('phase.done')
 })
 
 test("a task's card says a subagent failed, else that one was cancelled, once none runs", async () => {
@@ -138,7 +138,7 @@ test('without an id from the result, the subagent of that place; and none rather
 })
 
 test.each([
-  ['done', { content: [{ type: 'text', text: 'User answers:\n{}' }], details: { answers: [{ name: 'a' }] } }, 'answered', '✓'],
+  ['done', { content: [{ type: 'text', text: 'User answers:\n{}' }], details: { answers: [{ name: 'a' }] } }, 'answered', 'phase.done'],
   ['error', { content: [{ type: 'text', text: 'Ask tool was cancelled by the user' }] }, 'canceled', 'tool.ask.canceled'],
   ['error', { content: [{ type: 'text', text: 'Ask input was cancelled' }] }, 'interrupted', 'tool.ask.interrupted'],
   ['error', { content: [{ type: 'text', text: 'Error: ask takes one `html` string holding a <form>.' }] }, 'failed', '✕'],
