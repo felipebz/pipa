@@ -486,6 +486,8 @@ export interface ConversationLinks {
   follow(address: string, at: { line?: number; col?: number }, e: MouseEvent, base?: string): void
   /** Opens a file a prompt mentions, as a link to it does. */
   mentioned(path: string): void
+  /** Opens a media file a tool made, by its whole path: in the viewer, or in the app of its type. */
+  media(path: string, e: MouseEvent): void
   /** Where these paths lead, absolute or relative to the folder, or else to one added to it; those that lead nowhere are left out. */
   existing(paths: string[]): Promise<Map<string, FoundPath>>
 }

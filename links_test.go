@@ -103,6 +103,19 @@ func TestInEditor(t *testing.T) {
 	}
 }
 
+func TestAudioAndVideoAreDocuments(t *testing.T) {
+	for _, ext := range []string{"mp3", "wav", "m4a", "aac", "flac", "ogg", "oga", "opus", "mp4", "m4v", "mov", "webm", "mkv", "MP3"} {
+		if !isDocument("/a/b." + ext) {
+			t.Errorf("%s is not a document", ext)
+		}
+	}
+	for _, ext := range []string{"obj", "gltf", "glb", "stl"} {
+		if isDocument("/a/b." + ext) {
+			t.Errorf("%s is a document", ext)
+		}
+	}
+}
+
 func TestOpenLinkAtItsLine(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the editor is a shell script")

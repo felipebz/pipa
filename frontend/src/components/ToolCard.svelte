@@ -8,11 +8,12 @@
   import { getContext, onMount, untrack } from 'svelte'
   import type { ToolRun } from '../lib/transcript'
   import type { Subagent } from '../lib/tab.svelte'
-  import { askOutcome, cardSummary, diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
+  import { askOutcome, cardSummary, diffStats, editPreview, evalCells, findResult, parseArgs, parseDiff, parseNumbered, pathListing, resultImages, resultText, selectorLine, firstChange, mediaPaths, shellSteps, splitCommand, toolArgs, toolLabel, toolSummary, withoutSelector } from '../lib/tools'
   import { fileHint, openable, openHint, openTarget, targetOf, type FileAt } from '../lib/open'
   import { svc, errorText } from '../lib/bridge'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { dataUrl } from '../lib/images'
+  import { basename } from '../lib/paths'
   import ImageViewer from './ImageViewer.svelte'
   import { duration, tokens } from '../lib/format'
   import { highlight, highlightLines, langForPath, svgDataUrl } from '../lib/markdown'
@@ -104,6 +105,7 @@
     ...resultImages(run?.result ?? run?.partial).map(dataUrl),
     ...(/<svg[\s>]/i.test(svgRead) && /<\/svg>\s*$/i.test(svgRead) ? [svgDataUrl(svgRead)] : []),
   ])
+  const media = $derived(mediaPaths(run))
   // An SVG that does not load is left out rather than shown as a broken image.
   let broken = $state<string[]>([])
   const children = $derived(subagents.filter((s) => s.parentToolCallId && s.parentToolCallId === (run?.id ?? block?.id)))
@@ -235,6 +237,13 @@
       {/each}
     </div>
     <ImageViewer src={viewing} onClose={() => (viewing = null)} />
+  {/if}
+  {#if media.length}
+    <div class="media mono">
+      {#each media as path, i (i)}
+        <button class="path ellipsis" disabled={remote || !conversation} title={path} onclick={(e) => conversation?.media(path, e)}><span class="name">{basename(path)}</span></button>
+      {/each}
+    </div>
   {/if}
 
   {#if open}
@@ -596,6 +605,23 @@
     gap: 8px;
     margin: 4px 0 6px 28px;
   }
+  .media {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin: 4px 0 6px 28px;
+  }
+  .media .path {
+    max-width: 100%;
+  }
+  .media .name {
+    font-weight: inherit;
+    color: var(--text-dim);
+  }
+  .media .path:hover:enabled .name {
+    color: var(--hover-fg);
+  }
   .shot {
     display: block;
     cursor: zoom-in;
@@ -764,7 +790,7 @@
   .hit .name {
     color: var(--tone);
   }
-  .path:hover .name {
+  .path:hover:enabled .name {
     text-decoration: underline;
   }
   .seen {

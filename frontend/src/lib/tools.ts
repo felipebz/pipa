@@ -1,5 +1,6 @@
 import { contentText, truncate } from './format'
 import { goalLine } from './context'
+import { basename } from './paths'
 import { phasesFrom, progress } from './todos'
 import { highlight, highlightLines } from './markdown'
 import type { ToolRun } from './transcript'
@@ -168,11 +169,17 @@ export function cardSummary(name: string, args: any, run?: Pick<ToolRun, 'status
   return toolSummary(name, args, run ?? { status: 'pending', result: undefined })
 }
 
-/** A tool card's text while it is closed, which search looks in: its header, a command whole. */
+/** The media files an eval made, as omp lists them while it runs and at its end: whole paths, without the images its result has. */
+export function mediaPaths(run: ToolRun | undefined): string[] {
+  const paths = run?.name === 'eval' && (run.result ?? run.partial)?.details?.mediaPaths
+  return Array.isArray(paths) ? paths : []
+}
+
+/** A tool card's text while it is closed, which search looks in: its header, a command whole, the names of the files an eval made. */
 export function cardText(run: ToolRun | undefined, block?: any): string {
   const name = run?.name ?? block?.name ?? 'tool'
   const args = parseArgs(run, block)
-  return `${toolLabel(name)} ${name === 'bash' ? (args.command ?? '') : cardSummary(name, args, run)}`
+  return [toolLabel(name), name === 'bash' ? (args.command ?? '') : cardSummary(name, args, run), ...mediaPaths(run).map(basename)].join(' ')
 }
 
 /** The arguments each tool's header summary shows. */

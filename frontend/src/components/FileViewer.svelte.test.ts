@@ -45,7 +45,8 @@ import Markdown from './Markdown.svelte'
 import ToolCard from './ToolCard.svelte'
 import { conversationLinks } from '../lib/markdown'
 import { conversationFiles } from '../lib/open'
-import type { ToolRun } from '../lib/transcript'
+import { cardText } from '../lib/tools'
+import { applyEvent, fromHistory, newTranscript, type ToolRun } from '../lib/transcript'
 import { viewer } from '../lib/viewer.svelte'
 
 const mounted: Record<string, unknown>[] = []
@@ -219,4 +220,79 @@ test('an empty file says it is empty', async () => {
   await show(Markdown, { text: '[a](a.txt)' })
   await click(el('#chat a'))
   expect(el('dialog .body').textContent!.trim()).toBe('viewer.empty')
+})
+
+const evalRun = (more: object) => ({ id: 'ev', name: 'eval', args: { code: 'x' }, status: 'done', ...more }) as ToolRun
+const madeOf = (mediaPaths: string[], content: object[] = [{ type: 'text', text: 'ok' }]) => ({ content, details: { mediaPaths } })
+const made = () => [...document.querySelectorAll<HTMLButtonElement>('#chat .media button')]
+
+test("an eval's media files show in its closed card by name: an SVG opens in the viewer, the rest in its app", async () => {
+  go.disk.set('/tmp/a drawing 100%#1.svg', '-')
+  await show(ToolCard, { run: evalRun({ result: madeOf(['/tmp/a voice 50%.mp3', '/tmp/a drawing 100%#1.svg', 'C:\\out dir\\m.obj']) }) })
+  expect(document.querySelector('#chat .body')).toBeNull()
+  expect(made().map((b) => [b.textContent, b.title])).toEqual([
+    ['a voice 50%.mp3', '/tmp/a voice 50%.mp3'],
+    ['a drawing 100%#1.svg', '/tmp/a drawing 100%#1.svg'],
+    ['m.obj', 'C:\\out dir\\m.obj'],
+  ])
+  await click(made()[1])
+  expect([el('dialog h2').title, go.calls]).toEqual(['/tmp/a drawing 100%#1.svg', []])
+  await click(button('viewer.close'))
+  await click(made()[0])
+  await click(made()[2])
+  await click(made()[1], { ctrlKey: true })
+  expect(el('dialog')).toBeNull()
+  expect(go.calls).toEqual([
+    ['OpenPath', 'tab-1', '/w', '/tmp/a voice 50%25.mp3'],
+    ['OpenPath', 'tab-1', '/w', 'C:\\out dir\\m.obj'],
+    ['OpenPath', 'tab-1', '/w', '/tmp/a drawing 100%25%231.svg'],
+  ])
+})
+
+test('one that is gone says so on the click', async () => {
+  const { OpenPath } = go.svc
+  go.svc.OpenPath = async () => Promise.reject(new Error('no such file'))
+  await show(ToolCard, { run: evalRun({ result: madeOf(['/tmp/a.mp3', '/tmp/a.svg']) }) })
+  await click(made()[0])
+  await click(made()[1])
+  go.svc.OpenPath = OpenPath
+  expect(go.calls).toEqual(Array(2).fill(['fail', 'message.linkFailed {"error":"no such file"}']))
+})
+
+test('they come as the eval makes them, once each, and the image its result has stays one', async () => {
+  const t = newTranscript()
+  const event = (type: string, more: object) => applyEvent(t, { type, toolCallId: 'ev', toolName: 'eval', ...more })
+  const image = { type: 'image', mimeType: 'image/png', data: 'AAAA' }
+  event('tool_execution_start', { args: { code: 'x' } })
+  const at = async () => {
+    for (const app of mounted.splice(0)) unmount(app)
+    document.body.innerHTML = ''
+    await show(ToolCard, { run: t.tools.ev })
+    return [made().map((b) => b.textContent), document.querySelectorAll('#chat .shot').length]
+  }
+  expect(await at()).toEqual([[], 0])
+  event('tool_execution_update', { partialResult: madeOf(['/tmp/a.mp3']) })
+  expect(await at()).toEqual([['a.mp3'], 0])
+  event('tool_execution_update', { partialResult: madeOf(['/tmp/a.mp3', '/tmp/b.mp4']) })
+  expect(await at()).toEqual([['a.mp3', 'b.mp4'], 0])
+  event('tool_execution_end', { result: madeOf(['/tmp/a.mp3', '/tmp/b.mp4'], [image]) })
+  expect(await at()).toEqual([['a.mp3', 'b.mp4'], 1])
+  // Opened again, the conversation has the same.
+  const call = { role: 'assistant', content: [{ type: 'toolCall', id: 'ev', name: 'eval', arguments: { code: 'x' } }] }
+  const again = fromHistory([call, { role: 'toolResult', toolCallId: 'ev', toolName: 'eval', ...madeOf(['/tmp/a.mp3', '/tmp/b.mp4'], [image]) }])
+  t.tools.ev = again.tools.ev
+  expect(await at()).toEqual([['a.mp3', 'b.mp4'], 1])
+  // Search counts the names the card shows.
+  expect(cardText(t.tools.ev)).toContain('a.mp3 b.mp4')
+})
+
+test('on another machine they are only named', async () => {
+  const chat = document.body.appendChild(document.createElement('div'))
+  chat.id = 'chat'
+  const links = conversationFiles(() => ({ id: 'tab-1', host: 'server' }), () => '/w', () => [], () => {})
+  mounted.push(mount(ToolCard, { target: chat, props: { run: evalRun({ result: madeOf(['/tmp/a.mp3']) }) }, context: new Map([[conversationLinks, links]]) }))
+  await settle()
+  expect([made()[0].textContent, made()[0].disabled]).toEqual(['a.mp3', true])
+  await click(made()[0])
+  expect(go.calls).toEqual([])
 })

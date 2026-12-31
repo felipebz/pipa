@@ -134,6 +134,13 @@ export function conversationFiles(tab: () => TabOrigin, cwd: () => string, dirs:
       if (elsewhere(tab(), fail)) return
       svc.OpenPath(tab().id, cwd(), path).catch((err) => fail(t('message.linkFailed', { error: errorText(err) })))
     },
+    media(path, e) {
+      const address = addressOf(path)
+      // Not as a link does: a 3D model written as text would go to the editor.
+      show(cwd(), address, {}, e, () => {
+        svc.OpenPath(tab().id, cwd(), address).catch((err) => fail(t('message.linkFailed', { error: errorText(err) })))
+      })
+    },
     async existing(paths) {
       if (tab().host) return new Map()
       const bases = [cwd(), ...dirs()]

@@ -224,4 +224,6 @@ var documents = map[string]bool{
 	".html": true, ".htm": true, ".pdf": true, ".txt": true, ".md": true, ".csv": true, ".json": true,
 	".xml": true, ".log": true, ".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
 	".svg": true, ".docx": true, ".xlsx": true, ".pptx": true,
+	".mp3": true, ".wav": true, ".m4a": true, ".aac": true, ".flac": true, ".ogg": true, ".oga": true, ".opus": true,
+	".mp4": true, ".m4v": true, ".mov": true, ".webm": true, ".mkv": true,
 }
