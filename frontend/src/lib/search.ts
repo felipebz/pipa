@@ -55,6 +55,8 @@ export function searchText(msg: Msg, tools: Record<string, ToolRun> = {}, cwd?: 
   if (msg.role === 'command') return [msg.command, markdownText(String(msg.content ?? ''))].filter(Boolean).join('\n')
   // The user's shell command and what it printed, as they are.
   if (msg.shell) return [msg.command, msg.shell.output.trimEnd()].filter(Boolean).join('\n')
+  // A /tan: its name and what was asked; its report is folded.
+  if (msg.tan) return `${t('tan.name')} ${msg.tan.work}`
   // Finished jobs: the card's lines; what they gave the agent is folded.
   if (msg.jobs) return cardJobs(msg.jobs).map((j) => t('jobs.finished', { name: j.name })).join('\n')
   if (!Array.isArray(msg.content)) return String(msg.content ?? '')
@@ -166,7 +168,7 @@ export function snippet(text: string, query: string, opts: { before?: boolean; a
 
 /** Parts of a rendered message that are not its text: buttons, labels, open card bodies, thinking (folded or hidden). */
 const SKIP =
-  '.code-head, .prompt .scheduled, .diagram, .step-mark, .remote-img, .inline-img-failed, .uactions, .meta, .mark, .adv-head, .adv-meta, .btw .from, .sys:not(.job) > summary, .job-facts, .job .sys-body, .tool .sum .vis, .tool .wait, .tool .count, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .suggestion .acts, .thinking, .typing, .workpool .label, .workpool .rules'
+  '.code-head, .prompt .scheduled, .diagram, .step-mark, .remote-img, .inline-img-failed, .uactions, .meta, .mark, .adv-head, .adv-meta, .btw .from, .sys:not(.job) > summary, .job-facts, .job .sys-body, .tool .sum .vis, .tool .wait, .tool .count, .tool .time, .tool .chev, .tool .st, .tool .intent, .tool .add, .tool .del, .shell .sigil, .shell .facts, .shell .aside, .shell .more, .suggestion .acts, .tan .who, .thinking, .typing, .workpool .label, .workpool .rules'
 
 /**
  * A text node's data folded as fold does, with where each folded character

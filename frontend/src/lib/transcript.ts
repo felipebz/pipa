@@ -8,6 +8,7 @@ import { advisorNotes, type AdvisorNote } from './advisor'
 import { finishedJobs, type FinishedJob } from './jobs'
 import type { GoalMark } from './goal'
 import type { PlanMark } from './plan'
+import { tanOf, tanWork, type TanRun } from './tan'
 
 export interface Msg {
   key: string
@@ -44,6 +45,8 @@ export interface Msg {
   advisor?: AdvisorNote[]
   /** the background jobs whose results this message gives the agent */
   jobs?: FinishedJob[]
+  /** the card of a /tan */
+  tan?: TanRun
   /** a shell command of the user's (a ! in the composer): its command is `command`, what it did is here */
   shell?: ShellRun
 }
@@ -155,6 +158,8 @@ export interface Transcript {
   tools: Record<string, ToolRun>
   /** key -> index in messages */
   index: Record<string, number>
+  /** the key of each /tan's card, by its agent's id */
+  tans: Record<string, string>
   /** key of the message a full-snapshot stream (subagents) is updating */
   current: string | null
   seq: number
@@ -163,7 +168,7 @@ export interface Transcript {
 }
 
 export function newTranscript(): Transcript {
-  return { messages: [], tools: {}, index: {}, current: null, seq: 0, takeovers: 0 }
+  return { messages: [], tools: {}, index: {}, tans: {}, current: null, seq: 0, takeovers: 0 }
 }
 
 /** Another omp goes on with the conversation as it shows: its messages are none of those here, which keep their keys. */
@@ -254,12 +259,66 @@ function upsert(t: Transcript, key: string, m: any, streaming: boolean) {
   const msg = fromMessage(key, m, streaming)
   const i = t.index[key] ?? t.messages.length
   if (msg.role === 'user') msg.keywords = appliedKeywords(t, i)
+  const tan = tanOf(m)
+  // One card for all that is told of a /tan: what another message shows does not show again.
+  if (tan && noteTan(t, tan, key)) msg.display = false
+  else if (tan) msg.tan = { ...t.messages[t.index[key]]?.tan, ...tan }
   if (i === t.messages.length) {
     t.index[key] = i
     t.messages.push(msg)
   } else {
     t.messages[i] = msg
   }
+}
+
+/**
+ * Puts what is told of a /tan in its card: the one it has, or the command typed,
+ * whose place it takes. False when there is neither: with key, the message of
+ * that key is to be the card; without, one goes at the end.
+ */
+export function noteTan(t: Transcript, tan: TanRun, key?: string): boolean {
+  const card = t.tans[tan.id]
+  let i: number | undefined = card === undefined ? undefined : t.index[card]
+  if (i !== undefined && card === key) return false
+  if (i === undefined) {
+    const typed = t.messages.findLastIndex((m) => m.role === 'command' && !!tan.work && tanWork(m.command ?? '') === tan.work.trim())
+    if (typed >= 0) i = typed
+  }
+  if (i === undefined) {
+    const own = key ?? `n${++t.seq}`
+    t.tans[tan.id] = own
+    if (key) return false
+    t.index[own] = t.messages.length
+    t.messages.push({ key: own, role: 'custom', content: tan.work, streaming: false, timestamp: Date.now(), tan })
+    return true
+  }
+  const m = t.messages[i]
+  t.tans[tan.id] = m.key
+  // A note's output stays out: what omp says of a start that went well is dropped, and there is no other.
+  t.messages[i] = { ...(m.tan ? m : { key: m.key, role: 'custom', content: tan.work, streaming: false, timestamp: m.timestamp }), tan: { ...m.tan, ...tan, work: tan.work || (m.tan?.work ?? '') } }
+  return true
+}
+
+/** Takes the cards of the /tan that started during a reply, which omp records after it, to where they did. */
+function placeTans(t: Transcript) {
+  let moved = false
+  for (const key of Object.values(t.tans)) {
+    const at = t.messages.findIndex((m) => m.key === key)
+    const { timestamp = 0 } = t.messages[at]
+    let to = at
+    while (to > 0 && t.messages[to - 1].role !== 'compactionSummary' && (t.messages[to - 1].timestamp ?? 0) > timestamp) to--
+    if (to === at) continue
+    t.messages.splice(to, 0, ...t.messages.splice(at, 1))
+    moved = true
+  }
+  if (moved) t.messages.forEach((m, i) => (t.index[m.key] = i))
+}
+
+/** The text of the last reply that has any. */
+export function lastSaid(t: Transcript): string {
+  const text = (m: Msg) => (Array.isArray(m.content) ? m.content.flatMap((b: any) => (b?.type === 'text' && b.text ? [b.text] : [])).join('\n') : '')
+  for (const m of t.messages.toReversed()) if (m.role === 'assistant' && text(m).trim()) return text(m)
+  return ''
 }
 
 /** The keywords omp applied to the prompt at i: the notices among the hidden messages just ahead of it. */
@@ -447,6 +506,7 @@ export function fromHistory(messages: any[]): Transcript {
   for (const run of Object.values(t.tools)) {
     if (run.status === 'pending') run.status = 'done'
   }
+  placeTans(t)
   return t
 }
 
@@ -472,13 +532,24 @@ export function keepTail(t: Transcript, before: Transcript) {
   const last = before.messages.findLastIndex((m) => saved.has(id(m)))
   const from = last >= 0 ? last + 1 : Math.max(0, before.messages.findLastIndex(startsTurn))
   for (const m of before.messages.slice(from)) {
-    if (local.has(m.role) || (m.role === 'assistant' && !m.content?.length)) continue
+    if (local.has(m.role) || (m.role === 'assistant' && !m.content?.length) || (m.tan && t.tans[m.tan.id])) continue
     const key = `h${++t.seq}`
+    if (m.tan) t.tans[m.tan.id] = key
     t.index[key] = t.messages.length
     t.messages.push({ ...m, key, streaming: false })
     if (m.role !== 'assistant' || !Array.isArray(m.content)) continue
     for (const b of m.content) if (b?.type === 'toolCall' && before.tools[b.id]) t.tools[b.id] ??= before.tools[b.id]
   }
+  // The cards omp never got to record, for it does so after the reply: each under what it was under.
+  const lost = before.messages.flatMap((m, i) => (last >= 0 && i < from && m.tan && !t.tans[m.tan.id] ? [{ m, i }] : []))
+  for (const { m, i } of lost) {
+    const over = before.messages.slice(0, i).findLast((x) => saved.has(id(x)) || (x.tan && t.tans[x.tan.id]))
+    const at = over ? t.messages.findIndex((x) => (over.tan ? x.key === t.tans[over.tan.id] : id(x) === id(over))) + 1 : 0
+    const key = `h${++t.seq}`
+    t.tans[m.tan!.id] = key
+    t.messages.splice(at, 0, { ...m, key })
+  }
+  if (lost.length) t.messages.forEach((m, i) => (t.index[m.key] = i))
   // A call that was saved without its result: the output that had arrived.
   for (const [call, run] of Object.entries(before.tools)) {
     const now = t.tools[call]

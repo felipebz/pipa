@@ -47,6 +47,7 @@
   import { shownBlocks } from '../lib/lazy.svelte'
   import { jobStatus } from '../lib/jobs.svelte'
   import { readWorkpool } from '../lib/workpool'
+  import TanCard from './TanCard.svelte'
 
   let {
     msg,
@@ -191,6 +192,8 @@
 
 {#if msg.mark}
   <div class="mark" role="separator" title={markHint(msg.mark)}><span>{markText(msg.mark, home())}</span></div>
+{:else if msg.tan}
+  <TanCard tan={msg.tan} sub={subagents.find((s) => s.id === msg.tan!.id)} {onOpenSubagent} />
 {:else if msg.role === 'custom' && msg.customType === CONTINUATION}
   <div class="mark cont" role="separator"><span>↻ {t('goal.continued')}</span></div>
 {:else if msg.advisor}

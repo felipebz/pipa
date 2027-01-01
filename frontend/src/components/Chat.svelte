@@ -29,7 +29,7 @@
   // The subagents a run waits for are jobs of omp's too: while any runs, it waits for them.
   const waitingFor = $derived.by(() => {
     const { jobs, subagents } = tab
-    if (jobs.waiting && subagents.running) return tn('subagents.waiting', subagents.running)
+    if (jobs.waiting && subagents.awaited) return tn('subagents.waiting', subagents.awaited)
     // The last of them just ended: the agent is about to go on.
     if (!jobs.waiting || jobs.onlyAgents) return t('chat.working')
     return jobs.others?.running ? tn('jobs.waitingCount', jobs.others.running) : t('jobs.waiting')

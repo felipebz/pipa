@@ -122,6 +122,7 @@ export function shownBlocks(content: any, hideThinking: boolean): any[] {
  * in its reply (Message.svelte). At the interface's own size: what sets it scales it.
  */
 export function estimateHeight(msg: Msg, hideThinking = false, tools: Record<string, ToolRun> = {}): number {
+  if (msg.tan) return 44
   if (!Array.isArray(msg.content)) return 60
   let h = startsTurn(msg) ? 48 : 16
   if (msg.role === 'assistant') {

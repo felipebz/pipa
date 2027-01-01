@@ -21,7 +21,7 @@ func drowsy(t *testing.T, plan string, env ...string) (tab *Tab, sink *testSink,
 		t.Fatal(err)
 	}
 	tab, sink, dir = startFake(t, plan, append(env, "PIPA_FAKE_SESSION="+session)...)
-	put(t, dir, "commands", `{"name":"jobs","source":"builtin"},{"name":"advisor","source":"builtin"},{"name":"model","aliases":["models"],"source":"builtin"},{"name":"late","source":"extension"},{"name":"review","source":"custom"}`)
+	put(t, dir, "commands", `{"name":"jobs","source":"builtin"},{"name":"tan","source":"builtin"},{"name":"advisor","source":"builtin"},{"name":"model","aliases":["models"],"source":"builtin"},{"name":"late","source":"extension"},{"name":"review","source":"custom"}`)
 	put(t, dir, "jobs", "No background jobs running.")
 	return tab, sink, dir, session
 }
@@ -131,6 +131,9 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 		return fmt.Sprintf(`{"type":"extension_ui_request","id":"u","method":"setStatus","statusKey":"k","statusText":%q}`, text)
 	}
 	const started = `{"type":"agent_start"}`
+	tanResult := func(display bool) string {
+		return fmt.Sprintf(`{"type":"message_start","message":{"role":"custom","customType":"tan-result","content":"look","display":%t,"timestamp":1}}`, display)
+	}
 	for name, c := range map[string]struct {
 		state, jobs string
 		frames      []string
@@ -167,6 +170,11 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 		"an extension's command": {say: "/late"},
 		"a prompt as a command":  {say: "/review this", sleeps: true},
 		"a command by its alias": {say: "/models x", sleeps: true},
+		"a /tan over":            {say: "/tan look", sleeps: true},
+		"a /tan that runs":       {say: "/tan look", jobs: "Background Jobs\nRunning: 1\n\n```text\n[tan-run] task (running) — 2s\n  /tan look\n```"},
+		"a /tan not told of":     {frames: []string{started, tanResult(true), `{"type":"agent_end","messages":[]}`}},
+		"a /tan told of":         {frames: []string{started, tanResult(true), `{"type":"agent_end","messages":[]}`, started, tanResult(false), `{"type":"agent_end","messages":[]}`}, sleeps: true},
+		"a /tan at rest":         {frames: []string{started, `{"type":"agent_end","messages":[]}`, tanResult(true)}, sleeps: true},
 		"a path":                 {say: "/usr/bin/env is gone", sleeps: true},
 		"a question":             {frames: []string{`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"t","message":"m"}`}},
 		"a question withdrawn":   {frames: []string{`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"t","message":"m"}`, `{"type":"extension_ui_request","id":"x","method":"cancel","targetId":"q1"}`}, sleeps: true},

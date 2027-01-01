@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,17 @@ func TestSubagentMessages(t *testing.T) {
 	}
 	if len(msgs) != 2 || string(msgs[0]) != `{"role":"user","content":[{"type":"text","text":"List the routes."}]}` {
 		t.Fatalf("unexpected messages %s", msgs)
+	}
+
+	// A /tan starts on a copy of the conversation.
+	writeFile(t, filepath.Join(strings.TrimSuffix(session, ".jsonl"), "Side.jsonl"),
+		`{"type":"session","id":"side","parentSession":"abc","forkTrigger":"tan"}
+{"type":"message","id":"1","message":{"role":"user","content":"of the conversation"}}
+{"type":"custom","customType":"tan-fork-boundary","data":"side"}
+{"type":"message","id":"2","message":{"role":"user","content":"its own"}}
+`)
+	if msgs, err = SubagentMessages(session, "Side"); err != nil || len(msgs) != 1 || string(msgs[0]) != `{"role":"user","content":"its own"}` {
+		t.Fatalf("a /tan: %s, %v", msgs, err)
 	}
 
 	msgs, err = SubagentMessages(session, "Unknown")

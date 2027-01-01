@@ -11,6 +11,7 @@
   import { addressName, withNames } from '../lib/promptMentions'
   import { chatsFor, insertMention, mentionAt, spaced, withoutPrefix, type TitledKind } from '../lib/mentions'
   import { typedPrompt } from '../lib/typedPrompt'
+  import { TAN } from '../lib/tan'
   import { argumentHint, codeParts, completion, findCommand, slashList, type SlashCommand, type SlashSubcommand } from '../lib/slash'
   import { keywordRanges, type MagicKeyword } from '../lib/magicKeywords'
   import { keywordsOn } from '../lib/magicSettings.svelte'
@@ -847,7 +848,7 @@
               ><span class="mono">/{cmd.name}</span>{#if cmd.input?.hint}<span class="faint mono">{cmd.input.hint}</span>{/if}{#if cmd.source && cmd.source !== 'builtin'}<span
                   class="source"
                   title={t('slash.sourceHint')}>{t(`slash.source.${cmd.source}`)}</span
-                >{/if}</span
+                >{/if}{#if cmd.source === 'builtin' && cmd.name === TAN && tab.approval.mode !== 'yolo'}<span class="source asks-not" title={t('slash.noApprovalHint')}>{t('slash.noApproval')}</span>{/if}</span
             >
             {#if cmd.description}{@render desc(cmd.description)}{/if}
           {/if}
@@ -1207,6 +1208,10 @@
     border: 1px solid var(--border);
     border-radius: 999px;
     color: var(--text-dim);
+  }
+  .asks-not {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   }
   /* A suggestion's folder and name are items of its row. For lack of room the folder is cut, and the added
      folder it is in, down to a few letters; the name only once that is not enough. */

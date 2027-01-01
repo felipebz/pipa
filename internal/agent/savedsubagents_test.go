@@ -88,3 +88,43 @@ func TestSavedSubagents(t *testing.T) {
 		t.Error("read a session out of the profiles")
 	}
 }
+
+func TestSavedTans(t *testing.T) {
+	root := t.TempDir()
+	fakeHome(t)
+	t.Setenv("PI_CODING_AGENT_DIR", root)
+	session := filepath.Join(root, "sessions", "-work-proj", "a.jsonl")
+	// omp copies the conversation first, and writes the task after it.
+	tan := func(lines ...string) string {
+		return strings.Join(append([]string{
+			`{"type":"title","title":""}`,
+			`{"type":"session","version":3,"id":"side","parentSession":"a","forkTrigger":"tan"}`,
+			said("01.000", "user", "of the conversation", ""),
+			said("01.100", "assistant", strings.Repeat("long ", 30_000), `,"stopReason":"error","errorMessage":"not its own"`),
+			`{"type":"custom","customType":"tan-fork-boundary","data":"side"}`,
+			`{"type":"session_init","timestamp":"2026-01-01T00:00:02.000Z","systemPrompt":["rules"],"task":"look"}`,
+		}, lines...), "\n") + "\n"
+	}
+	for id, body := range map[string]string{
+		"Done":    tan(said("03.000", "user", "look", ""), said("04.000", "assistant", "ok", `,"stopReason":"toolUse"`), said("05.000", "toolResult", "x", ""), said("06.000", "assistant", strings.Repeat("fine ", 30_000), `,"stopReason":"stop"`), `{"type":"custom","customType":"session_exit"}`),
+		"Stopped": tan(said("03.000", "user", "look", ""), said("04.000", "assistant", "", `,"stopReason":"aborted","errorMessage":"Interrupted by user"`)),
+		"Failed":  tan(said("03.000", "user", "look", ""), said("04.000", "assistant", "", `,"stopReason":"error","errorMessage":"no key"`)),
+		"Cut":     tan(),
+	} {
+		writeFile(t, filepath.Join(strings.TrimSuffix(session, ".jsonl"), id+".jsonl"), body)
+	}
+	got, err := SavedSubagents(session, []string{"Done", "Stopped", "Failed", "Cut", "Missing"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const at = int64(1767225602000)
+	want := []SavedSubagent{
+		{ID: "Cut", Task: "look", StartedAt: at},
+		{ID: "Done", Task: "look", StartedAt: at, StopReason: "stop", Report: strings.Repeat("fine ", 30_000)},
+		{ID: "Failed", Task: "look", StartedAt: at, StopReason: "error", Error: "no key"},
+		{ID: "Stopped", Task: "look", StartedAt: at, StopReason: "aborted"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}

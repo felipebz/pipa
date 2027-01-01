@@ -259,6 +259,10 @@ type traces struct {
 	// they put there again as omp starts, and late what differs from it since.
 	first, late map[string]string
 	ran         bool
+	// running: between an AgentStartEvent and its end. unheard: a /tan ended
+	// during a reply, and omp keeps what it has to tell the agent of it until
+	// the next message.
+	running, unheard bool
 }
 
 // why says which trace keeps the tab awake, "" for none. The commands are left to command.
@@ -276,6 +280,8 @@ func (l *traces) why() string {
 		return "a side question runs"
 	case len(l.late) > 0:
 		return "an extension shows something new"
+	case l.unheard:
+		return "the agent has yet to hear of a /tan"
 	}
 	return ""
 }
@@ -284,7 +290,7 @@ func (l *traces) why() string {
 // they only show something, or what they change is in the session or in a file.
 var kept = strings.Fields(`plan goal guided-goal loop model switch fast ultrafast slow text-tools extended-context sampling effort
 	export dump share todo jobs usage changelog tools context mcp commit compact handoff shake retry reload fresh memory rename pin unpin
-	move wt add-dir remove-dir dirs marketplace plugins ssh forget-approvals`)
+	move wt tan add-dir remove-dir dirs marketplace plugins ssh forget-approvals`)
 
 // commandName is what a text for the agent has as the name of a / command, and
 // not as a path or a remark.
@@ -348,8 +354,19 @@ func (l *traces) frame(frame omprpc.RpcServerFrameVariant) {
 		}
 	case omprpc.AgentStartEvent:
 		l.mu.Lock()
-		l.ran = true
+		l.ran, l.running = true, true
 		l.mu.Unlock()
+	case omprpc.AgentEndEvent:
+		l.mu.Lock()
+		l.running = false
+		l.mu.Unlock()
+	case omprpc.MessageStartEvent:
+		if m, ok := f.Message.Value.(omprpc.CustomMessage); ok && m.CustomType == "tan-result" {
+			// The one the user sees comes as the reply ends, before the agent's.
+			l.mu.Lock()
+			l.unheard = m.Display && (l.running || l.unheard)
+			l.mu.Unlock()
+		}
 	case omprpc.BtwRecordEvent:
 		status := f.Record.Status
 		if n := len(f.Record.FollowUps); n > 0 {

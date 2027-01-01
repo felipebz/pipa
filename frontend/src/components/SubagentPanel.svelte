@@ -2,6 +2,7 @@
   import type { Subagent, TabState } from '../lib/tab.svelte'
   import type { Msg } from '../lib/transcript'
   import { firstWorkpool, readWorkpool } from '../lib/workpool'
+  import { TAN } from '../lib/tan'
   import { t } from '../lib/i18n.svelte'
   import { contentText, money, tokens } from '../lib/format'
   import MessageList from './MessageList.svelte'
@@ -48,8 +49,8 @@
   // The assignment as the parent wrote it; omp's `task` wraps it in its template.
   const taskText = $derived(current ? (current.assignment ?? spawn?.text ?? current.task ?? '') : '')
   const messages = $derived(current ? current.transcript.messages.filter((m) => m.role !== 'toolResult') : [])
-  // omp's own message that starts the transcript has the task again.
-  const opening = $derived(fromOmp(messages[0]) ? messages[0] : undefined)
+  // omp's own message that starts the transcript has the task again; that of a /tan is the user's.
+  const opening = $derived(fromOmp(messages[0]) || (current?.agent === TAN && messages[0]?.role === 'user' && contentText(messages[0].content).trim() === taskText.trim()) ? messages[0] : undefined)
   const openingWork = $derived(opening ? firstWorkpool(contentText(opening.content)) : null)
   // The first batch of a workpool: the later ones are messages of the transcript, and the last
   // of them is all that omp says of the task when nothing came of the first.

@@ -298,7 +298,7 @@
           </div>
           {const rest = $derived(resting(t))}
           {#if t.told}
-            {const label = $derived(tr('sidebar.told', { text: t.told.text }))}
+            {const label = $derived([...(t.told.text ? [tr('sidebar.told', { text: t.told.text })] : []), ...(t.told.tans ?? [])].join('\n'))}
             <span class="told" role="img" title={label} aria-label={label}><Icon name="bell" size={12} /></span>
           {/if}
           {const sched = $derived(scheduleOf(t))}

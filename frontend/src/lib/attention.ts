@@ -4,6 +4,7 @@
 
 import { NOTIFY } from './notices'
 import { scheduledOf } from './transcript'
+import { TAN, tanOf } from './tan'
 
 export type AttentionKind = 'done' | 'waiting' | 'error' | 'message'
 
@@ -19,6 +20,8 @@ export interface AttentionEvent {
   schedule?: 'held' | 'failures' | 'unsent'
   /** done: the turn ended a goal, completed or out of budget */
   goal?: 'complete' | 'budget-limited'
+  /** message: a /tan ended, and detail is what was asked of it; the conversation goes on as it was */
+  tan?: 'done' | 'failed'
 }
 
 export interface NotifySettings {
@@ -57,6 +60,8 @@ export class AttentionTracker {
   /** and its end says nothing: the agent was told to notify what is worth it, and did not */
   private quiet = false
   private outcome: ScheduledEnd | null = null
+  /** each /tan seen, by its agent's id: what was asked of it, and whether its end was told */
+  private readonly tans = new Map<string, { work: string; over: boolean }>()
 
   /** The user sent a prompt: what ends it is a new event. */
   sent() {
@@ -79,6 +84,11 @@ export class AttentionTracker {
     this.endScheduled('failed')
   }
 
+  /** Another conversation took the place of this one: its agents may have the same names. */
+  left() {
+    this.tans.clear()
+  }
+
   /** How a scheduled message ended, once. */
   takeScheduledEnd(): ScheduledEnd | null {
     const end = this.outcome
@@ -98,9 +108,37 @@ export class AttentionTracker {
     return quiet ? null : e
   }
 
+  private tan(id: string, work = ''): { work: string; over: boolean } {
+    const tan = this.tans.get(id) ?? { work: '', over: false }
+    tan.work ||= work
+    this.tans.set(id, tan)
+    return tan
+  }
+
+  /** The end of a /tan, once: of no turn, so that it changes nothing of the one under way. */
+  private tanEnded(id: string, how: 'done' | 'failed' | 'stopped', work?: string): AttentionEvent | null {
+    const tan = this.tan(id, work)
+    if (tan.over) return null
+    tan.over = true
+    // One that a message woke after it ended has nothing asked of it: it answers the agent.
+    return how === 'stopped' || !tan.work ? null : { kind: 'message', detail: tan.work, tan: how }
+  }
+
   frame(f: any): AttentionEvent | null {
     switch (f.type) {
-      case 'message_start':
+      case 'subagent_progress':
+        if (f.payload?.agent === TAN && f.payload.progress?.id) this.tan(f.payload.progress.id, f.payload.assignment)
+        return null
+      case 'subagent_lifecycle': {
+        const { id, agent, status } = f.payload ?? {}
+        if (agent !== TAN || status === 'started') return null
+        return this.tanEnded(id, status === 'completed' ? 'done' : status === 'failed' ? 'failed' : 'stopped')
+      }
+      case 'message_start': {
+        const tan = tanOf(f.message)
+        // Its agent told of its end before, but for one that failed to start.
+        if (tan?.end) return this.tanEnded(tan.id, tan.end.failed ? 'failed' : 'done', tan.work)
+        if (tan) this.tan(tan.id, tan.work)
         // A message of the user's in the middle, or a request of theirs from /btw, makes the turn one of theirs.
         if (f.message?.role === 'user' ? f.message.attribution !== 'agent' : f.message?.role === 'custom' && f.message.attribution === 'user') {
           const s = scheduledOf(f.message)
@@ -108,6 +146,7 @@ export class AttentionTracker {
           this.quiet = !!s?.notifies
         }
         return null
+      }
       case 'agent_start':
         this.turnDone = false
         this.goesOn = false
@@ -193,9 +232,12 @@ export class AttentionTracker {
 
 /** What the agent told you that you have not looked at yet. */
 export interface Told {
+  /** "" when only a /tan ended */
   text: string
   /** the work it was told in ended: the next end is of something else */
   ended: boolean
+  /** the /tan that ended since, each in a line: they stay whatever the conversation does */
+  tans?: string[]
 }
 
 /**
@@ -204,8 +246,11 @@ export interface Told {
  * wake are part of; a wait, an error or the end of other work takes its place.
  */
 export function toldAfter(told: Told | null, e: AttentionEvent): Told | null {
-  if (e.kind === 'message') return { text: e.detail, ended: false }
-  return e.kind === 'done' && told && !told.ended ? { ...told, ended: true } : null
+  if (e.tan) return { text: told?.text ?? '', ended: told?.ended ?? true, tans: [...(told?.tans ?? []), e.detail] }
+  const tans = told?.tans && { tans: told.tans }
+  if (e.kind === 'message') return { text: e.detail, ended: false, ...tans }
+  if (e.kind === 'done' && told && !told.ended) return { ...told, ended: true }
+  return tans ? { text: '', ended: true, ...tans } : null
 }
 
 export interface Route {
@@ -226,6 +271,7 @@ export interface Route {
 export function route(e: AttentionEvent, focused: boolean, active: boolean, s: NotifySettings): Route {
   if (focused && active) return { mark: false, system: false, taskbar: false }
   if (focused) return { mark: true, system: false, taskbar: false }
-  const on = s.enabled && s[e.kind]
+  // The end of a /tan is that of a reply, though not of the conversation's.
+  const on = s.enabled && s[e.tan === 'failed' ? 'error' : e.tan ? 'done' : e.kind]
   return { mark: true, system: on, taskbar: on && e.kind === 'waiting' }
 }

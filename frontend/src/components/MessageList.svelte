@@ -46,8 +46,13 @@
   const hideThinking = $derived(thinkingHidden(profileOf ? profileOf() : ''))
 
   /** A prompt right after a card, sent while the agent works: the reply ends without a margin, and the prompt has none above it. */
-  const underCard = (msg: Msg, before: Msg | undefined) =>
-    (startsTurn(msg) || msg.role === 'command') && before?.role === 'assistant' && shownBlocks(before.content, hideThinking).at(-1)?.type === 'toolCall'
+  const underCard = (msg: Msg, i: number) => {
+    if (!startsTurn(msg) && msg.role !== 'command') return false
+    // What omp told of a /tan past its start is in its card.
+    while (messages[i - 1]?.display === false) i--
+    const before = messages[i - 1]
+    return !!before?.tan || (before?.role === 'assistant' && shownBlocks(before.content, hideThinking).at(-1)?.type === 'toolCall')
+  }
 
   $effect(() => {
     if (!root) return
@@ -58,7 +63,7 @@
 
 {#each messages as msg, i (msg.key)}
   <!-- The list is told of each message once: its key is the block's, and never changes. -->
-  <div class={['msg', { under: underCard(msg, messages[i - 1]) }]} {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto calc({roomFor(msg)}px * var(--ui-scale))">
+  <div class={['msg', { under: underCard(msg, i) }]} {@attach (el) => untrack(() => lazy.observe(el, msg.key))} data-key={msg.key} style:contain-intrinsic-size="auto calc({roomFor(msg)}px * var(--ui-scale))">
     {#if msg.role !== 'assistant' || msg.streaming || i >= messages.length - TAIL || lazy.shown.has(msg.key) || lazy.revealed(msg.key)}
       <Message {msg} {transcript} {subagents} {onOpenSubagent} {tab} {onFork} {agent} />
     {:else}

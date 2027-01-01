@@ -5,6 +5,7 @@ import { duration } from './format'
 import { has, t } from './i18n.svelte'
 import { addNote, applyEvent, cutFrom, fromHistory, newTranscript } from './transcript'
 import { assignmentOf, readSubagentHistory, savedWorker, toldWorkers, type HistorySubagent, type SubagentHistory } from './subagents'
+import { TAN, type TanRun } from './tan'
 import type { Subagent } from './tab.svelte'
 
 /** What the subagents read from their tab. */
@@ -30,6 +31,12 @@ export const isRunning = (s: Subagent) => s.status === 'started' || s.status ===
 export function statusLabel(status: string): string {
   const key = `subagents.${status === 'started' ? 'running' : status}`
   return has(key) ? t(key) : status
+}
+
+/** What a subagent's transcript file has of its own, as omp gives it: that of a /tan starts with a copy of the conversation. */
+function ownMessages(r: any): any[] | undefined {
+  const at = r?.entries?.findLastIndex?.((e: any) => e?.type === 'custom' && e.customType === 'tan-fork-boundary') ?? -1
+  return at < 0 ? r?.messages : r.entries.slice(at + 1).flatMap((e: any) => (e?.type === 'message' ? [e.message] : []))
 }
 
 /** How long a subagent has run, or ran; "" when a saved conversation does not say. */
@@ -64,6 +71,8 @@ export class Subagents {
   private loads = 0
   /** the live events of those whose transcript is being read from disk, which come after it */
   private readonly reading = new Map<string, unknown[]>()
+  /** those that ran in the conversation before this one: their last words may come after it is left */
+  private readonly left = new Set<string>()
   /** those whose transcript came from disk, with nothing live after it yet */
   private readonly fromDisk = new Set<string>()
 
@@ -76,6 +85,11 @@ export class Subagents {
 
   get running(): number {
     return Object.values(this.byId).filter(isRunning).length
+  }
+
+  /** Those the agent waits for, when it waits: never for a /tan. */
+  get awaited(): number {
+    return Object.values(this.byId).filter((s) => isRunning(s) && s.agent !== TAN).length
   }
 
   has(id: string): boolean {
@@ -101,6 +115,19 @@ export class Subagents {
     this.steers = {}
     this.reading.clear()
     this.fromDisk.clear()
+  }
+
+  /** Another conversation takes the place of theirs, in the same omp. */
+  leave() {
+    for (const s of Object.values(this.byId)) if (isRunning(s)) this.left.add(s.id)
+    this.clear()
+  }
+
+  /** Whether a frame is of one that ran in the conversation left: those of this one start first. */
+  isOfLeft({ type, payload }: any): boolean {
+    const id = payload?.id ?? payload?.progress?.id
+    if (type === 'subagent_lifecycle' && payload?.status === 'started') this.left.delete(id)
+    return this.left.has(id)
   }
 
   /** The omp that ran them is gone, and the next one has them in the conversation only. */
@@ -184,15 +211,19 @@ export class Subagents {
   /** Completes with their transcripts the ones an `eval` started, and adds the workers of its workpools. */
   private async loadSaved(history: SubagentHistory, load: number) {
     const file = this.d.sessionFile()
-    if (!file || (!history.evals.size && !history.pools.size)) return
+    if (!file || (!history.evals.size && !history.pools.size && !history.tans.size)) return
     let list: SavedSubagent[] | null
     try {
-      list = await this.d.saved(file, [...history.evals], [...history.pools.keys()])
+      list = await this.d.saved(file, [...history.evals, ...history.tans], [...history.pools.keys()])
     } catch {
       return // The folder cannot be read: what the history tells stays.
     }
     if (load !== this.loads) return
     for (const saved of list ?? []) {
+      if (history.tans.has(saved.id)) {
+        this.savedTan(saved)
+        continue
+      }
       const worker = savedWorker(saved, history)
       if (worker) this.addPast(worker)
       const s = this.byId[saved.id]
@@ -206,6 +237,30 @@ export class Subagents {
       s.startedAt = saved.startedAt
       s.endedAt = s.progress.durationMs != null ? s.startedAt + s.progress.durationMs : undefined
     }
+  }
+
+  /** How the agent of a /tan ended, by its last reply. */
+  private savedTan({ id, stopReason, error, report }: SavedSubagent) {
+    const s = this.byId[id]
+    if (!s?.fromHistory || isRunning(s)) return
+    if (stopReason === 'aborted') s.status = 'aborted'
+    else if (stopReason === 'error') s.status = 'failed'
+    else if (stopReason === 'stop' && s.status !== 'failed') s.status = 'completed'
+    s.error = error || undefined
+    s.report = report || undefined
+  }
+
+  /** One that omp ended without a record of, for it went down with a reply under way: its card is all that tells. */
+  lostTan({ id, work, end }: TanRun, startedAt: number) {
+    const status = end ? (end.failed ? 'failed' : 'completed') : 'aborted'
+    this.addPast({ id, agent: TAN, index: 0, status, assignment: work, startedAt, durationMs: end?.durationMs })
+  }
+
+  /** What a message of omp's tells of a /tan: it runs before its agent says so, and one that did not get to start ends here. */
+  tan({ id, work, end }: TanRun) {
+    const s = this.byId[id]
+    if (!end && !s) this.upsert({ id, agent: TAN, assignment: work, status: 'started', detached: true })
+    else if (end && (!s || isRunning(s))) this.upsert({ id, agent: TAN, assignment: work, status: end.failed ? 'failed' : 'completed', detached: true })
   }
 
   upsert(p: any) {
@@ -272,6 +327,7 @@ export class Subagents {
     // omp may have saved the first live messages before the transcript was read.
     if (event?.type === 'message_start' && this.fromDisk.delete(s.id)) cutFrom(s.transcript, event.message)
     applyEvent(s.transcript, event, true)
+    if (event?.type === 'message_end' && event.message?.role === 'assistant') s.error = event.message.stopReason === 'error' ? event.message.errorMessage : undefined
   }
 
   /** Reads from the session folder the transcript of one of a reopened conversation; the live events that come meanwhile go after it. */
@@ -306,7 +362,7 @@ export class Subagents {
     if (s.fromHistory && !this.d.remote) return this.readSaved(s)
     const mine = ++this.reads
     try {
-      const messages = ((await this.d.call(this.d.id, 'get_subagent_messages', { subagentId: id })) as any)?.messages
+      const messages = ownMessages(await this.d.call(this.d.id, 'get_subagent_messages', { subagentId: id }))
       if (messages?.length && (!this.d.remote || mine === this.reads)) s.transcript = fromHistory(messages)
     } catch {
       /* not available */

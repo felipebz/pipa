@@ -99,6 +99,7 @@ vi.mock('./lib/images', async (original) => ({
   prepareImage: async (f: File) => ({ ok: true, attachment: { mimeType: 'image/png', data: 'AAAA', name: f.name } }),
 }))
 
+import * as tan from './lib/__fixtures__/tan'
 import App from './App.svelte'
 import { ompUpdates } from './lib/ompUpdate.svelte'
 import { sessionMenu } from './lib/sessionMenu.svelte'
@@ -2582,6 +2583,67 @@ describe("the agent's messages", () => {
     expect(document.querySelector('.notice .text')?.textContent).toBe(long)
   })
 
+  describe('the end of a /tan', () => {
+    const DONE = 'notify.tan.done {"work":"look"}'
+    const cards = () => [...document.querySelectorAll('.center .tan')].map((c) => [c.querySelector('.vis')!.textContent, c.querySelector('.count')!.textContent])
+    const runs = [...tan.frames(tan.dispatched('A', 'look')), tan.output('A'), tan.lifecycle('A', 'started'), tan.progress('A', 'look')]
+    const over = [tan.lifecycle('A', 'completed'), ...tan.frames(tan.ended('A', 'look', 'Fine.'))]
+
+    test('is told with what was asked, and the conversation is not said to have ended', async () => {
+      await open()
+      await emit(...runs)
+      expect(cards()).toEqual([['look', 'tan.running']])
+      expect(document.querySelector('.center .note.command')).toBeNull()
+      await emit(...over)
+      expect(notes).toEqual([DONE])
+      expect(bell()).toBe(DONE)
+      expect(document.querySelector('.side .item.active .sub')?.textContent).not.toContain('phase.done')
+      expect(cards()).toEqual([['look', 'tan.done']])
+      // Seen, it goes.
+      focused = true
+      window.dispatchEvent(new Event('focus'))
+      await settle()
+      expect(bell()).toBeUndefined()
+    })
+
+    test('during a reply it is told at once, and stays over the end of the reply', async () => {
+      await open()
+      await emit(start, tan.output('A'), tan.lifecycle('A', 'started'), tan.progress('A', 'look'), ...tan.says('A', 'Fine.'), tan.lifecycle('A', 'completed'))
+      expect(notes).toEqual([DONE])
+      expect(cards()).toEqual([['look', 'tan.done']])
+      // What it said last shows before omp gives the report.
+      document.querySelector<HTMLElement>('.center .tan .head')!.click()
+      await settle()
+      expect(document.querySelector('.center .tan .said')?.textContent).toContain('Fine.')
+      await emit(ends[0], ...tan.frames(tan.dispatched('A', 'look')), ...tan.frames(tan.ended('A', 'look', 'Fine. Whole.')), ends[1])
+      expect(notes).toEqual([DONE, `${DONE}\nnotify.done`])
+      expect(cards()).toHaveLength(1)
+      expect(document.querySelector('.center .tan .said')?.textContent).toContain('Whole.')
+    })
+
+    test('after the reply it keeps how the conversation stands; during a wait, only the bell has it', async () => {
+      await open()
+      await emit(start, ...runs, ...ends, ...over)
+      expect(notes).toEqual(['notify.done', `${DONE}\nnotify.done`])
+      expect(document.querySelector('.side .item.active .sub')?.textContent).toContain('phase.done')
+      await emit(start, asks, tan.lifecycle('B', 'started'), tan.progress('B', 'more'), tan.lifecycle('B', 'failed'))
+      expect(notes).toHaveLength(3)
+      expect(notes.at(-1)).toContain('notify.approval')
+      expect(bell()).toBe(`${DONE}\nnotify.tan.failed {"work":"more"}`)
+    })
+
+    test('closing the tab while it runs asks first', async () => {
+      await open()
+      await emit(...runs)
+      const closed = vi.fn(async () => {})
+      go.overrides.CloseTab = closed
+      document.querySelector<HTMLElement>('.side .tabs .item.active')!.querySelectorAll<HTMLElement>('.x')[1].click()
+      await settle()
+      expect(closed).not.toHaveBeenCalled()
+      expect(document.body.textContent).toContain('closeTab.subagents')
+    })
+  })
+
   test('a conversation read again shows the message and notifies nothing', async () => {
     go.overrides.Messages = async () => [
       { role: 'user', content: 'hello', timestamp: 1 },
@@ -2725,6 +2787,7 @@ describe('what is scheduled in a conversation', () => {
   test.each([
     ['a reply', [start], ends()],
     ['a request', [{ type: 'extension_ui_request', method: 'confirm', id: 'c1', title: 'Sure?' }], [{ type: 'extension_ui_request', method: 'cancel', id: 'c2', targetId: 'c1' }]],
+    ['a /tan', [tan.lifecycle('A', 'started'), tan.progress('A', 'look')], [tan.lifecycle('A', 'completed'), ...tan.frames(tan.dispatched('A', 'look')), ...tan.frames(tan.ended('A', 'look', 'Fine.'))]],
     ['a queued message', [{ type: 'queue_update', steering: [], followUp: ['later'] }], [{ type: 'queue_update', steering: [], followUp: [] }]],
     ['a loop', [{ type: 'loop_updated', loop: { state: 'running' } }], [{ type: 'loop_updated', loop: null }]],
     ['a goal', [{ type: 'goal_updated', goal: GOAL.goal, state: GOAL }], [{ type: 'goal_updated', goal: null, state: null }]],

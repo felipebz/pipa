@@ -29,7 +29,7 @@ export type JobsDeps = {
   commands: () => Parameters<typeof modesOf>[0]
   toast: (level: string, text: string) => void
   /** the tab's subagents: one in the background is a job of omp's too */
-  agents: () => { readonly running: number; has: (id: string) => boolean }
+  agents: () => { readonly running: number; readonly awaited: number; has: (id: string) => boolean }
 }
 
 /**
@@ -77,10 +77,15 @@ export class JobsState {
   /** The list without the subagents' own jobs, which have a box of their own; null when /jobs gave no list. */
   readonly others: JobsList | null = $derived.by(() => (this.report && 'rows' in this.report ? withoutSubagents(this.report, (id) => this.d.agents().has(id)) : null))
 
+  /** How many run beside the subagents, which are told of apart. */
+  get beside(): number {
+    return this.others?.running ?? 0
+  }
+
   /** Nothing but subagents runs, as far as the last reading says. */
   get onlyAgents(): boolean {
     if (this.others?.running) return false
-    return this.d.agents().running > 0 || this.running > 0
+    return this.d.agents().awaited > 0 || this.running > 0
   }
 
   /** The running ones of the list this session can cancel: what a subagent runs is its own. */

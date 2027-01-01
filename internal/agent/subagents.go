@@ -15,6 +15,7 @@ import (
 // transcript in <sessionFile without .jsonl>/<id>.jsonl and its messages are
 // the "message" entries. Use it for sessions the running omp did not start,
 // whose subagents it no longer knows. A missing transcript gives no messages.
+// The agent of a /tan starts on a copy of the conversation, which is left out.
 // sessionFile must lie in the sessions folder of one of the profiles.
 func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 	folder, err := subagentFolderOf(sessionFile)
@@ -38,11 +39,18 @@ func SubagentMessages(sessionFile, id string) ([]json.RawMessage, error) {
 	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
 	for sc.Scan() {
 		var rec struct {
-			Type    string          `json:"type"`
-			Message json.RawMessage `json:"message"`
+			Type       string          `json:"type"`
+			CustomType string          `json:"customType"`
+			Message    json.RawMessage `json:"message"`
 		}
 		// A line still being written is not valid JSON yet; skip it as omp does.
-		if json.Unmarshal(sc.Bytes(), &rec) != nil || rec.Type != "message" || len(rec.Message) == 0 {
+		if json.Unmarshal(sc.Bytes(), &rec) != nil {
+			continue
+		}
+		if rec.Type == "custom" && rec.CustomType == tanBoundary {
+			msgs = msgs[:0]
+		}
+		if rec.Type != "message" || len(rec.Message) == 0 {
 			continue
 		}
 		msgs = append(msgs, withoutField(rec.Message, "details", "trace", "history"))

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { frames } from './__fixtures__/recordings'
+import { dispatched, ended, frames as says, lifecycle, progress, recorded } from './__fixtures__/tan'
 import { AttentionTracker, defaultNotifySettings, route, toldAfter, type AttentionEvent, type Told } from './attention'
 
 /** The events a recording gives, in order. */
@@ -156,7 +157,69 @@ describe('what the agent tells', () => {
   })
 })
 
+describe('the end of a /tan', () => {
+  const start = { type: 'agent_start' }
+  const end = { type: 'agent_end', yielded: true, messages: [{ role: 'assistant', stopReason: 'stop' }] }
+  const settled = { type: 'session_settled' }
+  const told = (...list: object[]) => {
+    const tr = new AttentionTracker()
+    return { tr, events: list.flatMap((f) => tr.frame(f) ?? []) }
+  }
+  const over = (tan: 'done' | 'failed', detail: string) => ({ kind: 'message', tan, detail })
+
+  it('is told once, with what was asked, and is not that of the conversation', () => {
+    expect(told(...says(dispatched('A', 'look')), lifecycle('A', 'started'), progress('A', 'look'), lifecycle('A', 'completed'), ...says(ended('A', 'look', 'Fine.')), ...says(recorded('A', 'look'))).events).toEqual([over('done', 'look')])
+  })
+
+  it('comes at once during a reply, whose own end is told as ever', () => {
+    // omp keeps its messages until the reply ends.
+    expect(told(start, lifecycle('A', 'started'), progress('A', 'look'), lifecycle('A', 'completed'), end, ...says(dispatched('A', 'look')), ...says(ended('A', 'look', 'Fine.')), settled).events).toEqual([over('done', 'look'), { kind: 'done', detail: '' }])
+  })
+
+  it('says what failed, its start too, and nothing of one the user cancelled', () => {
+    expect(told(lifecycle('A', 'started'), progress('A', 'look'), lifecycle('A', 'failed'), ...says(ended('A', 'look', '(no output)'))).events).toEqual([over('failed', 'look')])
+    expect(told(...says(dispatched('A', 'look')), ...says(ended('A', 'look', 'no model', 5000, { failed: true }))).events).toEqual([over('failed', 'look')])
+    expect(told(lifecycle('A', 'started'), progress('A', 'look'), lifecycle('A', 'aborted'), ...says(ended('A', 'look', '(no output)'))).events).toEqual([])
+  })
+
+  it('is not that of one a message woke, and is told again under a name another conversation had', () => {
+    const { tr } = told(lifecycle('A', 'started'), progress('A', 'look'), lifecycle('A', 'completed'))
+    expect([lifecycle('A', 'started'), progress('A', ''), lifecycle('A', 'completed')].flatMap((f) => tr.frame(f) ?? [])).toEqual([])
+    // Reopened, nothing is known of it.
+    expect(told(lifecycle('A', 'started'), progress('A', ''), lifecycle('A', 'completed')).events).toEqual([])
+    tr.left()
+    expect([lifecycle('A', 'started'), progress('A', 'other'), lifecycle('A', 'completed')].flatMap((f) => tr.frame(f) ?? [])).toEqual([over('done', 'other')])
+  })
+
+  it('does not end a scheduled run that goes on meanwhile, nor make it speak', () => {
+    const text = '## Scheduled Run\n\npipa sends this. Use `pipa_notify`.\n\n### Request\n\ncheck'
+    const tr = new AttentionTracker()
+    for (const f of [...says(dispatched('A', 'look')), lifecycle('A', 'started')]) tr.frame(f)
+    tr.sentScheduled()
+    const seen = [start, { type: 'message_start', message: { role: 'user', content: text } }, lifecycle('A', 'completed'), ...says(ended('A', 'look', 'Fine.')), ...says(recorded('A', 'look'))].flatMap((f) => tr.frame(f) ?? [])
+    expect(seen).toEqual([over('done', 'look')])
+    expect(tr.takeScheduledEnd()).toBeNull()
+    expect(tr.frame(end)).toBeNull()
+    expect(tr.takeScheduledEnd()).toBe('done')
+  })
+
+  it('stays beside what the agent told, through whatever comes after', () => {
+    const tan = (detail: string): AttentionEvent => ({ kind: 'message', tan: 'done', detail })
+    const after = (...events: AttentionEvent[]) => events.reduce<Told | null>(toldAfter, null)
+    expect(after(tan('A'), { kind: 'done', detail: '' }, tan('B'), { kind: 'error', detail: 'x' })).toEqual({ text: '', ended: true, tans: ['A', 'B'] })
+    expect(after({ kind: 'message', detail: 'hey' }, tan('A'), { kind: 'done', detail: '' })).toEqual({ text: 'hey', ended: true, tans: ['A'] })
+    expect(after(tan('A'), { kind: 'message', detail: 'hey' })).toEqual({ text: 'hey', ended: false, tans: ['A'] })
+  })
+})
+
 describe('route', () => {
+  it('sends the end of a /tan as that of a reply', () => {
+    const s = { ...defaultNotifySettings, message: false }
+    expect(route({ kind: 'message', tan: 'done', detail: 'A' }, false, true, s).system).toBe(true)
+    expect(route({ kind: 'message', tan: 'done', detail: 'A' }, false, true, { ...s, done: false }).system).toBe(false)
+    expect(route({ kind: 'message', tan: 'failed', detail: 'A' }, false, true, { ...s, done: false })).toEqual({ mark: true, system: true, taskbar: false })
+  })
+
   it('sends what the agent tells as the end of a reply, without the taskbar', () => {
     const e: AttentionEvent = { kind: 'message', detail: 'A' }
     const s = defaultNotifySettings

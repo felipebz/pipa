@@ -17,11 +17,14 @@
 //   (prompts/tools/task-summary.md, task/result-summary.ts) tells them apart. A
 //   workpool's is one job for all of it, with each batch under a heading of the
 //   text (task/workpool.ts), which omp cuts when it is long.
+// - the custom messages of a /tan (lib/tan): cancelled, or its model failed, it
+//   ends as one that went well and said nothing, and only its transcript tells.
 // The workers of a pool are in the session folder only: savedWorker makes them
 // of what is there.
 
 import type { SavedSubagent } from './bridge'
 import { firstWorkpool, readWorkpool } from './workpool'
+import { TAN, tanOf, type TanRun } from './tan'
 
 export interface HistorySubagent {
   id: string
@@ -83,6 +86,8 @@ export interface SubagentHistory {
   evals: Set<string>
   pools: Map<string, Pool>
   batches: Map<string, Batch>
+  /** those of a /tan: how they ended, their transcripts tell for sure */
+  tans: Set<string>
 }
 
 const BATCH = /^## (.+) · agent `([^`\n]+)` · (\w+)\n- \[[^\]\n]*\] \w+ — (.*)$/gm
@@ -93,12 +98,15 @@ class HistoryReader {
   readonly evals = new Set<string>()
   readonly pools = new Map<string, Pool>()
   readonly batches = new Map<string, Batch>()
+  readonly tans = new Set<string>()
   /** when the agent wrote the calls whose results come next */
   private asked = 0
 
   read(m: Rec) {
     const at = num(m.timestamp) ?? 0
     if (m.role === 'assistant') this.asked = at
+    const tan = tanOf(m)
+    if (tan) return this.tan(tan, at)
     const details = m.details
     if (!isRec(details)) return
     if (m.role === 'custom' && m.customType === 'async-result') {
@@ -109,6 +117,17 @@ class HistoryReader {
     if (m.toolName === 'task') this.task(details, at, str(m.toolCallId) ?? '')
     else if (m.toolName === 'eval') for (const e of recs(details.cells).flatMap((c) => recs(c.statusEvents))) this.evalEvent(e, at)
     else if (m.toolName === 'wait') for (const job of recs(details.jobs)) this.waited(job, at)
+  }
+
+  /** The agent of a /tan; none of its end means that omp ended before it, or that another branch has it. */
+  private tan({ id, work, end }: TanRun, at: number) {
+    const prev = this.byId.get(id) ?? { id, agent: TAN, index: 0, status: 'aborted', assignment: work, startedAt: at - (end?.durationMs ?? 0) }
+    this.byId.set(id, prev)
+    this.tans.add(id)
+    if (!end) return
+    prev.status = end.failed ? 'failed' : end.report ? 'completed' : ''
+    prev.durationMs = end.durationMs
+    prev.cost = end.cost
   }
 
   private task(details: Rec, at: number, parentToolCallId: string) {
@@ -245,8 +264,8 @@ function taskResult(r: Rec, prev: HistorySubagent | undefined): Task {
 export function readSubagentHistory(messages: unknown[]): SubagentHistory {
   const reader = new HistoryReader()
   for (const m of messages) if (isRec(m)) reader.read(m)
-  const { byId, evals, pools, batches } = reader
-  return { agents: [...byId.values()], evals, pools, batches }
+  const { byId, evals, pools, batches, tans } = reader
+  return { agents: [...byId.values()], evals, pools, batches, tans }
 }
 
 export const subagentsFromHistory = (messages: unknown[]): HistorySubagent[] => readSubagentHistory(messages).agents

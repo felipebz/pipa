@@ -27,6 +27,12 @@ type SavedSubagent struct {
 	// workpool, and Last is about the last of them.
 	Batches []string   `json:"batches,omitempty"`
 	Last    *LastBatch `json:"last,omitempty"`
+	// StopReason is how the last reply of a /tan ended, Error why it failed and
+	// Report what it said: what omp leaves in the conversation does not tell one
+	// cancelled, nor does a branch it is not in tell of the end at all.
+	StopReason string `json:"stopReason,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Report     string `json:"report,omitempty"`
 }
 
 // LastBatch is the last batch of a worker, as omp counts it live: from when it
@@ -41,13 +47,17 @@ type LastBatch struct {
 // batchMark opens a batch in the message that gives it to a worker.
 var batchMark = regexp.MustCompile(`(?m)^<workpool pool="([^"\n]*)" batch="([^"\n]*)">$`)
 
+// tanBoundary is the custom entry that ends the copy of the conversation which
+// the transcript of a /tan starts with.
+const tanBoundary = "tan-fork-boundary"
+
 // recordTime is when a record was written, in how it starts.
 var recordTime = regexp.MustCompile(`"timestamp":"([^"]+)"`)
 
 // SavedSubagents reads, from the session saved in sessionFile, the subagents
 // ids and every worker of the workpools named pools. Only the start of a
-// transcript is read, but for the workers'. What is missing or cannot be read
-// is left out.
+// transcript is read, but for those of the workers and of a /tan. What is
+// missing or cannot be read is left out.
 func SavedSubagents(sessionFile string, ids, pools []string) ([]SavedSubagent, error) {
 	folder, err := subagentFolderOf(sessionFile)
 	if err != nil {
@@ -97,7 +107,7 @@ func SavedSubagents(sessionFile string, ids, pools []string) ([]SavedSubagent, e
 }
 
 // readSaved reads the transcript of id: to its end only for a worker of one of
-// pools. nil when it does not say what it is.
+// pools, or a /tan. nil when it does not say what it is.
 func readSaved(folder subagentFolder, id string, pools []string) *SavedSubagent {
 	file, err := folder.file(id)
 	if err != nil {
@@ -111,8 +121,9 @@ func readSaved(folder subagentFolder, id string, pools []string) *SavedSubagent 
 	r := bufio.NewReaderSize(f, 64*1024)
 
 	var s *SavedSubagent
-	talks := false
+	talks, tan := false, false
 	eachLine(r, func(start []byte) bool {
+		tan = tan || has(start, "session") && bytes.Contains(start, []byte(`"forkTrigger":"tan"`))
 		talks = has(start, "message")
 		return has(start, "session_init")
 	}, func(line []byte) bool {
@@ -125,16 +136,51 @@ func readSaved(folder subagentFolder, id string, pools []string) *SavedSubagent 
 		if line != nil && json.Unmarshal(line, &init) == nil {
 			s = &SavedSubagent{ID: id, Agent: init.Agent, Task: init.Task, Model: init.ResolvedModel, StartedAt: init.Timestamp.UnixMilli()}
 		}
-		// omp writes it before the conversation: not there, it never is.
-		return s == nil && !talks
+		// omp writes it before the conversation, but after the copy a /tan starts
+		// with: not there, it never is.
+		return s == nil && (tan || !talks)
 	})
 	if s == nil {
 		return nil
+	}
+	if tan {
+		s.readEnd(r)
+		return s
 	}
 	if m := batchMark.FindStringSubmatch(s.Task); m != nil && slices.Contains(pools, m[1]) {
 		s.readBatches(r)
 	}
 	return s
+}
+
+// readEnd reads how the last reply of the rest of a transcript ended.
+func (s *SavedSubagent) readEnd(r *bufio.Reader) {
+	var last []byte
+	eachLine(r, func(start []byte) bool {
+		return has(start, "message") && bytes.Contains(start[:min(len(start), 400)], []byte(`"role":"assistant"`))
+	}, func(line []byte) bool {
+		if line != nil {
+			last = append(last[:0], line...)
+		}
+		return true
+	})
+	var rec struct {
+		Message struct {
+			StopReason   string          `json:"stopReason"`
+			ErrorMessage string          `json:"errorMessage"`
+			Content      json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(last, &rec) != nil {
+		return
+	}
+	s.StopReason = rec.Message.StopReason
+	switch s.StopReason {
+	case "stop":
+		s.Report = textOf(rec.Message.Content)
+	case "error":
+		s.Error = rec.Message.ErrorMessage
+	}
 }
 
 // readBatches reads the rest of a worker's transcript.

@@ -64,8 +64,11 @@ export function parseJobs(text: string): JobsReport {
   return rows.some((r) => r.kind === 'job') ? { running: Number(m[1]), rows } : raw
 }
 
+/** A /tan's job, whose id is not its agent's: omp labels it with the command. */
+const isTan = (row: JobRow) => row.kind === 'job' && row.type === 'task' && row.label.startsWith('/tan ')
+
 /**
- * The list without the jobs that run the subagents `known` names, which show
+ * The list without the jobs that run the subagents `known` names, or a /tan, which show
  * on their own. What one of them left running stays, under its name.
  */
 export function withoutSubagents(list: JobsList, known: (id: string) => boolean): JobsList {
@@ -74,7 +77,7 @@ export function withoutSubagents(list: JobsList, known: (id: string) => boolean)
   // From the end: a row above keeps its place as a name only when something under it stayed.
   for (const row of list.rows.toReversed()) {
     const id = row.kind === 'agent' ? row.id : row.agent || row.id
-    if (row.kind === 'job' && !(row.type === 'task' && known(id))) {
+    if (row.kind === 'job' && !(row.type === 'task' && known(id)) && !isTan(row)) {
       rows.push(row)
       continue
     }

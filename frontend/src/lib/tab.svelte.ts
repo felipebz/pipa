@@ -2,7 +2,7 @@ import { addJobChanges } from './fileChanges'
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, settle, settleShell, isBtwInject, keepTail, lostCalls, takenOver, type ToolRun, type Transcript, type Msg } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, noteTan, settle, settleShell, isBtwInject, keepTail, lastSaid, lostCalls, takenOver, type ToolRun, type Transcript, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 import type { Suggestion } from './suggestions'
 import { scheduleOf } from './schedules.svelte'
@@ -25,6 +25,7 @@ import { CommandOutputs, NOT_MINE } from './commandOutput'
 import { UsageState } from './usage.svelte'
 import { JobsState } from './jobs.svelte'
 import { ASYNC_RESULT, startsJob } from './jobs'
+import { saysDispatched, saysFailed, TAN, tanOf, tanWork } from './tan'
 import { within } from './within'
 import { McpState } from './mcp.svelte'
 import { PluginsState } from './plugins.svelte'
@@ -123,6 +124,10 @@ export interface Subagent {
   assignment?: string
   parentToolCallId?: string
   sessionFile?: string
+  /** why its last reply failed, when it did */
+  error?: string
+  /** the last reply of a /tan that ended well, as its transcript has it */
+  report?: string
   progress?: any
   /** when pipa took in `progress`: a running one's duration counts on from there */
   progressAt?: number
@@ -159,6 +164,9 @@ export const TODO_HIDE_MS = 60_000
 
 /** How long omp may take to cancel the user's shell command before it is ended without its answer. */
 const SHELL_WAIT_MS = 2000
+
+/** How long a /tan may take to start: omp waits 30 s for a model to name its agent. */
+const TAN_WAIT_MS = 45_000
 
 /** How long extensions may take to show again what they do as omp starts. */
 const SHOWN_WAIT_MS = 5000
@@ -305,6 +313,8 @@ export class TabState {
    * key: the note that shows it in the conversation, once there is one.
    */
   private readonly slashSent: { text: string; key: string | null }[] = []
+  /** the /tan omp took and has yet to start, by what they ask: until it has named their agents, nothing else tells of them */
+  private tansDue = $state.raw<string[]>([])
   /** the folder of a move whose command has yet to say where it went, which the divider says already */
   private moveUnsaid = ''
   /** toWorktree's command runs: called once omp moved the conversation */
@@ -610,9 +620,9 @@ export class TabState {
   get closeRisks(): CloseRisk[] {
     const risks: CloseRisk[] = []
     if (this.busy) risks.push('reply')
-    if (this.subagents.running > 0) risks.push('subagents')
+    if (this.subagents.running > 0 || this.tansDue.length) risks.push('subagents')
     if (this.shellRunning) risks.push('shell')
-    if (this.jobs.running) risks.push('jobs')
+    if (this.jobs.beside) risks.push('jobs')
     if (this.ui.length) risks.push('request')
     if (this.queue.steering.length || this.queue.followUp.length) risks.push('queue')
     if (!this.draft.empty) risks.push('draft')
@@ -673,7 +683,7 @@ export class TabState {
 
   /** Nothing runs, a shell command of the user's included, or waits for an answer but, maybe, background jobs. */
   get idle(): boolean {
-    return !this.dormant && !this.asleep && !this.blocked && !this.working && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+    return !this.dormant && !this.asleep && !this.blocked && !this.working && !this.tansDue.length && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
   }
 
   /**
@@ -1547,7 +1557,10 @@ export class TabState {
         const error = frame.message.errorMessage || t('tab.modelError')
         addNote(this.transcript, 'error', this.accounts ? lentError(error, this.host) : error)
       }
-      if (frame.type === 'message_end' && frame.message?.customType === ASYNC_RESULT && (this.jobs.open || this.jobs.running)) void this.jobs.load()
+      const tan = frame.type === 'message_end' ? tanOf(frame.message) : null
+      if (tan) this.subagents.tan(tan)
+      if (tan) this.tanStarted(tan.work)
+      if ((tan?.end || (frame.type === 'message_end' && frame.message?.customType === ASYNC_RESULT)) && (this.jobs.open || this.jobs.running)) void this.jobs.load()
       return
     }
     switch (frame.type) {
@@ -1617,13 +1630,19 @@ export class TabState {
       case 'command_output':
         // Commands like /usage run at once, even during a reply, so their
         // output comes before that of an action sent after them.
-        if (this.saidMove(frame.text ?? '')) break
+        if (this.saidMove(frame.text ?? '') || saysDispatched(frame.text ?? '')) break
+        if (saysFailed(frame.text ?? '')) {
+          this.tanStarted()
+          this.commandOutput(frame.text)
+          break
+        }
         if (!this.outputs.take(frame) && !this.context.finish(frame.text ?? '')) {
           this.dirs.seen(frame.text ?? '')
           this.commandOutput(frame.text ?? '')
         }
         break
       case 'notice':
+        if (frame.source === TAN) this.tanStarted()
         this.toast(frame.level ?? 'info', frame.message ?? '')
         break
       case 'extension_error':
@@ -1678,12 +1697,23 @@ export class TabState {
         this.handleUi(frame)
         break
       case 'subagent_lifecycle':
+        if (this.subagents.isOfLeft(frame)) break
         this.subagents.lifecycle(frame.payload)
         break
-      case 'subagent_progress':
+      case 'subagent_progress': {
+        if (this.subagents.isOfLeft(frame)) break
+        const { agent, assignment, progress } = frame.payload ?? {}
         this.subagents.progress(frame.payload)
+        // During a reply omp keeps its message of a /tan until the end: the card is made of what the
+        // agent says. One a message woke once it ended has no assignment.
+        if (agent === TAN && assignment && progress?.id) {
+          noteTan(this.transcript, { id: progress.id, work: assignment })
+          this.tanStarted(assignment)
+        }
         break
+      }
       case 'subagent_event':
+        if (this.subagents.isOfLeft(frame)) break
         this.subagents.event(frame.payload)
         if (startsJob(frame.payload?.event)) this.jobs.started()
         this.changes.toolFrame(frame.payload.event, `${frame.payload.id}/`)
@@ -1858,6 +1888,7 @@ export class TabState {
     if (slash) this.slashSent.push(slash)
     // The mode the agent's tools are approved in may have changed outside pipa: read beside the send, never ahead of it.
     void this.approval.load()
+    const tans = new Set(Object.keys(this.transcript.tans))
     try {
       if (mode === 'prompt' && this.busy) mode = 'steer'
       if (mode === 'prompt') {
@@ -1871,7 +1902,11 @@ export class TabState {
       // here, over its output if it gave one. One it made a prompt of (a skill,
       // a custom command) shows as the message omp records.
       if (r?.agentInvoked === false) {
-        if (slash && !slash.key) slash.key = addCommand(this.transcript, slash.text)
+        // A /tan may have its card already, in place of the command.
+        const work = slash && tanWork(slash.text)
+        const shown = !!work && Object.entries(this.transcript.tans).some(([id, key]) => !tans.has(id) && this.transcript.messages[this.transcript.index[key]]?.tan?.work === work)
+        if (slash && !slash.key && !shown) slash.key = addCommand(this.transcript, slash.text)
+        if (work && !shown && this.commands.some((c) => c.name === TAN && c.source === 'builtin')) this.awaitTan(work)
         void this.refresh()
       }
       return true
@@ -1882,6 +1917,18 @@ export class TabState {
     } finally {
       if (slash) this.slashSent.splice(this.slashSent.indexOf(slash), 1)
     }
+  }
+
+  private awaitTan(work: string) {
+    this.tansDue = [...this.tansDue, work]
+    // omp gives up on a name well before.
+    setTimeout(() => this.tanStarted(work), TAN_WAIT_MS)
+  }
+
+  /** A /tan that was due started, or omp refused one and did not say which: the first. */
+  private tanStarted(work = this.tansDue[0]) {
+    const i = this.tansDue.indexOf(work)
+    if (i >= 0) this.tansDue = this.tansDue.toSpliced(i, 1)
   }
 
   /** The conversation's view goes to its end and follows it, now or when the tab shows again. */
@@ -2103,7 +2150,10 @@ export class TabState {
       this.reconnected(dropped, before, queue, newSession && hadMessages, calls)
       return this.notePlanLost(planLost)
     }
-    if (lost && this.transcript !== before) keepTail(this.transcript, before)
+    if (lost && this.transcript !== before) {
+      keepTail(this.transcript, before)
+      for (const m of this.transcript.messages) if (m.tan && !this.subagents.has(m.tan.id)) this.subagents.lostTan(m.tan, m.timestamp ?? 0)
+    }
     // Asked for (an approval mode, new credentials, a new omp): its note says why.
     const asked = change !== null || reload !== null
     if (unread) this.noteLost(t('tab.restartedUnread'), calls, lost)
@@ -2250,8 +2300,18 @@ export class TabState {
     }
   }
 
+  /** Has each /tan that ended during the reply, of which omp recorded nothing yet, tell so in its card. */
+  private keepTans() {
+    for (const { tan } of this.transcript.messages) {
+      const s = tan && !tan.end ? this.subagents.byId[tan.id] : undefined
+      if (tan && s && (s.status === 'completed' || s.status === 'failed')) tan.end = { failed: s.status === 'failed', report: s.report || lastSaid(s.transcript), durationMs: s.progress?.durationMs }
+    }
+  }
+
   /** What a dead omp leaves behind: nothing runs and nothing waits for an answer. */
   private stopped() {
+    this.keepTans()
+    this.tansDue = []
     this.setUi([])
     this.busy = false
     this.looping = false
@@ -2278,7 +2338,9 @@ export class TabState {
         this.retryNote = null
         if (left && !left.paused) this.toast('info', t('schedule.left'))
         this.transcript = newTranscript()
-        this.subagents.clear()
+        this.subagents.leave()
+        this.tracker.left()
+        this.tansDue = []
         this.draft.endEdit()
         void this.loadEntries(true)
       }

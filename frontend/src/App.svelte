@@ -195,7 +195,7 @@
   }
 
   function riskText(tab: TabState, risk: CloseRisk): string {
-    return risk === 'jobs' ? tn('closeTab.jobs', tab.jobs.running) : t(`closeTab.${risk}`)
+    return risk === 'jobs' ? tn('closeTab.jobs', tab.jobs.beside) : t(`closeTab.${risk}`)
   }
 
   // What went wrong bringing back the last run's tabs shows once a tab does.
@@ -480,26 +480,33 @@
     await refreshFocus()
     const r = route(e, focused, tab.id === workspace.activeId && !choosing, prefs.notify)
     if (!r.mark) return
-    // omp still waits for you: that matters more.
-    if (e.kind === 'message' && tab.attention === 'waiting' && tab.ui.length) return
+    // omp still waits for you: that matters more. The end of a /tan, which nothing else tells, shows beside it.
+    const waits = e.kind === 'message' && tab.attention === 'waiting' && tab.ui.length > 0
+    if (waits && !e.tan) return
+    if (e.tan) e = { ...e, detail: t(`notify.tan.${e.tan}`, { work: truncate(e.detail.replace(/\s+/g, ' '), 120) }) }
     const told = toldAfter(tab.told, e)
     tab.told = told
-    tab.attention = e.kind
+    if (waits) return
+    // How the conversation stands is not for a /tan to change.
+    const stands = e.tan && (tab.attention === 'done' || tab.attention === 'error') ? tab.attention : null
+    tab.attention = stands ?? e.kind
     if (r.system) {
-      const [label, text] = [tab.label, attentionText(e, told)]
+      const [label, text] = [tab.label, attentionText(e, told, stands)]
       tellSystem(() => svc.Notify(tab.id, label, text))
     }
     if (r.taskbar) void svc.RequestAttention()
   }
 
-  function attentionText(e: AttentionEvent, told: Told | null): string {
+  /** stands: how the conversation already stood, for the end of a /tan */
+  function attentionText(e: AttentionEvent, told: Told | null, stands: 'done' | 'error' | null): string {
     const short = (s: string) => truncate(s.replace(/\s+/g, ' '), 160)
-    if (e.kind === 'message') return short(e.detail)
+    const lines = (agent: boolean) => [...(agent && told?.text ? [short(told.text)] : []), ...(told?.tans ?? []).slice(-3)]
+    if (e.kind === 'message') return [...lines(true), ...(stands ? [t(stands === 'done' ? 'notify.done' : 'notify.errorPlain')] : [])].join('\n')
     const detail = truncate(e.detail, 160)
     if (e.kind === 'done') {
       const done = t(e.goal === 'complete' ? 'notify.goalComplete' : e.goal === 'budget-limited' ? 'notify.goalBudget' : 'notify.done')
-      // Over what the agent told, which this notification takes the place of.
-      return told && prefs.notify.message ? `${short(told.text)}\n${done}` : done
+      // Over what was told, whose notification this one takes the place of.
+      return [...lines(prefs.notify.message), done].join('\n')
     }
     if (e.kind === 'waiting') {
       if (e.approval) return t('notify.approval', { what: detail })

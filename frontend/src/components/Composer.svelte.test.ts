@@ -347,6 +347,26 @@ test('the / list marks where a command comes from when it is not omp\'s own', as
   expect(marks).toMatchObject({ '/todo': '', '/mcp': '', '/btw': '', '/review-pr': 'slash.source.skill', '/gh:issue': 'slash.source.mcp_prompt', '/deploy': 'slash.source.custom', '/lint': 'slash.source.extension', '/notes': 'slash.source.file' })
 })
 
+test('/tan is marked as one that never asks, but in Yolo, where nothing does; a command of that name that is not omp\'s is not', async () => {
+  const marked = () => !!document.querySelector('.slash .asks-not')
+  tab.commands = [{ name: 'tan', source: 'builtin', description: 'Background work' }]
+  const ta = await show()
+  type(ta, '/ta')
+  await settle()
+  expect(marked()).toBe(true)
+  for (const [mode, is] of [['always-ask', true], ['write', true], ['yolo', false]] as const) {
+    tab.approval.info = { profile: mode, own: null }
+    flushSync()
+    expect([mode, marked()]).toEqual([mode, is])
+  }
+  tab.approval.info = { profile: 'yolo', own: 'always-ask' }
+  flushSync()
+  expect(marked()).toBe(true)
+  tab.commands = [{ name: 'tan', source: 'custom', description: 'Mine' }]
+  flushSync()
+  expect(marked()).toBe(false)
+})
+
 test('after "/name ", a command\'s subcommands are listed with their usage; Tab completes one, Enter sends what is typed', async () => {
   tab.commands = structuredClone(CATALOG) as any
   const ta = await show()
