@@ -5,6 +5,7 @@ interface Message {
   content?: unknown
   timestamp: number
   stopReason?: string
+  [field: string]: unknown
 }
 
 /**
@@ -31,8 +32,22 @@ export class FakeSession {
     return this.add({ role, msgTime: timestamp, text: text.replace(/\s+/g, ' ').slice(0, 160), message, full: text })
   }
 
-  compact(): string {
-    return this.add({ type: 'compaction', text: 'All of it.', full: 'All of it.', message: { role: 'compactionSummary', timestamp: this.clock + 1000 } })
+  /** A message as omp records it: a call, a tool's result. */
+  record(message: { role: string; content?: unknown; [field: string]: unknown }): string {
+    const timestamp = this.clock + 1000
+    const calls = Array.isArray(message.content) ? message.content.filter((b) => b?.type === 'toolCall').length : 0
+    return this.add({ role: message.role, msgTime: timestamp, calls, message: { ...message, timestamp } })
+  }
+
+  /** kept: how many of the entries before it stay in the context. */
+  compact(kept = 0): string {
+    const firstKept = kept ? this.path().at(-kept) : undefined
+    return this.add({ type: 'compaction', text: 'All of it.', full: 'All of it.', firstKept, message: { role: 'compactionSummary', tokensBefore: 1000, timestamp: this.clock + 1000 } })
+  }
+
+  /** /clear: the context starts anew. */
+  clear(): string {
+    return this.add({ type: 'reset_boundary' })
   }
 
   /** What omp records of the path left, when asked to: the conversation shows nothing of it. */
@@ -52,11 +67,28 @@ export class FakeSession {
 
   messages(): Message[] {
     const path = this.path().map((id) => this.get(id)!)
-    return path.slice(Math.max(0, path.findLastIndex((e) => e.type === 'compaction'))).flatMap((e) => e.message ?? [])
+    const cleared = path.findLastIndex((e) => e.type === 'reset_boundary')
+    const at = path.findLastIndex((e) => e.type === 'compaction')
+    if (cleared > at) return path.slice(cleared).flatMap((e) => e.message ?? [])
+    const kept = at < 0 ? -1 : path.findIndex((e) => e.id === path[at].firstKept)
+    return [...path.slice(Math.max(0, at), at + 1), ...(kept < 0 ? [] : path.slice(kept, at)), ...path.slice(at + 1)].flatMap((e) => e.message ?? [])
+  }
+
+  /** What the Go side gives of a page (EntryPage), of size entries. */
+  page(before: string, want: string[], size = 256) {
+    const end = before ? this.entries.findIndex((e) => e.id === before) : this.entries.length
+    const first = Math.max(0, end - size)
+    const entries = this.entries.slice(first, end)
+    return {
+      entries: entries.filter((e) => want.includes(e.id)).map((e) => ({ id: e.id, parentId: e.parentId ?? null, type: e.type, timestamp: e.time, ...(e.type === 'message' ? { message: e.message } : { tokensBefore: 1000 }) })),
+      first: entries[0]?.id ?? '',
+      more: first > 0,
+      cut: false,
+    }
   }
 
   since(after: string) {
-    return { entries: this.entries.slice(after ? this.entries.findIndex((e) => e.id === after) + 1 : 0).map(({ message: _, full: __, ...e }) => e), leafId: this.leaf }
+    return { entries: this.entries.slice(after ? this.entries.findIndex((e) => e.id === after) + 1 : 0).map(({ message: _, full: __, ...e }) => ({ ...e, size: 1000 })), leafId: this.leaf }
   }
 
   /** omp opens a session on its newest entry. */

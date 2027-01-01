@@ -3,13 +3,20 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// trimEntries cuts an answer of get_entries.
+func trimEntries(raw json.RawMessage) (SessionEntries, error) {
+	return summaries(readEntries(func(map[string]any) (json.RawMessage, error) { return raw, nil }, "", "", 1))
+}
 
 func TestTrimEntries(t *testing.T) {
 	raw := json.RawMessage(`{"leafId":"lab1","entries":[
@@ -115,6 +122,7 @@ func TestTrimEntriesBtwInject(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := EntrySummary{ID: "c1", ParentID: "a1", Type: "custom_message", Time: "2026-01-01T00:00:12.345Z", Role: "custom", MsgTime: 1767225612345, Attribution: "user", CustomType: "btw-inject", Text: "Pause and check the tests", Images: 1}
+	want.Size = got.Entries[0].Size
 	if len(got.Entries) != 1 || !reflect.DeepEqual(got.Entries[0], want) {
 		t.Errorf("got %+v", got.Entries)
 	}
@@ -140,21 +148,31 @@ type fakeEntries struct {
 	entries []string // the raw entries, in order
 	leaf    string
 	asked   []string
+	page    int      // how many it gives at most; 0 for an omp that gives no pages
+	before  []string // each before it is asked
 }
 
-func (f *fakeEntries) get(after string) (json.RawMessage, error) {
+func (f *fakeEntries) at(id string) int {
+	return slices.IndexFunc(f.entries, func(e string) bool { return strings.Contains(e, `"id":"`+id+`"`) })
+}
+
+func (f *fakeEntries) get(params map[string]any) (json.RawMessage, error) {
+	after, _ := params["since"].(string)
 	f.asked = append(f.asked, after)
 	from := 0
 	if after != "" {
-		from = -1
-		for i, e := range f.entries {
-			if strings.Contains(e, `"id":"`+after+`"`) {
-				from = i + 1
-			}
-		}
-		if from < 0 {
+		if from = f.at(after) + 1; from == 0 {
 			return nil, errors.New("Unknown entries cursor: " + after + " (unknown_since)")
 		}
+	}
+	if f.page > 0 {
+		end := len(f.entries)
+		before, _ := params["before"].(string)
+		if f.before = append(f.before, before); before != "" {
+			end = f.at(before)
+		}
+		first := max(from, end-min(f.page, params["limit"].(int)))
+		return json.RawMessage(fmt.Sprintf(`{"leafId":"%s","hasMore":%t,"entries":[%s]}`, f.leaf, first > from, strings.Join(f.entries[first:end], ","))), nil
 	}
 	return json.RawMessage(`{"leafId":"` + f.leaf + `","entries":[` + strings.Join(f.entries[from:], ",") + `]}`), nil
 }
@@ -364,5 +382,80 @@ func TestEntryBlocks(t *testing.T) {
 		if got := entryBlocks([]byte(raw)); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %q", raw, got)
 		}
+	}
+}
+
+// Of a session on another machine the last page comes at once, and the ones
+// before it as they are asked for; each is read once.
+func TestEntryLogReadsAnotherMachineInPages(t *testing.T) {
+	omp := &fakeEntries{page: 2, leaf: "e5"}
+	for i := 1; i <= 5; i++ {
+		omp.entries = append(omp.entries, entryLine(fmt.Sprintf("e%d", i), "", "user", "hi"))
+	}
+	l := &entryLog{}
+	got, err := l.readHost("/s/a.jsonl", omp.get)
+	if err != nil || ids(got) != "e4 e5" || !got.More || !got.Paged || got.LeafID != "e5" {
+		t.Fatalf("at first: %q %+v %v", ids(got), got, err)
+	}
+	// What omp adds goes after them, more than a page too.
+	for i := 6; i <= 8; i++ {
+		omp.entries = append(omp.entries, entryLine(fmt.Sprintf("e%d", i), "", "user", "hi"))
+	}
+	if got, err = l.readHost("/s/a.jsonl", omp.get); err != nil || ids(got) != "e4 e5 e6 e7 e8" || !got.More {
+		t.Fatalf("with new ones: %q %v", ids(got), err)
+	}
+	if got, err = l.older("e4", omp.get); err != nil || ids(got) != "e1 e2 e3" || got.More {
+		t.Fatalf("older: %q %+v %v", ids(got), got, err)
+	}
+	asked := len(omp.asked)
+	if got, err = l.older("e4", omp.get); err != nil || ids(got) != "e1 e2 e3" || len(omp.asked) != asked {
+		t.Fatalf("older again: %q %v, asked %d", ids(got), err, len(omp.asked)-asked)
+	}
+	if l.next("e5") != "e6" || l.next("e8") != "" {
+		t.Errorf("next: %q %q", l.next("e5"), l.next("e8"))
+	}
+	if _, err = l.older("gone", omp.get); err == nil {
+		t.Error("before an entry that is not there")
+	}
+	// omp lost what it had not written, and another session is another one.
+	omp.entries = omp.entries[:3]
+	if got, err = l.readHost("/s/a.jsonl", omp.get); err != nil || ids(got) != "e2 e3" || !got.More {
+		t.Fatalf("after a loss: %q %v", ids(got), err)
+	}
+	omp.entries = []string{entryLine("n1", "", "user", "new")}
+	if got, err = l.readHost("/s/b.jsonl", omp.get); err != nil || ids(got) != "n1" || got.More {
+		t.Fatalf("another session: %q %v", ids(got), err)
+	}
+}
+
+// An omp before 19.9.2 ignores before and limit, and gives all.
+func TestEntryLogOfAnOmpWithoutPages(t *testing.T) {
+	omp := &fakeEntries{leaf: "b", entries: []string{entryLine("a", "", "user", "hi"), entryLine("b", "a", "assistant", "yes")}}
+	l := &entryLog{}
+	if got, err := l.readHost("/s/a.jsonl", omp.get); err != nil || ids(got) != "a b" || got.More || got.Paged {
+		t.Fatalf("%q %+v %v", ids(got), got, err)
+	}
+	if got, err := (&entryLog{}).read(filepath.Join(t.TempDir(), "none"), omp.get); err != nil || ids(got) != "a b" || got.Paged {
+		t.Fatalf("here: %q %v", ids(got), err)
+	}
+}
+
+// The last entry known may have many after it by now.
+func TestEntryTextLooksPastAPage(t *testing.T) {
+	omp := &fakeEntries{page: 2}
+	for i := 1; i <= 7; i++ {
+		omp.entries = append(omp.entries, entryLine(fmt.Sprintf("e%d", i), "", "user", fmt.Sprintf("text %d", i)))
+	}
+	for _, c := range []struct{ entry, after, before string }{{"e2", "e1", ""}, {"e2", "e1", "e3"}, {"e1", "", "e2"}} {
+		if got, err := entryText(omp.get, c.entry, c.after, c.before); err != nil || !slices.Equal(got, []string{"text " + c.entry[1:]}) {
+			t.Errorf("%+v: %q %v", c, got, err)
+		}
+	}
+	if got, err := entryText(omp.get, "gone", "e1", ""); err == nil {
+		t.Errorf("one that is not there: %q", got)
+	}
+	omp.page = 0
+	if got, err := entryText(omp.get, "e2", "e1", "e3"); err != nil || !slices.Equal(got, []string{"text 2"}) {
+		t.Errorf("without pages: %q %v", got, err)
 	}
 }

@@ -21,6 +21,7 @@
     onReveal,
     request,
     memory,
+    partial = false,
   }: {
     messages: Msg[]
     /** its tool calls: their cards are searched as they show */
@@ -36,6 +37,8 @@
     request?: { query: string; seq: number; key?: string } | null
     /** where the bar was, kept by the tab: back on it, the bar opens on the same match */
     memory?: Pick<TabView, 'search' | 'findSeq'>
+    /** the conversation has messages of before that are not loaded: the search does not see them */
+    partial?: boolean
   } = $props()
 
   const conversation = getContext<ConversationLinks | undefined>(conversationLinks)
@@ -389,6 +392,7 @@
     {#if query.trim() && searched === query && !matches.length}
       <div class="none faint" role="status" title={t('search.noneHint')}>{t('search.none')}</div>
     {/if}
+    {#if partial}<div class="none faint" role="note">{t('search.partial')}</div>{/if}
   </div>
 {/if}
 

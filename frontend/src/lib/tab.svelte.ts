@@ -2,7 +2,7 @@ import { addJobChanges } from './fileChanges'
 import { untrack } from 'svelte'
 import { call, errorText, svc, type SavedTab } from './bridge'
 import { t, tn } from './i18n.svelte'
-import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, fromHistory, insertMarks, MARKER, moveOf, newTranscript, noteTan, settle, settleShell, isBtwInject, keepTail, lastSaid, lostCalls, takenOver, type ToolRun, type Transcript, type Msg } from './transcript'
+import { addCommand, addMark, addNote, addShell, appendOutput, applyEvent, dropShell, entryMessage, entryShows, fromHistory, insertMarks, MARKER, moveOf, newTranscript, noteTan, settle, settleShell, isBtwInject, keepTail, lastSaid, lostCalls, prependEntries, takenOver, type FullEntry, type ToolRun, type Transcript, type Msg } from './transcript'
 import { toolLabel, toolSummary } from './tools'
 import type { Suggestion } from './suggestions'
 import { scheduleOf } from './schedules.svelte'
@@ -11,7 +11,7 @@ import { mentionText } from './promptMentions'
 import { Subagents } from './subagents.svelte'
 import { fromContent, promptParams, type Attachment, type ImageContent } from './images'
 import { Draft } from './draft.svelte'
-import { SessionTree, type Entry, type Pin } from './branches'
+import { PATH_END, SessionTree, type Entry, type Pin } from './branches'
 import { AttentionTracker, type AttentionEvent, type AttentionKind, type Told } from './attention'
 import { folderError, folderErrorText, folderGone } from './folderError'
 import { hostError, hostErrorText, unsure } from './hostError'
@@ -165,6 +165,12 @@ export const TODO_HIDE_MS = 60_000
 /** How long omp may take to cancel the user's shell command before it is ended without its answer. */
 const SHELL_WAIT_MS = 2000
 
+/** The most entries omp gives in a page. */
+const PAGE_ENTRIES = 256
+
+/** How far up the session, in bytes, a message of before is loaded for the tree: past it, loading would keep the user waiting. */
+export const OLDER_REACH = 8 << 20
+
 /** How long a /tan may take to start: omp waits 30 s for a model to name its agent. */
 const TAN_WAIT_MS = 45_000
 
@@ -290,6 +296,46 @@ export class TabState {
   /** why the entries could not be read, until they are */
   entriesError = $state('')
   tree = $derived(new SessionTree(this.entries, this.leafId))
+  /** omp gives the entries in pages: what the conversation no longer has can be loaded above it */
+  private paged = $state(false)
+  /** the session is on another machine and its first entries are still to be read */
+  entriesMore = $state(false)
+  /** why the reading of those stopped, until it goes on */
+  entriesMoreError = $state('')
+  /** counts the readings of the first entries: only the last one goes on */
+  private fillRun = 0
+  private filling = false
+  /** called once more of those entries are in, or will not be */
+  private readonly fillWaits: (() => void)[] = []
+  /** the conversation whose dividers wait for all the entries */
+  private marksDue: Transcript | null = null
+  /** the entry the conversation on show starts at; "" when it is not known */
+  private readonly start = $derived(this.paged && !this.loading ? (this.transcript.top ?? this.tree.startOf(this.transcript.messages, this.entriesMore)) : '')
+  /** the entries before it on the active path */
+  private readonly older = $derived(this.start ? this.tree.before(this.start) : [])
+  /** the session has messages from before the first one here */
+  hasOlder = $derived(!!this.start && (this.entriesMore || this.older.some((id) => this.tree.shows(id))))
+  /** those of them that loadOlder gets to soon enough to show in the conversation when the tree asks */
+  nearOlder = $derived.by(() => {
+    const near = new Set<string>()
+    if (!this.older.length) return near
+    const older = new Set(this.older)
+    let bytes = 0
+    // omp reads the entries of every branch on the way.
+    const end = this.start === PATH_END ? this.entries.length : this.entries.findLastIndex((e) => e.id === this.start)
+    for (let i = end - 1; i >= 0; i--) {
+      const e = this.entries[i]
+      bytes += e.size ?? 0
+      if (bytes > OLDER_REACH) break
+      if (older.has(e.id)) near.add(e.id)
+    }
+    return near
+  })
+  /** messages from before are on their way */
+  loadingOlder = $state(false)
+  private olderRun = 0
+  /** bumped as something goes in above the end of the conversation: its view stays where it is */
+  above = $state(0)
   /** the messages pinned: omp's labels, the ones its /tree makes too */
   pins = $derived<Pin[]>(this.tree.pins())
   /** /modelpreset runs, sent from the model picker */
@@ -798,6 +844,7 @@ export class TabState {
   }
 
   async loadHistory() {
+    this.cancelOlder()
     this.loading = true
     this.retryNote = null
     const entries = this.loadEntries(true)
@@ -815,18 +862,165 @@ export class TabState {
     await entries
     // And so is what a command changed that ended in the background.
     this.addJobs(this.entries)
-    const marks = this.tree.marksAfter()
-    if (marks.size) {
-      insertMarks(
-        this.transcript,
-        (m) => {
-          const id = this.tree.entryOf(m)
-          return id ? marks.get(id) : undefined
-        },
-        marks.get(''),
-      )
-    }
+    this.marksDue = null
+    if (this.entriesMore) void this.placeMarksLater(this.transcript, this.leafId)
+    else this.placeMarks(this.transcript, this.tree)
     void this.refresh(true)
+  }
+
+  private placeMarks(t: Transcript, tree: SessionTree) {
+    const marks = tree.marksAfter()
+    if (!marks.size) return
+    insertMarks(
+      t,
+      (m) => {
+        const id = tree.entryOf(m)
+        return id ? marks.get(id) : undefined
+      },
+      // Those before every message wait for the first one.
+      this.hasOlder ? [] : marks.get(''),
+    )
+  }
+
+  /** The dividers up to leaf, once the entries that tell of them are all read: those made since are here already. */
+  private async placeMarksLater(t: Transcript, leaf: string) {
+    this.marksDue = t
+    while (this.marksDue === t && this.entriesMore) await this.filled()
+    if (this.marksDue !== t || this.transcript !== t) return
+    this.marksDue = null
+    this.above++
+    this.placeMarks(t, new SessionTree(this.entries, leaf))
+    this.addJobs(this.entries)
+  }
+
+  /** Waits for more of the first entries of a session on another machine; or for their reading to stop. */
+  private filled(): Promise<void> {
+    return new Promise((go) => this.fillWaits.push(go))
+  }
+
+  /** There are no first entries to read, or they are not of this conversation any more. */
+  private stopFilling() {
+    this.fillRun++
+    this.filling = this.entriesMore = false
+    for (const go of this.fillWaits.splice(0)) go()
+  }
+
+  /** Reads the first entries of a session on another machine, from the last ones up. */
+  private async fillEntries() {
+    const run = ++this.fillRun
+    this.filling = true
+    this.entriesMoreError = ''
+    const publish = (chunks: Entry[][]) => {
+      this.entries = [...chunks.toReversed().flat(), ...this.entries]
+      for (const go of this.fillWaits.splice(0)) go()
+    }
+    let chunks: Entry[][] = []
+    let count = 0
+    let first = this.entries[0]?.id
+    try {
+      for (let more = !!first; more; ) {
+        const r = await svc.OlderEntries(this.id, first)
+        if (run !== this.fillRun) return
+        const got = (r?.entries ?? []) as Entry[]
+        more = !!r?.more && got.length > 0
+        chunks.push(got)
+        count += got.length
+        first = got[0]?.id ?? first
+        // The tree is made anew each time: as much as it has, unless someone waits for them.
+        if (more && count < this.entries.length && !this.loadingOlder) continue
+        this.entriesMore = more
+        publish(chunks)
+        chunks = []
+        count = 0
+      }
+    } catch (e) {
+      if (run !== this.fillRun) return
+      this.entriesMoreError = errorText(e)
+      publish(chunks)
+    }
+    this.filling = false
+  }
+
+  /**
+   * Loads messages of before the first one here, above it: a page of the
+   * session, and others while they have none of this branch; or as many as it
+   * takes to have the entry to. They are to be read: omp's context does not
+   * change. False when they did not come, or the conversation is another by then.
+   */
+  async loadOlder(to = ''): Promise<boolean> {
+    if (this.loadingOlder || this.loading || this.moving || !this.hasOlder) return false
+    const run = ++this.olderRun
+    const shown = this.transcript
+    const gone = () => run !== this.olderRun || this.transcript !== shown
+    this.loadingOlder = true
+    try {
+      if (this.asleep && !(await this.ready())) return false
+      const pages: FullEntry[][] = []
+      const cut = new Set<string>()
+      let top = this.start
+      for (let done = false; !done && !gone(); ) {
+        const ids = this.tree.before(top)
+        // On another machine, which those are may be still to be read.
+        if (!ids.some((id) => this.tree.shows(id)) && this.entriesMore) {
+          if (!this.filling) void this.fillEntries()
+          await this.filled()
+          if (this.entriesMoreError) throw new Error(this.entriesMoreError)
+          continue
+        }
+        if (!ids.length) break
+        const page = await this.pageUpTo(ids, gone)
+        if (!page) break
+        // omp has none of them any more.
+        if (!page.entries.length) {
+          top = this.tree.before(top)[0]
+          break
+        }
+        if (page.cut) cut.add(page.entries[0].id)
+        pages.unshift(page.entries)
+        top = page.entries[0].id
+        done = to ? this.tree.place(top) <= this.tree.place(to) : page.entries.some((e) => entryShows(e))
+      }
+      if (gone()) return false
+      this.addOlder(pages.flat(), top, cut)
+      return true
+    } catch (e) {
+      if (!gone()) this.toast('error', t('older.failed', { error: errorText(e) }))
+      return false
+    } finally {
+      if (run === this.olderRun) this.loadingOlder = false
+    }
+  }
+
+  /** The page of the session with the last of ids, entries of this branch: the branches are mixed in it. */
+  private async pageUpTo(ids: string[], gone: () => boolean): Promise<{ entries: FullEntry[]; cut: boolean } | null> {
+    let before = this.entries[this.entries.findLastIndex((e) => e.id === ids.at(-1)) + 1]?.id ?? ''
+    for (;;) {
+      const page = await svc.EntryPage(this.id, before, ids.slice(-PAGE_ENTRIES))
+      if (gone()) return null
+      const entries = (page?.entries ?? []) as FullEntry[]
+      if (entries.length || !page?.more || !page.first) return { entries, cut: !!page?.cut }
+      before = page.first
+    }
+  }
+
+  private addOlder(entries: FullEntry[], top: string, cut: Set<string>) {
+    const t = this.transcript
+    this.above++
+    prependEntries(t, entries, cut)
+    t.top = top
+    if (this.marksDue !== t) {
+      const marks = this.tree.marksAfter()
+      const ids = new Set(entries.map((e) => e.id))
+      insertMarks(t, (m) => (m.entry && ids.has(m.entry) ? marks.get(m.entry) : undefined), this.hasOlder ? [] : marks.get(''))
+    }
+    this.subagents.older(entries.map((e) => entryMessage(e, cut.has(e.id))))
+    this.addJobs(this.entries)
+  }
+
+  /** What is on its way of before is of a conversation that is changing: it does not go in. */
+  cancelOlder() {
+    this.olderRun++
+    this.loadingOlder = false
   }
 
   /**
@@ -857,9 +1051,15 @@ export class TabState {
       for (;;) {
         try {
           const r = await svc.Entries(this.id, since)
+          // A whole reading has what the one of the first entries got so far.
+          if (!since) this.fillRun++
           this.entries = since ? [...this.entries, ...(r?.entries ?? [])] : (r?.entries ?? [])
           this.leafId = r?.leafId ?? ''
           this.entriesError = ''
+          this.paged = !!r?.paged
+          if (!since) this.entriesMore = !!r?.more
+          if (this.entriesMore && (!since || !this.filling)) void this.fillEntries()
+          else if (!this.entriesMore) this.stopFilling()
           // On another machine, only they say what a command changed that ended in the background.
           this.addJobs(r?.entries ?? [])
           return
@@ -925,6 +1125,10 @@ export class TabState {
     const keys = new Map<string, string>()
     for (const m of this.transcript.messages) {
       if (m.role === 'toolResult') continue
+      if (m.entry) {
+        keys.set(m.entry, m.key)
+        continue
+      }
       const recorded = m.role === 'compactionSummary'
       const live = m.role === 'contextMark' && (m.mark?.kind === 'compact' || m.mark?.kind === 'handoff')
       const id = recorded || live ? this.tree.compactionAt(m.timestamp ?? 0, recorded) : this.tree.entryOf(m)
@@ -955,6 +1159,7 @@ export class TabState {
       this.toast('warning', block)
       return null
     }
+    this.cancelOlder()
     this.moving = summarize ? 'summarizing' : 'moving'
     try {
       await this.loadEntries()
@@ -1652,17 +1857,21 @@ export class TabState {
         this.toast('warning', t('tab.eventDropped'))
         break
       case 'auto_compaction_start':
+        this.cancelOlder()
         this.activity = t('tab.compacting')
         break
       case 'manual_compaction_start':
+        this.cancelOlder()
         this.activity = t('tab.compacting')
         this.context.compactionStart(frame.mode)
         break
       case 'auto_compaction_end':
+        this.cancelOlder()
         this.activity = ''
         void this.refresh()
         break
       case 'manual_compaction_end':
+        this.cancelOlder()
         this.activity = ''
         this.context.compactionEnd(!!frame.result, !!frame.aborted)
         void this.refresh()
@@ -2311,6 +2520,7 @@ export class TabState {
   /** What a dead omp leaves behind: nothing runs and nothing waits for an answer. */
   private stopped() {
     this.keepTans()
+    this.cancelOlder()
     this.tansDue = []
     this.setUi([])
     this.busy = false
@@ -2337,7 +2547,12 @@ export class TabState {
       if (r && !r.cancelled) {
         this.retryNote = null
         if (left && !left.paused) this.toast('info', t('schedule.left'))
+        this.cancelOlder()
         this.transcript = newTranscript()
+        // Those of the conversation left say nothing of this one.
+        this.entries = []
+        this.leafId = ''
+        this.stopFilling()
         this.subagents.leave()
         this.tracker.left()
         this.tansDue = []

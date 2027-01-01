@@ -319,3 +319,63 @@ test('in a narrow window the side panel over the chat goes with the tree', async
   await shown('Ask 5')
   expect(document.querySelector('.side-slot')).toBeNull()
 })
+
+/** omp gives pages of six entries. */
+function inPages() {
+  go.overrides.Entries = (async (_: string, since: string) => ({ ...go.omp.since(since), paged: true })) as never
+  go.overrides.EntryPage = (async (_: string, before: string, want: string[]) => go.omp.page(before, want, 6)) as never
+}
+const older = () => button(document.querySelector('.scroller')!, 'Load earlier messages')
+
+test('earlier messages load above what is read, which stays where it is', async () => {
+  converse(20)
+  go.omp.compact()
+  for (let i = 0; i < 8; i++) go.omp.say('assistant', `Later ${i}${LONG}`)
+  inPages()
+  await start()
+  scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+  scroller().scrollTop = 0
+  await settle()
+  const at = below('Later 0')
+  older().click()
+  await until(() => expect(msgOf('Done 20')).toBeDefined())
+  expect(Math.abs(below('Later 0') - at)).toBeLessThan(2)
+  // Partway down a page that comes, too.
+  scroller().scrollTop = 0
+  await settle()
+  const first = below('Done 18')
+  older().click()
+  await until(() => expect(msgOf('Done 17')).toBeDefined())
+  expect(Math.abs(below('Done 18') - first)).toBeLessThan(2)
+})
+
+test('in a conversation too short to scroll, what loads leaves it in view', async () => {
+  converse(12)
+  go.omp.compact()
+  go.omp.say('assistant', 'All that is left')
+  inPages()
+  await start()
+  older().click()
+  await until(() => expect(msgOf('Done 12')).toBeDefined())
+  // There is nothing below it to fill the view: the end is as far up as it goes.
+  const last = msgOf('All that is left')!.getBoundingClientRect()
+  expect(last.bottom).toBeLessThanOrEqual(scroller().getBoundingClientRect().bottom)
+  expect(last.top).toBeGreaterThan(scroller().getBoundingClientRect().top)
+})
+
+test('the tree loads up to an old message near enough, and shows it; the search says what it leaves out', async () => {
+  converse(20)
+  go.omp.compact()
+  for (let i = 0; i < 8; i++) go.omp.say('assistant', `Later ${i}${LONG}`)
+  inPages()
+  await start()
+  await userEvent.keyboard('{Control>}f{/Control}')
+  await until(() => expect(document.querySelector('.search')!.textContent).toContain('Earlier messages are not loaded'))
+  await userEvent.keyboard('{Escape}')
+  await openTree()
+  expect(pick('## Reply 7').title).toContain('Loads the messages up to this one')
+  pick('## Reply 7').click()
+  await shown('Reply 7')
+  expect(moves()).toEqual([])
+  expect(msgOf('Ask 1')).toBeDefined()
+})

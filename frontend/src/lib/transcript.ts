@@ -49,6 +49,10 @@ export interface Msg {
   tan?: TanRun
   /** a shell command of the user's (a ! in the composer): its command is `command`, what it did is here */
   shell?: ShellRun
+  /** the session entry it is of, for one out of omp's context that was loaded above the others (prependEntries) */
+  entry?: string
+  /** it was too large for omp to send: parts of it are missing */
+  cut?: boolean
 }
 
 /** What a shell command of the user's did, as omp records it (bashExecution). */
@@ -165,6 +169,8 @@ export interface Transcript {
   seq: number
   /** how many times another omp took over what shows: each one counts its messageIds from the start */
   takeovers: number
+  /** the oldest session entry loaded above the messages omp gave; none until one is */
+  top?: string
 }
 
 export function newTranscript(): Transcript {
@@ -510,6 +516,105 @@ export function fromHistory(messages: any[]): Transcript {
   return t
 }
 
+/** A session entry as omp sends it, whole. */
+export interface FullEntry {
+  id: string
+  type: string
+  timestamp: string
+  message?: any
+  [field: string]: any
+}
+
+/** What an entry too large to send keeps that is safe to show: omp cuts texts, lists and objects anywhere. */
+function cutMessage(m: any): any {
+  const content = Array.isArray(m?.content)
+    ? m.content.flatMap((b: any) => {
+        if (b?.type === 'text' || b?.type === 'thinking') return [b]
+        if (b?.type !== 'toolCall') return []
+        return [{ ...b, arguments: Object.fromEntries(Object.entries(b.arguments ?? {}).filter(([, v]) => typeof v !== 'object')) }]
+      })
+    : typeof m?.content === 'string'
+      ? m.content
+      : []
+  return { ...m, role: m?.role ?? 'unknown', content, details: undefined, richText: undefined }
+}
+
+/** The message get_messages would give for an entry, were it in the context; null for an entry that is none. */
+export function entryMessage(e: FullEntry, cut = false): any {
+  const timestamp = Date.parse(e.timestamp)
+  const m =
+    e.type === 'message'
+      ? e.message
+      : e.type === 'custom_message'
+        ? { role: 'custom', customType: e.customType, content: e.content, display: e.display, details: e.details, attribution: e.attribution, timestamp }
+        : e.type === 'compaction'
+          ? { role: 'compactionSummary', method: e.method, tokensBefore: e.tokensBefore, tokensAfter: e.tokensAfter, timestamp }
+          : null
+  return cut && e.type !== 'compaction' ? cutMessage(m) : m
+}
+
+/** Whether the conversation shows anything of an entry: not of a tool's result, which its call's card has, nor of what omp hides. */
+export function entryShows(e: FullEntry): boolean {
+  if (e.type === 'message') return e.message?.role !== 'toolResult' && e.message?.role !== 'developer' && (e.message?.role !== 'assistant' || e.message.content?.length > 0)
+  return e.type === 'custom_message' ? e.display !== false : e.type === 'compaction' || e.type === 'reset_boundary'
+}
+
+/**
+ * Puts entries out of omp's context, oldest first, above the conversation;
+ * cut has the ids of those that came cut. A call and its result may come
+ * apart: the result, later in the session, is here already.
+ */
+export function prependEntries(t: Transcript, entries: FullEntry[], cut: ReadonlySet<string> = new Set()) {
+  const old = newTranscript()
+  // omp may have kept one from before the others in the context.
+  const here = new Set(t.messages.filter((m) => !m.entry && m.timestamp !== undefined).map((m) => `${m.role} ${m.timestamp}`))
+  entries.forEach((e, i) => {
+    const key = `entry ${e.id}`
+    if (e.type === 'reset_boundary') {
+      old.index[key] = old.messages.length
+      old.messages.push({ key, role: 'contextMark', content: '', streaming: false, timestamp: Date.parse(e.timestamp), mark: { kind: 'clear' } })
+    }
+    const m = entryMessage(e, cut.has(e.id))
+    // omp makes one anew when its images do not fit: the same compaction.
+    const next = entries[i + 1]
+    if (e.method === 'snapcompact' && next?.method === 'snapcompact' && next.parentId === e.id && next.firstKeptEntryId === e.firstKeptEntryId) return
+    if (!m || here.has(`${m.role} ${m.timestamp}`)) return
+    upsert(old, key, m, false)
+    noteToolCalls(old, m)
+    if (m.role === 'toolResult') applyToolResultMessage(old, m)
+  })
+  placeTans(old)
+  for (const m of old.messages) {
+    m.entry = m.key.slice('entry '.length)
+    if (cut.has(m.entry)) m.cut = true
+  }
+  for (const [id, run] of Object.entries(old.tools)) {
+    const known = t.tools[id]
+    if (!known) t.tools[id] = run.status === 'pending' ? { ...run, status: 'done' } : run
+    else if (known.args === undefined) t.tools[id] = { ...known, name: run.name, args: run.args, intent: run.intent }
+  }
+  // A /tan that started there and whose end is here already has its one card where it started.
+  for (const [id, key] of Object.entries(old.tans)) {
+    const later = t.messages[t.index[t.tans[id]]]
+    const card = old.messages[old.index[key]] ?? old.messages.find((m) => m.key === key)
+    if (later?.tan && card?.tan) {
+      card.tan = { ...card.tan, ...later.tan, work: card.tan.work || later.tan.work }
+      later.tan = undefined
+      later.display = false
+    }
+    t.tans[id] = key
+  }
+  // omp's word on a compaction it made by itself comes after the compaction, whose divider says it.
+  let before: Msg | undefined
+  t.messages = [...old.messages, ...t.messages].filter((m) => {
+    if (m.entry && m.customType === MARKER && m.mark?.kind === 'compact' && before?.role === 'compactionSummary') return false
+    if (m.display !== false) before = m
+    return true
+  })
+  t.index = {}
+  t.messages.forEach((m, i) => (t.index[m.key] = i))
+}
+
 /** Takes out the messages of a transcript read from disk that are not older than one about to come live. */
 export function cutFrom(t: Transcript, live: any) {
   if (live?.timestamp === undefined) return
@@ -525,7 +630,9 @@ export function cutFrom(t: Transcript, live: any) {
  * that died may not have saved it. With nothing in common between the two, only
  * the last turn is added. Local notes stay out, as on any reload.
  */
-export function keepTail(t: Transcript, before: Transcript) {
+export function keepTail(t: Transcript, shown: Transcript) {
+  // What was loaded above is not of the end, and is in the session.
+  const before = { ...shown, messages: shown.messages.filter((m) => !m.entry) }
   const local = new Set(['command', 'error', 'info', 'contextMark'])
   const id = (m: Msg) => (m.timestamp === undefined ? '' : `${m.role} ${m.timestamp}`)
   const saved = new Set(t.messages.map(id).filter(Boolean))

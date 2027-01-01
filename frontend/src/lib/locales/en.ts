@@ -33,6 +33,10 @@ const en = {
   'chat.hintAfter': 'for commands.',
   'chat.working': 'Working…',
   'chat.jump': '↓ Jump to latest',
+  'older.load': 'Load earlier messages',
+  'older.loading': 'Loading earlier messages…',
+  'older.hint': "Shows messages that left the model's context. The context does not change.",
+  'older.failed': 'Could not load the earlier messages: {error}',
 
   // Composer
   'branch.closed': 'omp is not running.',
@@ -74,6 +78,9 @@ const en = {
   'tree.other': 'other variant',
   'tree.otherHint': 'Switches the conversation to this variant and shows the message',
   'tree.textHint': 'It is not in the chat: shows its text here',
+  'tree.loadHint': 'Loads the messages up to this one and shows it in the chat',
+  'tree.rest': 'The start of the conversation is still being read from the other machine…',
+  'tree.restFailed': 'Could not read the start of the conversation: {error}',
   'tree.noText': 'It has no text.',
   'composer.mentions': 'Files, folders, conversations and git',
   'composer.tabFiles': 'Files',
@@ -304,6 +311,7 @@ const en = {
   'message.thinkingLive': 'Thinking…',
   'message.thinking': 'Thinking',
   'message.copy': 'copy',
+  'message.cut': 'Part of this message is missing: it is too large for omp to send whole.',
   'message.copied': 'copied',
   'message.copyFailed': 'copy failed',
   // On a button among others; message.copy is for the head of a block of code.
@@ -1424,6 +1432,7 @@ const en = {
   'search.count': '{i} of {n}',
   'search.none': 'Nothing found in the messages',
   'search.noneHint': 'Tool output and reasoning are not searched.',
+  'search.partial': 'Earlier messages are not loaded: the search leaves them out.',
   'search.previous': 'Previous match (Shift+Enter)',
   'search.next': 'Next match (Enter)',
   'search.close': 'Close (Esc)',

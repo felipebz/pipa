@@ -4,7 +4,7 @@ import { now } from './clock.svelte'
 import { duration } from './format'
 import { has, t } from './i18n.svelte'
 import { addNote, applyEvent, cutFrom, fromHistory, newTranscript } from './transcript'
-import { assignmentOf, readSubagentHistory, savedWorker, toldWorkers, type HistorySubagent, type SubagentHistory } from './subagents'
+import { assignmentOf, readSubagentHistory, savedWorker, tellsOfSubagents, toldWorkers, type HistorySubagent, type SubagentHistory } from './subagents'
 import { TAN, type TanRun } from './tan'
 import type { Subagent } from './tab.svelte'
 
@@ -71,6 +71,8 @@ export class Subagents {
   private loads = 0
   /** the live events of those whose transcript is being read from disk, which come after it */
   private readonly reading = new Map<string, unknown[]>()
+  /** the messages of the conversation read so far that tell of subagents */
+  private told: unknown[] = []
   /** those that ran in the conversation before this one: their last words may come after it is left */
   private readonly left = new Set<string>()
   /** those whose transcript came from disk, with nothing live after it yet */
@@ -111,6 +113,7 @@ export class Subagents {
   /** Forgets them all: a reload, a restart or a new session. */
   clear() {
     this.loads++
+    this.told = []
     this.byId = {}
     this.steers = {}
     this.reading.clear()
@@ -188,7 +191,30 @@ export class Subagents {
     const load = ++this.loads
     const list = (await this.d.call(this.d.id, 'get_subagents')) as any
     for (const s of list?.subagents ?? list ?? []) this.upsert(s)
-    const history = readSubagentHistory(msgs)
+    if (load === this.loads) this.told = tellsOfSubagents(msgs)
+    this.readPast(readSubagentHistory(msgs), load)
+  }
+
+  /** Messages of before those loaded came above them: the subagents they tell of. */
+  older(msgs: unknown[]) {
+    const older = tellsOfSubagents(msgs)
+    if (!older.length) return
+    this.told = [...older, ...this.told]
+    const history = readSubagentHistory(this.told)
+    for (const h of history.agents) {
+      const s = this.byId[h.id]
+      // Only its end was told until now: who started it, and for what, was before.
+      if (!s?.fromHistory) continue
+      s.agent ||= h.agent
+      s.parentToolCallId ??= h.parentToolCallId
+      s.task ??= h.task
+      s.assignment ??= h.assignment
+      s.description ??= h.description
+    }
+    this.readPast(history, this.loads)
+  }
+
+  private readPast(history: SubagentHistory, load: number) {
     for (const h of history.agents) this.addPast(h)
     if (this.d.remote) for (const h of toldWorkers(history)) this.addPast(h)
     else if (load === this.loads) void this.loadSaved(history, load)

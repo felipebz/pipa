@@ -190,6 +190,7 @@
 
 {#snippet chat(url: string, name: string)}{const s = $derived(conversationOf(url))}{const what = $derived(isGit(url) ? gitName(url, name) : s ? fullTitle(s) : name)}{#if openConversation && !tab?.host && isConversation(url)}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('message.openConversation', { title: what })} onclick={() => openConversation(url)} onkeydown={(e) => e.key === 'Enter' && openConversation(url)}>{name}</span>{:else}<span class="mdl" data-address={url} title={what}>{name}</span>{/if}{/snippet}
 
+{#if msg.cut}<div class="note info">{t('message.cut')}</div>{/if}
 {#if msg.mark}
   <div class="mark" role="separator" title={markHint(msg.mark)}><span>{markText(msg.mark, home())}</span></div>
 {:else if msg.tan}

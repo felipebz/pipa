@@ -65,17 +65,20 @@
     tab.jumpTo = null
     void untrack(() => goTo(key))
   })
-  async function goTo(key: string) {
-    const view = scroller!
+  function goTo(key: string) {
     pin.pinned = false
-    const latest = lazy.reveal('jump', key)
+    return hold(key, () => (tab.view.search ? 52 : 12), lazy.reveal('jump', key))
+  }
+  /** Keeps a message so far from the view's top while what is around it lays out, until the user moves the view or latest says that it is no longer the one. */
+  async function hold(key: string, from: () => number, latest: () => boolean) {
+    const view = scroller!
     const user = new AbortController()
     for (const e of ['wheel', 'pointerdown', 'keydown']) view.addEventListener(e, () => user.abort(), { signal: user.signal, passive: true })
     await tick()
     for (let tries = 0, still = 0; tries < 40 && still < 6 && latest() && !pin.pinned && !user.signal.aborted; tries++) {
       const el = view.querySelector<HTMLElement>(`.msg[data-key="${CSS.escape(key)}"]`)
       if (!el) break
-      const off = el.getBoundingClientRect().top - view.getBoundingClientRect().top - (tab.view.search ? 52 : 12)
+      const off = el.getBoundingClientRect().top - view.getBoundingClientRect().top - from()
       const was = view.scrollTop
       if (Math.abs(off) >= 1) view.scrollTop += off
       // Close to the end, it does not follow it.
@@ -84,6 +87,33 @@
       await new Promise((r) => requestAnimationFrame(r))
     }
     user.abort()
+  }
+  // What goes in above leaves what is read where it is: its place is taken before the page changes.
+  let above = untrack(() => tab.above)
+  let holds = 0
+  $effect.pre(() => {
+    if (tab.above === above) return
+    above = tab.above
+    untrack(() => {
+      // At the end it follows it, unless there was nowhere to scroll.
+      if (!scroller || (pin.pinned && !pin.fits)) return
+      const top = scroller.getBoundingClientRect().top
+      const first = childAt(scroller.firstElementChild!, top) as HTMLElement | null
+      const el = first?.dataset.key ? first : scroller.querySelector<HTMLElement>('.msg')
+      if (!el) return
+      const off = el.getBoundingClientRect().top - top
+      const turn = ++holds
+      pin.pinned = false
+      void hold(el.dataset.key!, () => off, () => turn === holds)
+    })
+  })
+  async function loadOlder(e: MouseEvent) {
+    const button = e.currentTarget as HTMLElement
+    const focused = button === document.activeElement
+    await tab.loadOlder()
+    await tick()
+    // With nothing else to load the button goes: the keys go on scrolling the conversation.
+    if (focused && !button.isConnected) scroller?.focus({ preventScroll: true })
   }
   // The view is kept in the tab as it moves: the message at its top (by key,
   // as replies far from view are not laid out) and whether it follows the end,
@@ -152,6 +182,14 @@
         <div class="faint">{t('chat.hintBefore')} <kbd>/</kbd> {t('chat.hintAfter')}</div>
       </div>
     {/if}
+    {#if tab.hasOlder}
+      <div class="older">
+        <button class="btn ghost" aria-disabled={tab.loadingOlder} onclick={loadOlder} title={t('older.hint')}>
+          {#if tab.loadingOlder}<Kite size={10} flying />{/if}
+          {t(tab.loadingOlder ? 'older.loading' : 'older.load')}
+        </button>
+      </div>
+    {/if}
     <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagents.list} {onOpenSubagent} {tab} {onFork} />
     {#if tab.phase === 'running' && tab.busy && !visible.some((m) => m.streaming)}
       {#if tab.autoRetry}
@@ -168,7 +206,7 @@
     </div>
   {/if}
 </div>
-<SearchBar messages={visible} tools={tab.transcript.tools} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} memory={tab.view} />
+<SearchBar messages={visible} tools={tab.transcript.tools} {lazy} root={scroller} claims={(el) => !el?.closest('aside')} onReveal={() => (pin.pinned = false)} request={findRequest} memory={tab.view} partial={tab.hasOlder} />
 
 <style>
   .scroller {
@@ -208,6 +246,21 @@
   .hello {
     margin-top: 6px;
     font: 500 calc(17px * var(--ui-scale)) var(--mono);
+  }
+  .older {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 14px;
+  }
+  .older .btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-faint);
+  }
+  .older .btn:hover,
+  .older .btn:focus-visible {
+    color: var(--text);
   }
   .working {
     display: flex;

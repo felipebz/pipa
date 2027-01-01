@@ -4,7 +4,7 @@
   // no longer has it. Going back to one is the button on its row: a prompt comes back to
   // the composer. To the keyboard the rows are one stop of Tab, and that row's button the
   // next: the arrows go between the rows.
-  import { setContext, tick } from 'svelte'
+  import { onDestroy, setContext, tick } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import type { TabState } from '../lib/tab.svelte'
   import type { TreeRow } from '../lib/branches'
@@ -40,13 +40,27 @@
 
   /** Why a row cannot be chosen now, or null: showing a point of this branch waits for nothing but a move. */
   const rowBlock = (r: TreeRow) => (!r.active || tab.moving || tab.loading ? block : null)
-  const hint = (r: TreeRow) => rowBlock(r) ?? t(!r.active ? 'tree.otherHint' : keys.has(r.id) ? 'tree.goHint' : 'tree.textHint')
+  const hint = (r: TreeRow) => rowBlock(r) ?? t(!r.active ? 'tree.otherHint' : keys.has(r.id) ? 'tree.goHint' : tab.nearOlder.has(r.id) ? 'tree.loadHint' : 'tree.textHint')
   /** The reply the conversation is at has nowhere to go back to. */
   const movable = (r: TreeRow) => !r.leaf || r.kind === 'user'
 
+  /** the row whose message is being loaded into the chat */
+  let loading = $state('')
+  onDestroy(() => {
+    if (loading) tab.cancelOlder()
+    loading = ''
+  })
+
   async function choose(r: TreeRow) {
-    if (rowBlock(r)) return
+    if (rowBlock(r) || loading) return
     if (!r.active && !(await tab.moveTo(tab.tree.branchLeaf(r.id)))) return
+    if (!keys.has(r.id) && tab.nearOlder.has(r.id) && !tab.loadingOlder) {
+      loading = r.id
+      await tab.loadOlder(r.id)
+      // Closed meanwhile.
+      if (!loading) return
+      loading = ''
+    }
     const key = tab.messageKeys().get(r.id)
     if (key) onGoTo(key)
     // A branch that ends at a prompt never answered: it is in the composer.
@@ -137,10 +151,13 @@
       <button class="x" onclick={onClose} disabled={!!tab.moving} title={t('tree.cancel')} aria-label={t('tree.cancel')}>✕</button>
     </div>
     <p class="faint hint">{t('tree.hint')}</p>
+    {#if tab.entriesMore}
+      <p class="faint hint" role="status">{tab.entriesMoreError ? t('tree.restFailed', { error: tab.entriesMoreError }) : t('tree.rest')}</p>
+    {/if}
     <div class="rows" bind:this={list} {@attach start}>
       {#each rows as r (r.id)}
         {const text = $derived(texts.get(r.id))}
-        {const folds = $derived(r.active && !keys.has(r.id))}
+        {const folds = $derived(r.active && !keys.has(r.id) && !tab.nearOlder.has(r.id))}
         <div class="item">
           <div class={['row', { active: r.active, user: r.kind === 'user', leaf: r.leaf, start: r.start }]} style:padding-left="{10 + r.depth * 18}px">
             <!-- One that cannot be chosen now keeps the focus, for the arrows and to say why. -->
@@ -159,6 +176,7 @@
               <span class="kind {r.kind}">{t(kinds[r.kind])}</span>
               <span class="text ellipsis">{r.text}</span>
               {#if folds}<span class="faint" aria-hidden="true"><Caret to={text ? 'down' : 'right'} /></span>{/if}
+              {#if loading === r.id}<Kite size={10} flying />{/if}
               {#if !r.active}<span class="other">{t('tree.other')}</span>{/if}
               {#if r.leaf}<span class="cur">{t('tree.current')}</span>{/if}
             </button>

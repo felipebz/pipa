@@ -31,7 +31,7 @@ afterEach(() => {
 async function open(leaf: number) {
   await page.viewport(1000, 700)
   const rows = Array.from({ length: POINTS }, (_, i) => ({ id: `e${i}`, depth: 0, kind: 'user', text: `Point ${i}`, label: '', active: true, leaf: i === leaf, start: false }))
-  const tab = { tree: { rows: () => rows }, messageKeys: () => new Map(), branchBlock: null, moving: null, entriesError: '' } as unknown as TabState
+  const tab = { tree: { rows: () => rows }, messageKeys: () => new Map(), nearOlder: new Set(), branchBlock: null, moving: null, entriesError: '' } as unknown as TabState
   app = mount(BranchTree, { target: document.body, props: { tab, onClose: () => {}, onGoTo } })
   await tick()
   await new Promise((r) => requestAnimationFrame(r))
@@ -80,6 +80,7 @@ function show(entries: Entry[], leaf: string, block: string | null = null) {
       return s.block
     },
     /** Every point is in the chat, under its own id. */
+    nearOlder: new Set(),
     messageKeys: () => new Map(s.at.entries.map((e) => [e.id, `k-${e.id}`])),
     moving: null,
     entriesError: '',

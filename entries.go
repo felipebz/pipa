@@ -62,6 +62,11 @@ type EntrySummary struct {
 	// Changes belongs to a job_result entry (custom): the files changed by a
 	// command that ended in the background, which get_messages does not say.
 	Changes *JobChanges `json:"changes,omitempty"`
+	// FirstKept belongs to a compaction entry: the first of the entries before
+	// it whose messages it left in the context.
+	FirstKept string `json:"firstKept,omitempty"`
+	// Size is how many bytes the entry takes whole, about what reading it costs.
+	Size int `json:"size,omitempty"`
 }
 
 // JobChanges is what omp lists of the files a command changed, as it lists it.
@@ -92,56 +97,159 @@ type ShakeMark struct {
 type SessionEntries struct {
 	Entries []EntrySummary `json:"entries"`
 	LeafID  string         `json:"leafId"`
+	// Paged: omp gives the entries in pages (19.9.2 on), what EntryPage needs.
+	Paged bool `json:"paged,omitempty"`
+	// More: there are entries before these, for OlderEntries to read.
+	More bool `json:"more,omitempty"`
 }
 
 // Entries returns a tab's session entries, all of them or those after since.
 //
-// get_entries sends every entry whole, each message's content included, in one
-// response, and a long session passes omp's transport limit (64 MiB): the call
-// fails. So the entries come from the session file, read whole once and then
-// from where the last read stopped; get_entries only adds those omp has not
-// written yet, and the leaf, which the file does not say. The file of a tab on
-// another machine is not here: its entries all come from get_entries.
+// get_entries sends the entries whole, each message's content included: all in
+// one response a long session passes omp's transport limit (64 MiB), and in
+// pages it takes long. So the entries come from the session file, read whole
+// once and then from where the last read stopped; get_entries only adds those
+// omp has not written yet, and the leaf, which the file does not say. The file
+// of a tab on another machine is not here: its entries all come from
+// get_entries, the last page now and the others as OlderEntries asks.
 func (s *OmpService) Entries(id, since string) (SessionEntries, error) {
 	tab, err := s.tab(id)
 	if err != nil {
 		return SessionEntries{}, err
 	}
 	ctx := context.Background()
-	getEntries := func(after string) (json.RawMessage, error) {
-		var params any
-		if after != "" {
-			params = map[string]any{"since": after}
-		}
-		return tab.Call(ctx, "get_entries", params)
-	}
-	if tab.Host != "" {
-		raw, err := getEntries(since)
-		if err != nil {
-			return SessionEntries{}, err
-		}
-		return trimEntries(raw)
-	}
 	// The session the tab holds now: a new, switched or forked one changes it.
 	if _, err := tab.Call(ctx, "get_state", nil); err != nil {
 		return SessionEntries{}, err
 	}
-	all, err := s.entryLog(id).read(tab.SessionFile(), getEntries)
+	read := s.entryLog(id).read
+	if tab.Host != "" {
+		read = s.entryLog(id).readHost
+	}
+	all, err := read(tab.SessionFile(), getEntries(ctx, tab))
 	if err != nil || since == "" {
 		return all, err
 	}
 	for i := len(all.Entries) - 1; i >= 0; i-- {
 		if all.Entries[i].ID == since {
-			return SessionEntries{Entries: all.Entries[i+1:], LeafID: all.LeafID}, nil
+			all.Entries = all.Entries[i+1:]
+			return all, nil
 		}
 	}
 	return SessionEntries{}, fmt.Errorf("unknown entries cursor: %s (unknown_since)", since)
 }
 
+// OlderEntries returns entries of a tab on another machine before the one with
+// the id before, the first that Entries or the last call gave: as many as come
+// in a short while. More says whether there are others before them.
+func (s *OmpService) OlderEntries(id, before string) (SessionEntries, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return SessionEntries{}, err
+	}
+	return s.entryLog(id).older(before, getEntries(context.Background(), tab))
+}
+
+// EntryPage is a page of a session's entries, whole.
+type EntryPage struct {
+	// Entries are those asked for, in the order they were written.
+	Entries []json.RawMessage `json:"entries"`
+	// First is the id of the first entry of the page, asked for or not.
+	First string `json:"first"`
+	// More: there are entries before the page.
+	More bool `json:"more"`
+	// Cut: the page's one entry was too large for omp to send, and came cut.
+	Cut bool `json:"cut"`
+}
+
+// EntryPage reads the page of a tab's entries that ends right before the entry
+// with the id before, "" for the end, and returns those of it in want.
+func (s *OmpService) EntryPage(id, before string, want []string) (EntryPage, error) {
+	tab, err := s.tab(id)
+	if err != nil {
+		return EntryPage{}, err
+	}
+	raw, err := readEntries(getEntries(context.Background(), tab), "", before, entryPageMax)
+	if err != nil {
+		return EntryPage{}, err
+	}
+	if raw.HasMore == nil {
+		return EntryPage{}, errors.New("this omp does not give a conversation's entries in pages")
+	}
+	page := EntryPage{Entries: []json.RawMessage{}, More: *raw.HasMore, Cut: raw.Truncated}
+	for i, e := range raw.Entries {
+		entry := entryID(e)
+		if i == 0 {
+			page.First = entry
+		}
+		if slices.Contains(want, entry) {
+			page.Entries = append(page.Entries, agent.SlimEntry(e))
+		}
+	}
+	return page, nil
+}
+
+// entryPageMax is the most entries omp gives in a page; it ends one sooner by
+// its size, at some 768 KB.
+const entryPageMax = 256
+
+// askEntries sends get_entries with params.
+type askEntries func(params map[string]any) (json.RawMessage, error)
+
+func getEntries(ctx context.Context, tab *agent.Tab) askEntries {
+	return func(params map[string]any) (json.RawMessage, error) {
+		return tab.Call(ctx, "get_entries", params)
+	}
+}
+
+// rawEntries is what get_entries answers. An omp before 19.9.2 knows nothing
+// of pages: it answers with every entry after since, and no hasMore.
+type rawEntries struct {
+	Entries   []json.RawMessage `json:"entries"`
+	LeafID    string            `json:"leafId"`
+	HasMore   *bool             `json:"hasMore"`
+	Truncated bool              `json:"truncated"`
+}
+
+// readEntries asks for the last entries, limit at most, after since and before
+// before, either "" for no bound.
+func readEntries(ask askEntries, since, before string, limit int) (rawEntries, error) {
+	params := map[string]any{"limit": limit}
+	if since != "" {
+		params["since"] = since
+	}
+	if before != "" {
+		params["before"] = before
+	}
+	var out rawEntries
+	raw, err := ask(params)
+	if err == nil {
+		err = json.Unmarshal(raw, &out)
+	}
+	return out, err
+}
+
+// entriesAfter reads all the entries after since, page by page.
+func entriesAfter(ask askEntries, since string) (SessionEntries, error) {
+	page, err := summaries(readEntries(ask, since, "", entryPageMax))
+	out, pages := page, [][]EntrySummary{page.Entries}
+	for err == nil && page.More {
+		page, err = summaries(readEntries(ask, since, page.Entries[0].ID, entryPageMax))
+		pages = append(pages, page.Entries)
+	}
+	if err != nil {
+		return SessionEntries{}, err
+	}
+	slices.Reverse(pages)
+	out.Entries, out.More = slices.Concat(pages...), false
+	return out, nil
+}
+
 // EntryText returns the whole text of an entry of a tab's session, as the
 // blocks it came in; Entries only has its start. after is the entry before it
 // in the session, "" for none: the entries omp is asked for, when they are not
-// in a file here, start there.
+// in a file here, start there. Of a long session on another machine that is
+// most of it: an omp that gives pages is asked for the one entry.
 func (s *OmpService) EntryText(id, entry, after string) ([]string, error) {
 	tab, err := s.tab(id)
 	if err != nil {
@@ -152,26 +260,32 @@ func (s *OmpService) EntryText(id, entry, after string) ([]string, error) {
 			return entryBlocks(raw), nil
 		}
 	}
-	var params any
-	if after != "" {
-		params = map[string]any{"since": after}
-	}
-	raw, err := tab.Call(context.Background(), "get_entries", params)
-	if err != nil {
-		return nil, err
-	}
-	var all struct {
-		Entries []json.RawMessage `json:"entries"`
-	}
-	if err := json.Unmarshal(raw, &all); err != nil {
-		return nil, err
-	}
-	for _, e := range all.Entries {
-		if entryID(e) == entry {
-			return entryBlocks(e), nil
+	return entryText(getEntries(context.Background(), tab), entry, after, s.entryLog(id).next(entry))
+}
+
+// entryText asks omp for the text of an entry, the one after after and before
+// before, either "" when there is none that is known.
+func entryText(ask askEntries, entry, after, before string) ([]string, error) {
+	limit := 1
+	for {
+		if before == "" {
+			// The last one known: others may have come after it.
+			limit = entryPageMax
 		}
+		page, err := readEntries(ask, after, before, limit)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range page.Entries {
+			if entryID(e) == entry {
+				return entryBlocks(e), nil
+			}
+		}
+		if page.HasMore == nil || !*page.HasMore || len(page.Entries) == 0 {
+			return nil, fmt.Errorf("entry %s is not in the conversation", entry)
+		}
+		before, limit = entryID(page.Entries[0]), entryPageMax
 	}
-	return nil, fmt.Errorf("entry %s is not in the conversation", entry)
 }
 
 // entryLog returns the log of a tab's session file.
@@ -196,6 +310,9 @@ type entryLog struct {
 	end     []byte // the last bytes read: a file rewritten since no longer has them there
 	entries []EntrySummary
 	lines   []span // where each of the entries is in the file
+	// Of a session on another machine, file names it there and there are no
+	// lines; more: there are entries before those read.
+	more bool
 }
 
 // span is a line of a file.
@@ -215,36 +332,116 @@ const (
 
 // read returns the session's entries: the file's, then those get_entries
 // gives after the file's last one, with the leaf.
-func (l *entryLog) read(file string, getEntries func(after string) (json.RawMessage, error)) (SessionEntries, error) {
+func (l *entryLog) read(file string, ask askEntries) (SessionEntries, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := l.open(file); err != nil {
 		return SessionEntries{}, err
 	}
-	last := ""
-	if n := len(l.entries); n > 0 {
-		last = l.entries[n-1].ID
-	}
-	raw, err := getEntries(last)
-	if err != nil && last != "" && strings.Contains(err.Error(), "(unknown_since)") {
+	last := l.last()
+	tail, err := entriesAfter(ask, last)
+	if last != "" && unknownSince(err) {
 		// omp does not hold the file's last entry (it dropped it loading the
 		// session and has not written that yet): its own entries, then.
-		if raw, err = getEntries(""); err == nil {
-			return trimEntries(raw)
+		return entriesAfter(ask, "")
+	}
+	if err != nil {
+		return SessionEntries{}, err
+	}
+	if len(tail.Entries) > 0 {
+		tail.Entries = append(l.entries[:len(l.entries):len(l.entries)], tail.Entries...)
+	} else {
+		tail.Entries = l.entries
+	}
+	return tail, nil
+}
+
+// readHost returns the entries read of a session on another machine, with
+// those omp added since; at first, those of the last page.
+func (l *entryLog) readHost(session string, ask askEntries) (SessionEntries, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if session == "" || session != l.file {
+		l.file = session
+		l.forget()
+	}
+	var got SessionEntries
+	var err error
+	last := l.last()
+	if last != "" {
+		got, err = entriesAfter(ask, last)
+		if unknownSince(err) {
+			// omp lost what it had not written.
+			l.forget()
+			last = ""
 		}
 	}
+	if last == "" {
+		got, err = summaries(readEntries(ask, "", "", entryPageMax))
+		l.more = got.More
+	}
 	if err != nil {
 		return SessionEntries{}, err
 	}
-	tail, err := trimEntries(raw)
-	if err != nil {
-		return SessionEntries{}, err
+	l.entries = append(l.entries, got.Entries...)
+	got.Entries, got.More = l.entries[:len(l.entries):len(l.entries)], l.more
+	return got, nil
+}
+
+// olderWait is about how long older reads pages for before it gives them.
+const olderWait = 500 * time.Millisecond
+
+// older returns the entries read before the one with the id before; when that
+// is the first of them, it reads others.
+func (l *entryLog) older(before string, ask askEntries) (SessionEntries, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	at := slices.IndexFunc(l.entries, func(e EntrySummary) bool { return e.ID == before })
+	if at < 0 {
+		return SessionEntries{}, fmt.Errorf("unknown entries cursor: %s (unknown_before)", before)
 	}
-	entries := l.entries
-	if len(tail.Entries) > 0 {
-		entries = append(l.entries[:len(l.entries):len(l.entries)], tail.Entries...)
+	if at == 0 && l.more {
+		var pages [][]EntrySummary
+		more, first := true, before
+		for start := time.Now(); more && time.Since(start) < olderWait; {
+			page, err := summaries(readEntries(ask, "", first, entryPageMax))
+			if err != nil {
+				return SessionEntries{}, err
+			}
+			pages = append(pages, page.Entries)
+			if more = page.More; more {
+				first = page.Entries[0].ID
+			}
+		}
+		slices.Reverse(pages)
+		read := slices.Concat(pages...)
+		at, l.more = len(read), more
+		l.entries = slices.Concat(read, l.entries)
 	}
-	return SessionEntries{Entries: entries, LeafID: tail.LeafID}, nil
+	return SessionEntries{Entries: l.entries[:at:at], Paged: true, More: l.more}, nil
+}
+
+// next returns the id of the entry read after the one with the id entry, "" for none.
+func (l *entryLog) next(entry string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if i := slices.IndexFunc(l.entries, func(e EntrySummary) bool { return e.ID == entry }); i >= 0 && i+1 < len(l.entries) {
+		return l.entries[i+1].ID
+	}
+	return ""
+}
+
+// last returns the id of the last entry read, "" for none.
+func (l *entryLog) last() string {
+	if len(l.entries) == 0 {
+		return ""
+	}
+	return l.entries[len(l.entries)-1].ID
+}
+
+// unknownSince: omp has no entry with the id it was asked for those after.
+func unknownSince(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "(unknown_since)")
 }
 
 // open takes the log to file, with what it has now.
@@ -349,6 +546,7 @@ func (l *entryLog) readFile() error {
 		if over {
 			l.end = lastBytes(append(append(l.end[:0], tail...), chunk...), entryLogEnd)
 			s, ok = summarizeHead(long)
+			s.Size = read.size
 		} else {
 			line := chunk
 			if len(long) > 0 {
@@ -387,7 +585,7 @@ func (l *entryLog) stillEnds(f *os.File) bool {
 
 // forget drops what was read, for the file to be read whole again.
 func (l *entryLog) forget() {
-	l.info, l.offset, l.end, l.entries, l.lines = nil, 0, nil, nil, nil
+	l.info, l.offset, l.end, l.entries, l.lines, l.more = nil, 0, nil, nil, nil, false
 }
 
 // rawEntry is a session entry as omp writes it and get_entries sends it, but
@@ -413,22 +611,22 @@ type rawEntry struct {
 	Attribution string          `json:"attribution"`
 	Data        json.RawMessage `json:"data"`
 	Mode        string          `json:"mode"`
+	FirstKept   string          `json:"firstKeptEntryId"`
 }
 
-func trimEntries(raw json.RawMessage) (SessionEntries, error) {
-	var in struct {
-		Entries []json.RawMessage `json:"entries"`
-		LeafID  string            `json:"leafId"`
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
+// summaries cuts the entries of a read, which may have failed.
+func summaries(in rawEntries, err error) (SessionEntries, error) {
+	if err != nil {
 		return SessionEntries{}, err
 	}
-	out := SessionEntries{Entries: make([]EntrySummary, 0, len(in.Entries)), LeafID: in.LeafID}
+	out := SessionEntries{Entries: make([]EntrySummary, 0, len(in.Entries)), LeafID: in.LeafID, Paged: in.HasMore != nil}
 	for _, e := range in.Entries {
 		if s, ok := summarize(e); ok {
 			out.Entries = append(out.Entries, s)
 		}
 	}
+	// A page with nothing to go on from is the last.
+	out.More = in.HasMore != nil && *in.HasMore && len(out.Entries) > 0 && out.Entries[0].ID != ""
 	return out, nil
 }
 
@@ -442,7 +640,7 @@ func summarize(raw []byte) (EntrySummary, bool) {
 			return EntrySummary{}, false
 		}
 	}
-	s := EntrySummary{ID: e.ID, Type: e.Type, Time: e.Timestamp}
+	s := EntrySummary{ID: e.ID, Type: e.Type, Time: e.Timestamp, FirstKept: e.FirstKept, Size: len(raw)}
 	if e.ParentID != nil {
 		s.ParentID = *e.ParentID
 	}

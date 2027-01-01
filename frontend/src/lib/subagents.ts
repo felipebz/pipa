@@ -268,6 +268,22 @@ export function readSubagentHistory(messages: unknown[]): SubagentHistory {
   return { agents: [...byId.values()], evals, pools, batches, tans }
 }
 
+/** The messages that tell of subagents, each with when the agent wrote the calls it answers: all that reading them again takes. */
+export function tellsOfSubagents(messages: unknown[]): unknown[] {
+  const out: unknown[] = []
+  let asked: Rec | null = null
+  for (const m of messages) {
+    if (!isRec(m)) continue
+    if (m.role === 'assistant') asked = { role: m.role, timestamp: m.timestamp }
+    const told = m.role === 'custom' ? m.customType === 'async-result' || tanOf(m) : m.role === 'toolResult' && ['task', 'eval', 'wait'].includes(str(m.toolName) ?? '')
+    if (!told) continue
+    if (asked) out.push(asked)
+    asked = null
+    out.push(m)
+  }
+  return out
+}
+
 export const subagentsFromHistory = (messages: unknown[]): HistorySubagent[] => readSubagentHistory(messages).agents
 
 /** The status of a subagent that ended, undefined for one that had not. */

@@ -177,6 +177,12 @@ func slimDetails(details json.RawMessage) json.RawMessage {
 	return withoutField(details, "trace", "history")
 }
 
+// SlimEntry does what slimDetails does to a session entry, and drops what a
+// compaction keeps for the model.
+func SlimEntry(entry json.RawMessage) json.RawMessage {
+	return withoutField(withoutField(entry, "message", "details", "trace", "history"), "preserveData")
+}
+
 // SlimMessages does what slimDetails does to the messages of a
 // get_subagent_messages response; a response it cannot read stays as it is.
 func SlimMessages(response json.RawMessage) json.RawMessage {

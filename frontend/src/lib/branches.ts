@@ -37,6 +37,10 @@ export interface Entry {
   goal?: GoalRecord | null
   /** the files a command that ended in the background changed */
   changes?: JobChanges | null
+  /** a compaction's: the first entry before it whose message stayed in the context */
+  firstKept?: string
+  /** how many bytes it takes whole */
+  size?: number
 }
 
 /** A row of the tree view. */
@@ -73,6 +77,9 @@ export interface Siblings {
   index: number
 }
 
+/** Where a conversation with nothing on show starts: past every entry. */
+export const PATH_END = '(end)'
+
 /** A prompt the user wrote or passed from /btw, not one omp or an extension made on their behalf. */
 function isPrompt(e: Entry | undefined): boolean {
   if (e?.type === 'custom_message') return e.customType === BTW_INJECT && e.attribution === 'user'
@@ -98,6 +105,8 @@ export class SessionTree {
   private readonly byMessage = new Map<string, string[]>()
   private readonly labels = new Map<string, string>()
   private readonly path = new Set<string>()
+  /** the place of each entry of the path, the first's 0; made when asked for */
+  private places?: Map<string, number>
 
   constructor(entries: Entry[], leafId: string) {
     for (const e of entries) {
@@ -107,7 +116,7 @@ export class SessionTree {
         this.labels.delete(e.targetId)
         if (e.label) this.labels.set(e.targetId, e.label)
       }
-      if (isMessage(e) && e.role && e.msgTime != null) {
+      if ((isMessage(e) || e.type === 'custom_message') && e.role && e.msgTime != null) {
         const k = `${e.role}:${e.msgTime}`
         this.byMessage.set(k, [...(this.byMessage.get(k) ?? []), e.id])
       }
@@ -175,6 +184,60 @@ export class SessionTree {
     const ids = this.byMessage.get(`${msg.role}:${msg.timestamp}`)
     if (!ids) return undefined
     return ids.find((id) => this.path.has(id)) ?? ids.at(-1)
+  }
+
+  /** How far down the active path an entry is, -1 for one that is not on it. */
+  place(id: string): number {
+    if (id === PATH_END) return this.path.size
+    this.places ??= new Map([...this.path].reverse().map((e, i) => [e, i]))
+    return this.places.get(id) ?? -1
+  }
+
+  /**
+   * The entry the conversation on show starts at, by the messages omp gave:
+   * the first on the active path. After a compaction, whose divider they start
+   * with, those omp left in the context are from before it. "" when nothing
+   * tells; partial: the first entries are not read, so the first message must.
+   */
+  startOf(messages: Iterable<{ role: string; timestamp?: number }>, partial = false): string {
+    let compaction = ''
+    let from = 0
+    let any = false
+    for (const m of messages) {
+      if (['contextMark', 'info', 'error', 'command'].includes(m.role)) continue
+      any = true
+      if (m.role === 'compactionSummary') {
+        compaction ||= this.compactionAt(m.timestamp ?? 0, true) ?? ''
+        if (partial && !compaction) return ''
+        from = Math.max(0, this.place(this.byId.get(compaction)?.firstKept ?? ''))
+        continue
+      }
+      const id = this.entryOf(m)
+      const at = id ? this.place(id) : -1
+      if (partial && at < 0) return ''
+      // omp may put a request of long before ahead of those it kept.
+      if (at < from) continue
+      return compaction && at > this.place(compaction) ? compaction : id!
+    }
+    // Nothing was said since a /clear.
+    return compaction || (!any && [...this.path].some((id) => this.byId.get(id)?.type === 'reset_boundary') ? PATH_END : '')
+  }
+
+  /** The entries of the active path before one that a conversation shows, or needs to show the others; oldest first. */
+  before(id: string): string[] {
+    const end = this.place(id)
+    if (end <= 0) return []
+    return [...this.path].reverse().slice(0, end).filter((e) => ['message', 'custom_message', 'compaction', 'reset_boundary'].includes(this.byId.get(e)!.type))
+  }
+
+  /**
+   * Whether the conversation has a message, or a divider, to show for an entry.
+   * Not a shell command of the user's: one run here has another time than its
+   * entry, and would be taken for one of before.
+   */
+  shows(id: string): boolean {
+    const e = this.byId.get(id)
+    return e?.type === 'compaction' || (e?.type === 'message' && (e.role === 'user' || (e.role === 'assistant' && !!(e.text || e.calls))))
   }
 
   /**
