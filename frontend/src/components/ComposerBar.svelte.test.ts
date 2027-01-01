@@ -12,6 +12,7 @@ vi.mock('../lib/bridge', () => ({ call: vi.fn(async () => null), svc: {}, errorT
 
 import ComposerBar from './ComposerBar.svelte'
 import { TabState } from '../lib/tab.svelte'
+import { motion } from '../lib/motion.svelte'
 import { t } from '../lib/i18n.svelte'
 
 let app: Record<string, unknown> | null = null
@@ -364,6 +365,47 @@ describe('the advisor mark on the model chip', () => {
     tab.state = { advisorEnabled: false, advisors: [] }
     flushSync()
     expect(mark()).toBeNull()
+  })
+
+  /** how the mark looks, and its hint */
+  const look = () => [[...mark()!.classList].filter((c) => ['trouble', 'reviewing', 'loop'].includes(c)).join(' '), mark()!.title, mark()!.getAttribute('aria-label') === mark()!.title]
+  const review = (tab: TabState, name: string, reviewing: boolean) => (tab.handle({ type: 'advisor_reviewing_changed', name, reviewing }), flushSync())
+
+  test('while an advisor reviews it pulses, and the hint says so; its name only where there are others', () => {
+    const { tab } = show({ advisorEnabled: true, advisors: [RUNNING] })
+    review(tab, 'default', true)
+    expect(look()).toEqual(['reviewing loop', 'advisor.reviewing', true])
+    review(tab, 'default', false)
+    expect(look()).toEqual(['', 'advisor.active', true])
+    tab.state = { advisorEnabled: true, advisors: [RUNNING, { ...RUNNING, name: 'security' }] }
+    review(tab, 'security', true)
+    expect(look()[1]).toBe('advisor.reviewingNamed')
+    expect(t).toHaveBeenCalledWith('advisor.reviewingNamed', { names: 'security' })
+    review(tab, 'default', true)
+    expect(t).toHaveBeenCalledWith('advisor.reviewingNamed', { names: 'security, default' })
+  })
+
+  test('with reduced motion its colour changes instead', () => {
+    const { tab } = show({ advisorEnabled: true, advisors: [{ ...RUNNING, reviewing: true }] })
+    motion.reduced = true
+    flushSync()
+    expect(look()).toEqual(['reviewing', 'advisor.reviewing', true])
+    motion.reduced = false
+    flushSync()
+    expect(look()[0]).toBe('reviewing loop')
+    review(tab, 'default', false)
+    expect(look()[0]).toBe('')
+  })
+
+  test('an advisor in trouble shows over a review, its own or of another', () => {
+    const { tab } = show({ advisorEnabled: true, advisors: [RUNNING, { ...RUNNING, name: 'security' }] })
+    review(tab, 'default', true)
+    tab.state = { advisorEnabled: true, advisors: [RUNNING, { ...RUNNING, name: 'security', status: 'error' }] }
+    flushSync()
+    expect(look()).toEqual(['trouble', 'advisor.trouble', true])
+    tab.state = { advisorEnabled: true, advisors: [RUNNING, { ...RUNNING, name: 'security' }] }
+    flushSync()
+    expect(look()[0]).toBe('reviewing loop')
   })
 })
 

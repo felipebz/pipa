@@ -10,6 +10,7 @@
   import { menuKeys } from '../lib/menuKeys'
   import { advisorProblem, advisorTrouble } from '../lib/advisor'
   import { statusLabel } from '../lib/advisor.svelte'
+  import { motion } from '../lib/motion.svelte'
   import Icon from './Icon.svelte'
   import ModeChip from './ModeChip.svelte'
   import ScheduleChip from './ScheduleChip.svelte'
@@ -37,11 +38,19 @@
   let thinkSel = $state(0)
   let showContext = $state(false)
   let levels = $state<string[]>([])
-  // The advisor, when on: a mark by the model's name, in the warning colour while it is not reviewing.
+  // The advisor, when on: a mark by the model's name, in the warning colour while it cannot
+  // review, and pulsing while it does.
   const advisor = $derived(tab.advisor.overview)
   const advisorWhy = $derived.by(() => {
     const bad = advisorProblem(advisor)
     return bad ? `${bad.name}: ${statusLabel(bad.status)}` : statusLabel('no_model')
+  })
+  const trouble = $derived(advisorTrouble(advisor))
+  const reviewing = $derived(trouble ? [] : tab.advisor.reviewing)
+  const advisorHint = $derived.by(() => {
+    if (trouble) return t('advisor.trouble', { why: advisorWhy })
+    if (!reviewing.length) return t('advisor.active')
+    return Math.max(advisor.advisors.length, reviewing.length) > 1 ? t('advisor.reviewingNamed', { names: reviewing.join(', ') }) : t('advisor.reviewing')
   })
 
   async function openThinking() {
@@ -127,7 +136,7 @@
     aria-label={t('composer.attachHint')}><Icon name="paperclip" size={14} /></button>
   <div class="pop model">
     <button class="chip" onclick={() => (tab.modelPickerOpen = !tab.modelPickerOpen)} title={t('composer.modelHint')}>
-      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}{const label = $derived(advisorTrouble(advisor) ? t('advisor.trouble', { why: advisorWhy }) : t('advisor.active'))}<span class={['advisor', { trouble: advisorTrouble(advisor) }]} title={label} aria-label={label}><Icon name="eye" size={12} /></span>{/if}<span class="faint"><Caret /></span>
+      <span class="mono">{model?.name ?? model?.id ?? t('composer.model')}</span>{#if tab.fast.active}<span class="fast" title={t('composer.fastActive')} aria-label={t('composer.fastActive')}>⚡</span>{/if}{#if tab.slow.enabled}<span class="slow" title={t('composer.slowActive')} aria-label={t('composer.slowActive')}><Icon name="hourglass" size={12} /></span>{/if}{#if advisor.enabled}<span class={['advisor', { trouble, reviewing: reviewing.length, loop: reviewing.length && !motion.reduced }]} title={advisorHint} aria-label={advisorHint}><Icon name="eye" size={12} /></span>{/if}<span class="faint"><Caret /></span>
     </button>
     {#if tab.modelPickerOpen}<ModelPicker {tab} onClose={() => (tab.modelPickerOpen = false)} />{/if}
   </div>
@@ -375,5 +384,18 @@
   }
   .advisor.trouble {
     color: var(--warn);
+  }
+  /* Reviewing: its colour, or a pulse of its own where things may move; in steps, as all that loops (see pulse in style.css). */
+  .advisor.reviewing {
+    color: var(--running);
+  }
+  .advisor.loop {
+    color: var(--text-dim);
+    animation: reviewing 1.2s steps(6) infinite;
+  }
+  @keyframes reviewing {
+    50% {
+      color: color-mix(in srgb, var(--text-dim) 30%, transparent);
+    }
   }
 </style>

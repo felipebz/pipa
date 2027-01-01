@@ -9,6 +9,8 @@ export interface AdvisorEntry {
   name: string
   status: AdvisorStatus | string
   model?: string
+  /** a review of its is queued or running; an omp before 19.9.2 never says so */
+  reviewing?: boolean
 }
 
 /** get_state's account of the advisors. */
@@ -34,7 +36,7 @@ export function advisorOverview(state: any): AdvisorOverview {
     if (!name) continue
     const m = a?.model
     const model = m && typeof m === 'object' && str(m.provider) && str(m.id) ? `${m.provider}/${m.id}` : str(m)
-    advisors.push({ name, status: str(a?.status) ?? 'running', ...(model ? { model } : {}) })
+    advisors.push({ name, status: str(a?.status) ?? 'running', ...(model ? { model } : {}), ...(a.reviewing === true ? { reviewing: true } : {}) })
   }
   return { supported, enabled: state?.advisorEnabled === true, advisors }
 }

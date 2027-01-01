@@ -213,6 +213,10 @@ func (t *Tab) keepsAwake(ctx context.Context, p *process) (string, error) {
 		} `json:"goal"`
 		Thinking *string  `json:"thinkingLevel"`
 		Levels   []string `json:"thinkingLevels"`
+		Advisors []struct {
+			Name      string `json:"name"`
+			Reviewing bool   `json:"reviewing"`
+		} `json:"advisors"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		return "", err
@@ -235,6 +239,15 @@ func (t *Tab) keepsAwake(ctx context.Context, p *process) (string, error) {
 		return "the thinking level is not in the session", nil
 	case !saved || stampOf(file).size == 0:
 		return "the conversation has no file", nil
+	}
+	var reviewing []string
+	for _, a := range s.Advisors {
+		if a.Reviewing {
+			reviewing = append(reviewing, a.Name)
+		}
+	}
+	if p.traces.reviews(reviewing, time.Now()) {
+		return "an advisor reviews", nil
 	}
 	return p.traces.why(), nil
 }
@@ -263,6 +276,32 @@ type traces struct {
 	// during a reply, and omp keeps what it has to tell the agent of it until
 	// the next message.
 	running, unheard bool
+	// reviewed is when Sleep first found the review that each advisor is at, by
+	// its name.
+	reviewed map[string]time.Time
+}
+
+// reviewWait is how long the review of an advisor keeps a tab from sleeping, from
+// when Sleep first finds it: one that takes longer is taken for stuck.
+const reviewWait = 15 * time.Minute
+
+// reviews says whether the tab waits for the advisors that review, given their
+// names: a review goes with omp, as what it found is in no file before it ends.
+func (l *traces) reviews(advisors []string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	found := make(map[string]time.Time, len(advisors))
+	wait := false
+	for _, name := range advisors {
+		since, ok := l.reviewed[name]
+		if !ok {
+			since = now
+		}
+		found[name] = since
+		wait = wait || now.Sub(since) < reviewWait
+	}
+	l.reviewed = found
+	return wait
 }
 
 // why says which trace keeps the tab awake, "" for none. The commands are left to command.
@@ -355,7 +394,18 @@ func (l *traces) frame(frame omprpc.RpcServerFrameVariant) {
 	case omprpc.AgentStartEvent:
 		l.mu.Lock()
 		l.ran, l.running = true, true
+		l.reviewed = nil
 		l.mu.Unlock()
+	case omprpc.UnknownNotification:
+		// The review found before is over, or another one began: its time is its own.
+		var of struct {
+			Name string `json:"name"`
+		}
+		if f.Type == advisorReviewing && json.Unmarshal(f.Raw, &of) == nil {
+			l.mu.Lock()
+			delete(l.reviewed, of.Name)
+			l.mu.Unlock()
+		}
 	case omprpc.AgentEndEvent:
 		l.mu.Lock()
 		l.running = false

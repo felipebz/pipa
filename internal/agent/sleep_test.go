@@ -175,6 +175,9 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 		"a /tan not told of":     {frames: []string{started, tanResult(true), `{"type":"agent_end","messages":[]}`}},
 		"a /tan told of":         {frames: []string{started, tanResult(true), `{"type":"agent_end","messages":[]}`, started, tanResult(false), `{"type":"agent_end","messages":[]}`}, sleeps: true},
 		"a /tan at rest":         {frames: []string{started, `{"type":"agent_end","messages":[]}`, tanResult(true)}, sleeps: true},
+		"an advisor's review":    {state: `,"advisors":[{"name":"a","status":"running","reviewing":false},{"name":"b","status":"running","reviewing":true}]`},
+		"advisors at rest":       {state: `,"advisors":[{"name":"a","status":"running","reviewing":false}]`, sleeps: true},
+		"an older omp's advisor": {state: `,"advisors":[{"name":"a","status":"running"}]`, sleeps: true},
 		"a path":                 {say: "/usr/bin/env is gone", sleeps: true},
 		"a question":             {frames: []string{`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"t","message":"m"}`}},
 		"a question withdrawn":   {frames: []string{`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"t","message":"m"}`, `{"type":"extension_ui_request","id":"x","method":"cancel","targetId":"q1"}`}, sleeps: true},
@@ -222,6 +225,50 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 			fallAsleep(t, tab, sink)
 		})
 	}
+}
+
+// A review that never ends keeps the tab awake for a while only; a new one, or
+// one that follows another reply, has its own time.
+func TestAStuckReviewLetsTheTabSleep(t *testing.T) {
+	event := func(name string) string {
+		return fmt.Sprintf(`{"type":"advisor_reviewing_changed","name":%q,"reviewing":true}`, name)
+	}
+	tab, sink, dir, _ := drowsy(t, "asleep")
+	put(t, dir, "state", `,"advisors":[{"name":"a","status":"running","reviewing":true}]`)
+	kept := func(when string) {
+		t.Helper()
+		if why, err := tab.Sleep(context.Background()); why != "an advisor reviews" || err != nil {
+			t.Fatalf("%s: kept awake by %q, %v", when, why, err)
+		}
+	}
+	late := func() {
+		l := &tab.proc.traces
+		l.mu.Lock()
+		for name, since := range l.reviewed {
+			l.reviewed[name] = since.Add(-reviewWait)
+		}
+		l.mu.Unlock()
+	}
+	kept("at first")
+	kept("still")
+	late()
+	emit(t, tab, sink, event("a"))
+	kept("another review")
+	late()
+	emit(t, tab, sink, `{"type":"agent_start"}`)
+	kept("after another reply")
+	late()
+	// What another advisor does says nothing of this one.
+	emit(t, tab, sink, event("b"))
+	fallAsleep(t, tab, sink)
+}
+
+// The SDK does not know the event: the UI gets it as omp sent it.
+func TestTheReviewOfAnAdvisorReachesTheUI(t *testing.T) {
+	const event = `{"type":"advisor_reviewing_changed","name":"b c","reviewing":true}`
+	tab, sink, _, _ := drowsy(t, "asleep")
+	say(t, tab, "emit", event)
+	sink.frame(t, event)
 }
 
 func TestATraceEndsWithItsOmp(t *testing.T) {

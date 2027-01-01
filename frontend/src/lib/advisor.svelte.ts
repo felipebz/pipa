@@ -2,7 +2,7 @@ import { errorText } from './bridge'
 import { NOT_MINE, type CommandOutputs } from './commandOutput'
 import { modesOf } from './context'
 import { has, t } from './i18n.svelte'
-import { advisorCost, advisorOverview, advisorReply, lacksModel, watchdogFile, watchdogWarning, type AdvisorOverview, type AdvisorReply } from './advisor'
+import { advisorCost, advisorOverview, advisorReply, advisorTrouble, lacksModel, watchdogFile, watchdogWarning, type AdvisorOverview, type AdvisorReply } from './advisor'
 
 /** How long /advisor on or off may go without a word before pipa lets go of it: it answers at once. */
 const REPLY_IDLE_MS = 20_000
@@ -47,6 +47,12 @@ export class AdvisorState {
   cost = $state<number | null>(null)
   /** the activity line while the reply waits for the advisors to catch up, else '' */
   private catching = ''
+  /** the advisors that review now, by name */
+  private reviewers = $state.raw<ReadonlySet<string>>(new Set())
+  /** the last event on each advisor's review, by its place among them all */
+  private readonly told = new Map<string, number>()
+  /** how many events on reviews came so far: a get_state asked for now is newer than those */
+  heard = 0
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly d: AdvisorDeps) {}
@@ -54,6 +60,52 @@ export class AdvisorState {
   /** get_state's account of the advisors. */
   get overview(): AdvisorOverview {
     return advisorOverview(this.d.state())
+  }
+
+  /**
+   * The names of the advisors that review now. One that no longer does may
+   * have finished, left the review for later or dropped it: omp does not say.
+   */
+  get reviewing(): string[] {
+    return this.overview.enabled ? [...this.reviewers] : []
+  }
+
+  /** What omp tells of the advisors as it happens, but for the wait of a reply. */
+  event(frame: { type: string; name?: unknown; reviewing?: unknown }) {
+    if (frame.type === 'advisor_reviewing_changed') this.reviewingChanged(frame.name, frame.reviewing)
+    else this.changed()
+  }
+
+  /** An advisor started or stopped reviewing. */
+  private reviewingChanged(name: unknown, reviewing: unknown) {
+    if (typeof name !== 'string' || !name) return
+    this.told.set(name, ++this.heard)
+    const now = new Set(this.reviewers)
+    if (reviewing === true) now.add(name)
+    else now.delete(name)
+    this.reviewers = now
+    // A review may end because it failed, and one in trouble that reviews again may be out of it: only the state says.
+    if (reviewing !== true || advisorTrouble(this.overview)) this.changed()
+  }
+
+  /**
+   * The state was read: who reviews is as it says, but for those an event told
+   * of since it was asked for, when asked events had come.
+   */
+  stateRead(asked = this.heard) {
+    const now = new Set(this.overview.advisors.filter((a) => a.reviewing).map((a) => a.name))
+    for (const [name, at] of this.told) {
+      if (at <= asked) continue
+      if (this.reviewers.has(name)) now.add(name)
+      else now.delete(name)
+    }
+    this.reviewers = now
+  }
+
+  /** Another conversation, or no omp: nobody reviews this one. */
+  forgetReviews() {
+    this.reviewers = new Set()
+    this.told.clear()
   }
 
   /** This omp has an advisor and the tab can run /advisor. */
@@ -170,15 +222,16 @@ export class AdvisorState {
     return mine
   }
 
-  /** The advisors changed (yielded, cost): the state is read again after the burst. */
+  /** The advisors changed (yielded, cost, a review that ended, a warning of theirs): the state is read again after the burst. */
   changed() {
     clearTimeout(this.timer)
     this.timer = setTimeout(() => void this.d.refresh(), REFRESH_DELAY_MS)
   }
 
-  /** omp stopped: nothing waits for the advisors any more. */
+  /** omp stopped: nothing waits for the advisors any more, and none reviews. */
   reset() {
     this.catching = ''
+    this.forgetReviews()
     clearTimeout(this.timer)
   }
 }

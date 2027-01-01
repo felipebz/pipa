@@ -538,6 +538,7 @@ export class TabState {
       openFile: (path) => svc.OpenInEditor(id, this.cwd, path, 0, 0),
       setRoleModel: (model) => svc.SetModelRoles(id, this.profile, { advisor: model }),
     })
+    this.advisor.stateRead()
     this.subagents = new Subagents({
       id,
       call,
@@ -752,6 +753,7 @@ export class TabState {
     this.asleep = true
     this.waking = false
     this.jobs.stop()
+    this.advisor.reset()
     this.reloadWanted = null
   }
 
@@ -776,6 +778,7 @@ export class TabState {
     this.restarting = null
     const asked = this.localSession
     this.state = state ?? {}
+    this.advisor.stateRead()
     void this.checkSplit(asked)
     await this.keepEdit(newSession)
     this.loop = loopFrom(this.state.loop)
@@ -1345,6 +1348,7 @@ export class TabState {
   /** Reads omp's state; load: after opening, a branch move or a restart, not a change seen live. */
   async refresh(load = false) {
     const loopSeq = this.loopSeq
+    const reviews = this.advisor.heard
     const asked = this.transcript
     try {
       const next = await call(this.id, 'get_state')
@@ -1355,6 +1359,7 @@ export class TabState {
       const planning = next?.planModeEnabled
       if (!load && planned != null && planning != null && planned !== planning) addMark(this.transcript, { kind: 'plan', on: !!planning })
       this.state = next
+      this.advisor.stateRead(reviews)
       this.queue = {
         steering: this.state?.queuedMessages?.steering ?? [],
         followUp: this.state?.queuedMessages?.followUp ?? [],
@@ -1848,6 +1853,8 @@ export class TabState {
         break
       case 'notice':
         if (frame.source === TAN) this.tanStarted()
+        // One that fails may go on reviewing what came since.
+        if (frame.source === 'advisor') this.advisor.changed()
         this.toast(frame.level ?? 'info', frame.message ?? '')
         break
       case 'extension_error':
@@ -1898,9 +1905,10 @@ export class TabState {
       case 'advisor_catchup_end':
         if (this.advisor.catchupEnd(this.activity)) this.activity = ''
         break
+      case 'advisor_reviewing_changed':
       case 'advisor_yielded':
       case 'advisor_cost_changed':
-        this.advisor.changed()
+        this.advisor.event(frame)
         break
       case 'extension_ui_request':
         this.handleUi(frame)
@@ -2346,6 +2354,7 @@ export class TabState {
     this.lostReply = this.unread = false
     const file = this.localSession
     this.state = state ?? {}
+    this.advisor.stateRead()
     void this.checkSplit(file)
     this.loop = loopFrom(this.state.loop)
     this.subagents.clear()
@@ -2553,6 +2562,7 @@ export class TabState {
         this.entries = []
         this.leafId = ''
         this.stopFilling()
+        this.advisor.forgetReviews()
         this.subagents.leave()
         this.tracker.left()
         this.tansDue = []

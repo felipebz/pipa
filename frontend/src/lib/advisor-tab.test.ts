@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { call, svc } from './bridge'
 import { TabState } from './tab.svelte'
 import type { CommandOutputs } from './commandOutput'
@@ -242,4 +242,148 @@ test('a model omp never takes: it stops waiting, turns the advisor on once and t
   await vi.advanceTimersByTimeAsync(10)
   expect(await done).toBe(true)
   expect(tab.advisor.overview.advisors).toEqual([{ name: 'default', status: 'no_model' }])
+})
+
+describe('who reviews now', () => {
+  const on = (...reviewing: string[]) => ({ advisorEnabled: true, advisors: ['default', 'security'].map((name) => ({ name, status: 'running', model: { provider: 'fake', id: 'm' }, reviewing: reviewing.includes(name) })) })
+  const event = (tab: TabState, name: string, reviewing: boolean) => tab.handle({ type: 'advisor_reviewing_changed', name, reviewing })
+  /** get_state answers when told to, with what the state was as it was asked for. */
+  function held() {
+    const go: (() => void)[] = []
+    vi.mocked(call).mockImplementation((async (_id: string, command: string) => {
+      if (command !== 'get_state') return {}
+      const then = state
+      await new Promise<void>((r) => go.push(r))
+      return then
+    }) as typeof call)
+    return async () => {
+      go.shift()!()
+      await flush()
+    }
+  }
+
+  test('two advisors at once: each starts and ends on its own', () => {
+    state = on()
+    const tab = tabWith()
+    expect(tab.advisor.reviewing).toEqual([])
+    event(tab, 'default', true)
+    event(tab, 'security', true)
+    event(tab, 'default', true)
+    expect(tab.advisor.reviewing).toEqual(['default', 'security'])
+    event(tab, 'default', false)
+    expect(tab.advisor.reviewing).toEqual(['security'])
+    event(tab, 'security', false)
+    expect(tab.advisor.reviewing).toEqual([])
+    // Nothing is said of it in the conversation, and nobody is told.
+    expect([tab.transcript.messages, tab.toasts, tab.activity]).toEqual([[], [], ''])
+  })
+
+  test('the state says it as the tab opens, and puts right what the events left', async () => {
+    state = on('security')
+    const tab = tabWith()
+    expect(tab.advisor.reviewing).toEqual(['security'])
+    event(tab, 'default', true)
+    // Both events came before it was asked for: it is the newer.
+    state = on('security')
+    await tab.refresh()
+    expect(tab.advisor.reviewing).toEqual(['security'])
+  })
+
+  test('a state asked for before an event does not undo it, whether the review began or ended since', async () => {
+    state = on('security')
+    const tab = tabWith()
+    const answerState = held()
+    const read = tab.refresh()
+    event(tab, 'default', true)
+    event(tab, 'security', false)
+    await answerState()
+    await read
+    expect(tab.advisor.reviewing).toEqual(['default'])
+    // The next one is newer than both.
+    state = on()
+    const next = tab.refresh()
+    await flush()
+    await answerState()
+    await next
+    expect(tab.advisor.reviewing).toEqual([])
+  })
+
+  test('turned off in the middle of a review, it is over; on again, the state says who reviews', async () => {
+    state = on()
+    const tab = tabWith()
+    event(tab, 'default', true)
+    state = { advisorEnabled: false, advisors: [] }
+    await tab.refresh()
+    expect(tab.advisor.reviewing).toEqual([])
+    state = on()
+    await tab.refresh()
+    expect(tab.advisor.reviewing).toEqual([])
+  })
+
+  test('another conversation, an omp that falls and a tab that sleeps have no review; the omp after them says its own', async () => {
+    state = on()
+    const tab = tabWith()
+    const again = () => {
+      event(tab, 'default', true)
+      expect(tab.advisor.reviewing).toEqual(['default'])
+    }
+    again()
+    // Before any state of theirs is read: get_state does not answer.
+    vi.mocked(call).mockImplementation((async (_id: string, command: string) => (command === 'new_session' ? { cancelled: false } : command === 'get_state' ? new Promise(() => {}) : {})) as typeof call)
+    await tab.newSession()
+    expect(tab.advisor.reviewing).toEqual([])
+    again()
+    tab.onRestarting(1, 3, 'crash')
+    expect(tab.advisor.reviewing).toEqual([])
+    void tab.onRestarted(on('security'), false)
+    expect(tab.advisor.reviewing).toEqual(['security'])
+    tab.onSlept()
+    expect(tab.advisor.reviewing).toEqual([])
+    void tab.onWoke(on('default'), false, false)
+    expect(tab.advisor.reviewing).toEqual(['default'])
+    tab.onClosed('gone')
+    expect(tab.advisor.reviewing).toEqual([])
+  })
+
+  test('closing the tab during a review asks nothing', () => {
+    state = on()
+    const tab = tabWith()
+    event(tab, 'default', true)
+    expect(tab.closeRisks).toEqual([])
+  })
+
+  test('the state is read where only it says how an advisor is: as a review ends, which may have failed, as one in trouble reviews again, and at a warning of theirs', async () => {
+    vi.useFakeTimers()
+    state = on()
+    const tab = tabWith()
+    let before = stateReads()
+    const read = async () => {
+      await vi.advanceTimersByTimeAsync(1000)
+      const n = stateReads() - before
+      before += n
+      return n
+    }
+    const failed = { advisorEnabled: true, advisors: [{ name: 'default', status: 'error' }] }
+    event(tab, 'default', true)
+    expect(await read()).toBe(0)
+    state = failed
+    event(tab, 'default', false)
+    expect([await read(), tab.advisor.overview.advisors[0].status]).toEqual([1, 'error'])
+    state = on('default')
+    event(tab, 'default', true)
+    expect([await read(), tab.advisor.overview.advisors[0].status]).toEqual([1, 'running'])
+    // It failed and reviews what came since: no event on the review comes.
+    state = failed
+    tab.handle({ type: 'notice', level: 'warning', message: 'Advisor "default" failed', source: 'advisor' })
+    expect([await read(), tab.advisor.overview.advisors[0].status]).toEqual([1, 'error'])
+    tab.handle({ type: 'notice', level: 'info', message: 'Something else' })
+    expect(await read()).toBe(0)
+  })
+
+  test('an older omp, which says nothing of it, has nobody reviewing', async () => {
+    state = { advisorEnabled: true, advisors: RUNNING }
+    const tab = tabWith()
+    await tab.refresh()
+    expect([tab.advisor.reviewing, tab.advisor.overview.advisors]).toEqual([[], [{ name: 'default', status: 'running', model: 'fake/fake-model' }]])
+  })
 })

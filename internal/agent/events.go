@@ -44,6 +44,15 @@ var sessionEvents = []string{
 	"queue_update",
 }
 
+// advisorReviewing is the event of an advisor that started or stopped
+// reviewing, from omp 19.9.2 on.
+const advisorReviewing = "advisor_reviewing_changed"
+
+// newerEvents are those the SDK does not know yet: they come as an
+// UnknownNotification, which reaches the UI as omp sent it. An older omp takes
+// their names in a filter and sends none. A test says when the SDK learns one.
+var newerEvents = []string{advisorReviewing}
+
 // heldOnHost are the events a tab on another machine goes without. Each
 // update of a running command repeats its whole trace: over a network they
 // pile up in omp until it gives up (its output spool limit).
@@ -55,7 +64,7 @@ func eventFilter(host string) map[string]any {
 	if host == "" {
 		return map[string]any{"events": nil, "messageUpdates": "delta"}
 	}
-	events := slices.DeleteFunc(slices.Clone(sessionEvents), func(e string) bool { return slices.Contains(heldOnHost, e) })
+	events := slices.DeleteFunc(slices.Concat(sessionEvents, newerEvents), func(e string) bool { return slices.Contains(heldOnHost, e) })
 	return map[string]any{"events": events, "messageUpdates": "delta"}
 }
 
