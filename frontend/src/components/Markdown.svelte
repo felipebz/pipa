@@ -13,6 +13,7 @@
   import { drawDiagrams } from '../lib/mermaid'
   import { linkRefs, parseFileRef, type FileRef } from '../lib/filerefs'
   import { fileHint } from '../lib/open'
+  import { localAddress, localFile } from '../lib/localFiles.svelte'
 
   /** breaks: a line break in the text is one on screen (a command's output, laid out by lines) */
   let { text, breaks = false }: { text: string; breaks?: boolean } = $props()
@@ -141,7 +142,32 @@
     })
     return () => (stale = true)
   })
+  // omp's own files, local://PLAN.md, as a link or as inline code: a click asks omp where the
+  // file is. With an omp that does not say, or outside a conversation, they are text.
+  $effect(() => {
+    if (!conversation?.takesLocal || !/local:\/\//i.test(html)) return
+    const here = conversation.takesLocal()
+    // On another machine a link says where the file is, as any other to a file.
+    const leads = here || !!conversation.tab().host
+    for (const a of root.querySelectorAll<HTMLElement>('a[data-local]')) {
+      if (leads) a.setAttribute('href', a.dataset.local!)
+      else a.removeAttribute('href')
+    }
+    for (const code of root.querySelectorAll<HTMLElement>('code')) {
+      const address = code.closest('pre, a') ? undefined : localAddress(code.textContent ?? '')
+      if (!address) continue
+      code.classList.toggle('file-ref', here)
+      if (here) {
+        code.dataset.local = address
+        code.title = fileHint(localFile(address).file)
+      } else {
+        delete code.dataset.local
+        code.removeAttribute('title')
+      }
+    }
+  })
   const links = {
+    openLocal: (address: string, e: MouseEvent, link: boolean) => conversation?.openLocal?.(address, e, link),
     openUrl: (url: string) => void svc.OpenURL(url),
     openFile: (path: string, line: number | undefined, col: number | undefined, e: MouseEvent) => conversation?.open(path, { line, col }, e, found.get(path)?.base),
     openPath: async (href: string, e: MouseEvent) => {

@@ -303,7 +303,7 @@
         {#if output}
           <details class="raw" open={status === 'error'}>
             <summary>{t('tool.output')}</summary>
-            <pre class={['out mono', { 'err-out': status === 'error' }]}>{output}</pre>
+            <pre class={['out mono', { 'err-out': status === 'error' }]}><FileRefText text={output} files={false} /></pre>
           </details>
         {/if}
       {:else if diffLines?.length}
@@ -408,7 +408,7 @@
               {#if cell.running}<Kite size={9} flying />{:else if cell.ms != null}<span>{duration(cell.ms)}</span>{/if}
               {#if out.hidden}<button class="more" onclick={() => (fullOutput = true)}>{tn('tool.earlierLines', out.hidden)}</button>{/if}
             </div>
-            {#if cell.output}<pre class={['out mono', { 'err-out': cell.failed }]}>{out.text}</pre>{/if}
+            {#if cell.output}<pre class={['out mono', { 'err-out': cell.failed }]}><FileRefText text={out.text} files={false} /></pre>{/if}
           {/if}
         {/each}
       {:else}
@@ -448,12 +448,13 @@
                 </div>
               {/each}
             {/each}
-            {#each listing.notes as n, i (i)}<div class="stats mono faint">{n}</div>{/each}
+            {#each listing.notes as n, i (i)}<div class="stats mono faint"><FileRefText text={n} files={false} /></div>{/each}
           </div>
         {:else if output && name === 'read' && lang && status !== 'error'}
-          <pre class="out mono"><code class="hljs">{@html highlight(output, lang)}</code></pre>
+          {const cut = $derived(/\n\[cut: local:\/\/[^\]\n]+\]\s*$/.exec(output))}
+          <pre class="out mono"><code class="hljs">{@html highlight(cut ? output.slice(0, cut.index) : output, lang)}</code>{#if cut}<FileRefText text={cut[0]} files={false} />{/if}</pre>
         {:else if output}
-          <pre class={['out mono', { 'err-out': status === 'error' }]}>{output}</pre>
+          <pre class={['out mono', { 'err-out': status === 'error' }]}><FileRefText text={output} files={false} /></pre>
         {/if}
       {/if}
     </div>

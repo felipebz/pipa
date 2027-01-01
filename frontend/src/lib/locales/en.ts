@@ -321,6 +321,7 @@ const en = {
   'message.plainText': 'text',
   'message.openConversation': 'Open the conversation “{title}”',
   'message.conversationGone': 'This conversation no longer exists.',
+  'message.localGone': '{file} no longer exists.',
   'message.linkFailed': 'Could not open the link: {error}',
   'message.showSource': 'source',
   'message.showDiagram': 'diagram',

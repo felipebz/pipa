@@ -215,6 +215,28 @@ describe('asleep and back', () => {
     expect(svc.Messages).toHaveBeenCalledTimes(1)
   })
 
+  test('a local:// file wakes it, and its omp answers; asking whether it does not wake', async () => {
+    const tab = await tabOf()
+    tab.onSlept()
+    let awake = false
+    vi.mocked(call).mockImplementation((async (_: string, command: string) => {
+      if (command === 'get_local_files' && !awake) throw new Error('asleep')
+      return command === 'get_state' ? { ...STATE } : command === 'resolve_local_file' ? { path: '/h/local/PLAN.md' } : { files: [] }
+    }) as never)
+    tab.locals.want()
+    await settle()
+    expect([tab.locals.offered, vi.mocked(svc.WakeTab).mock.calls.length]).toEqual([false, 0])
+    const path = tab.locals.path('local://PLAN.md')
+    await settle()
+    expect(vi.mocked(call).mock.calls.some(([, c]) => c === 'resolve_local_file')).toBe(false)
+    awake = true
+    await tab.onWoke({ ...STATE }, false, false)
+    expect(await path).toBe('/h/local/PLAN.md')
+    expect(svc.WakeTab).toHaveBeenCalledTimes(1)
+    await settle()
+    expect(tab.locals.offered).toBe(true)
+  })
+
   test('the user goes there and back while it wakes: omp starts once', async () => {
     const tab = await tabOf()
     tab.onSlept()

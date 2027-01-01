@@ -107,6 +107,13 @@ class Viewer {
     this.failure = ''
   }
 
+  /** What opens will be known later: whether nothing else was asked for by then. */
+  turn(): () => boolean {
+    this.forget()
+    const mine = this.asked
+    return () => mine === this.asked
+  }
+
   close() {
     this.forget()
     this.file = null

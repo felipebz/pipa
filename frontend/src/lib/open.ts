@@ -5,6 +5,7 @@
 import { errorText, svc } from './bridge'
 import { INTERNAL } from './changes'
 import { asAddress } from './filerefs'
+import { localFile, localGone } from './localFiles.svelte'
 import { t } from './i18n.svelte'
 import type { ConversationLinks, FoundPath, TabOrigin } from './markdown'
 import { webPage, withoutSelector } from './tools'
@@ -129,6 +130,26 @@ export function conversationFiles(tab: () => TabOrigin, cwd: () => string, dirs:
     follow(address, at, e, base) {
       const from = base || cwd()
       show(from, address, at, e, () => followLink(tab(), from, address, at, e, fail))
+    },
+    takesLocal() {
+      if (tab().host) return false
+      tab().locals?.want()
+      return !!tab().locals?.offered
+    },
+    async openLocal(address, e, link = false) {
+      const from = tab()
+      if (elsewhere(from, fail) || !from.locals) return
+      const { file, line } = localFile(address)
+      // Another file asked for before omp answers opens in its place.
+      const mine = viewer.turn()
+      try {
+        const path = await from.locals.path(file)
+        if (!path || !mine()) return
+        if (link) this.follow(asAddress(path), { line }, e)
+        else this.open(path, { line }, e)
+      } catch (err) {
+        fail(localGone(err) ? t('message.localGone', { file }) : t('message.linkFailed', { error: errorText(err) }))
+      }
     },
     mentioned(path) {
       if (elsewhere(tab(), fail)) return

@@ -311,6 +311,7 @@ const ptBR: Record<Key, string> = {
   'message.plainText': 'texto',
   'message.openConversation': 'Abrir a conversa “{title}”',
   'message.conversationGone': 'Esta conversa não existe mais.',
+  'message.localGone': '{file} não existe mais.',
   'message.linkFailed': 'Não foi possível abrir o link: {error}',
   'message.showSource': 'código',
   'message.showDiagram': 'diagrama',

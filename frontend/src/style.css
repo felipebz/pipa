@@ -437,6 +437,12 @@ kbd {
 .md a:hover {
   text-decoration: underline;
 }
+/* One of omp's own files that a click cannot open: text. */
+.md a[data-local]:not([href]) {
+  color: inherit;
+  text-decoration: none;
+  cursor: auto;
+}
 /* No border: a boxed span crowds the lines above and below it. */
 .md code {
   font: calc(0.86em * var(--code-scale)) var(--mono);

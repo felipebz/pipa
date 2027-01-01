@@ -25,6 +25,7 @@
   import ToolCard from './ToolCard.svelte'
   import ChangedFiles from './ChangedFiles.svelte'
   import ShellCard from './ShellCard.svelte'
+  import FileRefText from './FileRefText.svelte'
   import WorkpoolBatch from './WorkpoolBatch.svelte'
   import Tail from './Tail.svelte'
   import ImageViewer from './ImageViewer.svelte'
@@ -371,7 +372,7 @@
           </span>
         {/each}
       </summary>
-      <div class="sys-body selectable">{resultOf(contentText(msg.content))}</div>
+      <div class="sys-body selectable"><FileRefText text={resultOf(contentText(msg.content))} files={false} /></div>
     </details>
   {/if}
 {:else if msg.role !== 'toolResult' && msg.display !== false && contentText(msg.content)}

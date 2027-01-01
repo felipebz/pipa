@@ -18,7 +18,7 @@ import { ASSIGNED, workpoolText } from '../lib/__fixtures__/workpool'
 import { Subagents } from '../lib/subagents.svelte'
 
 /** The tab as the panel reads it: a field it starts reading fails the check here. */
-type PanelTab = Pick<TabState, 'id' | 'host' | 'cwd' | 'transcript' | 'awaitingApproval' | 'ui' | 'reachRequest' | 'toast'> & {
+type PanelTab = Pick<TabState, 'id' | 'host' | 'cwd' | 'transcript' | 'awaitingApproval' | 'ui' | 'reachRequest' | 'toast'> & Partial<Pick<TabState, 'locals'>> & {
   subagents: Pick<Subagents, 'byId' | 'list' | 'running' | 'loadTranscript' | 'steers' | 'typeSteer' | 'sendSteer' | 'dropSteer' | 'cancel'>
   dirs: Pick<TabState['dirs'], 'extra'>
 }
@@ -33,7 +33,7 @@ afterEach(() => {
 /** The subagents of a tab whose omp answers nothing. */
 const subagentsOf = (id: string) => new Subagents({ id, call, toast: vi.fn(), looping: () => false, sessionFile: () => '', transcriptOf: async () => [], saved: async () => [], remote: false })
 
-function panel(sub: Partial<Subagent>, taskArgs: unknown) {
+function panel(sub: Partial<Subagent>, taskArgs: unknown, over: Partial<PanelTab> = {}) {
   const s = { id: 'Fixer', agent: 'implementer', index: 0, status: 'completed', transcript: newTranscript(), startedAt: 0, parentToolCallId: 'call_task', ...sub } as Subagent
   const main = newTranscript()
   main.tools.call_task = { id: 'call_task', name: 'task', status: 'done', args: taskArgs }
@@ -50,6 +50,7 @@ function panel(sub: Partial<Subagent>, taskArgs: unknown) {
     ui: [],
     reachRequest: vi.fn(),
     toast: vi.fn(),
+    ...over,
   }
   app = mount(SubagentPanel, { target: document.body, props: { tab: tab as unknown as TabState, selected: s.id, onClose: () => {} } })
   flushSync()
@@ -58,6 +59,14 @@ function panel(sub: Partial<Subagent>, taskArgs: unknown) {
     task: () => document.querySelector('.assignment .task-body .md')?.textContent?.trim(),
   }
 }
+
+// omp gives every subagent the local:// of the conversation that started it.
+test('a local:// file a subagent names is asked of the conversation', async () => {
+  const path = vi.fn(async () => null)
+  panel({ assignment: 'Read `local://PLAN.md`.' }, {}, { locals: { offered: true, want: vi.fn(), path } as unknown as TabState['locals'] })
+  document.querySelector<HTMLElement>('.assignment code.file-ref')!.click()
+  await vi.waitFor(() => expect(path).toHaveBeenCalledWith('local://PLAN.md'))
+})
 
 test('the model, reasoning and context omp ran the subagent with, and its task rendered', () => {
   const ui = panel(

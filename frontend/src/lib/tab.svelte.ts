@@ -30,6 +30,7 @@ import { within } from './within'
 import { McpState } from './mcp.svelte'
 import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
+import { LocalFiles } from './localFiles.svelte'
 import { DirsState } from './dirs.svelte'
 import { parseDirs } from './dirs'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
@@ -385,6 +386,8 @@ export class TabState {
   plugins: PluginsState
   /** omp's advisor, a second model that reviews each turn: on or off, and what it shows */
   advisor: AdvisorState
+  /** omp's local:// files of the conversation */
+  readonly locals: LocalFiles
   /** the folders the conversation works in beside its own: /dirs and the commands that change them */
   dirs: DirsState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
@@ -528,6 +531,7 @@ export class TabState {
       ...restartFrom('plugins'),
       installed: () => svc.Plugins(id),
     })
+    this.locals = new LocalFiles({ id, ready: async () => !this.asleep || (await this.ready()) })
     this.advisor = new AdvisorState({
       outputs: this.outputs,
       closed: () => this.blocked || !!this.dormant,
@@ -784,6 +788,7 @@ export class TabState {
     this.loop = loopFrom(this.state.loop)
     this.mcp.started()
     this.plugins.started()
+    this.locals.started()
     void this.approval.load()
     void this.loadCommands()
     this.keepShown()
@@ -2348,6 +2353,7 @@ export class TabState {
     this.restarting = null
     this.mcp.started()
     this.plugins.started()
+    this.locals.started()
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
     this.hearScheduled()

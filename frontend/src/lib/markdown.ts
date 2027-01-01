@@ -34,6 +34,7 @@ import { i18n, t } from './i18n.svelte'
 import { copyFrom } from './clipboard'
 import { Lru } from './lru'
 import { fileHref } from './filerefs'
+import type { LocalFiles } from './localFiles.svelte'
 
 // Each definition brings its own aliases too (cs, ps1, rb, toml, bat, h, hpp…).
 const langs: Record<string, any> = {
@@ -307,6 +308,11 @@ const md = new Marked({
     },
     // A link to a file keeps its address through the sanitizer; the renderer is still marked's.
     link(token) {
+      // One of omp's own files: it leads somewhere once Markdown.svelte knows that omp says where.
+      if (/^local:\/\//i.test(token.href)) {
+        const title = token.title ? ` title="${escapeHtml(token.title)}"` : ''
+        return `<a data-local="${escapeHtml(token.href)}"${title}>${this.parser.parseInline(token.tokens)}</a>`
+      }
       token.href = fileHref(token.href)
       return false
     },
@@ -467,7 +473,7 @@ export function sanitize(html: string): string {
   if (!purifier) {
     purifier = DOMPurify(window)
     purifier.setConfig({
-      ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src'],
+      ADD_ATTR: ['data-copy', 'data-mermaid', 'data-svg', 'data-toggle', 'data-src', 'data-local'],
       ALLOWED_URI_REGEXP: allowedUri,
     })
   }
@@ -478,6 +484,8 @@ export function sanitize(html: string): string {
 export interface TabOrigin {
   readonly id: string
   readonly host: string
+  /** omp's local:// files of its conversation */
+  readonly locals?: LocalFiles
 }
 
 /**
@@ -502,6 +510,10 @@ export interface ConversationLinks {
   mentioned(path: string): void
   /** Opens a media file a tool made, by its whole path: in the viewer, or in the app of its type. */
   media(path: string, e: MouseEvent): void
+  /** Whether a click can open omp's local:// files, which the first call asks omp: on this machine only. */
+  takesLocal?(): boolean
+  /** Opens one of them, its address as written, as a link to a file does, or a file named in the text. */
+  openLocal?(address: string, e: MouseEvent, link?: boolean): void
   /** Where these paths lead, absolute or relative to the folder, or else to one added to it; those that lead nowhere are left out. */
   existing(paths: string[]): Promise<Map<string, FoundPath>>
 }
@@ -522,6 +534,8 @@ export interface LinkTarget {
   openPath(href: string, e: MouseEvent): void
   /** A file named in inline code, at its line. */
   openFile?(path: string, line: number | undefined, col: number | undefined, e: MouseEvent): void
+  /** One of omp's local:// files; link: a link leads to it, and inline code does not name it. */
+  openLocal?(address: string, e: MouseEvent, link: boolean): void
 }
 
 /** Handles clicks on copy buttons and links inside rendered markdown. */
@@ -547,6 +561,13 @@ export function markdownClick(ev: MouseEvent, links: LinkTarget) {
   if (named && links.openFile) {
     const n = (v?: string) => (v ? Number(v) : undefined)
     links.openFile(named.dataset.path!, n(named.dataset.line), n(named.dataset.col), ev)
+    ev.preventDefault()
+    return
+  }
+  const local = target.closest<HTMLElement>('a[data-local], code[data-local]')
+  if (local) {
+    const link = local.matches('a')
+    if (!link || local.hasAttribute('href')) links.openLocal?.(local.dataset.local!, ev, link)
     ev.preventDefault()
     return
   }
