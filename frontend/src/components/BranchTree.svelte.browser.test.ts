@@ -1,6 +1,6 @@
 // The tree of a long conversation in a real browser: it opens on the current point,
 // which needs real heights and a dialog that is really shown, and the keys go through it.
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { mount, tick, unmount } from 'svelte'
 import '../style.css'
@@ -69,7 +69,7 @@ async function openOn(entries: Entry[], leaf: string, block: string | null = nul
   return shown
 }
 
-function show(entries: Entry[], leaf: string, block: string | null = null) {
+function show(entries: Entry[], leaf: string, block: string | null = null, inChat = true) {
   const s = $state({ at: { entries, leaf }, block })
   const moveTo = vi.fn<(id: string, summarize: boolean) => Promise<boolean>>(async () => false)
   const tab = {
@@ -81,7 +81,8 @@ function show(entries: Entry[], leaf: string, block: string | null = null) {
     },
     /** Every point is in the chat, under its own id. */
     nearOlder: new Set(),
-    messageKeys: () => new Map(s.at.entries.map((e) => [e.id, `k-${e.id}`])),
+    messageKeys: () => new Map(inChat ? s.at.entries.map((e) => [e.id, `k-${e.id}`]) : []),
+    entryText: async (id: string) => [Array.from({ length: 60 }, (_, i) => `Line ${i} of ${id}`).join('\n\n')],
     moving: null,
     entriesError: '',
     moveTo,
@@ -260,4 +261,155 @@ test("a row's text goes to its end, and gives room to the button only under the 
   expect([end(second), first.offsetHeight]).toEqual([12, height])
   await press('{Home}{ArrowDown}')
   expect(end(second)).toBeGreaterThan(12)
+})
+
+describe('a conversation of thousands of points', () => {
+  const MANY = 6000
+  const id = (i: number) => `e${10000 + i}`
+  /** A straight conversation with a way left every 50 points, whose row has room above, and labels here and there. */
+  const many = (from = 0) =>
+    Array.from({ length: MANY - from }, (_, k): Entry[] => {
+      const i = from + k
+      const e = prompt(id(i), k ? id(i - 1) : undefined)
+      if (i % 50 === 0) return [e, prompt(`${id(i)}x`, id(i))]
+      return i % 70 === 0 ? [e, { id: `${id(i)}l`, parentId: id(i), type: 'label', time: id(i), targetId: id(i), label: 'mark' }] : [e]
+    }).flat()
+  const ROWS = MANY + MANY / 50
+  const wait = () => settle(2)
+  async function big(leaf = id(MANY - 1), entries = many()) {
+    await page.viewport(1000, 700)
+    const shown = show(entries, leaf, null, false)
+    await wait()
+    return shown
+  }
+  /** The view is full of rows, one right under the other, in the order of their places. */
+  function whole() {
+    const box = list().getBoundingClientRect()
+    const seen = [...document.querySelectorAll<HTMLElement>('.item')].map((el) => ({ at: Number(el.ariaPosInSet), r: el.getBoundingClientRect() })).filter(({ r }) => r.bottom > box.top + 7 && r.top < box.bottom - 7)
+    expect(seen[0].r.top).toBeLessThanOrEqual(box.top + 8)
+    expect(seen.at(-1)!.r.bottom).toBeGreaterThanOrEqual(box.bottom - 8)
+    seen.slice(1).forEach((s, i) => {
+      expect(s.at).toBe(seen[i].at + 1)
+      expect(Math.abs(s.r.top - seen[i].r.bottom)).toBeLessThan(0.1)
+    })
+    expect(document.querySelectorAll('.item').length).toBeLessThan(200)
+  }
+
+  test('only the rows in view are on the page, each with its place among all; the keys reach the others', async () => {
+    await big()
+    const place = () => [Number(row().parentElement!.ariaPosInSet), Number(row().parentElement!.ariaSetSize)]
+    expect([on(), place()]).toEqual([`Point ${id(MANY - 1)}`, [ROWS, ROWS]])
+    whole()
+    for (const [keys, text, at] of [
+      ['{Home}', id(0), 1],
+      ['{ArrowDown}', `${id(0)}x`, 2],
+      ['{End}', id(MANY - 1), ROWS],
+      ['{ArrowUp}', id(MANY - 2), ROWS - 1],
+    ] as const) {
+      await press(keys)
+      expect([on(), place()[0]]).toEqual([`Point ${text}`, at])
+      expect(inside(row(), list())).toBe(true)
+      whole()
+    }
+    // Held, past what was drawn.
+    for (let i = 0; i < 90; i++) await userEvent.keyboard('{ArrowUp}')
+    await wait()
+    expect(place()[0]).toBe(ROWS - 91)
+    expect(inside(row(), list())).toBe(true)
+    whole()
+  })
+
+  test('the row with the focus keeps it as the list scrolls, and the keys go on from it', async () => {
+    await big(id(3010))
+    const start = document.activeElement
+    expect(inside(row(), list())).toBe(true)
+    for (const top of [0, 50000, list().scrollHeight, 1234]) {
+      list().scrollTop = top
+      await wait()
+      whole()
+      expect(document.activeElement).toBe(start)
+    }
+    await press('{Tab}')
+    expect([on(), document.activeElement!.matches('.act')]).toEqual([`Point ${id(3010)}`, true])
+    list().scrollTop = 0
+    await wait()
+    await press('{ArrowDown}')
+    expect(on()).toBe(`Point ${id(3011)}`)
+    expect(inside(row(), list())).toBe(true)
+    whole()
+  })
+
+  test('every row is as tall as it is taken to be: the height of the list is the same wherever it is', async () => {
+    await big(id(3000))
+    const height = list().scrollHeight
+    for (let top = 0; top < height; top += height / 7) {
+      list().scrollTop = top
+      await wait()
+      expect(Math.abs(list().scrollHeight - height)).toBeLessThanOrEqual(1)
+    }
+  })
+
+  test('a long text open scrolls as the rows do, without a jump, and stays open out of view', async () => {
+    await big(id(3000))
+    const before = list().scrollHeight
+    await press('{Enter}')
+    const text = document.querySelector<HTMLElement>('.whole')!
+    const tall = text.getBoundingClientRect().height
+    expect(tall).toBeGreaterThan(1000)
+    expect(Math.abs(list().scrollHeight - before - tall)).toBeLessThanOrEqual(1)
+    for (const by of [400, -400]) {
+      for (let i = 0; i < 12; i++) {
+        const box = list().getBoundingClientRect()
+        const seen = [...document.querySelectorAll('.item')].filter((e) => e.getBoundingClientRect().bottom > box.top && e.getBoundingClientRect().top < box.bottom).map((e) => [e, e.getBoundingClientRect().top] as const)
+        list().scrollTop += by
+        await wait()
+        whole()
+        for (const [el, top] of seen) if (el.isConnected) expect(Math.abs(el.getBoundingClientRect().top - (top - by))).toBeLessThan(1)
+      }
+    }
+    list().scrollTop = 0
+    await wait()
+    whole()
+    expect(text.isConnected).toBe(true)
+  })
+
+  test('a short one, all on the page, that grows above leaves the view where it is', async () => {
+    const { s } = await big(id(5999), many(5860))
+    expect(document.querySelectorAll('.item')).toHaveLength(Number(row().parentElement!.ariaSetSize))
+    list().scrollTop = 1000
+    await wait()
+    const first = [...document.querySelectorAll('.item')].find((e) => e.getBoundingClientRect().top > list().getBoundingClientRect().top)!
+    const top = first.getBoundingClientRect().top
+    s.at = { entries: many(), leaf: id(5999) }
+    await wait()
+    expect(first.isConnected).toBe(true)
+    expect(Math.abs(first.getBoundingClientRect().top - top)).toBeLessThan(1)
+    whole()
+  })
+
+  test('rows that come above leave the view, the focus and an open text where they are', async () => {
+    const { s } = await big(id(5000), many(4000))
+    await press('{Enter}')
+    list().scrollTop += 300
+    await wait()
+    const focus = document.activeElement
+    const at = () => document.querySelector('.whole')!.getBoundingClientRect().top
+    const was = at()
+    s.at = { entries: many(), leaf: id(5000) }
+    await wait()
+    expect(Math.abs(at() - was)).toBeLessThan(1)
+    expect(document.activeElement).toBe(focus)
+    expect(row().parentElement!.ariaSetSize).toBe(String(ROWS))
+    whole()
+    // Far from the row with the focus too.
+    list().scrollTop = 20000
+    await wait()
+    const first = [...document.querySelectorAll('.item')].find((e) => e.getBoundingClientRect().top > list().getBoundingClientRect().top)!
+    const top = first.getBoundingClientRect().top
+    s.at = { entries: [prompt('a'), prompt('b', 'a'), { ...many()[0], parentId: 'b' }, ...many().slice(1)], leaf: id(5000) }
+    await wait()
+    expect(first.isConnected).toBe(true)
+    expect(Math.abs(first.getBoundingClientRect().top - top)).toBeLessThan(1)
+    whole()
+  })
 })

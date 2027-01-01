@@ -8,13 +8,18 @@ const ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradi
  * or stays when round is false.
  */
 export function arrowTarget(e: KeyboardEvent, all: HTMLElement[], round = true, from = document.activeElement): HTMLElement | null {
-  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !all.length) return null
-  const last = all.length - 1
-  const at = all.indexOf(from as HTMLElement)
-  if (e.key === 'ArrowDown') return all[at < last ? at + 1 : round ? 0 : last]
-  if (e.key === 'ArrowUp') return all[at > 0 ? at - 1 : round || at < 0 ? last : 0]
-  if (e.key === 'Home') return all[0]
-  if (e.key === 'End') return all[last]
+  const to = arrowPlace(e, all.length, all.indexOf(from as HTMLElement), round)
+  return to === null ? null : all[to]
+}
+
+/** arrowTarget by places, 0 to count - 1, from at: for a list that is not all on the page. */
+export function arrowPlace(e: KeyboardEvent, count: number, at: number, round = true): number | null {
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !count) return null
+  const last = count - 1
+  if (e.key === 'ArrowDown') return at < last ? at + 1 : round ? 0 : last
+  if (e.key === 'ArrowUp') return at > 0 ? at - 1 : round || at < 0 ? last : 0
+  if (e.key === 'Home') return 0
+  if (e.key === 'End') return last
   return null
 }
 

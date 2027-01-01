@@ -3,17 +3,19 @@
   // marked. Choosing a point shows it: in the chat, on its branch, or here when the chat
   // no longer has it. Going back to one is the button on its row: a prompt comes back to
   // the composer. To the keyboard the rows are one stop of Tab, and that row's button the
-  // next: the arrows go between the rows.
-  import { onDestroy, setContext, tick } from 'svelte'
+  // next: the arrows go between the rows. Of a long one only the rows in view are on the
+  // page (lib/window), with the one that has the focus and those whose text is open.
+  import { flushSync, onDestroy, setContext, tick, untrack } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import type { TabState } from '../lib/tab.svelte'
   import type { TreeRow } from '../lib/branches'
   import { errorText } from '../lib/bridge'
   import { t } from '../lib/i18n.svelte'
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
-  import { arrowTarget } from '../lib/menuKeys'
+  import { arrowPlace } from '../lib/menuKeys'
   import { conversationFiles } from '../lib/open'
   import { entryMsg, newTranscript } from '../lib/transcript'
+  import { DRAW_ALL, RowWindow } from '../lib/window'
   import Kite from './Kite.svelte'
   import Message from './Message.svelte'
   import Modal from './Modal.svelte'
@@ -25,6 +27,7 @@
 
   let summarize = $state(false)
   const rows = $derived(tab.tree.rows())
+  const places = $derived(new Map(rows.map((r, i) => [r.id, i])))
   const keys = $derived(tab.messageKeys())
   const block = $derived(tab.branchBlock)
   let panel = $state<HTMLElement | null>(null)
@@ -32,11 +35,70 @@
   /** the row that last had the focus */
   let focused = $state('')
   /** the row Tab stops at; as the tree opens, the current point */
-  const stop = $derived((rows.find((r) => r.id === focused) ?? rows.find((r) => r.leaf) ?? rows.at(-1))?.id)
+  const stop = $derived((rows[places.get(focused) ?? -1] ?? rows.find((r) => r.leaf) ?? rows.at(-1))?.id)
   const stopRow = () => list?.querySelector<HTMLButtonElement>('.pick[tabindex="0"]')
   const kinds = { user: 'tree.user', assistant: 'tree.assistant', summary: 'tree.summary', compaction: 'tree.compaction' } as const
   /** the points whose text shows here, under their rows */
   const texts = new SvelteMap<string, { blocks?: string[]; error?: string }>()
+
+  /** the room above the first row of a branch */
+  const ROOM = 6
+  /** how many rows the view goes before others are drawn */
+  const STEP = 10
+  /** the height of a row, and how many the view has: a guess until they are on the page */
+  let height = $state(28)
+  let view = $state(Math.ceil(innerHeight / 28))
+  /** the row the view starts at, or one just above it: by its id, as others may come above; null as the tree opens, around the current point */
+  let top = $state.raw<{ id: string; at: number } | null>(null)
+  const all = $derived(new RowWindow(rows, (r) => r.start, height, ROOM))
+  const drawn = $derived.by(() => {
+    // Not by where the view is: nothing changes as a short one scrolls.
+    if (rows.length <= DRAW_ALL) return all.draw(0, 0, [])
+    const open = [...texts.keys(), stop ?? ''].flatMap((id) => places.get(id) ?? [])
+    const first = top ? (places.get(top.id) ?? top.at) : (places.get(stop ?? '') ?? 0) - (view >> 1)
+    return all.draw(first - view, first + STEP + 2 * view, open)
+  })
+  /** Takes the sizes the page gives the rows. */
+  function measure() {
+    const row = list?.querySelector('.row')?.getBoundingClientRect().height
+    if (!row) return
+    height = row
+    view = Math.ceil(list!.clientHeight / row)
+  }
+
+  /** Has the rows around the view drawn; of a short list, they will be if it grows. */
+  function look() {
+    if (!list || !rows.length) return
+    const y = list.getBoundingClientRect().top
+    // The last child that starts above the view's top: a row, or a gap the view went into.
+    const children = list.children
+    let low = 0
+    let high = children.length - 1
+    while (low < high) {
+      const mid = (low + high + 1) >> 1
+      if (children[mid].getBoundingClientRect().top <= y) low = mid
+      else high = mid - 1
+    }
+    const el = children[low]
+    const placeOf = (e: Element | null) => (e ? Number(e.ariaPosInSet) - 1 : undefined)
+    const first = el.matches('.gap') ? all.within((placeOf(el.previousElementSibling) ?? -1) + 1, placeOf(el.nextElementSibling) ?? rows.length, y - el.getBoundingClientRect().top) : placeOf(el)!
+    const at = first - (first % STEP)
+    if (top?.id !== rows[at].id) top = { id: rows[at].id, at }
+  }
+
+  /** Attachment: what is in view changes as it scrolls, and its size with the window's. */
+  function watch(el: HTMLElement) {
+    const ro = new ResizeObserver(() => {
+      measure()
+      look()
+    })
+    ro.observe(el)
+    el.addEventListener('scroll', look, { passive: true })
+    return () => {
+      ro.disconnect()
+      el.removeEventListener('scroll', look)
+    }
+  }
 
   /** Why a row cannot be chosen now, or null: showing a point of this branch waits for nothing but a move. */
   const rowBlock = (r: TreeRow) => (!r.active || tab.moving || tab.loading ? block : null)
@@ -95,25 +157,32 @@
   /** Once the dialog is open: until then its rows have no place to scroll to, and it takes the focus itself. */
   function start() {
     void tick().then(() => {
+      measure()
+      flushSync()
       const row = stopRow()
       row?.scrollIntoView({ block: 'center' })
       row?.focus({ preventScroll: true })
+      look()
     })
   }
 
-  function keydown(e: KeyboardEvent) {
+  function keydown(e: KeyboardEvent, at: number) {
     if (e.key === 'Enter') {
       // The Enter that opened the tree, still held, is no choice of a row.
       if (e.repeat) e.preventDefault()
       else ignoreHeld()
       return
     }
-    const row = (e.currentTarget as HTMLElement).closest('.row')!.querySelector('.pick')
-    const to = arrowTarget(e, [...list!.querySelectorAll<HTMLElement>('.pick')], false, row)
-    if (!to) return
+    const to = arrowPlace(e, rows.length, at, false)
+    if (to === null) return
     e.preventDefault()
-    to.focus({ preventScroll: true })
-    to.scrollIntoView({ block: 'nearest' })
+    // It is drawn from now on, wherever it is.
+    focused = rows[to].id
+    flushSync()
+    const row = stopRow()
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'nearest' })
+    look()
   }
 
   /** Nor is the one that chose a row, still held as the tree closes, a press of what has the focus next. */
@@ -130,6 +199,23 @@
     window.addEventListener('keydown', on, true)
     window.addEventListener('keyup', on, true)
   }
+
+  // Rows that come or go above leave the ones in view where they are.
+  $effect.pre(() => {
+    void rows
+    untrack(() => {
+      if (!list) return
+      const y = list.getBoundingClientRect().top
+      const el = [...list.children].find((c) => c.matches('.item') && c.getBoundingClientRect().bottom > y)
+      const was = el?.getBoundingClientRect().top
+      void tick().then(() => {
+        if (!list || !el?.isConnected) return look()
+        const off = el.getBoundingClientRect().top - was!
+        if (Math.abs(off) >= 1) list.scrollTop += off
+        look()
+      })
+    })
+  })
 
   // A control that is disabled or goes away drops the focus out of the dialog, and the keys
   // with it: the row of the list takes it, or the panel when there is none.
@@ -154,11 +240,12 @@
     {#if tab.entriesMore}
       <p class="faint hint" role="status">{tab.entriesMoreError ? t('tree.restFailed', { error: tab.entriesMoreError }) : t('tree.rest')}</p>
     {/if}
-    <div class="rows" bind:this={list} {@attach start}>
-      {#each rows as r (r.id)}
+    <div class="rows" role={rows.length ? 'list' : undefined} bind:this={list} style:--room="{ROOM}px" {@attach start} {@attach watch}>
+      {#each drawn.rows as { row: r, at, gap } (r.id)}
         {const text = $derived(texts.get(r.id))}
         {const folds = $derived(r.active && !keys.has(r.id) && !tab.nearOlder.has(r.id))}
-        <div class="item">
+        {#if gap}<div class="gap" role="presentation" style:height="{gap}px"></div>{/if}
+        <div class="item" role="listitem" aria-setsize={rows.length} aria-posinset={at + 1}>
           <div class={['row', { active: r.active, user: r.kind === 'user', leaf: r.leaf, start: r.start }]} style:padding-left="{10 + r.depth * 18}px">
             <!-- One that cannot be chosen now keeps the focus, for the arrows and to say why. -->
             <button
@@ -168,7 +255,7 @@
               tabindex={r.id === stop ? 0 : -1}
               title={[r.text, hint(r)].filter(Boolean).join('\n\n')}
               onfocus={() => (focused = r.id)}
-              onkeydown={keydown}
+              onkeydown={(e) => keydown(e, at)}
               onclick={() => void choose(r)}
             >
               <span class="mark">{r.start ? '↳' : ''}</span>
@@ -187,7 +274,7 @@
                 tabindex={r.id === stop ? 0 : -1}
                 title={block ?? t(r.kind === 'user' ? 'tree.editHint' : 'tree.continueHint')}
                 onfocus={() => (focused = r.id)}
-                onkeydown={keydown}
+                onkeydown={(e) => keydown(e, at)}
                 onclick={() => void move(r)}>{t(r.kind === 'user' ? 'branch.edit' : 'tree.continue')}</button
               >
             {/if}
@@ -203,6 +290,7 @@
           {/if}
         </div>
       {/each}
+      {#if drawn.rest}<div class="gap" role="presentation" style:height="{drawn.rest}px"></div>{/if}
       {#if rows.length === 0}<div class="faint none">{tab.entriesError ? t('tree.failed', { error: tab.entriesError }) : t('tree.empty')}</div>{/if}
     </div>
     <div class="foot">
@@ -254,6 +342,10 @@
     border-top: 1px solid var(--border-soft);
     border-bottom: 1px solid var(--border-soft);
     padding: 6px 0;
+  }
+  /* Its height is its own, whatever is next to it: lib/window counts on it. */
+  .item {
+    display: flow-root;
   }
   .row {
     position: relative;
@@ -317,7 +409,7 @@
     font-weight: 600;
   }
   .row.start {
-    margin-top: 6px;
+    margin-top: var(--room);
   }
   .row.start .mark {
     color: var(--text-faint);
