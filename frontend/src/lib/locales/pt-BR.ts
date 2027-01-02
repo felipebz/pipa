@@ -1496,6 +1496,8 @@ const ptBR: Record<Key, string> = {
   'changes.copied': 'Copiado',
   'changes.patchFailed': 'Não foi possível copiar o patch: {error}',
   'changes.cancel': 'Cancelar',
+  'changes.confirmCommit': 'Pedir ao agente para commitar o que ele alterou?',
+  'changes.commitYes': 'Commitar',
   'changes.confirmRevert': 'Descartar as mudanças de {path} mostradas abaixo, no stage ou não, voltando ao HEAD?',
   'changes.confirmKeep': 'A versão atual vai antes para a lixeira.',
   'changes.revertStale': 'O arquivo mudou desde que você abriu o diff. Revise de novo antes de reverter.',

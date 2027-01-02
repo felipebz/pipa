@@ -1515,6 +1515,8 @@ const en = {
   'changes.copied': 'Copied',
   'changes.patchFailed': 'Could not copy the patch: {error}',
   'changes.cancel': 'Cancel',
+  'changes.confirmCommit': 'Ask the agent to commit what it changed?',
+  'changes.commitYes': 'Commit',
   'changes.confirmRevert': 'Discard the changes to {path} shown below, staged or not, back to HEAD?',
   'changes.confirmKeep': 'Its current version goes to the trash first.',
   'changes.revertStale': 'The file changed since you opened the diff. Review it again before reverting.',

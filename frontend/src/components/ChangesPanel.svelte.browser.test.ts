@@ -178,6 +178,29 @@ describe.each(['en', 'pt-BR'] as Locale[])("in %s, the list's header", (locale) 
     inside()
   })
 
+  test.each([
+    ['usual', SIZES.changes.usual(1440), 100],
+    ['narrowest', SIZES.changes.min, 125],
+  ])('a double click on Commit asks and sends nothing, in the %s list', async (size, width, scale) => {
+    const { tab } = await open(width, scale)
+    expect(icons().commit).toBe(size === 'narrowest')
+    const at = button(/^Commit$/).getBoundingClientRect()
+    await userEvent.dblClick(button(/^Commit$/))
+    await rest()
+    const strip = document.querySelector('.side > .confirm')!
+    expect(tab.commit).not.toHaveBeenCalled()
+    const list = document.querySelector('.side')!.getBoundingClientRect()
+    for (const b of strip.querySelectorAll('.btn')) {
+      const r = b.getBoundingClientRect()
+      expect(cross(r, at), 'under the pointer').toBe(false)
+      expect(r.left >= list.left && r.right <= list.right, 'inside the list').toBe(true)
+    }
+    await userEvent.click(strip.querySelector('.btn.primary')!)
+    await rest()
+    expect(tab.commit).toHaveBeenCalledOnce()
+    expect(document.querySelector('.confirm')).toBeNull()
+  })
+
   test('holds every button in the narrowest list at 125 percent', async () => {
     await open(SIZES.changes.min, 125)
     expect(icons()).toEqual({ copy: true, commit: true })

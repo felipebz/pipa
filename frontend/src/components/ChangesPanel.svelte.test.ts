@@ -558,7 +558,7 @@ describe('reverting what was shown', () => {
   })
 })
 
-test('the commit button shows when a commit can be asked for, is off while it cannot, and asks for one', async () => {
+test('the commit button shows when a commit can be asked for, and is off while it cannot', async () => {
   const files = [file('a.go')]
   const changes = { status: { repo: true, root: '/w', prefix: '', files }, shown: files }
   const button = () => document.querySelector<HTMLButtonElement>('.side header button[aria-label="changes.commit"]')
@@ -570,9 +570,85 @@ test('the commit button shows when a commit can be asked for, is off while it ca
   flushSync()
   expect(button()!.disabled).toBe(true)
   unmount(app)
-  const tab = changesTab({ changes, commitOffered: true })
-  app = mountPanel(tab)
-  flushSync()
-  button()!.click()
-  expect(tab.commit).toHaveBeenCalledOnce()
+})
+
+describe('the commit asked for in the panel', () => {
+  const press = (b: HTMLElement) => (b.focus(), b.click(), flushSync())
+  const head = (name: string) => document.querySelector<HTMLButtonElement>(`.side > header button[aria-label^="${name}"]`)!
+  const strip = () => document.querySelector('.confirm')
+  const act = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('.confirm .btn')].find((b) => b.textContent === text)!
+  const sends = (tab: ChangesPanelTab) => vi.mocked(tab.commit).mock.calls.length
+  const files = [file('a.go'), file('b.go')]
+  function show() {
+    const tab = $state(changesTab({ changes: { status: { repo: true, root: '/w', prefix: '', files }, shown: files }, commitOffered: true }))
+    app = mountPanel(tab)
+    flushSync()
+    press(head('changes.commit'))
+    return tab
+  }
+
+  test('waits for a yes, with Cancel in focus, then is sent once', () => {
+    const tab = show()
+    expect([sends(tab), document.querySelector('.confirm-text')?.textContent, document.activeElement?.textContent]).toEqual([0, 'changes.confirmCommit', 'changes.cancel'])
+    const yes = act('changes.commitYes')
+    yes.click()
+    yes.click()
+    flushSync()
+    expect([sends(tab), strip()]).toEqual([1, null])
+  })
+
+  test.each([
+    ['Cancel', () => act('changes.cancel').click()],
+    ['Esc', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
+  ])('%s sends nothing, and the focus goes back to the button', (_, cancel) => {
+    const tab = show()
+    cancel()
+    flushSync()
+    expect([strip(), sends(tab), document.activeElement]).toEqual([null, 0, head('changes.commit')])
+  })
+
+  test('the copy button copies, and the question goes', async () => {
+    const tab = show()
+    go.copies.length = 0
+    press(head('changes.copyListed'))
+    await settle()
+    expect([go.copies, strip(), sends(tab)]).toEqual([[['a.go', 'b.go']], null, 0])
+  })
+
+  test.each<[string, (tab: ChangesPanelTab) => void, (tab: ChangesPanelTab) => void]>([
+    ['the agent starts to work', (tab) => (tab.canCommit = false), (tab) => (tab.canCommit = true)],
+    ['nothing is left to commit', (tab) => (tab.commitOffered = false), (tab) => (tab.commitOffered = true)],
+    ['another conversation takes the place of this one', (tab) => (tab.transcript = newTranscript()), () => {}],
+  ])('when %s the question goes, and does not come back', (_, change, back) => {
+    const tab = show()
+    change(tab)
+    flushSync()
+    expect(strip()).toBeNull()
+    back(tab)
+    flushSync()
+    expect([strip(), sends(tab)]).toEqual([null, 0])
+  })
+
+  test('closed and shown again, as with another tab, the panel asks nothing', () => {
+    const tab = show()
+    unmount(app!)
+    app = mountPanel(tab)
+    flushSync()
+    expect([strip(), sends(tab)]).toEqual([null, 0])
+  })
+
+  test('only one question at a time: of the commit, or of a file to revert', async () => {
+    show()
+    press([...document.querySelectorAll<HTMLElement>('.file')][0])
+    await settle()
+    go.pending.get('a.go')!({ text: unified('a.go', 'one', 'two'), binary: false, tooLarge: false, print: 'p' })
+    await settle()
+    const asked = () => [...document.querySelectorAll('.confirm')].map((c) => c.getAttribute('aria-labelledby'))
+    press(document.querySelector<HTMLElement>('.view button[aria-label="changes.revert"]')!)
+    expect(asked()).toEqual(['confirm-revert'])
+    press(head('changes.commit'))
+    expect([asked(), document.activeElement?.textContent]).toEqual([['confirm-commit'], 'changes.cancel'])
+    press(document.querySelector<HTMLElement>('.view button[aria-label="changes.revert"]')!)
+    expect([asked(), document.activeElement?.textContent]).toEqual([['confirm-revert'], 'changes.cancel'])
+  })
 })

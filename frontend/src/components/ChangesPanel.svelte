@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import type { TabState } from '../lib/tab.svelte'
   import { t, tn } from '../lib/i18n.svelte'
   import { svc, errorText } from '../lib/bridge'
@@ -135,7 +135,14 @@
   const chunks = $derived(diff ? Array.from({ length: Math.ceil(diff.lines.length / CHUNK) }, (_, c) => diff.lines.slice(c * CHUNK, (c + 1) * CHUNK)) : [])
   /** a guess of how many lines on screen a piece takes: about 50 characters fit in one */
   const height = (lines: DiffLine[]) => lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.text.length / 50)), 0)
-  let confirming = $state<string | null>(null)
+  /** what waits for a yes: a file to revert, or a commit of what this conversation changed */
+  let confirming = $state.raw<{ revert: string } | { commit: TabState['transcript'] } | null>(null)
+  const asksCommit = $derived(!!confirming && 'commit' in confirming)
+  const asksRevert = $derived(confirming && 'revert' in confirming ? confirming.revert : null)
+  // A commit that cannot be asked for any more, or that another conversation would get, is not waited for.
+  $effect(() => {
+    if (confirming && 'commit' in confirming && !(tab.commitOffered && tab.canCommit && confirming.commit === tab.transcript)) confirming = null
+  })
   let reverting = $state(false)
   /** The confirmation is a layer: Esc cancels, and the focus goes back to what opened it. It starts on Cancel, so Enter undoes nothing. */
   function confirmation(el: HTMLElement) {
@@ -197,6 +204,7 @@
   /** Copies a patch of these files, for `git apply`; the list's are what it shows. Says so once it is on the clipboard. */
   async function copyPatch(files: ChangedFile[], key: string) {
     failed = null
+    if (asksCommit) confirming = null
     const byRepo = new Map<string, string[]>()
     for (const f of files.map(inRepo)) {
       const paths = byRepo.get(f.repo)
@@ -229,6 +237,12 @@
     if (error) failed = { path, text: error }
     else selected = null
     confirming = null
+  }
+
+  function commit() {
+    if (!asksCommit) return
+    confirming = null
+    void tab.commit()
   }
 
   /** Lets git run what the repository's config names, as listed; the tab's repository is "". */
@@ -285,6 +299,16 @@
   const hint = (tight: boolean, label: string, text: string) => (tight ? (text ? `${label}. ${text}` : label) : text)
 </script>
 
+{#snippet confirm(id: string, text: Snippet, yes: { label: string; danger?: boolean; off?: boolean; run: () => void })}
+  <div class="confirm" role="alertdialog" aria-labelledby={id} {@attach confirmation}>
+    <span class="confirm-text" {id}>{@render text()}</span>
+    <span class="confirm-acts">
+      <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
+      <button class={['btn', yes.danger ? 'danger' : 'primary']} disabled={yes.off} onclick={yes.run}>{yes.label}</button>
+    </span>
+  </div>
+{/snippet}
+
 <aside class={['panel', { wide: !!current }]} tabindex="-1">
   <div class="side" style:width="{listWidth}px">
     <header class={{ tight: sideTight }} {@attach (node) => shedSide(sideSteps)(node)}>
@@ -292,7 +316,7 @@
       {#if tab.changes.count}<span class="faint small">{tab.changes.count}</span>{/if}
       <span class="spacer"></span>
       {#if tab.commitOffered}
-        <button class={['btn ghost small', { icon: sideTight }]} disabled={!tab.canCommit} onclick={() => void tab.commit()} title={hint(sideTight, t('changes.commit'), t('changes.commitHint'))} aria-label={t('changes.commit')}>
+        <button class={['btn ghost small', { icon: sideTight }]} disabled={!tab.canCommit} onclick={() => (confirming = { commit: tab.transcript })} title={hint(sideTight, t('changes.commit'), t('changes.commitHint'))} aria-label={t('changes.commit')}>
           {#if sideTight}<Icon name="commit" size={14} />{:else}{t('changes.commit')}{/if}
         </button>
       {/if}
@@ -303,6 +327,10 @@
       {/if}
       <button class={['btn ghost', { icon: sideTight }]} onclick={onClose} title={t('changes.closePanel')} aria-label={t('changes.closePanel')}>✕</button>
     </header>
+    {#if asksCommit}
+      {#snippet commitText()}{t('changes.confirmCommit')}{/snippet}
+      {@render confirm('confirm-commit', commitText, { label: t('changes.commitYes'), run: commit })}
+    {/if}
     {#snippet untrustedNote(repoDir: string, commands: string[])}
       <div class="note untrusted small" role="status">
         <p>{t('changes.untrusted')}</p>
@@ -467,7 +495,7 @@
               <button
                 class={['btn ghost small', { icon: viewTight }]}
                 disabled={!canRevert}
-                onclick={() => (confirming = current.path)}
+                onclick={() => (confirming = { revert: current.path })}
                 title={hint(viewTight, t('changes.revert'), tab.working ? t('changes.busy') : '')}
                 aria-label={t('changes.revert')}
               >
@@ -484,19 +512,14 @@
           {/if}
         </header>
       {/key}
-      {#if confirming === current.path}
-        <div class="confirm" role="alertdialog" aria-labelledby="confirm-revert" {@attach confirmation}>
-          <span class="confirm-text" id="confirm-revert">
+      {#if asksRevert === current.path}
+        {#snippet revertText()}
             {#if current.status === 'untracked' || current.status === 'added'}{t(diffShown ? 'changes.confirmTrash' : 'changes.confirmTrashUnseen', { path: current.path })}{:else}{t(diffShown ? 'changes.confirmRevert' : 'changes.confirmRevertUnseen', { path: current.path })}{/if}
             {#if current.status !== 'untracked' && current.status !== 'added' && current.status !== 'deleted'}{' '}{t('changes.confirmKeep')}{/if}
             {#if current.tool && !current.touched}<span class="confirm-note">{t('changes.revertNoteTool', { tool: current.tool })}</span>
             {:else if current.during}<span class="confirm-note">{t('changes.revertNoteDuring')}</span>{/if}
-          </span>
-          <span class="confirm-acts">
-            <button class="btn" onclick={() => (confirming = null)}>{t('changes.cancel')}</button>
-            <button class="btn danger" disabled={reverting || !canRevert || !diff?.print} onclick={() => revert(current.path, diff?.print ?? '')}>{t('changes.revert')}</button>
-          </span>
-        </div>
+        {/snippet}
+        {@render confirm('confirm-revert', revertText, { label: t('changes.revert'), danger: true, off: reverting || !canRevert || !diff?.print, run: () => void revert(current.path, diff?.print ?? '') })}
       {/if}
       {#if failed?.path === current.path}<p class="note err small" role="alert">{failed.text}</p>{/if}
       <div class="body" {@attach keepPlace}>
