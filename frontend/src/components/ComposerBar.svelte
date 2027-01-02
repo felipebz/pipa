@@ -12,6 +12,7 @@
   import { statusLabel } from '../lib/advisor.svelte'
   import { motion } from '../lib/motion.svelte'
   import Icon from './Icon.svelte'
+  import PauseButton from './PauseButton.svelte'
   import ModeChip from './ModeChip.svelte'
   import ScheduleChip from './ScheduleChip.svelte'
   import { scheduleOf, scheduleState } from '../lib/schedules.svelte'
@@ -114,7 +115,7 @@
   /** the last measuring: one that a new change overtook would read the bar halfway */
   let measuring = 0
   $effect(() => {
-    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, ctx, cost, tab.planMode, tab.goal, tab.loop, scheduled]
+    void [barW, model?.name, model?.id, thinkingLabel, tab.busy, tab.pause.on, tab.pause.offered, ctx, cost, tab.planMode, tab.goal, tab.loop, scheduled]
     untrack(async () => {
       const run = ++measuring
       compact = tight = false
@@ -209,8 +210,10 @@
     </div>
   {/if}
   {#if cost}<span class="faint cost">{money(cost)}</span>{/if}
+  <PauseButton {tab} {tight} onPress={focusComposer} />
   {#if tab.busy}
-    <button class="btn stop" onclick={() => (focusComposer(), tab.abort())} title={t('composer.stopHint')}>{t('composer.stop')}</button>
+    <!-- With the least room, beside the pause, its sign alone. -->
+    <button class={['btn stop', { sign: tight && tab.pause.offered }]} onclick={() => (focusComposer(), tab.abort())} title={t('composer.stopHint')} aria-label={t('composer.stopHint')}>{tight && tab.pause.offered ? '■' : t('composer.stop')}</button>
   {:else}
     <button class="btn primary send" onclick={() => onSubmit()} disabled={tab.blocked || !canSend} title={t('composer.sendHint')} aria-label={t('composer.sendHint')}>↑</button>
   {/if}
@@ -234,6 +237,9 @@
   .bar.compact > .model {
     flex-shrink: 1000;
     min-width: 6em;
+  }
+  .bar.tight > .model {
+    min-width: 4.3em;
   }
   .model > .chip {
     max-width: 100%;
@@ -277,6 +283,11 @@
   .stop {
     height: 30px;
     color: var(--text);
+  }
+  .stop.sign {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
   }
   .bar > .ctxpop {
     flex-shrink: 0;

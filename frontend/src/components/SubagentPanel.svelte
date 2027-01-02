@@ -26,12 +26,13 @@
     onClose,
   }: { tab: TabState; selected: string | null; onClose: () => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
-  setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
+  setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest(), paused: () => tab.phase === 'paused' })
   setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))
 
   const fromOmp = (m: Msg | undefined) => m?.role === 'user' && m.attribution === 'agent'
 
   const list = $derived(tab.subagents.list)
+  const dot = (s: Subagent) => (tab.phase === 'paused' && isRunning(s) ? 'paused' : runState(s.status))
   const current = $derived<Subagent | undefined>(selected ? tab.subagents.byId[selected] : undefined)
   const running = $derived(!!current && isRunning(current))
   // The instruction being written is this subagent's, in this tab: another one has its own.
@@ -79,7 +80,7 @@
   <header>
     {#if current}
       <button class="btn ghost back" onclick={() => (selected = null)} title={t('subagents.all')} aria-label={t('subagents.all')}>‹</button>
-      <StatusDot state={runState(current.status)} label={current.status ? undefined : t('subagents.noStatus')} />
+      <StatusDot state={dot(current)} label={current.status ? undefined : t('subagents.noStatus')} />
       <span class="ttl ellipsis">{current.id}</span>
       <span class="faint small">{statusLabel(current.status)}</span>
     {:else}
@@ -162,7 +163,7 @@
       {#each list as s (s.id)}
         <button class="item" onclick={() => (selected = s.id)}>
           <div class="row1">
-            <StatusDot state={runState(s.status)} label={s.status ? undefined : t('subagents.noStatus')} />
+            <StatusDot state={dot(s)} label={s.status ? undefined : t('subagents.noStatus')} />
             <span class="name ellipsis">{s.id}</span>
             <span class="faint small">{s.agent}</span>
             <span class="spacer"></span>

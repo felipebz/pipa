@@ -45,6 +45,7 @@ test('a scheduled message waits for what is under way, an edit too, but not for 
     [() => (tab.jobs.waiting = true), () => (tab.jobs.waiting = false)],
     [() => (tab.moving = 'moving'), () => (tab.moving = '')],
     [() => (tab.reloadWanted = { kind: 'credentials' }), () => (tab.reloadWanted = null)],
+    [() => tab.handle({ type: 'paused_changed', paused: true }), () => tab.handle({ type: 'paused_changed', paused: false })],
     [() => (tab.closed = 'gone'), () => (tab.closed = null)],
   ]) {
     set()
@@ -58,6 +59,7 @@ describe('what keeps a tab from sleeping, on this side', () => {
   const job = { rows: [], running: 1 } as never
   const cases: [string, (t: TabState) => void][] = [
     ['a reply', (t) => (t.busy = true)],
+    ['a pause', (t) => t.handle({ type: 'paused_changed', paused: true })],
     ['a subagent', (t) => t.subagents.upsert({ id: 'S', agent: 'a', status: 'running' })],
     ['a background job', (t) => (t.jobs.report = job)],
     ['jobs being read', (t) => (t.jobs.checking = true)],

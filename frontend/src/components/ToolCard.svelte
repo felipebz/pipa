@@ -212,7 +212,7 @@
       {#if waiting}
         <span class="ico ask">?</span>
       {:else if mark === 'running'}
-        <Kite size={10} flying />
+        <Kite size={10} flying={!waits?.paused()} />
       {:else if mark === 'failed'}
         <span class="ico err">✕</span>
       {:else if mark === 'stopped'}
@@ -306,7 +306,7 @@
           <div class="tasks">
             {#each taskRows as { task, sub, label }, i (i)}
               <button class="task-row" onclick={() => sub && onOpenSubagent?.(sub.id)} disabled={!sub}>
-                <StatusDot state={runState(sub?.status)} />
+                <StatusDot state={sub && isRunning(sub) && waits?.paused() ? 'paused' : runState(sub?.status)} />
                 <span class="tname">{label}</span>
                 <span class="dim ellipsis">{task.task ?? task.assignment ?? ''}</span>
               </button>

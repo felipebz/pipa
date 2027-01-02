@@ -148,6 +148,8 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 		"queued messages":        {state: `,"queuedMessageCount":1`},
 		"a loop":                 {state: `,"loop":{"mode":"count"}`},
 		"no loop":                {state: `,"loop":null`, sleeps: true},
+		"a pause":                {state: `,"paused":true`},
+		"no pause":               {state: `,"paused":false`, sleeps: true},
 		"a goal":                 {state: `,"goal":{"enabled":true}`},
 		"a paused goal":          {state: `,"goal":{"enabled":false}`, sleeps: true},
 		"no thinking level":      {state: `,"thinkingLevels":["off","high"]`},

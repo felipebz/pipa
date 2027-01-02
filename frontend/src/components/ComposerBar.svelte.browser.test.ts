@@ -27,6 +27,8 @@ const STATES = {
   'a loop, replying': { loop: { state: 'running', limit }, isStreaming: true },
   'plan mode and a paused loop': { planModeEnabled: true, loop: { state: 'paused', limit } },
   'plan mode and a loop, replying': { planModeEnabled: true, loop: { state: 'running', limit }, isStreaming: true },
+  'the same, with the pause at hand': { planModeEnabled: true, loop: { state: 'running', limit }, isStreaming: true, paused: false },
+  'the same, paused': { planModeEnabled: true, loop: { state: 'running', limit }, isStreaming: true, paused: true },
 }
 
 // 406px is the bar in the smallest window (720px) with the sidebar open.
@@ -40,6 +42,7 @@ for (const locale of ['en', 'pt-BR'] as Locale[])
       document.body.append(box)
       const tab = new TabState('t', '/w', { model: { name: 'Claude Opus 4.5 (latest)' }, contextUsage: { tokens: 90_000, contextWindow: 200_000, percent: 45 }, ...state })
       tab.stats = { cost: 12.34 }
+      tab.busy = 'isStreaming' in state
       app = mount(ComposerBar, { target: box, props: { tab, onPick: () => {}, onSubmit: () => {}, canSend: true } })
       flushSync()
       // The width is observed, then the bar measured, twice at most.

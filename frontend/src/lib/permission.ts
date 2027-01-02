@@ -42,12 +42,14 @@ export function approvalTarget(req: UiRequest, transcript: Transcript, subagents
 /**
  * The calls a request waits on, given to the tool cards as a context: has
  * tells whether an approval waits on one, asking whether a question (ask,
- * form) is pending, reach takes the focus to the request.
+ * form) is pending, reach takes the focus to the request. paused: a pause
+ * holds them all, and none moves.
  */
 export interface ApprovalWaits {
   has: (callId: string) => boolean
   asking: () => boolean
   reach: () => void
+  paused: () => boolean
 }
 export const approvalWaits = Symbol('approval-waits')
 

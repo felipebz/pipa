@@ -7,7 +7,8 @@
   // A /tan: what the user asked of an agent in the background, how it is doing
   // and, once the card is open, its report. Its conversation is in the
   // Subagents panel.
-  import { onMount, untrack } from 'svelte'
+  import { getContext, onMount, untrack } from 'svelte'
+  import { approvalWaits, type ApprovalWaits } from '../lib/permission'
   import type { TanRun } from '../lib/tan'
   import type { Subagent } from '../lib/tab.svelte'
   import { elapsed } from '../lib/subagents.svelte'
@@ -31,6 +32,8 @@
   // During a reply omp keeps the report until the end: what the agent said last is there already.
   const report = $derived(tan.end?.report || (how === 'done' && sub ? sub.report || lastSaid(sub.transcript) : ''))
   const nothing = $derived(how === 'running' ? 'tan.later' : how === 'failed' ? 'notify.errorPlain' : how === 'stopped' ? 'tan.cut' : 'tan.silent')
+
+  const waits = getContext<ApprovalWaits | undefined>(approvalWaits)
 
   const key = untrack(() => `${tan.id}\n${tan.work}`)
   let manual = $state(opened.has(key))
@@ -56,7 +59,7 @@
 <div class={['tool tan', { error: how === 'failed' }]} bind:this={card}>
   <div class="head" role="button" tabindex="0" aria-expanded={open} onclick={toggle} onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget && (e.preventDefault(), toggle())}>
     <span class="st">
-      {#if how === 'running'}<Kite size={10} flying />
+      {#if how === 'running'}<Kite size={10} flying={!waits?.paused()} />
       {:else if how === 'failed'}<span class="err">✕</span>
       {:else if how === 'done'}<span class="done"><Icon name="branch" size={14} /></span>
       {:else}<StatusDot state={how === 'stopped' ? 'stopped' : 'idle'} named />{/if}

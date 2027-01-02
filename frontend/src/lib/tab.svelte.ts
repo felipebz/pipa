@@ -32,6 +32,7 @@ import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { LocalFiles } from './localFiles.svelte'
 import { Forge } from './forge.svelte'
+import { PauseState } from './pause.svelte'
 import { PLAN_REVIEW, PlanReview } from './planReview.svelte'
 import { DirsState } from './dirs.svelte'
 import { parseDirs } from './dirs'
@@ -185,10 +186,11 @@ type Dropped = { busy: boolean; command: boolean; alone: boolean; partial: boole
 
 /**
  * Where a conversation stands: a request waits for you; omp stopped or the
- * turn failed; it runs; messages wait their turn; it finished and you have
+ * turn failed; it is held by a pause, or what started before one has yet to
+ * end; it runs; messages wait their turn; it finished and you have
  * not looked yet; or nothing goes on.
  */
-export type TabPhase = 'needsYou' | 'failed' | 'running' | 'queued' | 'done' | 'idle'
+export type TabPhase = 'needsYou' | 'failed' | 'paused' | 'pausing' | 'running' | 'queued' | 'done' | 'idle'
 
 /** A pending request as the user left it: what to put back when it shows again. */
 export interface RequestDraft {
@@ -392,6 +394,8 @@ export class TabState {
   readonly locals: LocalFiles
   /** the pull requests and issues of its repository */
   readonly forge: Forge
+  /** omp's pause of the agent and its subagents */
+  readonly pause: PauseState
   /** the question about the newest plan, asked again */
   readonly planReview: PlanReview
   /** the folders the conversation works in beside its own: /dirs and the commands that change them */
@@ -539,6 +543,16 @@ export class TabState {
     })
     this.locals = new LocalFiles({ id, ready: async () => !this.asleep || (await this.ready()) })
     this.forge = new Forge({ id, host: this.host, cwd: () => this.cwd, away: () => this.asleep || this.blocked || !!this.dormant })
+    this.pause = new PauseState({
+      id,
+      call,
+      failed: (e) => this.toast('error', t('pause.failed', { error: errorText(e) })),
+      refresh: () => this.refresh(),
+      transcript: () => this.transcript,
+      subagents: () => this.subagents,
+      looping: () => this.looping && !this.autoRetry,
+    })
+    this.pause.stateRead(this.state)
     this.planReview = new PlanReview({
       outputs: this.outputs,
       ready: async () => !this.asleep || (await this.ready()),
@@ -716,6 +730,7 @@ export class TabState {
   get phase(): TabPhase {
     if (this.ui.length) return 'needsYou'
     if (this.closed || this.attention === 'error') return 'failed'
+    if (this.pause.on) return this.pause.settling ? 'pausing' : 'paused'
     if (this.working || this.restarting) return 'running'
     if (this.queue.steering.length || this.queue.followUp.length) return 'queued'
     if (this.attention === 'done') return 'done'
@@ -767,7 +782,7 @@ export class TabState {
   get sleepy(): boolean {
     const goal = this.goal?.goal.status === 'active' || this.goal?.goal.status === 'budget-limited'
     const queued = this.queue.steering.length + this.queue.followUp.length > 0
-    return !this.host && this.free && !this.jobs.waiting && !queued && !this.loop && !goal && !this.reloadWanted && !!this.state?.sessionFile && this.transcript.messages.length > 0
+    return !this.host && this.free && !this.jobs.waiting && !queued && !this.loop && !goal && !this.pause.on && !this.reloadWanted && !!this.state?.sessionFile && this.transcript.messages.length > 0
   }
 
   /** The tab sleeps, and what omp reads as it starts is read when it wakes. */
@@ -805,6 +820,7 @@ export class TabState {
     this.restarting = null
     const asked = this.localSession
     this.state = state ?? {}
+    this.pause.stateRead(this.state)
     this.advisor.stateRead()
     void this.checkSplit(asked)
     await this.keepEdit(newSession)
@@ -854,10 +870,10 @@ export class TabState {
     }, SHOWN_WAIT_MS)
   }
 
-  /** omp has to start again and can now: with jobs running, only when the user was told that they end. */
+  /** omp has to start again and can now, which would end a pause: with jobs running, only when the user was told that they end. */
   get reloadDue(): boolean {
     const r = this.reloadWanted
-    return !!r && (endsJobs(r) ? this.idle : this.free)
+    return !!r && !this.pause.on && (endsJobs(r) ? this.idle : this.free)
   }
 
   /** Starts omp again on the session, for what reloadWanted says. */
@@ -1301,6 +1317,7 @@ export class TabState {
   async retryTurn() {
     const note = this.retryNote
     if (!note || this.busy || this.branchBlock) return
+    if (this.pausedAtRest && !(await this.pause.set(false))) return
     this.busy = true
     this.tracker.sent()
     this.followEnd()
@@ -1378,6 +1395,7 @@ export class TabState {
   async refresh(load = false) {
     const loopSeq = this.loopSeq
     const reviews = this.advisor.heard
+    const pauses = this.pause.heard
     const asked = this.transcript
     try {
       const next = await call(this.id, 'get_state')
@@ -1389,6 +1407,7 @@ export class TabState {
       if (!load && !this.planReview.lent && planned != null && planning != null && planned !== planning) addMark(this.transcript, { kind: 'plan', on: !!planning })
       this.state = next
       this.advisor.stateRead(reviews)
+      this.pause.stateRead(next, pauses)
       this.queue = {
         steering: this.state?.queuedMessages?.steering ?? [],
         followUp: this.state?.queuedMessages?.followUp ?? [],
@@ -1603,6 +1622,7 @@ export class TabState {
   /** Sets a goal: the agent starts on it at once, or after the reply in progress. */
   async createGoal(objective: string, tokenBudget?: number): Promise<boolean> {
     if (this.goalBlock || !objective.trim()) return false
+    if (this.pausedAtRest && !(await this.pause.set(false))) return false
     return this.goalCommand({ op: 'create', objective: objective.trim(), ...(tokenBudget ? { token_budget: tokenBudget } : {}) })
   }
 
@@ -1619,6 +1639,7 @@ export class TabState {
    */
   async guideGoal(idea: string): Promise<boolean> {
     if (this.goalBlock || this.goalBusy || !this.guidedGoalOffered) return false
+    if (this.pausedAtRest && !(await this.pause.set(false))) return false
     const queued = this.busy
     this.goalBusy = true
     if (!queued) {
@@ -1748,7 +1769,7 @@ export class TabState {
   /** Nothing goes on here that a message pipa sends by itself would cut into, or be taken for a part of. */
   get takesScheduled(): boolean {
     const queued = this.queue.steering.length + this.queue.followUp.length > 0
-    return !this.host && this.idle && !queued && !this.loop && this.goal?.goal.status !== 'active' && !this.jobs.waiting && !this.draft.edit && !this.reloadWanted && !this.reloading && !this.held && !this.startingOver
+    return !this.host && this.idle && !queued && !this.loop && !this.pause.on && this.goal?.goal.status !== 'active' && !this.jobs.waiting && !this.draft.edit && !this.reloadWanted && !this.reloading && !this.held && !this.startingOver
   }
 
   /** what hears how the scheduled message under way ends */
@@ -1796,6 +1817,7 @@ export class TabState {
       return
     }
     if (ev) this.onAttention(ev)
+    if (this.pause.frame(frame)) return
     if (startsJob(frame)) this.jobs.started()
     if (frame.type === 'agent_start') void this.changes.read()
     else if (frame.type === 'agent_end') this.changes.refresh(300, true)
@@ -2161,6 +2183,7 @@ export class TabState {
       await this.typedReview()
       return true
     }
+    if (this.pausedAtRest && !(await this.pause.set(false))) return false
     const slash = text.trimStart().startsWith('/') ? { text: text.trim(), key: null as string | null } : null
     if (slash) this.slashSent.push(slash)
     // The mode the agent's tools are approved in may have changed outside pipa: read beside the send, never ahead of it.
@@ -2194,6 +2217,15 @@ export class TabState {
     } finally {
       if (slash) this.slashSent.splice(this.slashSent.indexOf(slash), 1)
     }
+  }
+
+  /**
+   * The reply ended in a pause, which ends before something that starts
+   * another: omp would hold that one, a message of the user's unseen. During a
+   * reply it stays, and what is sent waits in the queue.
+   */
+  private get pausedAtRest(): boolean {
+    return this.pause.on && (!this.busy || this.jobs.waiting)
   }
 
   private awaitTan(work: string) {
@@ -2300,6 +2332,8 @@ export class TabState {
         back.flatMap((m) => fromContent(m.images)),
         !!r?.imagesDropped,
       )
+      // Stopped, nothing is left to hold, and the next message would be.
+      if (this.pause.on) await this.pause.set(false)
     } catch (e) {
       this.toast('error', errorText(e))
     }
@@ -2416,6 +2450,7 @@ export class TabState {
     this.lostReply = this.unread = false
     const file = this.localSession
     this.state = state ?? {}
+    this.pause.stateRead(this.state)
     this.advisor.stateRead()
     void this.checkSplit(file)
     this.loop = loopFrom(this.state.loop)
@@ -2597,6 +2632,7 @@ export class TabState {
     this.tansDue = []
     this.setUi([])
     this.planReview.stopped()
+    this.pause.stopped()
     this.busy = false
     this.looping = false
     this.activity = ''

@@ -5,6 +5,7 @@
   import type { TabState } from '../lib/tab.svelte'
   import { t } from '../lib/i18n.svelte'
   import { shortPath } from '../lib/paths'
+  import PauseButton from './PauseButton.svelte'
 
   let {
     tab,
@@ -35,6 +36,7 @@
   </div>
   <!-- A command runs beside the agent at work, so stopping it and running this one are both here. -->
   <div class="go">
+    <PauseButton {tab} />
     {#if tab.busy}<button class="btn stop" onclick={() => tab.abort()} title={t('composer.stopHint')}>{t('composer.stop')}</button>{/if}
     <button class="btn primary run" onclick={onRun} disabled={tab.blocked || !canRun || tab.shellRunning} title={tab.shellRunning ? t('shell.running') : t('composer.shellRunHint')}
       >{t('composer.shellRun')}</button

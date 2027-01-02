@@ -208,6 +208,7 @@ func (t *Tab) keepsAwake(ctx context.Context, p *process) (string, error) {
 		Queued  int             `json:"queuedMessageCount"`
 		Pending bool            `json:"hasPendingAsyncWork"`
 		Loop    json.RawMessage `json:"loop"`
+		Paused  bool            `json:"paused"`
 		Goal    *struct {
 			Enabled bool `json:"enabled"`
 		} `json:"goal"`
@@ -229,6 +230,8 @@ func (t *Tab) keepsAwake(ctx context.Context, p *process) (string, error) {
 		return "at work", nil
 	case s.Queued > 0:
 		return "messages wait", nil
+	case s.Paused:
+		return "it is paused", nil
 	case len(s.Loop) > 0 && string(s.Loop) != "null":
 		return "a loop is on", nil
 	case s.Goal != nil && s.Goal.Enabled:

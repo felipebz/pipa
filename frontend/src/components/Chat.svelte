@@ -20,7 +20,7 @@
 
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string, planLost: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
-  setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
+  setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest(), paused: () => tab.phase === 'paused' })
   setContext<PlanReviews>(planReviews, { call: () => tab.refusedPlan, block: () => tab.planBlock, open: () => void tab.planReview.open() })
   setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))
 
@@ -193,7 +193,9 @@
       </div>
     {/if}
     <MessageList messages={visible} transcript={tab.transcript} {lazy} root={scroller} subagents={tab.subagents.list} {onOpenSubagent} {tab} {onFork} />
-    {#if tab.phase === 'running' && tab.busy && !visible.some((m) => m.streaming)}
+    {#if tab.working && (tab.phase === 'paused' || tab.phase === 'pausing')}
+      <div class="working"><Tail still /><span class="dim">{t(`phase.${tab.phase}`)}</span></div>
+    {:else if tab.phase === 'running' && tab.busy && !visible.some((m) => m.streaming)}
       {#if tab.autoRetry}
         <div class="working"><Tail /><RetryNote {tab} /></div>
       {:else}

@@ -25,6 +25,7 @@
   import { shellInput, shellMode, withExcluded } from '../lib/shellInput'
   import { dirname, shortPath } from '../lib/paths'
   import Icon from './Icon.svelte'
+  import PauseButton from './PauseButton.svelte'
   import AttachmentStrip from './AttachmentStrip.svelte'
   import Suggestions from './Suggestions.svelte'
   import TodoPanel from './TodoPanel.svelte'
@@ -1013,6 +1014,7 @@
     {#if waiting && queued}
       <button class="btn queued" aria-expanded={openDuringRequest} onclick={() => (openDuringRequest = !openDuringRequest)}>{tn('composer.queuedCount', queued)}</button>
     {/if}
+    {#if waiting}<PauseButton {tab} onPress={() => ta.focus()} />{/if}
     {#if waiting && tab.busy}
       <!-- Stops the reply and never answers the request, as its text says. It goes away with the reply: the focus goes to the composer. -->
       <button

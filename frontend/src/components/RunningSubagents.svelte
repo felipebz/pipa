@@ -14,6 +14,7 @@
   // A pending request needs the room: the header counts them meanwhile.
   const shown = $derived(subs.running > 0 && !tab.ui.length)
   const first = $derived(subs.batch.find(isRunning))
+  const held = $derived(tab.phase === 'paused' ? 'paused' : null)
   let open = $state(false)
   $effect(() => {
     if (!shown) open = false
@@ -24,7 +25,7 @@
   <FoldBox name="subs" label={t('app.subagents')} count={subs.running} {open} hint={open ? t('subagents.collapse') : t('subagents.expand')} onToggle={() => (open = !open)}>
     {#snippet now()}
       {#if first && !open}
-        <StatusDot state="running" />
+        <StatusDot state={held ?? 'running'} />
         <span class="now ellipsis"><span class="mono">{first.id}</span>{#if activity(first)}<span class="faint">{` · ${activity(first)}`}</span>{/if}</span>
       {/if}
     {/snippet}
@@ -34,7 +35,7 @@
     {/snippet}
     {#each subs.batch as s (s.id)}
       <div class="sub">
-        <StatusDot state={runState(s.status)} named />
+        <StatusDot state={(isRunning(s) && held) || runState(s.status)} named />
         <button class="name mono ellipsis" title={t('subagents.open', { id: s.id })} onclick={() => onOpen(s.id)}>{s.id}</button>
         <span class="text ellipsis" title={activity(s)}>{activity(s)}</span>
         <span class="status {s.status}">{statusLabel(s.status)}</span>

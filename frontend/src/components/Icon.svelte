@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type IconName = 'folder' | 'file' | 'edit' | 'panel' | 'plus' | 'paperclip' | 'trash' | 'bell' | 'bellOff' | 'shield' | 'alert' | 'settings' | 'copy' | 'check' | 'undo' | 'branch' | 'eye' | 'hourglass' | 'terminal' | 'pause' | 'moon' | 'chat' | 'diff' | 'commit' | 'pr' | 'issue' | 'code' | 'search' | 'tool' | 'clock'
+  export type IconName = 'folder' | 'file' | 'edit' | 'panel' | 'plus' | 'paperclip' | 'trash' | 'bell' | 'bellOff' | 'shield' | 'alert' | 'settings' | 'copy' | 'check' | 'undo' | 'branch' | 'eye' | 'hourglass' | 'terminal' | 'pause' | 'play' | 'moon' | 'chat' | 'diff' | 'commit' | 'pr' | 'issue' | 'code' | 'search' | 'tool' | 'clock'
 </script>
 
 <script lang="ts">
@@ -34,6 +34,7 @@
     search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M21 21l-4.3-4.3',
     tool: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z',
     pause: 'M8 5v14 M16 5v14',
+    play: 'M8 5l11 7-11 7z',
     clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2',
     moon: 'M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11z',
   }

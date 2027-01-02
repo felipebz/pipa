@@ -152,7 +152,7 @@ describe('tool card', () => {
     const run = call('bash')
     let waiting = true
     const reach = vi.fn()
-    const text = show(ToolCard, { run }, new Map([[approvalWaits, { has: (id: string) => waiting && id === run.id, asking: () => false, reach }]]))
+    const text = show(ToolCard, { run }, new Map([[approvalWaits, { has: (id: string) => waiting && id === run.id, asking: () => false, reach, paused: () => false }]]))
     expect(text('.wait')).toBe('tool.awaitingApproval ↓')
     expect(document.querySelector('.tool.waiting')).not.toBeNull()
     expect(document.querySelector('.tool .kite.flying')).toBeNull()
@@ -163,7 +163,7 @@ describe('tool card', () => {
     waiting = false
     app = null
     document.body.innerHTML = ''
-    show(ToolCard, { run }, new Map([[approvalWaits, { has: () => waiting, asking: () => false, reach }]]))
+    show(ToolCard, { run }, new Map([[approvalWaits, { has: () => waiting, asking: () => false, reach, paused: () => false }]]))
     expect(document.querySelector('.wait')).toBeNull()
   })
 })
