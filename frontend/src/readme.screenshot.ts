@@ -114,7 +114,8 @@ async function settle() {
 test('the README screenshot', async () => {
   go.state.call = async (_tab, command) => (command === 'get_state' ? { ...(answer('get_state') as object), sessionFile: SESSION } : answer(command))
   Object.assign(go.overrides, {
-    Info: async () => ({ ompVersion: '19.8.4', ompFrom: 'path', locale: 'en_US.UTF-8', cwd: start.cwd, home: '/home/user', agentDir: '/home/user/.omp/agent' }),
+    // No version of omp: one written here would soon look like the last one pipa works with.
+    Info: async () => ({ ompVersion: '', ompFrom: 'path', locale: 'en_US.UTF-8', cwd: start.cwd, home: '/home/user', agentDir: '/home/user/.omp/agent' }),
     Preferences: async () => ({ reopenTabs: true, notify: { enabled: true, done: true, waiting: true, error: true }, editor: { preset: 'auto' }, uiScale: 100, codeScale: 100 }),
     RestoreTabs: async () => ({ tabs: [{ cwd: start.cwd, profile: '', session: SESSION, title: '' }], active: 0, dropped: [] }),
     StartupFolders: async () => [],
