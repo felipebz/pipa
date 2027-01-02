@@ -288,7 +288,7 @@ const wordsOf = (m: any): string => (Array.isArray(m.content) ? m.content.map((b
 /** Notes what a message tells of the last plan: the result of its proposal, by a tool or a command of the shell, or an approval in a later review. */
 function notePlan(t: Transcript, m: any) {
   if (m?.role === 'developer') {
-    if (t.plan?.refused !== false && /^Plan approved\./.test(wordsOf(m))) t.plan = { call: t.plan?.call ?? '', refused: false }
+    if (t.plan?.refused !== false && wordsOf(m).startsWith('Plan approved.')) t.plan = { call: t.plan?.call ?? '', refused: false }
     return
   }
   if (m?.role !== 'toolResult' || m.isError) return
