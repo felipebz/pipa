@@ -64,7 +64,10 @@ export function composerModes(tab: TabState, menu: ModeMenu): ComposerMode[] {
       description: t('modes.planDescription'),
       active: tab.planMode,
       block: tab.planBlock,
-      actions: [tab.planMode ? { id: 'off', label: t('modes.turnOff'), hint: t('plan.offHint'), run: () => void tab.setPlanMode(false) } : { id: 'on', label: t('modes.turnOn'), hint: t('plan.onHint'), run: () => void tab.setPlanMode(true) }],
+      actions: [
+        ...(tab.planMode && tab.planReviewOffered ? [{ id: 'review', label: t('plan.review'), hint: t('plan.reviewHint'), run: () => void tab.planReview.open() }] : []),
+        tab.planMode ? { id: 'off', label: t('modes.turnOff'), hint: t('plan.offHint'), run: () => void tab.setPlanMode(false) } : { id: 'on', label: t('modes.turnOn'), hint: t('plan.onHint'), run: () => void tab.setPlanMode(true) },
+      ],
     },
     {
       id: 'goal',

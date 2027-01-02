@@ -25,7 +25,7 @@ afterEach(() => {
 
 function show(state: Record<string, unknown>) {
   const tab = new TabState('tab-1', '/work', state)
-  const setPlanMode = vi.spyOn(tab, 'setPlanMode').mockResolvedValue()
+  const setPlanMode = vi.spyOn(tab, 'setPlanMode').mockResolvedValue(true)
   const goalCommand = vi.spyOn(tab, 'goalCommand').mockResolvedValue(true)
   app = mount(ComposerBar, { target: document.body, props: { tab, onPick: () => {}, onSubmit: () => {}, canSend: false } })
   flushSync()

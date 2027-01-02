@@ -169,6 +169,8 @@ export interface Transcript {
   seq: number
   /** how many times another omp took over what shows: each one counts its messageIds from the start */
   takeovers: number
+  /** the last plan the agent proposed: its call, and whether the user has yet to approve it */
+  plan?: { call: string; refused: boolean }
   /** the oldest session entry loaded above the messages omp gave; none until one is */
   top?: string
 }
@@ -275,6 +277,23 @@ function upsert(t: Transcript, key: string, m: any, streaming: boolean) {
   } else {
     t.messages[i] = msg
   }
+  notePlan(t, m)
+}
+
+/** omp's words for a plan the user did not approve; an approval's are others. */
+const REFUSED_PLAN = /^(The user did not approve plan |Plan .+ was not approved, )/m
+
+const wordsOf = (m: any): string => (Array.isArray(m.content) ? m.content.map((b: any) => b?.text ?? '').join('\n') : String(m.content ?? ''))
+
+/** Notes what a message tells of the last plan: the result of its proposal, by a tool or a command of the shell, or an approval in a later review. */
+function notePlan(t: Transcript, m: any) {
+  if (m?.role === 'developer') {
+    if (t.plan?.refused !== false && /^Plan approved\./.test(wordsOf(m))) t.plan = { call: t.plan?.call ?? '', refused: false }
+    return
+  }
+  if (m?.role !== 'toolResult' || m.isError) return
+  const d = m.toolName === 'propose' ? m.details : m.details?.toolCommands?.find?.((c: any) => c?.tool === 'propose')?.inner
+  if (d?.planFilePath) t.plan = { call: m.toolCallId, refused: REFUSED_PLAN.test(wordsOf(m)) }
 }
 
 /**
@@ -584,6 +603,7 @@ export function prependEntries(t: Transcript, entries: FullEntry[], cut: Readonl
     if (m.role === 'toolResult') applyToolResultMessage(old, m)
   })
   placeTans(old)
+  t.plan ??= old.plan
   for (const m of old.messages) {
     m.entry = m.key.slice('entry '.length)
     if (cut.has(m.entry)) m.cut = true

@@ -48,6 +48,7 @@
   import DiffView from './DiffView.svelte'
   import FileRefText from './FileRefText.svelte'
   import { approvalWaits, type ApprovalWaits } from '../lib/permission'
+  import { planReviews, type PlanReviews } from '../lib/planReview.svelte'
 
   let {
     run,
@@ -190,6 +191,9 @@
   const waits = getContext<ApprovalWaits | undefined>(approvalWaits)
   // The ask tool waits on the question the dialog shows.
   const waiting = $derived(!!callId && (!!waits?.has(callId) || (name === 'ask' && status === 'running' && !!waits?.asking())))
+  // The plan this call proposed was not approved, and can be looked at again.
+  const reviews = getContext<PlanReviews | undefined>(planReviews)
+  const refused = $derived(!!callId && reviews?.call() === callId)
   // Search opens the card a match is hidden in (a command's later lines, the end of a long one) and closes it as it goes on.
   let revealed = $state(false)
   let card = $state<HTMLElement>()
@@ -248,6 +252,16 @@
       <span class="sum">{#if !open}<span class="full" hidden>{changesText(changed)}</span>{/if}</span>
     {:else}
       <span class="sum mono ellipsis">{summary}</span>
+    {/if}
+    {#if refused}
+      <button
+        class="btn review"
+        title={reviews?.block() ?? t('plan.reviewHint')}
+        onclick={(e) => {
+          e.stopPropagation()
+          reviews?.open()
+        }}>{t('plan.review')}</button
+      >
     {/if}
     {#if deleted}<span class="faint count">{t('tool.deleted')}</span>{/if}
     {#if stats}
@@ -658,6 +672,11 @@
     color: var(--warn);
     border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
     border-radius: var(--radius);
+    padding: 0 6px;
+  }
+  .review {
+    flex: none;
+    font: var(--fs-xs) var(--font);
     padding: 0 6px;
   }
   .wait.reach {

@@ -31,6 +31,7 @@ import { McpState } from './mcp.svelte'
 import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { LocalFiles } from './localFiles.svelte'
+import { PLAN_REVIEW, PlanReview } from './planReview.svelte'
 import { DirsState } from './dirs.svelte'
 import { parseDirs } from './dirs'
 import { goalFrom, goalChange, type GoalMark, type GoalState } from './goal'
@@ -388,6 +389,8 @@ export class TabState {
   advisor: AdvisorState
   /** omp's local:// files of the conversation */
   readonly locals: LocalFiles
+  /** the question about the newest plan, asked again */
+  readonly planReview: PlanReview
   /** the folders the conversation works in beside its own: /dirs and the commands that change them */
   dirs: DirsState
   /** what this tab has for you that you have not looked at yet: the sidebar mark */
@@ -532,6 +535,22 @@ export class TabState {
       installed: () => svc.Plugins(id),
     })
     this.locals = new LocalFiles({ id, ready: async () => !this.asleep || (await this.ready()) })
+    this.planReview = new PlanReview({
+      outputs: this.outputs,
+      ready: async () => !this.asleep || (await this.ready()),
+      planMode: () => this.planMode,
+      block: () => this.planBlock,
+      setPlanMode: (on) => this.setPlanMode(on),
+      busy: () => this.busy,
+      toast: (level, text) => this.toast(level, text),
+      markOn: () => addMark(this.transcript, { kind: 'plan', on: true }),
+      leftPlanMode: (marked) => {
+        if (marked && this.planMode) addMark(this.transcript, { kind: 'plan', on: false })
+        this.state = { ...this.state, planModeEnabled: false }
+      },
+      refresh: () => this.refresh(),
+      reach: () => this.reachRequest(),
+    })
     this.advisor = new AdvisorState({
       outputs: this.outputs,
       closed: () => this.blocked || !!this.dormant,
@@ -734,7 +753,7 @@ export class TabState {
 
   /** Nothing runs, a shell command of the user's included, or waits for an answer but, maybe, background jobs. */
   get idle(): boolean {
-    return !this.dormant && !this.asleep && !this.blocked && !this.working && !this.tansDue.length && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && this.ui.length === 0
+    return !this.dormant && !this.asleep && !this.blocked && !this.working && !this.tansDue.length && !this.shellRunning && !this.loading && !this.moving && !this.context.running && !this.goalBusy && !this.btwRunning && !this.planReview.active && this.ui.length === 0
   }
 
   /**
@@ -1362,7 +1381,7 @@ export class TabState {
       // omp sends no event for plan mode: a change seen live leaves its divider where the conversation is.
       const planned = this.state?.planModeEnabled
       const planning = next?.planModeEnabled
-      if (!load && planned != null && planning != null && planned !== planning) addMark(this.transcript, { kind: 'plan', on: !!planning })
+      if (!load && !this.planReview.lent && planned != null && planning != null && planned !== planning) addMark(this.transcript, { kind: 'plan', on: !!planning })
       this.state = next
       this.advisor.stateRead(reviews)
       this.queue = {
@@ -1475,9 +1494,30 @@ export class TabState {
   }
 
   /** Turns plan mode on or off with /plan; omp's answer goes to a toast only when it refused. */
-  async setPlanMode(on: boolean) {
-    if (this.planBlock || this.planMode === on) return
-    await this.switchMode(on ? '/plan on' : '/plan off', () => this.planMode === on, t('plan.failed'))
+  async setPlanMode(on: boolean): Promise<boolean> {
+    if (this.planBlock || this.planMode === on) return this.planMode === on
+    return this.switchMode(on ? '/plan on' : '/plan off', () => this.planMode === on, t('plan.failed'))
+  }
+
+  /** omp can ask about the newest plan again, and has not already. */
+  get planReviewOffered(): boolean {
+    return !this.planReview.active && this.commands.some((c) => c.name === PLAN_REVIEW && c.source === 'builtin')
+  }
+
+  /** The call that proposed the conversation's last plan, when the user did not approve it since and can review it; '' for none. */
+  get refusedPlan(): string {
+    const plan = this.transcript.plan
+    return plan?.refused && this.planReviewOffered ? plan.call : ''
+  }
+
+  /** /plan-review as typed: no line of it while its question is open; what omp says in place of it shows under the command. */
+  private async typedReview() {
+    if (this.planReview.active) return this.reachRequest()
+    const transcript = this.transcript
+    const said = await this.planReview.typed()
+    if (said === null || this.transcript !== transcript) return
+    addCommand(transcript, `/${PLAN_REVIEW}`, said || t('plan.reviewFailed'))
+    this.followEnd()
   }
 
   /** omp has the command that asks the agent to commit its own changes, and there are some in the repository it works on. */
@@ -1780,6 +1820,7 @@ export class TabState {
     }
     switch (frame.type) {
       case 'agent_start':
+        this.planReview.agentStarted()
         this.busy = true
         this.retryNote = null
         this.looping = true
@@ -2079,8 +2120,10 @@ export class TabState {
         return
       case 'cancel':
         this.setUi(this.ui.filter((u) => u.id !== req.targetId))
+        this.planReview.closed(req.targetId)
         return
     }
+    this.planReview.requested(req)
     this.ui.push(req)
   }
 
@@ -2091,10 +2134,13 @@ export class TabState {
   }
 
   async answer(id: string, response: Record<string, any>) {
+    this.planReview.answering(id, response)
     try {
       await svc.Respond(this.id, { id, ...response })
       this.setUi(this.ui.filter((u) => u.id !== id))
+      this.planReview.answered(id, response)
     } catch (e) {
+      this.planReview.unanswered(id)
       this.toast('error', errorText(e))
     }
   }
@@ -2105,6 +2151,10 @@ export class TabState {
     if (this.moving) {
       this.toast('warning', t('branch.moving'))
       return false
+    }
+    if (text.trim() === `/${PLAN_REVIEW}` && !images.length && (this.planReviewOffered || this.planReview.active)) {
+      await this.typedReview()
+      return true
     }
     const slash = text.trimStart().startsWith('/') ? { text: text.trim(), key: null as string | null } : null
     if (slash) this.slashSent.push(slash)
@@ -2372,7 +2422,8 @@ export class TabState {
     const calls = this.cutCalls()
     if (dropped) {
       this.reconnected(dropped, before, queue, newSession && hadMessages, calls)
-      return this.notePlanLost(planLost)
+      this.notePlanLost(planLost)
+      return void this.planReview.restarted()
     }
     if (lost && this.transcript !== before) {
       keepTail(this.transcript, before)
@@ -2393,6 +2444,7 @@ export class TabState {
     if (!lost && !unread) this.noteReopened()
     this.noteMoveLost(moveLost)
     this.notePlanLost(planLost)
+    void this.planReview.restarted()
   }
 
   /** Says that the agent may now edit files: the last word on a restart, a reopen or a fork, before the user sends anything. */
@@ -2538,6 +2590,7 @@ export class TabState {
     this.cancelOlder()
     this.tansDue = []
     this.setUi([])
+    this.planReview.stopped()
     this.busy = false
     this.looping = false
     this.activity = ''

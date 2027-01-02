@@ -12,6 +12,7 @@
   import { svc } from '../lib/bridge'
   import { openFile } from '../lib/open'
   import { planPreview, planSlug } from '../lib/plan'
+  import { APPROVE_PLAN } from '../lib/planReview.svelte'
 
   let { tab }: { tab: TabState } = $props()
 
@@ -266,9 +267,6 @@
       if (d && (req?.method === 'input' || req?.method === 'editor')) d.value = v
     })
   })
-
-  /** omp's option that approves a plan; the other one leaves the agent waiting for what to change. */
-  const APPROVE_PLAN = 'Approve and execute'
 
   function answer(response: Record<string, any>) {
     if (!req) return

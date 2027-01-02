@@ -5,6 +5,7 @@
   import { conversationLinks, type ConversationLinks } from '../lib/markdown'
   import { conversationFiles } from '../lib/open'
   import { approvalWaits, type ApprovalWaits } from '../lib/permission'
+  import { planReviews, type PlanReviews } from '../lib/planReview.svelte'
   import { copyAddresses } from '../lib/clipboard'
   import { t, tn } from '../lib/i18n.svelte'
   import MessageList from './MessageList.svelte'
@@ -20,6 +21,7 @@
   let { tab, onOpenSubagent, onFork }: { tab: TabState; onOpenSubagent: (id: string) => void; onFork: (file: string, planLost: string) => void } = $props()
   setContext<ConversationLinks>(conversationLinks, conversationFiles(() => tab, () => tab.cwd, () => tab.dirs.extra, (m) => tab.toast('error', m)))
   setContext<ApprovalWaits>(approvalWaits, { has: (id) => tab.awaitingApproval.has(id), asking: () => tab.ui.some((r) => !r.approval), reach: () => tab.reachRequest() })
+  setContext<PlanReviews>(planReviews, { call: () => tab.refusedPlan, block: () => tab.planBlock, open: () => void tab.planReview.open() })
   setContext<ThinkingProfile>(thinkingProfile, () => (tab.host ? null : tab.profile))
 
   let scroller = $state<HTMLDivElement>()

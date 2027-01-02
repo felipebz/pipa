@@ -21,7 +21,7 @@ func drowsy(t *testing.T, plan string, env ...string) (tab *Tab, sink *testSink,
 		t.Fatal(err)
 	}
 	tab, sink, dir = startFake(t, plan, append(env, "PIPA_FAKE_SESSION="+session)...)
-	put(t, dir, "commands", `{"name":"jobs","source":"builtin"},{"name":"tan","source":"builtin"},{"name":"advisor","source":"builtin"},{"name":"model","aliases":["models"],"source":"builtin"},{"name":"late","source":"extension"},{"name":"review","source":"custom"}`)
+	put(t, dir, "commands", `{"name":"jobs","source":"builtin"},{"name":"tan","source":"builtin"},{"name":"advisor","source":"builtin"},{"name":"model","aliases":["models"],"source":"builtin"},{"name":"plan-review","source":"builtin"},{"name":"late","source":"extension"},{"name":"review","source":"custom"}`)
 	put(t, dir, "jobs", "No background jobs running.")
 	return tab, sink, dir, session
 }
@@ -178,6 +178,7 @@ func TestWhatKeepsATabAwake(t *testing.T) {
 		"an advisor's review":    {state: `,"advisors":[{"name":"a","status":"running","reviewing":false},{"name":"b","status":"running","reviewing":true}]`},
 		"advisors at rest":       {state: `,"advisors":[{"name":"a","status":"running","reviewing":false}]`, sleeps: true},
 		"an older omp's advisor": {state: `,"advisors":[{"name":"a","status":"running"}]`, sleeps: true},
+		"a plan reviewed":        {say: "/plan-review", sleeps: true},
 		"a path":                 {say: "/usr/bin/env is gone", sleeps: true},
 		"a question":             {frames: []string{`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"t","message":"m"}`}},
 		"a question withdrawn":   {frames: []string{`{"type":"extension_ui_request","id":"q1","method":"confirm","title":"t","message":"m"}`, `{"type":"extension_ui_request","id":"x","method":"cancel","targetId":"q1"}`}, sleeps: true},

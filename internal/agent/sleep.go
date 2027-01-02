@@ -327,7 +327,7 @@ func (l *traces) why() string {
 
 // kept are omp's commands after which another omp on the session is as this one:
 // they only show something, or what they change is in the session or in a file.
-var kept = strings.Fields(`plan goal guided-goal loop model switch fast ultrafast slow text-tools extended-context sampling effort
+var kept = strings.Fields(`plan plan-review goal guided-goal loop model switch fast ultrafast slow text-tools extended-context sampling effort
 	export dump share todo jobs usage changelog tools context mcp commit compact handoff shake retry reload fresh memory rename pin unpin
 	move wt tan add-dir remove-dir dirs marketplace plugins ssh forget-approvals`)
 

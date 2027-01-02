@@ -25,6 +25,8 @@ describe('planMarks', () => {
     expect(planMarks([plan, message, none, { type: 'custom' }, plan, message, none, plan]).map((m) => [m.at, m.mark])).toEqual([[0, { kind: 'plan', on: true }]])
     expect(planMarks([plan, message, none, message, plan]).map((m) => m.at)).toEqual([0, 2, 4])
     expect(planMarks([plan, message, none]).map((m) => m.at)).toEqual([0, 2])
+    // On only for a review of the plan.
+    expect(planMarks([message, plan, none, message])).toEqual([])
   })
 
   test('a goal leaves no plan divider', () => {
