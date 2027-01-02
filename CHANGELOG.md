@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.12.0](https://github.com/felipebz/pipa/compare/v0.11.0...v0.12.0) (2027-01-02)
+
+
+### Features
+
+* ask before the Commit button of the changes panel has the agent commit ([df32e83](https://github.com/felipebz/pipa/commit/df32e8307c144924be48914df7040bc98a00ff54))
+* load the messages from before a compaction, and read long conversations on another machine ([e80e623](https://github.com/felipebz/pipa/commit/e80e6231470a55ca7b401ab7c2582f71203f0631))
+* mention pull requests and issues from the Git tab of the @ list ([74eacb1](https://github.com/felipebz/pipa/commit/74eacb1769c6ed789f30748cecef6d8fc7f7735b))
+* open the session's local:// files from the chat ([ec97d98](https://github.com/felipebz/pipa/commit/ec97d981ebe10fefc721a2829df495e8e2c890be))
+* pause the agent and continue from where it was ([1c5f581](https://github.com/felipebz/pipa/commit/1c5f581d1e5782ec3544095bd2b27c0fe20b042d))
+* review a refused plan again from its card or the Mode menu ([789459a](https://github.com/felipebz/pipa/commit/789459a82a2689f86cb43da540f54a7872d05a59))
+* show /tan side agents in the conversation and after reopening it ([f762c3a](https://github.com/felipebz/pipa/commit/f762c3a19c687b7e2dd66de17cc335baca7bfbc9))
+* show when the advisor is reviewing and keep the tab awake meanwhile ([1e2e0f3](https://github.com/felipebz/pipa/commit/1e2e0f32d7d30e9686b34f15db7a13fd86433d90))
+
+
+### Bug Fixes
+
+* **deps:** update the omp SDK and use its types for advisor reviews and session leases ([e2fef94](https://github.com/felipebz/pipa/commit/e2fef945b3f05932130ff60d1e4193b025bea72a))
+
+
+### Performance Improvements
+
+* the conversation tree opens at once however long it is ([7b520cc](https://github.com/felipebz/pipa/commit/7b520cc376cbbfdc28bf0623823d2b76ee3c26b6))
+
 ## [0.11.0](https://github.com/felipebz/pipa/compare/v0.10.0...v0.11.0) (2026-12-31)
 
 
