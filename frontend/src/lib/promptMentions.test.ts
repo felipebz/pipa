@@ -74,5 +74,6 @@ test("an address shows what pipa knows it to be, else omp's label", () => {
 test('a queued text shows its addresses by name, and keeps what is not one', () => {
   expect(withNames('see (session://abcdefghij), xsession://0123456789')).toBe('see (abcdefgh), xsession://0123456789')
   expect(withNames('session://abcdefghij: a? [session://abcdefghij], session://abcdefghij/x')).toBe('abcdefgh: a? [session://abcdefghij], session://abcdefghij/x')
+  expect(withNames('pr://12, issue://7. pr://0 mr://3 pr://12/diff')).toBe('#12, #7. pr://0 mr://3 pr://12/diff')
   expect(withNames('git://diff, git://branch/feature/x. git://tag/v1 git://different')).toBe('Uncommitted changes, feature/x. git://tag/v1 git://different')
 })

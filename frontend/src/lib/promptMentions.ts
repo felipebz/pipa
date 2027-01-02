@@ -1,5 +1,5 @@
 // What the mentions of a prompt show: a sent one's, and those of a queued text.
-import { CLOSES, OPENS, addressesIn, isGit } from './addresses'
+import { CLOSES, OPENS, addressesIn, isForge, isGit } from './addresses'
 import { TRAILING } from './chips'
 import { conversationName, cut } from './conversations.svelte'
 import { gitName } from './gitRefs.svelte'
@@ -7,6 +7,7 @@ import type { Mention } from './modelMentions'
 
 /** What an address shows in a chip: what pipa knows it to be, else omp's label. */
 export function addressName(url: string, label?: string): string {
+  if (isForge(url)) return `#${url.slice(url.lastIndexOf('/') + 1)}`
   if (!isGit(url)) return conversationName(url, label)
   const name = gitName(url, label)
   // A branch goes by its name, whole.

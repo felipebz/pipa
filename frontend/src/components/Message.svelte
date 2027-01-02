@@ -97,6 +97,9 @@
   const homeOf = getContext<HomeFolder | undefined>(homeFolder)
   /** none for a conversation on another machine: this one's is not its */
   const home = () => (conversation?.tab().host ? '' : (homeOf?.() ?? ''))
+  function openPage(url: string) {
+    svc.OpenURL(url).catch((e) => tab?.toast('error', t('message.linkFailed', { error: errorText(e) })))
+  }
   function openMentioned(path: string) {
     conversation?.mentioned(path)
   }
@@ -189,7 +192,7 @@
   }
 </script>
 
-{#snippet chat(url: string, name: string)}{const s = $derived(conversationOf(url))}{const what = $derived(isGit(url) ? gitName(url, name) : s ? fullTitle(s) : name)}{#if openConversation && !tab?.host && isConversation(url)}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('message.openConversation', { title: what })} onclick={() => openConversation(url)} onkeydown={(e) => e.key === 'Enter' && openConversation(url)}>{name}</span>{:else}<span class="mdl" data-address={url} title={what}>{name}</span>{/if}{/snippet}
+{#snippet chat(url: string, name: string)}{const s = $derived(conversationOf(url))}{const what = $derived(isGit(url) ? gitName(url, name) : s ? fullTitle(s) : name)}{const item = $derived(tab?.forge.item(url))}{#if item}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('forge.open', { title: item.title })} onclick={() => openPage(item.url)} onkeydown={(e) => e.key === 'Enter' && openPage(item.url)}>{name}</span>{:else if openConversation && !tab?.host && isConversation(url)}<span class="mdl chat" role="link" tabindex="0" data-address={url} title={t('message.openConversation', { title: what })} onclick={() => openConversation(url)} onkeydown={(e) => e.key === 'Enter' && openConversation(url)}>{name}</span>{:else}<span class="mdl" data-address={url} title={what}>{name}</span>{/if}{/snippet}
 
 {#if msg.cut}<div class="note info">{t('message.cut')}</div>{/if}
 {#if msg.mark}

@@ -31,6 +31,7 @@ import { McpState } from './mcp.svelte'
 import { PluginsState } from './plugins.svelte'
 import { AdvisorState } from './advisor.svelte'
 import { LocalFiles } from './localFiles.svelte'
+import { Forge } from './forge.svelte'
 import { PLAN_REVIEW, PlanReview } from './planReview.svelte'
 import { DirsState } from './dirs.svelte'
 import { parseDirs } from './dirs'
@@ -389,6 +390,8 @@ export class TabState {
   advisor: AdvisorState
   /** omp's local:// files of the conversation */
   readonly locals: LocalFiles
+  /** the pull requests and issues of its repository */
+  readonly forge: Forge
   /** the question about the newest plan, asked again */
   readonly planReview: PlanReview
   /** the folders the conversation works in beside its own: /dirs and the commands that change them */
@@ -535,6 +538,7 @@ export class TabState {
       installed: () => svc.Plugins(id),
     })
     this.locals = new LocalFiles({ id, ready: async () => !this.asleep || (await this.ready()) })
+    this.forge = new Forge({ id, host: this.host, cwd: () => this.cwd, away: () => this.asleep || this.blocked || !!this.dormant })
     this.planReview = new PlanReview({
       outputs: this.outputs,
       ready: async () => !this.asleep || (await this.ready()),
@@ -808,6 +812,7 @@ export class TabState {
     this.mcp.started()
     this.plugins.started()
     this.locals.started()
+    this.forge.started()
     void this.approval.load()
     void this.loadCommands()
     this.keepShown()
@@ -2404,6 +2409,7 @@ export class TabState {
     this.mcp.started()
     this.plugins.started()
     this.locals.started()
+    this.forge.started()
     const hadMessages = this.transcript.messages.some((m) => m.role === 'user' || isBtwInject(m))
     this.tracker.reopened()
     this.hearScheduled()

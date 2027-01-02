@@ -8,6 +8,7 @@
   import { isAddress } from '../lib/addresses'
   import { chipTitle, conversationAddress, fullTitle } from '../lib/conversations.svelte'
   import { gitHits, rememberCommits, type GitHit } from '../lib/gitRefs.svelte'
+  import { forgeAddress, type ForgeItem } from '../lib/forge.svelte'
   import { addressName, withNames } from '../lib/promptMentions'
   import { chatsFor, insertMention, mentionAt, spaced, withoutPrefix, type TitledKind } from '../lib/mentions'
   import { typedPrompt } from '../lib/typedPrompt'
@@ -235,8 +236,8 @@
   // ^ mentions: the models matching what follows the ^.
   let caret = $state(0)
   /** root: the folder added to the conversation it is in; none for the tab's own */
-  type FileHit = { path: string; dir: boolean; root?: string; chat?: undefined; git?: undefined }
-  type Hit = FileHit | { chat: SessionSummary; git?: undefined } | { git: GitHit; chat?: undefined }
+  type FileHit = { path: string; dir: boolean; root?: string; chat?: undefined; git?: undefined; forge?: undefined }
+  type Hit = FileHit | { chat: SessionSummary; git?: undefined; forge?: undefined } | { git: GitHit; chat?: undefined; forge?: undefined } | { forge: ForgeItem; chat?: undefined; git?: undefined }
   /** The tabs of the @ list, in order: another kind of mention is one more here, and its hits. */
   const MENTION_TABS = [
     { id: 'files', name: 'composer.tabFiles', none: 'composer.noFiles' },
@@ -246,8 +247,11 @@
   type MentionTab = (typeof MENTION_TABS)[number]['id']
   /** total: how many match, for a tab that says it */
   type Found = Record<MentionTab, { list: Hit[]; total?: number }>
-  const NOTHING: Found = { files: { list: [] }, chats: { list: [] }, git: { list: [] } }
-  let hits = $state.raw(NOTHING)
+  /** the files and the conversations found, and what for: git's rows come apart, as they are read */
+  type Looked = Pick<Found, 'files' | 'chats'> & { query: string | null }
+  const NOTHING: Looked = { files: { list: [] }, chats: { list: [] }, query: null }
+  let looked = $state.raw(NOTHING)
+  const hits = $derived<Found>({ files: looked.files, chats: looked.chats, git: looked.query == null ? { list: [] } : gitFound(looked.query) })
   /** the tab chosen, until the list closes */
   let picked = $state<MentionTab>('files')
   /** what the repository has to mention, as read when the @ list last opened; null until then, or when it could not be read */
@@ -262,20 +266,36 @@
   // Neither means anything to a shell, where user@host and HEAD^ are its own.
   /** apart from the rest of the state, which changes all the time and would start the list over */
   const addresses = $derived(tab.takesAddresses)
-  const tabs = $derived(MENTION_TABS.filter((x) => x.id !== 'git' || inRepo))
-  const titled = $derived(addresses ? (['chats', 'git'] as TitledKind[]).filter((k) => k !== 'git' || inRepo) : [])
+  // On another machine only its omp can look: what it lists of the repository is all there is.
+  const tabs = $derived(MENTION_TABS.filter((x) => (tab.host ? x.id === 'git' : x.id !== 'git' || inRepo)))
+  const titled = $derived(addresses ? (['chats', 'git'] as TitledKind[]).filter((k) => tabs.some((x) => x.id === k)) : [])
   // Nor in a chip, whose name may have them, or from before one.
   const typed = <T extends { start: number }>(token: T | null) => (token && placed.some((c) => token.start < c.end && c.start < caret) ? null : token)
   const modelToken = $derived(tab.blocked || shell ? null : typed(modelTokenAt(text, caret)))
-  const mention = $derived(tab.blocked || tab.host || shell || modelToken ? null : typed(mentionAt(text, caret, titled, picked !== 'files')))
-  const mentionOpen = $derived(!!mention && dismissed !== mention.start && MENTION_TABS.some((x) => hits[x.id].list.length > 0 && !(x.id === 'files' && spaced(mention))))
+  const mention = $derived(tab.blocked || (tab.host && !addresses) || shell || modelToken ? null : typed(mentionAt(text, caret, titled, picked !== 'files')))
+  const mentionTab = $derived(mention?.kind ?? (tabs.some((x) => x.id === picked) ? picked : tabs[0].id))
+  const mentionOpen = $derived(
+    !!mention && dismissed !== mention.start && (MENTION_TABS.some((x) => hits[x.id].list.length > 0 && !(x.id === 'files' && spaced(mention))) || (mentionTab === 'git' && forgeHolds(mention.query))),
+  )
   /** the mention last looked for, as looked: an answer came for it, with something or not */
   let answered = $state('')
   const lookOf = (m: NonNullable<typeof mention>) => JSON.stringify([m.start, m.query, m.quote, m.kind])
   /** the @ list is on its way: its tabs change already */
   const mentionPending = $derived(addresses && !!mention && dismissed !== mention.start && answered !== lookOf(mention))
-  const mentionTab = $derived(mention?.kind ?? (tabs.some((x) => x.id === picked) ? picked : 'files'))
   const shownHits = $derived(hits[mentionTab].list)
+  const hitKey = (h: Hit) => (h.chat ? conversationAddress(h.chat) : h.git ? h.git.url : h.forge ? forgeAddress(h.forge) : mentionPath(h))
+  // Rows that come later leave the chosen one chosen, wherever it is now; another text or tab starts over.
+  let listed: { of: unknown; tab: MentionTab; list: Hit[] } | null = null
+  $effect.pre(() => {
+    const now = { of: looked, tab: mentionTab, list: shownHits }
+    untrack(() => {
+      const was = listed
+      listed = now
+      if (was?.of !== now.of || was.tab !== now.tab || was.list === now.list || !was.list[msel]) return
+      const chosen = hitKey(was.list[msel])
+      msel = Math.max(0, now.list.findIndex((h) => hitKey(h) === chosen))
+    })
+  })
   const modelOpen = $derived(!!modelToken && dismissed !== modelToken.start && options.length > 0)
   const popStart = $derived(modelOpen ? modelToken!.start : mentionOpen ? mention!.start : null)
   let searches = 0
@@ -329,7 +349,7 @@
     void tab.cwd // other files, once the conversation moved
     if (!m || dismissed === m.start) {
       if (!m && !modelToken) dismissed = null
-      hits = NOTHING
+      looked = NOTHING
       answered = ''
       return
     }
@@ -339,10 +359,11 @@
       if (n !== searches) return
       answered = lookOf(m)
       const chats = untrack(() => chatHits(m))
-      hits = { files: { list: files }, chats: { list: chats.list.map((chat) => ({ chat })), total: chats.total }, git: untrack(() => gitFound(m.query)) }
+      looked = { files: { list: files }, chats: { list: chats.list.map((chat) => ({ chat })), total: chats.total }, query: m.query }
       msel = 0
     }
     const timer = setTimeout(() => {
+      if (tab.host) return show([])
       svc.MentionCandidates(tab.id, m.query).then(
         (r) => show(r ?? []),
         () => show([]),
@@ -364,26 +385,40 @@
   })
   $effect(() => {
     void tab.cwd
-    if (!mentioning) return
+    if (!mentioning || tab.host) return
     let over = false
     const done = (r: GitRefs | null) => {
       if (over) return
       if (r?.repo) rememberCommits(r)
       refs = r
       refsRead = true
-      untrack(() => {
-        // The files' answer brings git's rows too, when it is still to come.
-        if (mention && hits !== NOTHING) hits = { ...hits, git: gitFound(mention.query) }
-      })
     }
     svc.GitRefs(tab.id).then(done, () => done(null))
     return () => (over = true)
   })
-  const gitFound = (query: string): Found['git'] => {
-    if (!refs?.repo) return { list: [] }
-    const r = gitHits(refs, query)
-    return { list: r.list.map((git) => ({ git })), total: r.total }
+  /** git's own rows, then the pull requests and issues: these wait for the others, which are quick, and not the other way around. */
+  function gitFound(query: string): Found['git'] {
+    if (!tab.host && !refs?.repo) return { list: [] }
+    const own = refs?.repo ? gitHits(refs, query) : { list: [], total: 0 }
+    const forge = tab.forge.hits(query)
+    return { list: [...own.list.map((git) => ({ git })), ...forge.map((forge) => ({ forge }))], total: own.total + forge.length }
   }
+  // Nothing is asked of GitHub until the Git tab shows. What is typed in one on another machine may be a path there.
+  const forgeQuery = $derived(mentioning && mentionTab === 'git' && !(tab.host && mention!.query.includes('/')) ? mention!.query : null)
+  $effect(() => (forgeQuery == null ? undefined : tab.forge.want(forgeQuery)))
+  /** The list stays open without rows: some may come, or it says what is missing. */
+  function forgeHolds(query: string): boolean {
+    const { forge } = tab
+    return forgeQuery != null && (forge.searching(query) || (forge.loading && !tab.host) || (!!forge.trouble && !query))
+  }
+  /** What the Git tab says under its rows of the pull requests and issues it does not have. */
+  const forgeNote = $derived.by(() => {
+    if (forgeQuery == null) return ''
+    const { trouble } = tab.forge
+    if (!trouble) return tab.forge.loading || tab.forge.searching(forgeQuery) ? t('forge.looking') : ''
+    if (trouble.why === 'failed') return t('forge.failed', { error: trouble.error })
+    return tab.host ? t(`forge.${trouble.why}On`, { host: tab.host }) : t(`forge.${trouble.why}`)
+  })
 
   /** Shows another tab of the @ list. The text loses the prefix of the one left, and for the files has its spaces in quotes. */
   function showTab(to: MentionTab) {
@@ -421,7 +456,7 @@
 
   /** The conversations to offer: the list is of this machine, as the tab is. */
   function chatHits(m: NonNullable<typeof mention>): { list: SessionSummary[]; total: number } {
-    if (!addresses) return { list: [], total: 0 }
+    if (!addresses || tab.host) return { list: [], total: 0 }
     const file = tab.localSession
     return chatsFor(m, { cwd: tab.cwd, bucket: dirname(file), profile: tab.profile }, { id: tab.state?.sessionId ?? '', file })
   }
@@ -437,6 +472,11 @@
     }
     if (hit.git) {
       chooseChip(mention, { token: hit.git.url, name: addressName(hit.git.url) })
+      return
+    }
+    if (hit.forge) {
+      const token = forgeAddress(hit.forge)
+      chooseChip(mention, { token, name: addressName(token) })
       return
     }
     const r = insertMention(text, mention, mentionPath(hit), hit.dir)
@@ -486,16 +526,16 @@
 
   // The chips and the keywords are drawn under the text, so the mirror has the textarea's text.
   const mirrorParts = $derived.by(() => {
-    const marks: { start: number; end: number; keyword?: MagicKeyword; sigil?: boolean }[] = [...placed]
+    const marks: { start: number; end: number; token?: string; keyword?: MagicKeyword; sigil?: boolean }[] = [...placed]
     for (const r of magic) marks.push({ start: r.from, end: r.to, keyword: r.keyword })
     // The sigil stands where the prompt marker was, marked as one.
     if (shell) marks.push({ start: text.indexOf('!'), end: text.indexOf('!') + (shell === 'excluded' ? 2 : 1), sigil: true })
     if (!marks.length) return []
     marks.sort((a, b) => a.start - b.start)
-    const out: { text: string; chip?: boolean; keyword?: MagicKeyword; sigil?: boolean }[] = []
+    const out: { text: string; chip?: boolean; token?: string; keyword?: MagicKeyword; sigil?: boolean }[] = []
     let at = 0
     for (const m of marks) {
-      out.push({ text: text.slice(at, m.start) }, { text: text.slice(m.start, m.end), chip: !m.keyword, keyword: m.keyword, sigil: m.sigil })
+      out.push({ text: text.slice(at, m.start) }, { text: text.slice(m.start, m.end), chip: !m.keyword, token: m.token, keyword: m.keyword, sigil: m.sigil })
       at = m.end
     }
     out.push({ text: text.slice(at) + '\n' })
@@ -510,6 +550,15 @@
     void shell
     untrack(() => void tick().then(resize))
   })
+
+  /** The title of the pull request or issue whose chip, drawn under the text, the mouse is over. */
+  function chipHint(e: MouseEvent) {
+    const over = [...(mirror?.querySelectorAll<HTMLElement>('mark[data-token]') ?? [])].find((m) =>
+      [...m.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom),
+    )
+    const title = over ? (tab.forge.item(over.dataset.token!)?.title ?? '') : ''
+    if (ta.title !== title) ta.title = title
+  }
 
   /** Backspace and Delete take a chip whole; the arrows step over it. */
   function chipKey(e: KeyboardEvent): boolean {
@@ -700,7 +749,7 @@
   }
 
   function key(e: KeyboardEvent) {
-    if ((mentionPending || (mentionOpen && addresses)) && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (tabs.length > 1 && (mentionPending || (mentionOpen && addresses)) && e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
       nextTab(e.shiftKey ? -1 : 1)
       e.preventDefault()
       return
@@ -864,11 +913,12 @@
             >{t(x.name)}{#if total != null}<span class="faint">{` ${total}`}</span>{/if}</button
           >
         {/each}
-        <span class="hint faint">{t('composer.tabHint')}</span>
+        {#if tabs.length > 1}<span class="hint faint">{t('composer.tabHint')}</span>{/if}
       </div>
     {/snippet}
+    {#snippet forgeLine()}<div class="forge faint" role="status" title={forgeNote}>{forgeNote}</div>{/snippet}
     {#if mentionOpen}
-      <Suggestions items={shownHits} selected={msel} key={(h) => (h.chat ? conversationAddress(h.chat) : h.git ? h.git.url : mentionPath(h))} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox header={addresses ? mentionTabs : undefined} none={t(mentionTab === 'git' && !refsRead ? 'composer.readingGit' : MENTION_TABS.find((x) => x.id === mentionTab)!.none)}>
+      <Suggestions items={shownHits} selected={msel} key={hitKey} footer={forgeNote ? forgeLine : undefined} onHover={(i) => (msel = i)} onPick={chooseMention} mention left={popLeft} label={t('composer.mentions')} listbox header={addresses ? mentionTabs : undefined} none={t(mentionTab === 'git' && !refsRead && !tab.host ? 'composer.readingGit' : MENTION_TABS.find((x) => x.id === mentionTab)!.none)}>
         {#snippet row(h)}
           {#if h.chat}
             <span class="faint ico"><Icon name="chat" size={13} /></span>
@@ -879,6 +929,11 @@
             {#if h.git.sha}<span class="faint mono">{h.git.sha}</span>{/if}
             <span class={['ellipsis', { mono: h.git.kind === 'branch' }]} title={h.git.name}>{h.git.name}</span>
             {#if h.git.count}<span class="when faint">{tn('composer.draftFiles', h.git.count)}</span>{/if}
+          {:else if h.forge}
+            <span class="faint ico" title={t(`forge.${h.forge.kind}`)}><Icon name={h.forge.kind} size={13} /></span>
+            <span class="faint mono">#{h.forge.number}</span>
+            <span class="ellipsis" title={h.forge.title}>{h.forge.title}</span>
+            {#if h.forge.state !== 'open'}<span class="when faint">{t(`forge.${h.forge.state}`)}</span>{:else if h.forge.isDraft}<span class="when faint">{t('forge.draft')}</span>{/if}
           {:else}
             {const cut = $derived(h.path.lastIndexOf('/'))}
             <span class="faint ico"><Icon name={h.dir ? 'folder' : 'file'} size={13} /></span>
@@ -914,7 +969,7 @@
     {/if}
     <div class="input">
       {#if mirrorParts.length}
-        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark class={{ sigil: p.sigil }}>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
+        <div class="mirror" bind:this={mirror} aria-hidden="true">{#each mirrorParts as p, i (i)}{#if p.keyword}<span class="magic kw-{p.keyword.id}">{p.text}</span>{:else if p.chip}<mark class={{ sigil: p.sigil }} data-token={p.token}>{p.text}</mark>{:else}{p.text}{/if}{/each}</div>
       {:else if argHint}
         <div class="mirror" bind:this={mirror} aria-hidden="true">{text}<span class="arg-hint">{argHint}</span></div>
       {/if}
@@ -927,6 +982,7 @@
         onkeydown={key}
         onkeyup={syncCaret}
         onclick={syncCaret}
+        onmousemove={chipHint}
         onselect={syncCaret}
         onpaste={paste}
         rows="1"
@@ -1183,6 +1239,16 @@
     padding-left: 15px;
     font-family: var(--mono);
     font-size: var(--fs-md);
+  }
+  /* Under the rows of git, about those of GitHub. */
+  .forge {
+    flex: none;
+    padding: 6px 12px;
+    border-top: 1px solid var(--border);
+    font-size: var(--fs-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* What the suggestion rows show: they are drawn here, in the rows of Suggestions. */
   .syntax {

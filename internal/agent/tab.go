@@ -618,6 +618,9 @@ func (t *Tab) callOn(ctx context.Context, p *process, command string, params any
 	switch command {
 	case "compact", "handoff", "bash", "navigate_tree", "get_available_models", "login":
 		timeout = 10 * time.Minute
+	case "get_forge_items":
+		// It waits for GitHub, and omp itself gives up after 75 seconds.
+		timeout = 90 * time.Second
 	}
 	if command == "bash" {
 		p.shells.Add(1)

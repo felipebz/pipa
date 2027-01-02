@@ -11,6 +11,7 @@ vi.mock('../lib/i18n.svelte', () => ({
 vi.mock('../lib/bridge', () => ({ call: vi.fn(), svc: { ExistingFiles: async () => [] }, errorText: String }))
 
 import Message from './Message.svelte'
+import { svc } from '../lib/bridge'
 import { addShell, applyEvent, fromHistory, newTranscript, settleShell, type Msg } from '../lib/transcript'
 import { SessionTree } from '../lib/branches'
 import type { TabState } from '../lib/tab.svelte'
@@ -434,4 +435,19 @@ test('a prompt shows when it was sent, live and reopened, before its actions; on
   expect(document.querySelector('.uactions button')).toBeNull()
   expect(show(fromHistory([{ role: 'user', content: 'question' }]).messages[0], tab)).toBeNull()
   expect(document.querySelectorAll('.uactions button')).toHaveLength(3)
+})
+
+test('a pull request mentioned shows its number, and its title once known: then a click opens its page', () => {
+  const opened: string[] = []
+  vi.mocked(svc).OpenURL = (async (url: string) => void opened.push(url)) as never
+  const item = (url: string) => (url === 'pr://12' ? { title: 'Fix <b>it</b>', url: 'https://github.com/o/r/pull/12' } : undefined)
+  const text = 'see pr://12 and issue://7'
+  const msg: Msg = { key: 'u9', role: 'user', streaming: false, content: text, mentions: [{ url: 'pr://12', name: '#12' }, { url: 'issue://7', name: '#7' }] }
+  app = mount(Message, { target: document.body, props: { msg, transcript: newTranscript(), tab: { tree, forge: { item } } as unknown as TabState } })
+  flushSync()
+  const [known, other] = document.querySelectorAll<HTMLElement>('.mdl')
+  expect([known.textContent, known.getAttribute('role'), other.textContent, other.getAttribute('role'), other.title]).toEqual(['#12', 'link', '#7', null, '#7'])
+  known.click()
+  other.click()
+  expect(opened).toEqual(['https://github.com/o/r/pull/12'])
 })

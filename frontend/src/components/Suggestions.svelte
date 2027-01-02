@@ -17,6 +17,7 @@
     rowClass = '',
     header,
     none = '',
+    footer,
   }: {
     items: T[]
     /** the index of the chosen row; the composer changes it */
@@ -40,6 +41,8 @@
     header?: Snippet
     /** what a list without rows says */
     none?: string
+    /** what stays under the rows */
+    footer?: Snippet
   } = $props()
 
   let list = $state<HTMLDivElement>()
@@ -66,6 +69,7 @@
     {/if}
   {/each}
   </div>
+  {#if footer}{@render footer()}{/if}
 </div>
 
 <style>

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { flushSync, mount, tick, unmount } from 'svelte'
 
 vi.mock('../lib/i18n.svelte', () => ({
@@ -17,12 +17,14 @@ const omp = vi.hoisted(() => ({
   /** every command sent, in order */
   calls: [] as { command: string; params?: Record<string, unknown> }[],
   svc: {} as Record<string, (...args: any[]) => Promise<unknown>>,
+  forge: null as null | ((params: { query?: string; state?: string }) => Promise<unknown>),
 }))
 vi.mock('../lib/bridge', () => ({
-  call: async (_tab: string, command: string, params?: { message?: string }) => {
+  call: async (_tab: string, command: string, params?: { message?: string; query?: string; state?: string }) => {
     omp.calls.push({ command, params })
     if (command === 'prompt') omp.prompts.push(params?.message ?? '')
     if (command === 'bash' && omp.bash) return omp.bash()
+    if (command === 'get_forge_items' && omp.forge) return omp.forge(params ?? {})
     return command === 'prompt' && omp.prompt ? omp.prompt() : null
   },
   svc: new Proxy({}, { get: (_, k: string) => async (...args: unknown[]) => (omp.svc[k] ? omp.svc[k](...args) : null) }),
@@ -34,6 +36,7 @@ import { TabState } from '../lib/tab.svelte'
 import type { Attachment } from '../lib/images'
 import type { SessionSummary } from '../lib/bridge'
 import { setConversations } from '../lib/conversations.svelte'
+import { forgetForges } from '../lib/forge.svelte'
 
 let app: Record<string, unknown> | null = null
 let tab: TabState
@@ -44,6 +47,8 @@ beforeEach(() => {
   omp.prompts = []
   omp.calls = []
   omp.svc = {}
+  omp.forge = null
+  forgetForges()
   tab = new TabState('tab-1', '/work', {}, '')
 })
 afterEach(() => {
@@ -1027,4 +1032,213 @@ test('a queued message that mentions git shows it by name, and taken back is a c
   key(ta, 'Enter')
   await settle()
   expect(omp.prompts).toEqual(['read git://branch/feature/x, now (git://diff)'])
+})
+
+const item = (kind: string, number: number, title: string, more = {}) => ({ kind, number, title, state: 'open', isDraft: false, author: 'ana', updatedAt: '2026-01-01T00:00:00Z', url: `https://github.com/o/r/${kind}/${number}`, ...more })
+const ITEMS = [item('pr', 1234, 'Speed up <b>startup</b>', { isDraft: true }), item('issue', 7, 'Crash on save')]
+const GIT_ROWS = ['git.uncommitted composer.draftFiles 2', 'git.since {"base":"main"}', 'feature/x', 'main', 'abc1234 Fix the parser']
+const ITEM_ROWS = ['#1234 Speed up <b>startup</b> forge.draft', '#7 Crash on save']
+const note = () => document.querySelector('.slash .forge')?.textContent
+const chosen = () => suggested().findIndex((r) => r.getAttribute('aria-selected') === 'true')
+/** the queries omp was asked the forge with */
+const forgeAsked = () => omp.calls.filter((c) => c.command === 'get_forge_items').map((c) => c.params)
+const forgeFails = (code: string, message: string) => async () => {
+  throw new Error(`omprpc: get_forge_items failed (${code}): ${message}`)
+}
+/** Past the pause a search waits for. */
+const pause = async () => {
+  await new Promise((r) => setTimeout(r, 450))
+  await settle()
+}
+/** A repository with the Git tab open. */
+async function gitTab(text = 'see @') {
+  omp.svc.GitRefs = async () => REFS
+  among([])
+  const ta = await show()
+  await lookFor(ta, text)
+  if (kind() && !kind()!.startsWith('composer.tabGit')) key(ta, 'Tab', { shiftKey: true })
+  await settle()
+  return ta
+}
+
+describe('pull requests and issues in the Git tab', () => {
+  test('are asked for as the tab opens, and come under the rest, the chosen row still chosen', async () => {
+    let come = (_: unknown) => {}
+    omp.forge = () => new Promise((r) => (come = r))
+    omp.svc.GitRefs = async () => REFS
+    omp.svc.MentionCandidates = async () => FILES
+    among([])
+    const ta = await show()
+    await lookFor(ta, 'see @')
+    expect(forgeAsked()).toEqual([])
+    key(ta, 'Tab', { shiftKey: true })
+    await settle()
+    expect([texts(), note(), forgeAsked()]).toEqual([GIT_ROWS, 'forge.looking', [{}]])
+    key(ta, 'ArrowUp')
+    expect(chosen()).toBe(4)
+    come({ forge: 'github', repo: 'o/r', items: ITEMS })
+    await settle()
+    expect([texts(), note(), chosen()]).toEqual([[...GIT_ROWS, ...ITEM_ROWS], undefined, 4])
+    expect(document.querySelector('.slash b')).toBeNull()
+  })
+
+  test('what is typed filters those there at once, and the list is kept; the one chosen is a chip sent as its address', async () => {
+    omp.forge = async () => ({ forge: 'github', repo: 'o/r', items: ITEMS })
+    const ta = await gitTab()
+    await lookFor(ta, 'see @start')
+    expect(texts()).toEqual([ITEM_ROWS[0]])
+    await lookFor(ta, 'see @12')
+    expect(texts()).toContain(ITEM_ROWS[0])
+    key(ta, 'Enter')
+    await settle()
+    expect(ta.value).toMatch(/^see (abc1234 Fix the parser|#1234) $/)
+    await lookFor(ta, '')
+    await lookFor(ta, 'see @git:#1234')
+    key(ta, 'Enter')
+    await settle()
+    await lookFor(ta, ta.value + 'and @git:crash')
+    key(ta, 'Enter')
+    await settle()
+    expect(ta.value).toBe('see #1234 and #7 ')
+    key(ta, 'Enter')
+    await settle()
+    expect(omp.prompts).toEqual(['see pr://1234 and issue://7'])
+    expect(forgeAsked()).toEqual([{}])
+  })
+
+  test('with nothing for it the forge is searched, once the typing pauses; then the list closes if it has nothing either', async () => {
+    omp.forge = async ({ query }) => ({ forge: 'github', repo: 'o/r', items: !query ? ITEMS : query === 'memory leak' ? [item('pr', 90, 'Free what the cache holds')] : [] })
+    const ta = await gitTab()
+    for (const text of ['see @mem', 'see @memory', 'see @memory leak']) await lookFor(ta, text)
+    expect([texts(), note(), forgeAsked()]).toEqual([[], 'forge.looking', [{}]])
+    await pause()
+    expect([texts(), forgeAsked()]).toEqual([['#90 Free what the cache holds'], [{}, { query: 'memory leak' }]])
+    await lookFor(ta, 'see @memory leaks here')
+    await pause()
+    expect(document.querySelector('.slash')).toBeNull()
+  })
+
+  test('a number finds one that is not of the list, closed too, and only that one', async () => {
+    omp.forge = async ({ query, state }) => ({ forge: 'github', repo: 'o/r', items: !query ? ITEMS : state === 'all' ? [item('issue', 400, 'As in 123'), item('pr', 123, 'The old one', { state: 'merged' })] : [] })
+    const ta = await gitTab()
+    await lookFor(ta, 'see @123')
+    expect(texts().at(-1)).toBe(ITEM_ROWS[0])
+    await pause()
+    expect(texts().slice(-2)).toEqual([ITEM_ROWS[0], '#123 The old one forge.merged'])
+    expect(forgeAsked().at(-1)).toEqual({ query: '123', state: 'all' })
+  })
+
+  test('an answer to an earlier search that comes after the later one changes nothing', async () => {
+    const come: Record<string, (v: unknown) => void> = {}
+    omp.forge = ({ query }) => (query ? new Promise((r) => (come[query] = r)) : Promise.resolve({ items: ITEMS }))
+    const ta = await gitTab()
+    await lookFor(ta, 'see @first')
+    await pause()
+    await lookFor(ta, 'see @second')
+    await pause()
+    come.second({ items: [item('pr', 2, 'Two')] })
+    await settle()
+    expect(texts()).toEqual(['#2 Two'])
+    come.first({ items: [item('pr', 1, 'One')] })
+    await settle()
+    expect(texts()).toEqual(['#2 Two'])
+  })
+
+  test.each([
+    ['cli_missing', 'GitHub CLI (gh) is not installed. Install it from https://cli.github.com/.', 'forge.missing'],
+    ['signed_out', 'GitHub CLI is not authenticated. Run `gh auth login`.', 'forge.signedOut'],
+    ['signed_out', 'GitLab CLI is not authenticated. Run `glab auth login`.', undefined],
+    ['cli_missing', 'Neither GitHub CLI (gh) nor GitLab CLI (glab) is installed.', undefined],
+    ['no_repository', 'The session directory has no Git repository with a remote.', undefined],
+  ])('%s: the rest of the tab is as ever, with a line for what is missing', async (code, message, says) => {
+    omp.forge = forgeFails(code, message)
+    const ta = await gitTab()
+    expect([texts(), note()]).toEqual([GIT_ROWS, says])
+    await lookFor(ta, 'see @nothing')
+    await pause()
+    expect([document.querySelector('.slash'), forgeAsked()]).toEqual([null, [{}]])
+  })
+
+  test('of a repository on GitLab nothing is listed, searched for or said, a number either', async () => {
+    omp.forge = async () => ({ forge: 'gitlab', repo: 'gitlab.com/o/r', items: [item('mr', 3, 'Merge me'), item('issue', 7, 'Crash on save')] })
+    const ta = await gitTab()
+    expect([texts(), note()]).toEqual([GIT_ROWS, undefined])
+    for (const query of ['git:7', 'git:#123', 'git:crash']) {
+      await lookFor(ta, `see @${query}`)
+      await pause()
+      expect([document.querySelector('.slash'), forgeAsked()]).toEqual([null, [{}]])
+    }
+  })
+
+  test.each([
+    ['GitLab', async () => ({ forge: 'gitlab', repo: 'gitlab.com/o/r', items: [item('issue', 7, 'Crash on save')] })],
+    ['GitLab without glab', forgeFails('cli_missing', 'GitLab CLI (glab) is not installed.')],
+  ])('on another machine, of a repository on %s the @ opens no list', async (_, forge) => {
+    omp.forge = forge
+    among([], undefined, 'box')
+    const ta = await show()
+    for (const text of ['see @', 'see @7']) {
+      await lookFor(ta, text)
+      await pause()
+      expect([document.querySelector('.slash'), forgeAsked()]).toEqual([null, [{}]])
+    }
+  })
+
+  test('a tab that sleeps is not woken for the list: what came before shows, and it is asked for once awake', async () => {
+    omp.forge = async () => ({ items: ITEMS })
+    omp.svc.GitRefs = async () => REFS
+    among([])
+    tab.asleep = true
+    const ta = await show()
+    await lookFor(ta, 'see @git:')
+    expect([texts(), note(), forgeAsked()]).toEqual([GIT_ROWS, undefined, []])
+    tab.asleep = false
+    await settle()
+    expect([texts(), forgeAsked()]).toEqual([[...GIT_ROWS, ...ITEM_ROWS], [{}]])
+    tab.asleep = true
+    await lookFor(ta, 'see @git:crash')
+    expect(texts()).toEqual([ITEM_ROWS[1]])
+    await lookFor(ta, 'see @git:elsewhere')
+    await pause()
+    expect(forgeAsked()).toEqual([{}])
+  })
+
+  test('with an omp that has no such command the tab is as it was, and it is not asked again', async () => {
+    omp.forge = async () => {
+      throw new Error('omprpc: get_forge_items failed: Unknown command: get_forge_items')
+    }
+    const ta = await gitTab()
+    expect([texts(), note()]).toEqual([GIT_ROWS, undefined])
+    await lookFor(ta, 'see @fix')
+    await pause()
+    expect([texts(), forgeAsked()]).toEqual([['abc1234 Fix the parser'], [{}]])
+  })
+
+  test('on another machine its omp lists them, in the only tab; a path typed there is not searched for', async () => {
+    const asked: string[] = []
+    omp.svc.GitRefs = async () => (asked.push('refs'), REFS)
+    omp.svc.MentionCandidates = async () => (asked.push('files'), FILES)
+    omp.forge = async () => ({ items: ITEMS })
+    among(CONVS, undefined, 'box')
+    const ta = await show()
+    await lookFor(ta, 'see @')
+    expect([kinds().length, texts(), asked]).toEqual([1, ITEM_ROWS, []])
+    await lookFor(ta, 'see @src/a.ts')
+    await pause()
+    expect([document.querySelector('.slash'), forgeAsked()]).toEqual([null, [{}]])
+    await lookFor(ta, 'see @crash')
+    key(ta, 'Tab')
+    await settle()
+    expect(ta.value).toBe('see #7 ')
+  })
+
+  test('on another machine without gh the line names it, and only while nothing is typed after the @', async () => {
+    omp.forge = forgeFails('cli_missing', 'GitHub CLI (gh) is not installed.')
+    among([], undefined, 'box')
+    const ta = await show()
+    await lookFor(ta, 'see @')
+    expect(note()).toBe('forge.missingOn {"host":"box"}')
+    await lookFor(ta, 'see @src')
+    expect(document.querySelector('.slash')).toBeNull()
+  })
 })
