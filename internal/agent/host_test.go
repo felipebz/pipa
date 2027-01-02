@@ -113,11 +113,6 @@ func TestSessionEventsAreAllTheSDKKnows(t *testing.T) {
 	if len(known) == 0 || !slices.Equal(known, listed) {
 		t.Errorf("events of the SDK:\n%v\nlisted in events.go:\n%v", known, listed)
 	}
-	for _, e := range newerEvents {
-		if slices.Contains(known, e) {
-			t.Errorf("the SDK knows %s by now: it goes to sessionEvents, and traces.frame takes its type", e)
-		}
-	}
 }
 
 func TestHostTabAsksForLess(t *testing.T) {
@@ -144,7 +139,7 @@ func TestHostTabAsksForLess(t *testing.T) {
 	}
 	_, _, dir := startOnHost(t, Options{Cwd: "/"})
 	level, events := asked(dir)
-	if level != "progress" || len(events) != len(sessionEvents)+len(newerEvents)-1 || slices.Contains(events, "tool_execution_update") {
+	if level != "progress" || len(events) != len(sessionEvents)-1 || slices.Contains(events, "tool_execution_update") {
 		t.Errorf("a host's tab: %s, %d events: %v", level, len(events), events)
 	}
 	for _, want := range []string{"agent_start", "message_update", "tool_execution_end", "queue_update", "notice", "advisor_reviewing_changed"} {

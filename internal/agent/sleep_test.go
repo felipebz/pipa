@@ -263,7 +263,7 @@ func TestAStuckReviewLetsTheTabSleep(t *testing.T) {
 	fallAsleep(t, tab, sink)
 }
 
-// The SDK does not know the event: the UI gets it as omp sent it.
+// The SDK reads the event, and the UI still gets it as omp sent it.
 func TestTheReviewOfAnAdvisorReachesTheUI(t *testing.T) {
 	const event = `{"type":"advisor_reviewing_changed","name":"b c","reviewing":true}`
 	tab, sink, _, _ := drowsy(t, "asleep")

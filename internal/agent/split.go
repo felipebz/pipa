@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	omprpc "github.com/can1357/oh-my-pi/sdk/go/omp-rpc"
 )
 
 // Split says that a tab went on in a copy of the conversation it was asked to
@@ -45,9 +47,7 @@ func (t *Tab) SplitFrom(ctx context.Context, asked string) (Split, error) {
 	if err != nil {
 		return Split{}, err
 	}
-	var lease struct {
-		Held []string `json:"held"`
-	}
+	var lease omprpc.GetSessionLeaseResult
 	if err := json.Unmarshal(data, &lease); err != nil || !slices.Contains(lease.Held, own.ContinuationOf) {
 		return Split{}, err
 	}

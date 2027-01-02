@@ -396,16 +396,11 @@ func (l *traces) frame(frame omprpc.RpcServerFrameVariant) {
 		l.ran, l.running = true, true
 		l.reviewed = nil
 		l.mu.Unlock()
-	case omprpc.UnknownNotification:
+	case omprpc.AdvisorReviewingChangedEvent:
 		// The review found before is over, or another one began: its time is its own.
-		var of struct {
-			Name string `json:"name"`
-		}
-		if f.Type == advisorReviewing && json.Unmarshal(f.Raw, &of) == nil {
-			l.mu.Lock()
-			delete(l.reviewed, of.Name)
-			l.mu.Unlock()
-		}
+		l.mu.Lock()
+		delete(l.reviewed, f.Name)
+		l.mu.Unlock()
 	case omprpc.AgentEndEvent:
 		l.mu.Lock()
 		l.running = false
